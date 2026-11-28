@@ -281,14 +281,15 @@ fun TimelinePanel2(
             Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("速度", color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(4.dp))
-                androidx.compose.material3.Slider(
+                EpSlider(
                     value = dragSpeed, valueRange = 1f..60f,
-                    onValueChange = { speedDragging = true; dragSpeed = it },
-                    onValueChangeFinished = {
+                    onChange = { speedDragging = true; dragSpeed = it },
+                    onChangeFinished = {
                         speedDragging = false
                         onFrameOp(5, dragSpeed.roundToInt())
                     },
-                    modifier = Modifier.weight(1f).height(22.dp)
+                    height = 22.dp,
+                    modifier = Modifier.weight(1f)
                 )
                 Text("${dragSpeed.roundToInt()}fps", color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.width(42.dp))
@@ -696,9 +697,9 @@ private fun LayerSettingsOverlay(
             }
             Spacer(Modifier.height(8.dp))
             Text("不透明度 ${(op * 100).roundToInt()}%", color = Ep.Sub, fontSize = 10.sp)
-            androidx.compose.material3.Slider(
+            EpSlider(
                 value = op,
-                onValueChange = {
+                onChange = {
                     op = it
                     val now = System.currentTimeMillis()
                     if (now - lastPush >= 50) {
@@ -706,9 +707,10 @@ private fun LayerSettingsOverlay(
                         onOpacity(layer, (it * 1000).roundToInt())
                     }
                 },
-                onValueChangeFinished = { onOpacity(layer, (op * 1000).roundToInt()) },
+                onChangeFinished = { onOpacity(layer, (op * 1000).roundToInt()) },
                 valueRange = 0f..1f,
-                modifier = Modifier.fillMaxWidth().height(26.dp)
+                height = 26.dp,
+                modifier = Modifier.fillMaxWidth()
             )
             // ---- 图层模式 ----
             LpSep()
@@ -770,11 +772,12 @@ private fun LayerSettingsOverlay(
             if (on25) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("叠层高度 $dep25", color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
-                    androidx.compose.material3.Slider(
+                    EpSlider(
                         value = dep25.toFloat(),
-                        onValueChange = { dep25 = it.roundToInt().coerceIn(1, 20) },
-                        valueRange = 1f..20f, steps = 18,
-                        modifier = Modifier.weight(1f).height(26.dp)
+                        onChange = { dep25 = it.roundToInt().coerceIn(1, 20) },
+                        valueRange = 1f..20f,
+                        height = 26.dp,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp),

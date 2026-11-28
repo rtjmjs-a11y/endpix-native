@@ -2095,14 +2095,14 @@ private fun TimelineSheet(
                         kotlinx.coroutines.delay(50)
                     }
                 }
-                androidx.compose.material3.Slider(
+                EpSlider(
                     value = dragSpeed, valueRange = 1f..60f,
-                    onValueChange = { speedDragging = true; dragSpeed = it },
-                    onValueChangeFinished = {
+                    onChange = { speedDragging = true; dragSpeed = it },
+                    onChangeFinished = {
                         speedDragging = false
                         onFrameOp(5, dragSpeed.roundToInt())
                     },
-                    modifier = Modifier.width(150.dp).height(24.dp)
+                    modifier = Modifier.width(150.dp)
                 )
                 Text("${dragSpeed.roundToInt()}fps", color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.width(44.dp))
@@ -2406,11 +2406,12 @@ private fun LandscapeMenuSlider(
             Text(label, color = Ep.Sub, fontSize = 8.sp, modifier = Modifier.weight(1f))
             Text(valueText, color = Ep.Text, fontSize = 8.sp)
         }
-        androidx.compose.material3.Slider(
+        EpSlider(
             value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
+            onChange = onChange,
             valueRange = range,
-            modifier = Modifier.fillMaxWidth().height(20.dp)
+            height = 20.dp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

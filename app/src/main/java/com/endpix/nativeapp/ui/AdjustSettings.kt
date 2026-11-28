@@ -788,11 +788,12 @@ fun AdjustSettingsDialog(
                                     color = Ep.Accent, fontSize = 10.sp
                                 )
                             }
-                            androidx.compose.material3.Slider(
+                            EpSlider(
                                 value = toolYOffset.toFloat().coerceIn(-50f, 50f),
-                                onValueChange = { onToolYOffset(it.roundToInt()) },
+                                onChange = { onToolYOffset(it.roundToInt()) },
                                 valueRange = -50f..50f,
-                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                                height = 34.dp,
+                                modifier = Modifier.fillMaxWidth()
                                     .padding(horizontal = 2.dp)
                             )
                             Spacer(Modifier.height(4.dp))

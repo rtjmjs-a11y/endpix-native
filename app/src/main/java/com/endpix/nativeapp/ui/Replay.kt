@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -1036,12 +1035,13 @@ fun ReplayPlayer(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("步延迟", color = Ep.Sub, fontSize = 8.5.sp)
                     Spacer(Modifier.width(6.dp))
-                    Slider(
+                    EpSlider(
                         value = stepDelay.toFloat(),
-                        onValueChange = { ReplayHub.setStepDelay(it.roundToInt(), persist = false) },
-                        onValueChangeFinished = { ReplayHub.setStepDelay(ReplayHub.stepDelayMs) },
+                        onChange = { ReplayHub.setStepDelay(it.roundToInt(), persist = false) },
+                        onChangeFinished = { ReplayHub.setStepDelay(ReplayHub.stepDelayMs) },
                         valueRange = 40f..1500f,
-                        modifier = Modifier.weight(1f).height(22.dp)
+                        height = 22.dp,
+                        modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("${stepDelay}ms", color = Ep.Text, fontSize = 8.5.sp,
@@ -1062,12 +1062,13 @@ fun ReplayPlayer(
                 if (mode == 0 && landscape) {
                     Spacer(Modifier.width(12.dp))
                     Text("步延迟", color = Ep.Sub, fontSize = 8.5.sp)
-                    Slider(
+                    EpSlider(
                         value = stepDelay.toFloat(),
-                        onValueChange = { ReplayHub.setStepDelay(it.roundToInt(), persist = false) },
-                        onValueChangeFinished = { ReplayHub.setStepDelay(ReplayHub.stepDelayMs) },
+                        onChange = { ReplayHub.setStepDelay(it.roundToInt(), persist = false) },
+                        onChangeFinished = { ReplayHub.setStepDelay(ReplayHub.stepDelayMs) },
                         valueRange = 40f..1500f,
-                        modifier = Modifier.width(150.dp).height(22.dp)
+                        height = 22.dp,
+                        modifier = Modifier.width(150.dp)
                     )
                     Text("${stepDelay}ms", color = Ep.Text, fontSize = 8.5.sp,
                         modifier = Modifier.width(46.dp))

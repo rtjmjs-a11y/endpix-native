@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -470,13 +468,18 @@ fun ImageImportDialog() {
                         )
                         if (layered) {
                             Spacer(Modifier.height(4.dp))
-                            ImpSlider("叠层高度", depth.toFloat(), 1f, 20f, "$depth px") {
-                                depth = it.roundToInt().coerceIn(1, 20)
-                            }
+                            EpSliderRow(
+                                label = "叠层高度", value = depth.toFloat(),
+                                valueRange = 1f..20f, valueText = "$depth px",
+                                onChange = { depth = it.roundToInt().coerceIn(1, 20) }
+                            )
                             if (yaw != 0f) {
-                                ImpSlider("预览视角", yaw, -180f, 180f, "${yaw.roundToInt()}°") {
-                                    yaw = it
-                                }
+                                EpSliderRow(
+                                    label = "预览视角", value = yaw,
+                                    valueRange = -180f..180f,
+                                    valueText = "${yaw.roundToInt()}°",
+                                    onChange = { yaw = it }
+                                )
                             }
                         }
                     }
@@ -576,57 +579,5 @@ private fun NumField(label: String, value: String, onChange: (String) -> Unit) {
                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
                 .padding(horizontal = 5.dp, vertical = 4.dp)
         )
-    }
-}
-
-// 紧凑滑条: 圆角轨道 + 已选填充 + 圆形滑块 + 常显数值; 点/拖都跟手。
-@Composable
-private fun ImpSlider(label: String, value: Float, minV: Float, maxV: Float,
-                      valueText: String, onChange: (Float) -> Unit) {
-    val onLatest = androidx.compose.runtime.rememberUpdatedState(onChange)
-    Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Ep.Sub, fontSize = 9.5.sp, modifier = Modifier.width(46.dp))
-        Box(
-            Modifier.weight(1f).height(24.dp)
-                .pointerInput(minV, maxV) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        fun apply(p: Float) {
-                            val t = (p / w).coerceIn(0f, 1f)
-                            onLatest.value(minV + t * (maxV - minV))
-                        }
-                        apply(down.position.x)
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) break
-                            apply(ch.position.x)
-                            ev.changes.forEach { it.consume() }
-                        }
-                    }
-                }
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cy = size.height / 2f
-                val trackH = 5.dp.toPx()
-                val knobR = 7.dp.toPx()
-                val t = ((value - minV) / (maxV - minV)).coerceIn(0f, 1f)
-                val x0 = knobR
-                val x1 = size.width - knobR
-                val kx = x0 + (x1 - x0) * t
-                drawRoundRect(Ep.Panel2, Offset(x0, cy - trackH / 2f),
-                    Size(x1 - x0, trackH), androidx.compose.ui.geometry.CornerRadius(trackH / 2f))
-                drawRoundRect(Ep.Accent, Offset(x0, cy - trackH / 2f),
-                    Size((kx - x0).coerceAtLeast(trackH), trackH),
-                    androidx.compose.ui.geometry.CornerRadius(trackH / 2f))
-                drawCircle(Ep.Panel, knobR + 1.5f, Offset(kx, cy))
-                drawCircle(Ep.Accent, knobR, Offset(kx, cy))
-                drawCircle(Ep.Bg, knobR * 0.42f, Offset(kx, cy))
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(valueText, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1,
-            modifier = Modifier.width(44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
