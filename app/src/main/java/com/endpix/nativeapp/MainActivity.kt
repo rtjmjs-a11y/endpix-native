@@ -2263,7 +2263,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         openImageRegions(uri, fullW, fullH, name)
                         bmp.recycle()
                     } else {
-                        openImageAsNewTab(bmp, name)
+                        // 单图像: 手动裁剪 + 倍率/目标尺寸(结果尺寸已在对话框里显示)
+                        val out = transformImportBitmap(bmp, plan)
+                        if (out !== bmp) {
+                            openImageAsNewTab(out, name)
+                            bmp.recycle()
+                        } else {
+                            openImageAsNewTab(bmp, name)
+                        }
                     }
                 } else {
                     importImageSheet(bmp, plan, name)
@@ -2273,13 +2280,58 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
     }
 
+    // 单图像导入前处理: 按计划裁剪 + 最近邻缩放(像素画不引入新颜色/不量化)
+    private fun transformImportBitmap(
+        bmp: android.graphics.Bitmap,
+        plan: com.endpix.nativeapp.ui.ImageImportPlan
+    ): android.graphics.Bitmap {
+        val iw = bmp.width
+        val ih = bmp.height
+        if (iw < 1 || ih < 1) return bmp
+        // 非原尺寸预览(超大图缩略)不在这里处理: 尺寸坐标不在同一空间
+        if (plan.cropW > iw || plan.cropH > ih) return bmp
+        val cx = plan.cropX.coerceIn(0, maxOf(0, iw - 1))
+        val cy = plan.cropY.coerceIn(0, maxOf(0, ih - 1))
+        val cw = (if (plan.cropW > 0) plan.cropW else iw).coerceIn(1, iw - cx)
+        val ch = (if (plan.cropH > 0) plan.cropH else ih).coerceIn(1, ih - cy)
+        val ow = (if (plan.outW > 0) plan.outW else cw).coerceIn(1, 16834)
+        val oh = (if (plan.outH > 0) plan.outH else ch).coerceIn(1, 16834)
+        if (cx == 0 && cy == 0 && cw == iw && ch == ih && ow == iw && oh == ih) return bmp
+        if (ow.toLong() * oh > 16_000_000L) return bmp   // 上限由对话框拦截
+        val src = IntArray(cw * ch)
+        bmp.getPixels(src, 0, cw, cx, cy, cw, ch)
+        if (ow == cw && oh == ch) {
+            return android.graphics.Bitmap.createBitmap(
+                src, cw, ch, android.graphics.Bitmap.Config.ARGB_8888)
+        }
+        val dst = IntArray(ow * oh)
+        val xs = IntArray(ow) { (it.toLong() * cw / ow).toInt().coerceIn(0, cw - 1) }
+        for (y in 0 until oh) {
+            val sy = (y.toLong() * ch / oh).toInt().coerceIn(0, ch - 1)
+            val srow = sy * cw
+            val drow = y * ow
+            for (x in 0 until ow) dst[drow + x] = src[srow + xs[x]]
+        }
+        return android.graphics.Bitmap.createBitmap(dst, ow, oh, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
     // 当前画布"导入图片"(浮动层)也必须先预览确认; 这个入口只支持单图像
     private fun showImageInsertPreview(bmp: android.graphics.Bitmap, name: String) {
         val preview = try { bmp.asImageBitmap() } catch (_: Throwable) { null }
         if (preview == null) { insertImageIntoCanvas(bmp); return }
         com.endpix.nativeapp.ui.ImageImportHub.show(
             name, bmp.width, bmp.height, preview, false,
-            onImport = { plan -> if (plan.mode == 0) insertImageIntoCanvas(bmp) else bmp.recycle() },
+            onImport = { plan ->
+                if (plan.mode == 0) {
+                    val out = transformImportBitmap(bmp, plan)
+                    if (out !== bmp) {
+                        insertImageIntoCanvas(out)
+                        bmp.recycle()
+                    } else {
+                        insertImageIntoCanvas(bmp)
+                    }
+                } else bmp.recycle()
+            },
             onCancel = { bmp.recycle() }
         )
     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +61,7 @@ import kotlin.math.sin
 
 // 图像导入方案: mode 0=单图像 1=裁剪帧 2=并列帧(可叠层)
 // offX/offY: 网格起点偏移(从原图左上角移开多少像素), 方便跳过边距/角标
+// 单图像专用: cropX/Y/W/H = 手动裁剪区域(原图像素); outW/outH = 结果画布尺寸(0=原始不缩放)
 data class ImageImportPlan(
     val mode: Int,
     val cellW: Int = 0,
@@ -70,7 +72,13 @@ data class ImageImportPlan(
     val offY: Int = 0,
     val framesAcross: Boolean = false,
     val layered: Boolean = false,
-    val depth: Int = 0
+    val depth: Int = 0,
+    val cropX: Int = 0,
+    val cropY: Int = 0,
+    val cropW: Int = 0,
+    val cropH: Int = 0,
+    val outW: Int = 0,
+    val outH: Int = 0
 )
 
 // 所有图像文件的"先预览再决定"入口; 由 MainActivity 的加载流程填入
@@ -134,6 +142,11 @@ fun ImageImportDialog() {
     var playing by remember(rev) { mutableStateOf(false) }
     var spin by remember(rev) { mutableStateOf(false) }
     var yaw by remember(rev) { mutableFloatStateOf(0f) }
+    // 单图像: 手动裁剪区域(原图像素) + 缩放方式(0=原始 1=倍率 2=目标宽度)
+    var crop by remember(rev) { mutableStateOf<Rect?>(null) }
+    var sizeMode by remember(rev) { mutableIntStateOf(0) }
+    var scale by remember(rev) { mutableFloatStateOf(1f) }
+    var targetW by remember(rev) { mutableIntStateOf(iw.coerceAtLeast(1)) }
     val style = CanvasStyleHub.style
     val cw = (cwText.toIntOrNull() ?: iw).coerceIn(1, max(1, iw))
     val ch = (chText.toIntOrNull() ?: ih).coerceIn(1, max(1, ih))
@@ -156,6 +169,25 @@ fun ImageImportDialog() {
     }.coerceAtLeast(1)
     val layerCount = if (mode == 2 && layered) (if (framesAcross) rows else cols) else 1
     val cellsOk = frameCount in 1..512 && layerCount in 1..32
+    // ---- 单图像: 裁剪 + 缩放(倍率/目标宽度二选一) ----
+    // 超大图入口的预览是缩略图(bmp 尺寸 != 原图), 这类不支持手动裁剪/缩放(导入走分块原尺寸)
+    val previewExact = bmp != null && bmp.width == iw && bmp.height == ih
+    val cropIw = (crop?.width?.roundToInt() ?: iw).coerceAtLeast(1)
+    val cropIh = (crop?.height?.roundToInt() ?: ih).coerceAtLeast(1)
+    val maxTargetW = max(1, min(16384, cropIw * 8))
+    val tW = targetW.coerceIn(1, maxTargetW)
+    val mode0OutW = when (sizeMode) {
+        1 -> (cropIw * scale).roundToInt().coerceIn(1, 16384)
+        2 -> tW
+        else -> cropIw
+    }
+    val mode0OutH = when (sizeMode) {
+        1 -> (cropIh * scale).roundToInt().coerceIn(1, 16384)
+        2 -> (tW.toLong() * cropIh / cropIw).toInt().coerceIn(1, 16384)
+        else -> cropIh
+    }
+    val mode0Ok = mode != 0 || mode0OutW.toLong() * mode0OutH <= 16_000_000L
+    val canImport = cellsOk && mode0Ok
     LaunchedEffect(mode, cw, ch, offX, offY, framesAcross, layered) { frameIdx = 0 }
     LaunchedEffect(frameCount) { if (frameIdx >= frameCount) frameIdx = 0 }
     // 播放: 裁剪帧/并列帧都能循环预览
@@ -222,7 +254,10 @@ fun ImageImportDialog() {
                 // 双栏: 左=原图裁剪预览, 右=单帧结果预览(棋盘底)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (mode == 1) "裁剪预览 · 点格切换" else "原图预览",
+                        Text(
+                            if (mode == 1) "裁剪预览 · 点格切换"
+                            else if (mode == 0 && previewExact) "原图预览 · 拖动框选裁剪"
+                            else "原图预览",
                             color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
                         Spacer(Modifier.height(3.dp))
                         Canvas(
@@ -243,6 +278,32 @@ fun ImageImportDialog() {
                                             else if (framesAcross) col else row
                                         }
                                     }
+                                }
+                                // 单图像: 在原图上拖动框选裁剪区域(结果预览同步)
+                                .pointerInput(mode, bmp, iw, ih, previewExact) {
+                                    if (mode != 0 || bmp == null || !previewExact) return@pointerInput
+                                    var start = Offset.Zero
+                                    fun mapPt(p: Offset): Offset {
+                                        val s = min(size.width.toFloat() / iw, size.height.toFloat() / ih)
+                                        val ox = (size.width - iw * s) / 2f
+                                        val oy = (size.height - ih * s) / 2f
+                                        return Offset(
+                                            ((p.x - ox) / s).coerceIn(0f, iw.toFloat()),
+                                            ((p.y - oy) / s).coerceIn(0f, ih.toFloat())
+                                        )
+                                    }
+                                    detectDragGestures(
+                                        onDragStart = { p -> start = mapPt(p) },
+                                        onDrag = { ch, _ ->
+                                            val b = mapPt(ch.position)
+                                            val l = min(start.x, b.x)
+                                            val t = min(start.y, b.y)
+                                            val w = abs(b.x - start.x)
+                                            val h = abs(b.y - start.y)
+                                            if (w >= 1f && h >= 1f) crop = Rect(l, t, l + w, t + h)
+                                            ch.consume()
+                                        }
+                                    )
                                 }
                         ) {
                             if (bmp == null) return@Canvas
@@ -302,6 +363,21 @@ fun ImageImportDialog() {
                                         Offset(sx0, sy0 + frameIdx * ch * s),
                                         Size(cols * cw * s, ch * s), style = Stroke(1.5f))
                                 }
+                            } else if (crop != null) {
+                                // 单图像裁剪框: 框外压暗 + 高亮边
+                                val cp = crop!!
+                                val rx = ox + cp.left * s
+                                val ry = oy + cp.top * s
+                                val rw = cp.width * s
+                                val rh = cp.height * s
+                                val mask = Color(0x66000000)
+                                if (ry > oy) drawRect(mask, Offset(ox, oy), Size(dw, ry - oy))
+                                if (ry + rh < oy + dh) drawRect(mask, Offset(ox, ry + rh),
+                                    Size(dw, oy + dh - (ry + rh)))
+                                if (rx > ox) drawRect(mask, Offset(ox, ry), Size(rx - ox, rh))
+                                if (rx + rw < ox + dw) drawRect(mask, Offset(rx + rw, ry),
+                                    Size(ox + dw - (rx + rw), rh))
+                                drawRect(Ep.Accent, Offset(rx, ry), Size(rw, rh), style = Stroke(1.5f))
                             }
                         }
                     }
@@ -323,15 +399,23 @@ fun ImageImportDialog() {
                             }) {
                             if (bmp == null) return@Canvas
                             if (mode == 0) {
-                                // 单图像: 棋盘底 + 原图(透明区域能直接看出来)
-                                val s = min(size.width / iw, size.height / ih)
-                                val dw = iw * s
-                                val dh = ih * s
+                                // 单图像: 棋盘底 + 裁剪区域按结果画布尺寸显示(透明区域能直接看出来)
+                                val kx = bmp.width.toFloat() / iw
+                                val ky = bmp.height.toFloat() / ih
+                                val cx0 = (crop?.left ?: 0f) * kx
+                                val cy0 = (crop?.top ?: 0f) * ky
+                                val cwid = cropIw * kx
+                                val chei = cropIh * ky
+                                val s = min(size.width / mode0OutW, size.height / mode0OutH)
+                                val dw = mode0OutW * s
+                                val dh = mode0OutH * s
                                 val ox = (size.width - dw) / 2f
                                 val oy = (size.height - dh) / 2f
                                 drawImportChecker(Rect(ox, oy, ox + dw, oy + dh), s, style)
                                 drawImage(
                                     bmp,
+                                    srcOffset = IntOffset(cx0.roundToInt(), cy0.roundToInt()),
+                                    srcSize = IntSize(max(1, cwid.roundToInt()), max(1, chei.roundToInt())),
                                     dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
                                     dstSize = IntSize(max(1, dw.roundToInt()), max(1, dh.roundToInt())),
                                     filterQuality = FilterQuality.None
@@ -430,8 +514,53 @@ fun ImageImportDialog() {
 
                 // 参数
                 when (mode) {
-                    0 -> Text("整张图作为单层导入（保持原尺寸，透明区域保留）", color = Ep.Sub,
-                        fontSize = 9.5.sp)
+                    0 -> {
+                        if (previewExact) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                ImpChip("原始", sizeMode == 0) { sizeMode = 0 }
+                                Spacer(Modifier.width(5.dp))
+                                ImpChip("按倍率", sizeMode == 1) { sizeMode = 1 }
+                                Spacer(Modifier.width(5.dp))
+                                ImpChip("按大小", sizeMode == 2) { sizeMode = 2 }
+                                Spacer(Modifier.weight(1f))
+                                Text("结果 ${mode0OutW}×${mode0OutH}",
+                                    color = if (mode0Ok) Ep.Accent else Ep.Danger,
+                                    fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (sizeMode == 1) {
+                                EpSliderRow(
+                                    label = "倍率", value = scale, valueRange = 0.1f..8f,
+                                    valueText = "${(scale * 100).roundToInt()}%",
+                                    onChange = { scale = it }
+                                )
+                            } else if (sizeMode == 2) {
+                                EpSliderRow(
+                                    label = "宽度", value = tW.toFloat(),
+                                    valueRange = 1f..maxTargetW.toFloat(),
+                                    valueText = "$tW px",
+                                    onChange = { targetW = it.roundToInt().coerceIn(1, maxTargetW) }
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (crop == null) "裁剪：全图（在原图上拖动可框选）"
+                                    else "裁剪：${cropIw}×${cropIh} @ " +
+                                        "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}",
+                                    color = Ep.Sub, fontSize = 9.sp,
+                                    modifier = Modifier.weight(1f), maxLines = 1
+                                )
+                                if (crop != null) ImpChip("清除裁剪", false) { crop = null }
+                            }
+                            if (!mode0Ok) {
+                                Text("结果过大（>1600万像素），请减小倍率/宽度",
+                                    color = Ep.Danger, fontSize = 9.5.sp)
+                            }
+                        } else {
+                            Text("超大图预览：按原尺寸分块导入，不支持手动裁剪/缩放",
+                                color = Ep.Sub, fontSize = 9.5.sp)
+                        }
+                    }
                     1 -> {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -493,17 +622,23 @@ fun ImageImportDialog() {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (mode == 2 && layered) "叠层预览可左右拖动旋转"
                         else if (mode != 0) "点裁剪预览切帧，播放可循环"
-                        else "预览仅供确认", color = Ep.Sub, fontSize = 9.sp,
+                        else "原图拖动框选裁剪，右侧为结果尺寸", color = Ep.Sub, fontSize = 9.sp,
                         modifier = Modifier.weight(1f))
                     ImpBtn("取消", false, true) { ImageImportHub.close(true) }
                     Spacer(Modifier.width(8.dp))
-                    ImpBtn("导入", true, cellsOk) {
+                    ImpBtn("导入", true, canImport) {
                         val plan = ImageImportPlan(
                             mode = mode, cellW = cw, cellH = ch, cols = cols, rows = rows,
                             offX = offX, offY = offY,
                             framesAcross = framesAcross,
                             layered = mode == 2 && layered,
-                            depth = if (mode == 2 && layered) depth else 0
+                            depth = if (mode == 2 && layered) depth else 0,
+                            cropX = if (mode == 0 && previewExact) (crop?.left?.roundToInt() ?: 0) else 0,
+                            cropY = if (mode == 0 && previewExact) (crop?.top?.roundToInt() ?: 0) else 0,
+                            cropW = if (mode == 0 && previewExact) cropIw else 0,
+                            cropH = if (mode == 0 && previewExact) cropIh else 0,
+                            outW = if (mode == 0 && previewExact) mode0OutW else 0,
+                            outH = if (mode == 0 && previewExact) mode0OutH else 0
                         )
                         val cb = ImageImportHub.onImport
                         ImageImportHub.close(false)
