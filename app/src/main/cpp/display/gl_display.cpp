@@ -435,13 +435,40 @@ void GlDisplay::setInsets(int l, int t, int r, int b) {
     }
 }
 
+void GlDisplay::contentBox(float* x0, float* y0, float* x1, float* y1) const {
+    const float sx = shift25X_, sy = shift25Y_;
+    *x0 = std::min(0.f, sx);
+    *x1 = std::max((float)cw_, (float)cw_ + sx);
+    *y0 = std::min(0.f, sy);
+    *y1 = std::max((float)ch_, (float)ch_ + sy);
+}
+
+float GlDisplay::fitZoom() const {
+    const float aw = (float)std::max(1, vw_ - inL_ - inR_);
+    const float ah = (float)std::max(1, vh_ - inT_ - inB_);
+    if (cw_ <= 0 || ch_ <= 0) return 1.f;
+    float x0, y0, x1, y1;
+    contentBox(&x0, &y0, &x1, &y1);
+    float W = std::max(1.f, x1 - x0), H = std::max(1.f, y1 - y0);
+    if (rotation25Active()) {
+        const float c = std::fabs(rot25Cos_), s = std::fabs(rot25Sin_);
+        const float W2 = W * c + H * s, H2 = W * s + H * c;
+        W = W2; H = H2;
+    }
+    return std::min(aw / W, ah / H);
+}
+
 void GlDisplay::resetView() {
     const float aw = (float)std::max(1, vw_ - inL_ - inR_);
     const float ah = (float)std::max(1, vh_ - inT_ - inB_);
-    float fx = aw / cw_, fy = ah / ch_;
-    zoom_ = fx < fy ? fx : fy;
-    panX_ = (cw_ - aw / zoom_) * 0.5f;
-    panY_ = (ch_ - ah / zoom_) * 0.5f;
+    // 2.5D: 以内容包围盒(画布+上层位移)为中心, 让整叠都进画面
+    float x0, y0, x1, y1;
+    contentBox(&x0, &y0, &x1, &y1);
+    if (cw_ <= 0 || ch_ <= 0) { zoom_ = 1.f; panX_ = 0.f; panY_ = 0.f; viewReady_ = true; return; }
+    const float ccx = (x0 + x1) * 0.5f, ccy = (y0 + y1) * 0.5f;
+    zoom_ = fitZoom();
+    panX_ = ccx - aw / zoom_ * 0.5f;
+    panY_ = ccy - ah / zoom_ * 0.5f;
     viewReady_ = true;
 }
 
@@ -480,11 +507,8 @@ static void applyZoomLimits(float fit, float* nz) {
 }
 
 void GlDisplay::zoomAt(float factor, float sx, float sy) {
-    const float aw = (float)std::max(1, vw_ - inL_ - inR_);
-    const float ah = (float)std::max(1, vh_ - inT_ - inB_);
-    float fit = std::min(aw / cw_, ah / ch_);
     float nz = zoom_ * factor;
-    applyZoomLimits(fit, &nz);
+    applyZoomLimits(fitZoom(), &nz);
     if (nz == zoom_) return;
     // 保持手指下的画布点不动
     float cx = (sx - inL_) / zoom_ + panX_;
@@ -504,11 +528,8 @@ void GlDisplay::beginZoomGesture(float sx, float sy) {
 
 void GlDisplay::zoomGestureTo(float totalFactor, float sx, float sy) {
     if (!zoomGesture_) { beginZoomGesture(sx, sy); return; }
-    const float aw = (float)std::max(1, vw_ - inL_ - inR_);
-    const float ah = (float)std::max(1, vh_ - inT_ - inB_);
-    const float fit = std::min(aw / cw_, ah / ch_);
     float nz = zgBaseZoom_ * std::max(0.01f, totalFactor);
-    applyZoomLimits(fit, &nz);
+    applyZoomLimits(fitZoom(), &nz);
     zoom_ = nz;
     // 手势起点手指下的画布点始终跟住当前（平滑后的）双指中点
     panX_ = zgCanvasX_ - (sx - inL_) / zoom_;

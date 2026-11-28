@@ -2523,7 +2523,9 @@ private fun MinimapPanel(
     val btnS = 20.dp
     val canvasW = canvasLabel.substringBefore("×").toIntOrNull()?.coerceAtLeast(1) ?: 1
     val canvasH = canvasLabel.substringAfter("×").toIntOrNull()?.coerceAtLeast(1) ?: 1
-    val ratio = canvasW.toFloat() / canvasH
+    // 2.5D 时缩略图内容含层错位 pad, 宽高比由原生给出(否则铺满格子会裁掉叠层/拉伸)
+    val ratio = if (MinimapNavHub.aspect > 0.01f) MinimapNavHub.aspect
+                else canvasW.toFloat() / canvasH
     val screenWdp = with(density) { screenWpx.toDp() }
     val screenHdp = with(density) { screenHpx.toDp() }
     val panelH = thumbBox + rowH + 2.dp + pad * 2
@@ -2641,12 +2643,25 @@ private fun MinimapPanel(
                 }
             }
         }
-        // 2.5D 旋转按钮: 贴在缩略图右上/右下, 不影响拖动导航
+        // 2.5D 旋转按钮 + 自转: 贴在缩略图右上, 不影响拖动导航
         if (MinimapNavHub.mode25On) {
             Column(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
                 PanelMiniBtn("⟲", btnS) { MinimapNavHub.rotate?.invoke(-15f) }
                 Spacer(Modifier.height(2.dp))
                 PanelMiniBtn("⟳", btnS) { MinimapNavHub.rotate?.invoke(15f) }
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    Modifier.width(30.dp).height(btnS)
+                        .background(if (MinimapNavHub.autoSpin) Ep.Accent else Ep.Panel2,
+                            RoundedCornerShape(3.dp))
+                        .clickable(interactionSource = null, indication = null) {
+                            MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("自转", color = if (MinimapNavHub.autoSpin) Ep.Bg else Ep.Text,
+                        fontSize = 8.sp, maxLines = 1)
+                }
             }
         }
         }

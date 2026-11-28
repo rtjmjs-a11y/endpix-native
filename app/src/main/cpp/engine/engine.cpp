@@ -1491,9 +1491,17 @@ void Engine::refreshFrameThumbs() {
     thumbRev_.fetch_add(1, std::memory_order_relaxed);
 }
 
+// 2.5D 叠层外溢余量(画布像素): (层数-1)*depth; 小地图的采样范围/坐标换算都要带上它,
+// 否则叠层越出画布的部分在小地图里仍然被裁掉(和主画布修复前一样)。
+static int minimap25Pad(const Canvas& c) {
+    const auto& g = raster::mode25D();
+    if (!g.on || g.depth <= 0 || c.layers() <= 1) return 0;
+    return (c.layers() - 1) * g.depth;
+}
+
 // 小地图缩略图: 全可见层合成, 192×192 采样(块内最多 4×4 个采样点, 大画布也不爆)
-// 2.5D 开启时输出"旋转后的画布 bbox 铺满格子"的缩略图(含层错位), 与主画布一致;
-// 红框分数基于同一个旋转 bbox, 所以不用改 UI 也保持对齐。
+// 2.5D 开启时输出"旋转后的内容 bbox 铺满格子"的缩略图: bbox 含层错位 pad,
+// 画布外溢部分用 composeLayersPixelExOut 采样, 与主画布显示范围一致。
 void Engine::refreshMinimapThumb() {
     std::vector<uint32_t> tmp((size_t)MMTHUMB * MMTHUMB, 0u);
     const raster::Mode25D& g25 = raster::mode25D();
@@ -1501,23 +1509,26 @@ void Engine::refreshMinimapThumb() {
     if (canvas_.layers() > 0) {
         const int w = canvas_.width(), h = canvas_.height();
         if (use25) {
+            const int pad = minimap25Pad(canvas_);
+            // 内容范围 = 画布四周各留 pad, 旋转后 bbox 归一化到 [0,1]²
+            const float W2 = (float)(w + 2 * pad), H2 = (float)(h + 2 * pad);
             const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
             const float rc = std::cos(rad), rs = std::sin(rad);
             const float bbox = std::fabs(rc) + std::fabs(rs);   // 旋转后 bbox 占归一化空间的边长
             for (int ty = 0; ty < MMTHUMB; ty++) {
                 for (int tx = 0; tx < MMTHUMB; tx++) {
-                    // 每格 1 个中心采样: 2.5D 拖动时 30Hz 重建, 控制耗时(~0.5ms/6层)
+                    // 每格 1 个中心采样: 2.5D 拖动时 30Hz 重建, 控制耗时
                     const float nx = (tx + 0.5f) / MMTHUMB - 0.5f;
                     const float ny = (ty + 0.5f) / MMTHUMB - 0.5f;
                     const float u = nx * bbox, v = ny * bbox;
                     // 逆旋转(与 GlDisplay::screenToCanvasF 同向): 从旋转后的 bbox 回到画布
                     const float px = rc * u + rs * v;
                     const float py = -rs * u + rc * v;
-                    const int ix = (int)std::floor((px + 0.5f) * w);
-                    const int iy = (int)std::floor((py + 0.5f) * h);
-                    if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+                    const int ix = (int)std::floor((px + 0.5f) * W2) - pad;
+                    const int iy = (int)std::floor((py + 0.5f) * H2) - pad;
+                    if (ix < -pad || iy < -pad || ix >= w + pad || iy >= h + pad) continue;
                     tmp[(size_t)ty * MMTHUMB + tx] =
-                        raster::composeLayersPixelEx(canvas_, ix, iy, true, true, false);
+                        raster::composeLayersPixelExOut(canvas_, ix, iy, true);
                 }
             }
         } else {
@@ -1555,6 +1566,14 @@ void Engine::refreshMinimapThumb() {
     minimapThumb_.swap(tmp);
 }
 
+// 小地图内容宽高比: 2.5D 时含层错位 pad(UI 用它把缩略图铺满格子, 不拉伸)
+float Engine::minimapContentAspect() {
+    const int pad = minimap25Pad(canvas_);
+    const float w = (float)std::max(1, canvas_.width() + 2 * pad);
+    const float h = (float)std::max(1, canvas_.height() + 2 * pad);
+    return w / h;
+}
+
 // 2.5D: 视口四角映射到"旋转后小地图 bbox"的归一化坐标(8 float: x0,y0,x1,y1,...)
 // 小地图红线按这四点画四边形, 才能跟着旋转方向走, 而不是一个轴对齐外接框。
 void Engine::minimapViewportQuad(float* out) {
@@ -1572,6 +1591,8 @@ void Engine::minimapViewportQuad(float* out) {
     }
     const float sx[4] = {0.f, vw, vw, 0.f};
     const float sy[4] = {0.f, 0.f, vh, vh};
+    const int pad = use25 ? minimap25Pad(canvas_) : 0;
+    const float w2 = w + 2.f * pad, h2 = h + 2.f * pad;
     for (int i = 0; i < 4; i++) {
         float cx = 0.f, cy = 0.f;
         display_.screenToCanvasF(sx[i], sy[i], &cx, &cy);
@@ -1580,7 +1601,7 @@ void Engine::minimapViewportQuad(float* out) {
             nx = cx / w;
             ny = cy / h;
         } else {
-            const float px = cx / w - 0.5f, py = cy / h - 0.5f;
+            const float px = (cx + pad) / w2 - 0.5f, py = (cy + pad) / h2 - 0.5f;
             const float u = rc * px - rs * py;
             const float v = rs * px + rc * py;
             nx = u / bbox + 0.5f;
@@ -1606,11 +1627,13 @@ void Engine::minimapPointToCanvas(float nx, float ny, float* out) {
     const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
     const float rc = std::cos(rad), rs = std::sin(rad);
     const float bbox = std::fabs(rc) + std::fabs(rs);
+    const int pad = minimap25Pad(canvas_);
+    const float w2 = w + 2.f * pad, h2 = h + 2.f * pad;
     const float u = (nx - 0.5f) * bbox, v = (ny - 0.5f) * bbox;
     const float px = rc * u + rs * v;
     const float py = -rs * u + rc * v;
-    out[0] = (px + 0.5f) * w;
-    out[1] = (py + 0.5f) * h;
+    out[0] = (px + 0.5f) * w2 - pad;
+    out[1] = (py + 0.5f) * h2 - pad;
 }
 
 bool Engine::minimapThumb(uint32_t* out, int n) {
@@ -2267,6 +2290,7 @@ void Engine::requestRotate25D(float deltaDeg) {
 void Engine::applyYaw25D(float deg) {
     raster::setYaw25D(deg);
     display_.setRotation25(deg);
+    sync25DPad();
     mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
     // 小地图跟着旋转: 缩略图是"旋转后的画布 bbox 铺满格子", 红框分数不变仍对齐
     if (minimapActive_.load(std::memory_order_relaxed)) {
@@ -4643,6 +4667,7 @@ void Engine::drainInput() {
             m25OnA_.store(on, std::memory_order_relaxed);
             m25DepthA_.store(depth, std::memory_order_relaxed);
             m25DirA_.store(dir, std::memory_order_relaxed);
+            sync25DPad();   // 深度/开关变化 -> 缩放适应范围含叠层
             mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
             if (minimapActive_.load(std::memory_order_relaxed)) {
                 refreshMinimapThumb();
@@ -5613,6 +5638,7 @@ void Engine::loop() {
     auto fpsT0 = Clock::now();
     while (running_.load()) {
         loopTicks_.fetch_add(1, std::memory_order_relaxed);
+        sync25DPad();   // 层数/深度/视角变化后, 缩放适应范围立即跟上
         auto workT0 = Clock::now();
         if (redrawReq_.exchange(false)) { screenFull_ = true; fullBurst_ = std::max(fullBurst_, 30); }
         int pw = pendingW_.exchange(0), ph = pendingH_.exchange(0);
@@ -7076,6 +7102,19 @@ void Engine::requestOverlay(bool checker, bool grid) {
 void Engine::requestRedo() {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({12, 0.0f, 0.0f, 0.0f});
+}
+
+// 2.5D 顶层位移同步给 display: 适应窗口/缩放下限要按"画布+叠层"的内容包围盒算,
+// 否则深度很大时缩到最小也看不全整叠(主人: "2.5D 时允许缩放更多")。
+void Engine::sync25DPad() {
+    const auto& g = raster::mode25D();
+    float sx = 0.f, sy = 0.f;
+    if (g.on && g.depth > 0 && canvas_.layers() > 1) {
+        const float off = (float)(canvas_.layers() - 1) * (float)g.depth;
+        sx = g.offX * off;
+        sy = g.offY * off;
+    }
+    display_.set25DShift(sx, sy);
 }
 
 void Engine::flushScreenDirty() {

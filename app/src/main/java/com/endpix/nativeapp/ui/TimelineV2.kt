@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,8 +75,24 @@ fun TimelinePanel2(
     val cellPx = with(d) { cell.toPx() }
     val headH = 20.dp
     val layerW = 118.dp
+    val uiCtx = androidx.compose.ui.platform.LocalContext.current
+    val uiPrefs = remember(uiCtx) {
+        uiCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
+    }
+    // 时间轴"可活动": 拖顶部把手上下拉伸, 面板高度/可见层数随拖动变化并记住。
+    // 固定 440dp 时 7 行; 拉高最多 12 行, 拉低最少 3 行。
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val maxPanelH = kotlin.math.min(cfg.screenHeightDp.toFloat() * 0.8f, 640f)
+    val minPanelH = 300f
+    var panelH by remember {
+        mutableFloatStateOf(
+            uiPrefs.getFloat("tlPanelHDp", 440f).coerceIn(minPanelH, maxPanelH)
+        )
+    }
+    // 矩阵可视行数: 面板高 - (内边距16+把手10+标题24+间距4+循环22+3+工具27+3+工具27+4+帧头20+间距2+横滚条9)
+    val rowsWin = ((panelH - 171f) / 38f).toInt().coerceIn(3, 12)
     val maxWinF = (frameCount - TL_COLS).coerceAtLeast(0)
-    val maxWinL = (layers - TL_ROWS).coerceAtLeast(0)
+    val maxWinL = (layers - rowsWin).coerceAtLeast(0)
     var winF by remember { mutableIntStateOf(0) }
     var winL by remember { mutableIntStateOf(0) }
 
@@ -85,13 +102,13 @@ fun TimelinePanel2(
         else if (frameIdx < winF) winF = frameIdx.coerceIn(0, maxWinF)
         else if (frameIdx >= winF + TL_COLS) winF = (frameIdx - TL_COLS + 1).coerceIn(0, maxWinF)
     }
-    LaunchedEffect(active, layers) {
+    LaunchedEffect(active, layers, rowsWin) {
         val actRow = layers - 1 - active
-        if (layers <= TL_ROWS) winL = 0
+        if (layers <= rowsWin) winL = 0
         else if (actRow < winL) winL = actRow.coerceIn(0, maxWinL)
-        else if (actRow >= winL + TL_ROWS) winL = (actRow - TL_ROWS + 1).coerceIn(0, maxWinL)
+        else if (actRow >= winL + rowsWin) winL = (actRow - rowsWin + 1).coerceIn(0, maxWinL)
     }
-    LaunchedEffect(frameCount, layers) {
+    LaunchedEffect(frameCount, layers, rowsWin) {
         winF = winF.coerceIn(0, maxWinF)
         winL = winL.coerceIn(0, maxWinL)
     }
@@ -136,10 +153,6 @@ fun TimelinePanel2(
     }
 
     // 重排/交换开关也是工具子菜单选项, 后台回来必须保持
-    val uiCtx = androidx.compose.ui.platform.LocalContext.current
-    val uiPrefs = remember(uiCtx) {
-        uiCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
-    }
     var swapMode by remember { mutableStateOf(uiPrefs.getBoolean("uiSwapMode", false)) }
     var settingsLayer by remember { mutableIntStateOf(-1) }
     var settingsLayerOp0 by remember { mutableIntStateOf(1000) }
@@ -205,11 +218,30 @@ fun TimelinePanel2(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = null, indication = null) { /* 不关闭 */ })
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(440.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelH.dp)
                 .background(Ep.Panel, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .padding(8.dp)
         ) {
+            // 活动把手: 上下拖动改时间轴高度(3~12 行, 记住高度), 松手落盘
+            Box(
+                Modifier.fillMaxWidth().height(10.dp)
+                    .pointerInput(minPanelH, maxPanelH) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                uiPrefs.edit().putFloat("tlPanelHDp", panelH).apply()
+                            },
+                            onVerticalDrag = { _, dy ->
+                                panelH = (panelH - dy / d.density)
+                                    .coerceIn(minPanelH, maxPanelH)
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.width(52.dp).height(3.dp)
+                    .background(Ep.Sub.copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
+            }
             // 标题
             Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("时间轴", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -345,7 +377,7 @@ fun TimelinePanel2(
                             }
                     ) {
                         Column {
-                            for (r in 0 until TL_ROWS) {
+                            for (r in 0 until rowsWin) {
                                 val l = layers - 1 - (winL + r)
                                 if (l < 0) {
                                     Box(Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
@@ -386,14 +418,14 @@ fun TimelinePanel2(
                                                                 if (rowF < 0.9f && winL > 0) {
                                                                     winL = (winL - 1).coerceAtLeast(0)
                                                                     lastAutoScrollMs = now
-                                                                } else if (rowF > TL_ROWS - 0.9f && winL < maxWinL) {
+                                                                } else if (rowF > rowsWin - 0.9f && winL < maxWinL) {
                                                                     winL = (winL + 1).coerceAtMost(maxWinL)
                                                                     lastAutoScrollMs = now
                                                                 }
                                                             }
                                                             // 按手指当前所在行换算目标层(已含滚动后的 winL)
                                                             val rowNow = ((ghostPos.value.y - layerViewTop) / cellPx)
-                                                                .toInt().coerceIn(0, TL_ROWS - 1)
+                                                                .toInt().coerceIn(0, rowsWin - 1)
                                                             dragTo = (layers - 1 - (winL + rowNow))
                                                                 .coerceIn(0, layers - 1)
                                                         }
@@ -513,7 +545,7 @@ fun TimelinePanel2(
                         Spacer(Modifier.height(2.dp))
                         // 格子
                         Box(Modifier.weight(1f)) {
-                            for (r in 0 until TL_ROWS) {
+                            for (r in 0 until rowsWin) {
                                 val l = layers - 1 - (winL + r)
                                 for (c in 0 until TL_COLS) {
                                     val f = winF + c
@@ -588,7 +620,7 @@ fun TimelinePanel2(
             }
         } else if (dragKind == 2) {
             val row = (layers - 1 - dragTo) - winL
-            if (row in 0 until TL_ROWS) {
+            if (row in 0 until rowsWin) {
                 Box(
                     Modifier.offset {
                         androidx.compose.ui.unit.IntOffset(

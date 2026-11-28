@@ -194,12 +194,11 @@ uint32_t composeLayersPixelEx(const Canvas& c, int x, int y, bool showGrid, bool
     return acc;
 }
 
-// 2.5D 外溢: 目标坐标可以越出画布, 只要某层的错位源点还在画布内就照常合成。
-// 主画布只在 2.5D 查看模式用(叠层被裁在画布边界上会显得被棋盘格"吃掉")。
+// 2.5D 外溢/越界合成: 目标坐标可以越出画布, 只要某层的错位源点还在画布内就照常合成。
+// 主画布外溢区域和小地图的 pad 采样都用它(纯 yaw 旋转/depth=0 时也能用, 退化为普通合成)。
 uint32_t composeLayersPixelExOut(const Canvas& c, int x, int y, bool showGrid) {
     const int nl = c.layers();
     const Mode25D& g = mode25D();
-    if (!(g.on && g.depth > 0 && nl > 1)) return 0;
     const int cw = c.width(), ch = c.height();
     uint32_t acc = 0;
     for (int l = 0; l < nl; l++) {

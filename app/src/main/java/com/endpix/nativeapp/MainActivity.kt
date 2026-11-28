@@ -3538,13 +3538,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     if (tick++ % 10 == 0) {
                                         val m = nativeGet25D()
                                         val on = m != null && m.isNotEmpty() && m[0] != 0
-                                        if (on != com.endpix.nativeapp.ui.MinimapNavHub.mode25On)
+                                        if (on != com.endpix.nativeapp.ui.MinimapNavHub.mode25On) {
                                             com.endpix.nativeapp.ui.MinimapNavHub.mode25On = on
+                                            if (!on) com.endpix.nativeapp.ui.MinimapNavHub.autoSpin = false
+                                        }
+                                        // 缩略图内容宽高比(含层错位 pad): 面板按它铺满不拉伸
+                                        try {
+                                            val a = nativeMinimapAspect()
+                                            if (a > 0f && kotlin.math.abs(a -
+                                                    com.endpix.nativeapp.ui.MinimapNavHub.aspect) > 1e-4f)
+                                                com.endpix.nativeapp.ui.MinimapNavHub.aspect = a
+                                        } catch (_: Throwable) { }
                                     }
                                 } catch (_: Throwable) { }
                                 delay(33)
                             } else {
                                 delay(300)
+                            }
+                        }
+                    }
+                    // 小地图"自转": 开着 2.5D 时持续给原生发小角度增量(约 30°/s)
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            if (com.endpix.nativeapp.ui.MinimapNavHub.autoSpin &&
+                                com.endpix.nativeapp.ui.MinimapNavHub.mode25On) {
+                                try { nativeRotate25D(1.5f) } catch (_: Throwable) { }
+                                delay(50)
+                            } else {
+                                delay(150)
                             }
                         }
                     }
@@ -5108,6 +5129,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMinimapViewport(out: FloatArray)
     private external fun nativeMinimapViewportQuad(out: FloatArray)
     private external fun nativeRotate25D(deltaDeg: Float)
+    private external fun nativeMinimapAspect(): Float
     private external fun nativeMinimapPoint(nx: Float, ny: Float, out: FloatArray)
     private external fun nativeAnimateViewCenter(cx: Float, cy: Float, animate: Int)
     private external fun nativeSetLoopRange(start: Int, end: Int)

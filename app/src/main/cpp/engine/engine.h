@@ -137,6 +137,7 @@ public:
     void minimapViewportNormalized(float* out);
     // 2.5D: 视口在旋转后小地图 bbox 里的四角(归一化, 8 个 float), 红线按旋转方向画
     void minimapViewportQuad(float* out);
+    float minimapContentAspect();   // 缩略图内容宽高比(2.5D 含层错位 pad)
     // 小地图归一化坐标 → 画布坐标(2.5D 旋转时逆变换, 与缩略图/红框同一套 bbox)
     void minimapPointToCanvas(float nx, float ny, float* out);
     void setViewState(float z, float px, float py) {
@@ -342,6 +343,7 @@ private:
     void drainInput();
     void flushDirty();        // 落定收尾: 立即把画布脏区刷到屏幕
     void flushScreenDirty();  // 画布脏 tile -> mip 更新 + 屏幕脏矩形
+    void sync25DPad();        // 2.5D 顶层位移同步给 display(适应窗口/缩放下限含叠层范围)
     void markScreenRect(int cx0, int cy0, int cx1, int cy1);
     void renderScreen();      // 视口合成: 按 zoom 选 LOD 级, 采样金字塔写屏幕 staging
     // 图层元数据快照(可见/锁定/名称/不透明度/模式/平铺/混合/2.5D): 轻量, 只覆盖元数据

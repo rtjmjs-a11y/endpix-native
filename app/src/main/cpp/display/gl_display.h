@@ -223,6 +223,15 @@ public:
     float panY() const { return panY_; }
     void resetView();
     void setView(float zoom, float panX, float panY);   // 后台返回: 恢复缩放/平移
+    // 2.5D: 上层叠出的额外范围(画布px, 顶层位移)。适应窗口/缩放下限按含它的内容包围盒算,
+    // 否则叠层越出画布的部分永远看不全。
+    void set25DShift(float sx, float sy) { shift25X_ = sx; shift25Y_ = sy; }
+    float shift25X() const { return shift25X_; }
+    float shift25Y() const { return shift25Y_; }
+    // 内容包围盒(画布坐标, 含2.5D层错位)
+    void contentBox(float* x0, float* y0, float* x1, float* y1) const;
+    // 含旋转的适应缩放(整个内容包围盒放进视口)
+    float fitZoom() const;
 
     bool usingAhb() const { return useAhb_; }
     int viewW() const { return vw_; }
@@ -250,6 +259,8 @@ private:
     int dw_ = 0, dh_ = 0;                      // 显示缓冲(屏幕)尺寸
     float zoom_ = 1.0f, panX_ = 0.0f, panY_ = 0.0f;
     float rot25Deg_ = 0.0f, rot25Cos_ = 1.0f, rot25Sin_ = 0.0f;
+    // 2.5D 顶层位移(画布px): 叠层内容包围盒 = 画布 + 它
+    float shift25X_ = 0.0f, shift25Y_ = 0.0f;
     // 棋盘格/网格必须使用"屏幕缓冲里那一帧"的变换, 不能用正在变化的新变换;
     // 否则超快速缩放时 CPU 还没画完新帧, 背景已经先动, 会露出棋盘格。
     bool haveDrawFrame_ = false;

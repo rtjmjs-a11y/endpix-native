@@ -534,6 +534,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeRotate25D(JNIEnv*, jobject, jfloat 
     if (gEngine) gEngine->requestRotate25D(deltaDeg);
 }
 
+// 小地图缩略图内容宽高比(2.5D 含层错位 pad; UI 用它铺满格子不拉伸)
+extern "C" JNIEXPORT jfloat JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMinimapAspect(JNIEnv*, jobject) {
+    return gEngine ? gEngine->minimapContentAspect() : 1.0f;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMinimapPoint(JNIEnv* env, jobject, jfloat nx, jfloat ny, jfloatArray out) {
     if (!out || env->GetArrayLength(out) < 2) return;
