@@ -1059,6 +1059,8 @@ fun AdjustSettingsDialog(
                                     Text(
                                         when {
                                             UpdateHub.downloading -> "正在下载更新"
+                                            UpdateHub.readyToInstall -> "更新已下载"
+                                            UpdateHub.pausedPartial -> "更新下载已中断"
                                             UpdateHub.hasUpdate -> "发现新版本 ${UpdateHub.latestTag}"
                                             else -> "软件更新"
                                         },
@@ -1069,7 +1071,8 @@ fun AdjustSettingsDialog(
                                         color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
-                                    if (UpdateHub.downloading) {
+                                    if (UpdateHub.downloading ||
+                                        (UpdateHub.pausedPartial && UpdateHub.progress > 0)) {
                                         Spacer(Modifier.height(4.dp))
                                         Box(Modifier.fillMaxWidth().height(3.dp)
                                             .background(Ep.Panel2, RoundedCornerShape(2.dp))) {
@@ -1089,9 +1092,13 @@ fun AdjustSettingsDialog(
                                             RoundedCornerShape(4.dp)
                                         )
                                         .clickable(enabled = !busy) {
-                                            if (UpdateHub.hasUpdate)
-                                                UpdateHub.downloadAndInstall(settingsCtx)
-                                            else UpdateHub.check(settingsCtx)
+                                            when {
+                                                UpdateHub.readyToInstall ->
+                                                    UpdateHub.installNow(settingsCtx)
+                                                UpdateHub.hasUpdate ->
+                                                    UpdateHub.downloadAndInstall(settingsCtx)
+                                                else -> UpdateHub.check(settingsCtx)
+                                            }
                                         }
                                         .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
@@ -1100,6 +1107,8 @@ fun AdjustSettingsDialog(
                                         when {
                                             UpdateHub.downloading ->
                                                 "${UpdateHub.progress.coerceAtLeast(0)}%"
+                                            UpdateHub.readyToInstall -> "立即安装"
+                                            UpdateHub.pausedPartial -> "继续下载"
                                             UpdateHub.hasUpdate -> "下载更新"
                                             else -> "检查更新"
                                         },

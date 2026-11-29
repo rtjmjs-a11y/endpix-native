@@ -39,11 +39,16 @@ object UpdatePromptHub {
     fun hide() { visible = false }
 }
 
-/** 发现新版本弹窗(GitHub 下载, 不走 endpix.com). */
+/** 发现新版本/下载中/已下完弹窗(GitHub 下载, 不走 endpix.com). */
 @Composable
 fun UpdatePromptHost() {
     if (!UpdatePromptHub.visible) return
     val ctx = LocalContext.current
+    val ready = UpdateHub.readyToInstall
+    val busy = UpdateHub.downloading || UpdateHub.checking
+    val partial = UpdateHub.pausedPartial
+    val downloading = UpdateHub.downloading
+    val pct = UpdateHub.progress.coerceIn(0, 100)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
             .clickable(interactionSource = null, indication = null) { UpdatePromptHub.hide() },
@@ -55,12 +60,30 @@ fun UpdatePromptHost() {
                 .clickable(interactionSource = null, indication = null) { }
                 .padding(16.dp)
         ) {
-            Text("发现新版本", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    ready -> "更新已下载"
+                    downloading -> "正在下载更新"
+                    partial -> "更新下载已中断"
+                    else -> "发现新版本"
+                },
+                color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.height(8.dp))
             Text(
-                "最新 ${UpdatePromptHub.tag}（当前 ${UpdatePromptHub.current}）",
+                "最新 ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }}（当前 ${UpdatePromptHub.current}）",
                 color = Ep.Text, fontSize = 11.sp
             )
+            Spacer(Modifier.height(5.dp))
+            Text(UpdateHub.status, color = Ep.Sub, fontSize = 9.sp, lineHeight = 12.sp)
+            if (downloading || partial) {
+                Spacer(Modifier.height(7.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(pct / 100f).height(4.dp)
+                        .background(Ep.Accent, RoundedCornerShape(2.dp)))
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
@@ -72,19 +95,32 @@ fun UpdatePromptHost() {
                         },
                     contentAlignment = Alignment.Center
                 ) { Text("稍后", color = Ep.Text, fontSize = 11.sp) }
+                val primaryText = when {
+                    ready -> "立即安装"
+                    downloading -> "后台下载 $pct%"
+                    partial -> if (pct > 0) "继续下载 $pct%" else "继续下载"
+                    else -> "立即更新"
+                }
                 Box(
-                    Modifier.weight(1f).height(34.dp)
-                        .background(Ep.Accent, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                    Modifier.weight(1.35f).height(34.dp)
+                        .background(if (busy && !ready) Ep.Panel2 else Ep.Accent,
+                            RoundedCornerShape(4.dp))
+                        .clickable(enabled = !busy || ready) {
                             UpdatePromptHub.hide()
-                            UpdateHub.downloadAndInstall(ctx)
+                            when {
+                                ready -> UpdateHub.installNow(ctx)
+                                else -> UpdateHub.downloadAndInstall(ctx)
+                            }
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("立即更新", color = Ep.Bg, fontSize = 11.sp) }
+                ) {
+                    Text(primaryText,
+                        color = if (busy && !ready) Ep.Sub else Ep.Bg, fontSize = 11.sp)
+                }
             }
             Spacer(Modifier.height(9.dp))
             Text(
-                "可在设置 → 软件声明 中关闭提醒",
+                "下载状态会被保存；退出应用再回来可继续下载或直接安装",
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
         }

@@ -4832,6 +4832,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         flushPendingImport()
         // 自动检查更新只在本次进程第一次启动时做一次; 后台返回不重复检查/弹窗
         updatePromptForeground = true
+        // 更新下载状态恢复: 已下完 -> 立即安装; 中断 -> 继续下载; 下载中 -> 显示进度
+        com.endpix.nativeapp.ui.UpdateHub.restore(this)
+        if (com.endpix.nativeapp.ui.UpdatePrefs.autoCheck) {
+            val uh = com.endpix.nativeapp.ui.UpdateHub
+            if (uh.readyToInstall || uh.downloading || uh.pausedPartial) {
+                com.endpix.nativeapp.ui.UpdatePromptHub.show(uh.latestTag, versionName)
+            }
+        }
         if (!updateAutoCheckedProcess && com.endpix.nativeapp.ui.UpdatePrefs.autoCheck) {
             updateAutoCheckedProcess = true
             handler.postDelayed({
