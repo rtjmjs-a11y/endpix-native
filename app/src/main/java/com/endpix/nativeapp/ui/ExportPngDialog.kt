@@ -91,7 +91,8 @@ fun ExportPngDialog(
         mode == 4 -> 5
         else -> 0
     }
-    val sheet = remember(sheetKind, cols, w, h, ExportHub.hideHidden) {
+    val sheet = remember(sheetKind, cols, w, h, ExportHub.hideHidden,
+        ExportHub.overlayFramesAcross) {
         if (sheetKind == 0) null else ExportOps.previewSheet(sheetKind, cols)
     }
     val sheetBmp = remember(sheet) { sheet?.let { exportSheetToImage(it) } }
@@ -386,6 +387,22 @@ fun ExportPngDialog(
                             Text("ms", color = Ep.Sub, fontSize = 10.sp)
                         }
                     }
+                    4 -> {
+                        // 叠层图排列方向(与导入叠层列表一致): 默认横排图层·竖排帧, 可切成横排帧
+                        Spacer(Modifier.height(5.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ExpModeChip("横排图层·竖排帧", on = !ExportHub.overlayFramesAcross,
+                                enabled = true) {
+                                ExportOps.setOverlayDir?.invoke(false)
+                                ExportHub.overlayFramesAcross = false
+                            }
+                            ExpModeChip("横排帧·竖排图层", on = ExportHub.overlayFramesAcross,
+                                enabled = true) {
+                                ExportOps.setOverlayDir?.invoke(true)
+                                ExportHub.overlayFramesAcross = true
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 val outDesc = when (mode) {
@@ -395,7 +412,10 @@ fun ExportPngDialog(
                     }
                     2 -> "输出: ${cellW}×${cellH} × ${frames} 张 PNG（打包为 zip）"
                     3 -> "输出: ${cellW}×${cellH} GIF（${delayMs}ms/帧，共${frames}帧）"
-                    4 -> "输出: ${cellW * layers}×${cellH * frames}（${layers}层 × ${frames}帧）"
+                    4 -> if (ExportHub.overlayFramesAcross)
+                        "输出: ${cellW * frames}×${cellH * layers}（${frames}帧 × ${layers}层，横排帧）"
+                    else
+                        "输出: ${cellW * layers}×${cellH * frames}（${layers}层 × ${frames}帧，横排层）"
                     else -> "输出: ${cellW}×${cellH}"
                 }
                 Text(
@@ -407,8 +427,12 @@ fun ExportPngDialog(
                         1 -> "精灵图: 按当前循环区间逐帧铺进一张 PNG，透明区保留。"
                         2 -> "逐帧: 每帧一张 PNG，全部打包成一个 zip 保存。"
                         3 -> "GIF: 每帧独立 256 色量化 + LZW，透明背景保留；帧延迟可直接输入 20–60000ms。"
-                        4 -> if (d25) "叠层图: 左右按图层、上下按帧；已按当前 2.5D 叠层高度/视角错位导出。"
-                        else "叠层图: 左右按图层、上下按帧，每格是该层原始像素。"
+                        4 -> {
+                            val dir = if (ExportHub.overlayFramesAcross) "左右按帧、上下按图层"
+                                      else "左右按图层、上下按帧"
+                            if (d25) "叠层图: $dir；已按当前 2.5D 叠层高度/视角错位导出。"
+                            else "叠层图: $dir，每格是该层原始像素。"
+                        }
                         else -> if (cropMode) "按裁剪目标区域导出 PNG（保留透明像素）。"
                         else if (fmt == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
                         else "按完整画布、实际尺寸导出 PNG（不裁剪透明边）。"
@@ -516,6 +540,7 @@ fun ExportPngDialog(
                                     ExportHub.cols = cols
                                     ExportHub.delayMs = delayMs
                                     ExportOps.setSkipHidden?.invoke(ExportHub.hideHidden)
+                                    ExportOps.setOverlayDir?.invoke(ExportHub.overlayFramesAcross)
                                     onExport(scale)
                                 }
                             },

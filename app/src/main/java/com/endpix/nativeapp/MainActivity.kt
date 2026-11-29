@@ -1351,6 +1351,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 // 精灵图 / 叠层图: 一次生成整张 PNG
                 val f = java.io.File(cacheDir, if (mode == 1) "endpix_spritesheet.png" else "endpix_overlay.png")
                 if (f.exists()) f.delete()
+                // 叠层排列方向以对话框当前状态为准(导出在用户选完保存位置后执行, 期间状态可能被重置)
+                if (mode == 4) {
+                    try {
+                        nativeSetExportOverlayFA(com.endpix.nativeapp.ui.ExportHub.overlayFramesAcross)
+                        android.util.Log.i("EndpixDir", "setter ok")
+                    } catch (e: Throwable) {
+                        android.util.Log.i("EndpixDir", "setter err $e")
+                    }
+                }
+                android.util.Log.i("EndpixDir",
+                    "doExportPng mode=$mode fa=${com.endpix.nativeapp.ui.ExportHub.overlayFramesAcross}")
                 val r = try {
                     nativeExportMode(f.absolutePath, if (mode == 1) 2 else 5, scale,
                         com.endpix.nativeapp.ui.ExportHub.cols, com.endpix.nativeapp.ui.ExportHub.delayMs)
@@ -3498,6 +3509,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ExportOps.setSkipHidden = { on ->
             nativeSetExportSkipHidden(on)
         }
+        com.endpix.nativeapp.ui.ExportOps.setOverlayDir = { fa ->
+            nativeSetExportOverlayFA(fa)
+        }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
 
@@ -5258,6 +5272,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportMode(path: String, kind: Int, scale: Int, cols: Int, delayMs: Int): String
     private external fun nativeExportInfo(): IntArray
     private external fun nativeSetExportSkipHidden(on: Boolean)
+    private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
     private external fun nativeExportPsd(path: String): String
     private external fun nativeSetPickMode(on: Int)
     private external fun nativeDeselect()

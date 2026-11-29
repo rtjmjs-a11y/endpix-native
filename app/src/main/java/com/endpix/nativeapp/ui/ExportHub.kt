@@ -13,6 +13,8 @@ object ExportHub {
     var format by mutableStateOf("PNG")
     // 隐藏图层不导出(默认开): 叠层图列表/预览不含隐藏层; 普通合成导出本来就不含隐藏层
     var hideHidden by mutableStateOf(true)
+    // 叠层图排列方向: false=横排图层·竖排帧(默认); true=横排帧·竖排图层(与导入叠层列表一致)
+    var overlayFramesAcross by mutableStateOf(false)
     var cols by mutableIntStateOf(4)        // 精灵图每行帧数 1..10
     var delayMs by mutableIntStateOf(100)   // GIF 帧速 20..1000, 步进 20
     // 导出水印(只作用于本次导出): 开关 / 文字 / 透明度 0..100%
@@ -54,6 +56,8 @@ object ExportOps {
     var preview: ((kind: Int, cols: Int, maxSide: Int) -> IntArray?)? = null
     // 隐藏图层不导出开关(同步到原生, 叠层导出/预览用)
     var setSkipHidden: ((Boolean) -> Unit)? = null
+    // 叠层图排列方向开关(同步到原生)
+    var setOverlayDir: ((Boolean) -> Unit)? = null
 
     fun infoArray(): IntArray = try {
         info?.invoke()

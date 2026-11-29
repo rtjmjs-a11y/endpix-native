@@ -1067,7 +1067,17 @@ Java_com_endpix_nativeapp_MainActivity_nativeExportInfo(JNIEnv* env, jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetExportSkipHidden(JNIEnv*, jobject, jboolean on) {
-    if (gEngine) gEngine->setExportSkipHidden(on == JNI_TRUE);
+    // 选完保存位置后 Surface 可能正在重建, gEngine 短暂为 null: 必须 waitEngine, 不能直接读
+    endpix::Engine* eng = waitEngine(6000);
+    if (eng) eng->setExportSkipHidden(on == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetExportOverlayFA(JNIEnv*, jobject, jboolean framesAcross) {
+    endpix::Engine* eng = waitEngine(6000);   // 同上: 导出线程可能早于引擎重建
+    __android_log_print(ANDROID_LOG_INFO, "endpix", "JNI setExportOverlayFA %d engine=%p",
+                        framesAcross == JNI_TRUE ? 1 : 0, (void*)eng);
+    if (eng) eng->setExportOverlayFA(framesAcross == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

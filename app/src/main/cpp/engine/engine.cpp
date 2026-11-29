@@ -6909,9 +6909,10 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
     } else if (kind == 3 || kind == 4) {   // 逐帧/GIF 预览: 自动方格
         c = std::max(1, std::min(10, (int)std::ceil(std::sqrt((double)frames))));
         r = (frames + c - 1) / c;
-    } else if (overlay) {                  // 叠层图: 左右=图层, 上下=帧
-        c = layers;
-        r = frames;
+    } else if (overlay) {                  // 叠层图: 默认左右=图层, 上下=帧; 可切成横排帧
+        const bool fa = exportOverlayFA_.load(std::memory_order_relaxed);
+        c = fa ? frames : layers;
+        r = fa ? layers : frames;
     }
     maxSide = std::max(64, std::min(1024, maxSide));
     const float k = std::min(1.f, (float)maxSide / (float)std::max(c * cw, r * ch));
@@ -6941,10 +6942,11 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
             src = &tmp;
         }
         if (overlay) {
-            const int baseY = fi * cellH;
+            const bool fa = exportOverlayFA_.load(std::memory_order_relaxed);
             for (int li = 0; li < layers; li++) {
                 const int layer = useLayers[(size_t)li];
-                const int baseX = li * cellW;
+                const int baseX = (fa ? fi : li) * cellW;
+                const int baseY = (fa ? li : fi) * cellH;
                 const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * (float)off);
                 const int oy25 = (int)std::lround(g25.offY * (float)off);
@@ -7105,21 +7107,26 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
         // 与 raster::composeLayersPixelEx 的 2.5D 语义一致: 底层不动, 第 l 层错开 l*depth(按当前视角)
         const auto& g25 = raster::mode25D();
         const bool d25 = g25.on && g25.depth > 0 && layers > 1;
-        const long long sw = (long long)cellW * layers, sh = (long long)cellH * frames;
+        // 排列方向: 默认横排图层·竖排帧; 可切成横排帧·竖排图层(与导入叠层列表一致)
+        const bool fa = exportOverlayFA_.load(std::memory_order_relaxed);
+        const int colsN = fa ? frames : layers;
+        const int rowsN = fa ? layers : frames;
+        LOGI("overlay export fa=%d layers=%d frames=%d", fa ? 1 : 0, layers, frames);
+        const long long sw = (long long)cellW * colsN, sh = (long long)cellH * rowsN;
         if (sw <= 0 || sh <= 0 || sw > 65535 || sh > 65535 || sw * sh > 64ll * 1024 * 1024)
             return "err overlay too large";
         std::vector<uint32_t> sheet((size_t)(sw * sh), 0xFF141414u);
-        // 每帧写自己的横向条带(上下不重叠), 每线程自己的临时 Canvas
+        // 每帧/每层写自己的矩形块(互不重叠), 每线程自己的临时 Canvas
         parallelFor(frames, [&](int fi) {
             if (exportAbort_.load(std::memory_order_relaxed)) return;
             const int f = lo + fi;
             Canvas tmp;
             Canvas* src = &canvas_;
             if (f != frame_) { if (!frameCanvasForExport(f, tmp)) return; src = &tmp; }
-            const int baseY = fi * cellH;
             for (int li = 0; li < layers; li++) {
                 const int layer = useLayers[(size_t)li];
-                const int baseX = li * cellW;
+                const int baseX = (fa ? fi : li) * cellW;
+                const int baseY = (fa ? li : fi) * cellH;
                 const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * off);
                 const int oy25 = (int)std::lround(g25.offY * off);
