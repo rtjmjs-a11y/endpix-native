@@ -80,8 +80,8 @@ object UpdateHub {
             URL(u).openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
         } else URL(u).openConnection()
         val h = c as HttpURLConnection
-        h.connectTimeout = 12000
-        h.readTimeout = 20000
+        h.connectTimeout = 10000
+        h.readTimeout = 15000
         h.instanceFollowRedirects = follow
         h.setRequestProperty("User-Agent", "endpix-updater")
         h.setRequestProperty("Accept", "application/vnd.github+json")
@@ -366,75 +366,115 @@ object UpdateHub {
             start = 0
         }
         val port = try { ProxyHub.activePort() } catch (_: Throwable) { 0 }
+        // 实测(2026-11-29 本机): github 直连 200 / ghfast.top 200 / gh-proxy.com 200;
+        // ghproxy.net 长期超时, 不再放在线路列表里白白等 10s。
         val urls = listOf(
             apkUrl,
-            "https://ghproxy.net/$apkUrl",
             "https://ghfast.top/$apkUrl",
             "https://gh-proxy.com/$apkUrl"
         ).distinct()
         var lastErr = "网络错误"
-        for ((idx, u) in urls.withIndex()) {
+        // VPN/线路切换时连接会中途断: 每次尝试都从**文件真实长度**续传(Range),
+        // 连续多次 0 进度就停下报错, 不再无限换线路。
+        var zeroProgressStreak = 0
+        // 空闲超时(不是总时限): VPN 慢但一直在走就继续下, 连续 2 分钟没有任何新字节才放弃
+        var lastProgressMs = System.currentTimeMillis()
+        outer@ for ((idx, u) in urls.withIndex()) {
             if (ok) break
             ui {
                 status = when {
-                    idx > 0 -> "正在下载更新（备用线路 $idx）…"
-                    start > 0 -> "正在继续下载更新…"
-                    else -> "正在下载更新…"
+                    idx > 0 -> "正在下载更新（备用线路 ${idx + 1}/${urls.size}）…"
+                    else -> if (start > 0) "正在继续下载更新…" else "正在下载更新…"
                 }
             }
             val order = if (u == apkUrl && port > 0) listOf(true, false) else listOf(false)
             for (p in order) {
                 if (ok) break
+                if (System.currentTimeMillis() - lastProgressMs > 120_000L) {
+                    lastErr = "连续 2 分钟没有下载进度"
+                    break@outer
+                }
+                // 续传点 = 当前文件长度; 已到预期大小则先校验, 通过就直接完成, 坏了清掉重来
+                start = if (f.exists()) f.length() else 0L
+                if (start > 0 && expectedSize > 0 && start >= expectedSize) {
+                    if (packageOk(ctx, f)) { ok = true; break }
+                    try { f.delete() } catch (_: Throwable) { }
+                    start = 0
+                }
+                var wrote = 0L
                 var h: HttpURLConnection? = null
                 try {
                     h = conn(u, true, p)
                     if (start > 0) h.setRequestProperty("Range", "bytes=$start-")
                     val code = h.responseCode
-                    if (code !in 200..299) { lastErr = "HTTP $code"; h.disconnect(); h = null; continue }
-                    val append = start > 0 && code == 206
-                    if (!append) start = 0   // 服务器不支持 Range: 从头写
-                    val remain = h.contentLengthLong
-                    val total = when {
-                        expectedSize > 0 -> expectedSize
-                        remain > 0 -> start + remain
-                        else -> 0L
-                    }
-                    if (expectedSize <= 0 && total > 0) expectedSize = total
-                    // 边写边落盘: 中途被杀也能从当前字节继续
-                    FileOutputStream(f, append).use { o ->
-                        h.inputStream.use { input ->
-                            val buf = ByteArray(64 * 1024)
-                            var read = start
-                            var lastPct = -1
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                o.write(buf, 0, n)
-                                read += n
-                                if (total > 0) {
-                                    val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
-                                    if (pct != lastPct) {
-                                        lastPct = pct
-                                        val shown = pct
-                                        ui { progress = shown }
-                                    }
-                                }
-                                saveBytesThrottled(ctx)
-                            }
+                    if (code !in 200..299) {
+                        lastErr = "线路返回 HTTP $code"
+                    } else {
+                        var append = start > 0 && code == 206
+                        if (append && expectedSize > 0) {
+                            // 206 但 Content-Range 起点不对: 按不支持续传处理, 从头写
+                            val cr = h.getHeaderField("Content-Range") ?: ""
+                            val from = Regex("bytes\\s+(\\d+)-").find(cr)
+                                ?.groupValues?.get(1)?.toLongOrNull()
+                            if (from != null && from != start) append = false
                         }
-                        o.flush()
+                        if (!append) start = 0   // 服务器不支持 Range/起点不对: 从头写
+                        val remain = h.contentLengthLong
+                        val total = when {
+                            expectedSize > 0 -> expectedSize
+                            remain > 0 -> start + remain
+                            else -> 0L
+                        }
+                        if (expectedSize <= 0 && total > 0) expectedSize = total
+                        // 边写边落盘: 中途被杀/线路切换也能从当前字节继续
+                        FileOutputStream(f, append).use { o ->
+                            h.inputStream.use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                var read = start
+                                var lastPct = -1
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    o.write(buf, 0, n)
+                                    wrote += n
+                                    lastProgressMs = System.currentTimeMillis()
+                                    read += n
+                                    if (total > 0) {
+                                        val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
+                                        if (pct != lastPct) {
+                                            lastPct = pct
+                                            val shown = pct
+                                            ui { progress = shown }
+                                        }
+                                    }
+                                    saveBytesThrottled(ctx)
+                                }
+                            }
+                            o.flush()
+                        }
+                        if (packageOk(ctx, f)) {
+                            ok = true
+                            break
+                        }
+                        lastErr = if (expectedSize > 0 && f.length() < expectedSize)
+                            "线路中断（已下 ${f.length() * 100 / expectedSize}%）" else "下载文件不完整"
                     }
-                    h.disconnect()
-                    h = null
-                    if (packageOk(ctx, f)) {
-                        ok = true
-                        break
-                    }
-                    lastErr = "下载文件不完整"
                 } catch (e: Throwable) {
                     lastErr = e.message ?: "网络错误"
                 } finally {
                     try { h?.disconnect() } catch (_: Throwable) { }
+                }
+                if (ok) break
+                // 本次尝试后真实文件长度; 超出预期大小或已到预期但校验不过(坏包)立即作废
+                if (f.exists() && expectedSize > 0 && f.length() >= expectedSize) {
+                    if (f.length() > expectedSize || !packageOk(ctx, f)) {
+                        try { f.delete() } catch (_: Throwable) { }
+                    }
+                }
+                if (wrote > 0) zeroProgressStreak = 0 else zeroProgressStreak++
+                if (zeroProgressStreak >= 3) {
+                    lastErr = "连续 ${zeroProgressStreak} 次线路无响应或中断"
+                    break@outer
                 }
             }
         }
