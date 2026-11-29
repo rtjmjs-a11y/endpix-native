@@ -71,7 +71,11 @@ fun ExportPngDialog(
     val loopA = if (cropMode) 0 else info.getOrElse(3) { 0 }
     val loopB = if (cropMode) 0 else info.getOrElse(4) { frameCount - 1 }
     val frames = if (cropMode) 1 else (loopB - loopA + 1).coerceIn(1, frameCount)
-    val layers = if (cropMode) 1 else info.getOrElse(5) { 1 }.coerceAtLeast(1)
+    // 图层数: 开启"隐藏图层不导出"时用可见层数(叠层图列数/输出尺寸跟着变)
+    val layers = if (cropMode) 1 else {
+        val total = info.getOrElse(5) { 1 }.coerceAtLeast(1)
+        if (ExportHub.hideHidden) info.getOrElse(6) { total }.coerceAtLeast(1) else total
+    }
     val cellW = w.toLong() * scale
     val cellH = h.toLong() * scale
     val gifOk = cellW * cellH <= 64_000_000L
@@ -87,7 +91,7 @@ fun ExportPngDialog(
         mode == 4 -> 5
         else -> 0
     }
-    val sheet = remember(sheetKind, cols, w, h) {
+    val sheet = remember(sheetKind, cols, w, h, ExportHub.hideHidden) {
         if (sheetKind == 0) null else ExportOps.previewSheet(sheetKind, cols)
     }
     val sheetBmp = remember(sheet) { sheet?.let { exportSheetToImage(it) } }
@@ -306,6 +310,34 @@ fun ExportPngDialog(
                         }
                     }
                 }
+                // 隐藏图层不导出: 叠层图列数/预览/成品都不含隐藏层
+                if (allowMultiModes) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("隐藏图层不导出", color = Ep.Sub, fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(if (ExportHub.hideHidden) "开" else "关",
+                            color = if (ExportHub.hideHidden) Ep.Accent else Ep.Sub, fontSize = 10.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.width(44.dp).height(22.dp)
+                                .background(if (ExportHub.hideHidden) Ep.Accent else Ep.Panel2,
+                                    RoundedCornerShape(9.dp))
+                                .border(1.dp, if (ExportHub.hideHidden) Ep.Accent else Ep.Line,
+                                    RoundedCornerShape(9.dp))
+                                .clickable(interactionSource = null, indication = null) {
+                                    val v = !ExportHub.hideHidden
+                                    ExportOps.setSkipHidden?.invoke(v)   // 先同步原生, 预览重算才读得到
+                                    ExportHub.hideHidden = v
+                                }
+                                .padding(2.dp),
+                            contentAlignment = if (ExportHub.hideHidden) Alignment.CenterEnd
+                                               else Alignment.CenterStart
+                        ) {
+                            Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(8.dp)))
+                        }
+                    }
+                }
                 // ---- 模式参数 ----
                 when (mode) {
                     1 -> {
@@ -483,6 +515,7 @@ fun ExportPngDialog(
                                     ExportHub.mode = mode
                                     ExportHub.cols = cols
                                     ExportHub.delayMs = delayMs
+                                    ExportOps.setSkipHidden?.invoke(ExportHub.hideHidden)
                                     onExport(scale)
                                 }
                             },

@@ -344,7 +344,8 @@ public:
     std::string exportPngFile(const std::string& path, int scale);
     // 多帧/多模式导出: kind 2=精灵图 3=逐帧(PNG写进 path 目录) 4=GIF动画 5=叠层图(层×帧)
     std::string exportModeFile(const std::string& path, int kind, int scale, int cols, int delayMs);
-    void exportInfo(int out[6]);   // w,h,frameCount,loopStart,loopEnd,layers
+    void exportInfo(int out[7]);   // w,h,frameCount,loopStart,loopEnd,layers,visibleLayers
+    void setExportSkipHidden(bool on) { exportSkipHidden_.store(on, std::memory_order_relaxed); }
     std::string exportPsdFile(const std::string& path);
     std::string stats();
 
@@ -435,6 +436,7 @@ private:
     std::atomic<bool> canvasBusy_{false};
     std::atomic<bool> exportBusy_{false};
     std::atomic<bool> exportAbort_{false};
+    std::atomic<bool> exportSkipHidden_{true};   // 导出时跳过隐藏图层(叠层图列表也不含隐藏层)
     std::thread exportTh_;
     std::thread dbgExportTh_;   // 调试命令 exportasync 的调用线程(模拟 Kotlin IO 协程)
     // 异步切帧: 工作线程序列化旧帧 + 反序列化新帧到临时 Canvas, 渲染线程一次 swap

@@ -1058,11 +1058,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeExportMode(JNIEnv* env, jobject, js
 
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeExportInfo(JNIEnv* env, jobject) {
-    int st[6] = {0, 0, 1, 0, 0, 1};
+    int st[7] = {0, 0, 1, 0, 0, 1, 1};
     if (gEngine) gEngine->exportInfo(st);
-    jintArray arr = env->NewIntArray(6);
-    if (arr) env->SetIntArrayRegion(arr, 0, 6, (const jint*)st);
+    jintArray arr = env->NewIntArray(7);
+    if (arr) env->SetIntArrayRegion(arr, 0, 7, (const jint*)st);
     return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetExportSkipHidden(JNIEnv*, jobject, jboolean on) {
+    if (gEngine) gEngine->setExportSkipHidden(on == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

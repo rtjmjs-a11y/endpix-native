@@ -11,6 +11,8 @@ object ExportHub {
     var mode by mutableIntStateOf(0)
     // 导出图像文件格式: "PNG" / "WebP"(WebP 仅单帧); 每次打开对话框默认 PNG
     var format by mutableStateOf("PNG")
+    // 隐藏图层不导出(默认开): 叠层图列表/预览不含隐藏层; 普通合成导出本来就不含隐藏层
+    var hideHidden by mutableStateOf(true)
     var cols by mutableIntStateOf(4)        // 精灵图每行帧数 1..10
     var delayMs by mutableIntStateOf(100)   // GIF 帧速 20..1000, 步进 20
     // 导出水印(只作用于本次导出): 开关 / 文字 / 透明度 0..100%
@@ -50,6 +52,8 @@ object ExportOps {
     // 导出结果预览: kind 同 doMultiExport(2=精灵图 3=逐帧 4=GIF 5=叠层), 返回
     // [sw,sh,cellW,cellH,cols,frames, ...ARGB]; 按导出布局缩小合成, 不写文件。
     var preview: ((kind: Int, cols: Int, maxSide: Int) -> IntArray?)? = null
+    // 隐藏图层不导出开关(同步到原生, 叠层导出/预览用)
+    var setSkipHidden: ((Boolean) -> Unit)? = null
 
     fun infoArray(): IntArray = try {
         info?.invoke()

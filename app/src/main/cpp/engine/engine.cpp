@@ -6770,17 +6770,20 @@ std::string Engine::exportModeFile(const std::string& path, int kind, int scale,
     return exResult_;
 }
 
-void Engine::exportInfo(int out[6]) {
+void Engine::exportInfo(int out[7]) {
     const int last = std::max(0, (int)frameData_.size() - 1);
     int a = std::max(0, std::min(loopStart_.load(), last));
     int bRaw = loopEnd_.load();
     int b = bRaw < 0 ? last : std::max(0, std::min(bRaw, last));
+    int vis = 0;
+    for (int l = 0; l < canvas_.layers(); l++) if (canvas_.layerVisible(l)) vis++;
     out[0] = canvas_.width();
     out[1] = canvas_.height();
     out[2] = (int)frameData_.size();
     out[3] = std::min(a, b);
     out[4] = std::max(a, b);
     out[5] = canvas_.layers();
+    out[6] = vis;
 }
 
 void Engine::exportLoopRange(int& lo, int& hi) {
@@ -6887,8 +6890,18 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
     int lo = 0, hi = 0;
     exportLoopRange(lo, hi);
     const int frames = std::max(1, hi - lo + 1);
-    const int layers = std::max(1, canvas_.layers());
     const bool overlay = kind == 5;
+    // 叠层预览: 隐藏图层不导出(与 doMultiExport kind5 一致), 列数=可见层数
+    std::vector<int> useLayers;
+    if (overlay) {
+        const bool skipHidden = exportSkipHidden_.load(std::memory_order_relaxed);
+        for (int l = 0; l < canvas_.layers(); l++) {
+            if (skipHidden && !canvas_.layerVisible(l)) continue;
+            useLayers.push_back(l);
+        }
+        if (useLayers.empty()) return false;
+    }
+    const int layers = overlay ? (int)useLayers.size() : std::max(1, canvas_.layers());
     int c = 1, r = 1;
     if (kind == 2) {                       // 精灵图: 每行 cols 帧
         c = std::max(1, std::min(10, cols));
@@ -6930,8 +6943,9 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
         if (overlay) {
             const int baseY = fi * cellH;
             for (int li = 0; li < layers; li++) {
+                const int layer = useLayers[(size_t)li];
                 const int baseX = li * cellW;
-                const int off = d25 ? li * g25.depth : 0;
+                const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * (float)off);
                 const int oy25 = (int)std::lround(g25.offY * (float)off);
                 for (int y = 0; y < cellH; y++) {
@@ -6941,7 +6955,7 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
                     for (int x = 0; x < cellW; x++) {
                         const int cx = (int)((long long)x * cw / cellW) - ox25;
                         if (cx < 0 || cx >= cw) continue;
-                        const uint32_t v = src->getPixelL(li, cx, cy);
+                        const uint32_t v = src->getPixelL(layer, cx, cy);
                         if (v) drow[x] = toArgb(v);
                     }
                 }
@@ -7079,7 +7093,15 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
         return msg;
     }
     if (kind == 5) {   // 叠层图像: 左右=图层, 上下=帧(第1帧在顶), 背景 #141414; 2.5D开时按显示偏移
-        const int layers = std::max(1, canvas_.layers());
+        // 隐藏图层不导出(默认): 列表只含可见层; 2.5D 偏移仍用原始层号, 与主画布一致
+        std::vector<int> useLayers;
+        const bool skipHidden = exportSkipHidden_.load(std::memory_order_relaxed);
+        for (int l = 0; l < canvas_.layers(); l++) {
+            if (skipHidden && !canvas_.layerVisible(l)) continue;
+            useLayers.push_back(l);
+        }
+        if (useLayers.empty()) return "err no visible layers";
+        const int layers = (int)useLayers.size();
         // 与 raster::composeLayersPixelEx 的 2.5D 语义一致: 底层不动, 第 l 层错开 l*depth(按当前视角)
         const auto& g25 = raster::mode25D();
         const bool d25 = g25.on && g25.depth > 0 && layers > 1;
@@ -7096,8 +7118,9 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
             if (f != frame_) { if (!frameCanvasForExport(f, tmp)) return; src = &tmp; }
             const int baseY = fi * cellH;
             for (int li = 0; li < layers; li++) {
+                const int layer = useLayers[(size_t)li];
                 const int baseX = li * cellW;
-                const int off = d25 ? li * g25.depth : 0;
+                const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * off);
                 const int oy25 = (int)std::lround(g25.offY * off);
                 for (int y = 0; y < ch; y++) {
@@ -7106,7 +7129,7 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
                     for (int x = 0; x < cw; x++) {
                         const int sx = x - ox25;
                         if (sx < 0 || sx >= cw) continue;
-                        const uint32_t v = src->getPixelL(li, sx, sy);
+                        const uint32_t v = src->getPixelL(layer, sx, sy);
                         if (!v) continue;   // 空像素保留 #141414 底板, 叠层图才看得出层/帧网格
                         for (int oy = 0; oy < scale; oy++) {
                             uint32_t* drow = sheet.data() + (size_t)(baseY + y * scale + oy) * sw + baseX + (size_t)x * scale;

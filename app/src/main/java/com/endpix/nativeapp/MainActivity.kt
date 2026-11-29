@@ -3495,6 +3495,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ExportOps.preview = { kind, cols, maxSide ->
             nativeExportPreview(kind, cols, maxSide)
         }
+        com.endpix.nativeapp.ui.ExportOps.setSkipHidden = { on ->
+            nativeSetExportSkipHidden(on)
+        }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
 
@@ -5254,6 +5257,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportPng(path: String, scale: Int): String
     private external fun nativeExportMode(path: String, kind: Int, scale: Int, cols: Int, delayMs: Int): String
     private external fun nativeExportInfo(): IntArray
+    private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeExportPsd(path: String): String
     private external fun nativeSetPickMode(on: Int)
     private external fun nativeDeselect()

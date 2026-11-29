@@ -133,6 +133,10 @@ fun ImageImportDialog() {
     var mode by remember(rev) { mutableIntStateOf(0) }
     var cwText by remember(rev) { mutableStateOf(iw.coerceAtLeast(1).toString()) }
     var chText by remember(rev) { mutableStateOf(ih.coerceAtLeast(1).toString()) }
+    // 列数/行数: 与格宽/格高互相计算(最后编辑哪边以哪边为准)
+    var colsText by remember(rev) { mutableStateOf("1") }
+    var rowsText by remember(rev) { mutableStateOf("1") }
+    var countsEdited by remember(rev) { mutableStateOf(false) }
     var offXText by remember(rev) { mutableStateOf("0") }
     var offYText by remember(rev) { mutableStateOf("0") }
     var framesAcross by remember(rev) { mutableStateOf(false) }
@@ -148,13 +152,30 @@ fun ImageImportDialog() {
     var scale by remember(rev) { mutableFloatStateOf(1f) }
     var targetW by remember(rev) { mutableIntStateOf(iw.coerceAtLeast(1)) }
     val style = CanvasStyleHub.style
-    val cw = (cwText.toIntOrNull() ?: iw).coerceIn(1, max(1, iw))
-    val ch = (chText.toIntOrNull() ?: ih).coerceIn(1, max(1, ih))
+    val cwIn = (cwText.toIntOrNull() ?: iw).coerceIn(1, max(1, iw))
+    val chIn = (chText.toIntOrNull() ?: ih).coerceIn(1, max(1, ih))
     val offX = (offXText.toIntOrNull() ?: 0).coerceIn(0, max(0, iw - 1))
     val offY = (offYText.toIntOrNull() ?: 0).coerceIn(0, max(0, ih - 1))
     // 可用区域 = 原图去掉偏移后的部分
-    val cols = max(1, (iw - offX) / cw)
-    val rows = max(1, (ih - offY) / ch)
+    val availW = max(1, iw - offX)
+    val availH = max(1, ih - offY)
+    val colsInput = (colsText.toIntOrNull() ?: 1).coerceIn(1, availW)
+    val rowsInput = (rowsText.toIntOrNull() ?: 1).coerceIn(1, availH)
+    // 最后编辑的是格数: 格宽/高按格数自动算; 否则格数按格宽/高算 —— 两边互相计算
+    val cols = if (countsEdited) colsInput else max(1, availW / cwIn)
+    val rows = if (countsEdited) rowsInput else max(1, availH / chIn)
+    val cw = if (countsEdited) max(1, availW / colsInput) else cwIn
+    val ch = if (countsEdited) max(1, availH / rowsInput) else chIn
+    // 偏移变化时按"最后编辑的一侧"同步另一侧的显示值
+    LaunchedEffect(offX, offY, countsEdited) {
+        if (countsEdited) {
+            cwText = cw.toString()
+            chText = ch.toString()
+        } else {
+            colsText = cols.toString()
+            rowsText = rows.toString()
+        }
+    }
     // 并列帧: 一条横排/竖排的图自动选对方向(否则横条会被当成"1 帧 × N 层")
     LaunchedEffect(mode, cw, ch, offX, offY) {
         if (mode == 2) {
@@ -569,10 +590,33 @@ fun ImageImportDialog() {
                         }
                     }
                     1 -> {
+                        // 列数/行数在前: 输入后自动算帧宽/帧高; 改帧宽/高也会反算列/行
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("帧宽", cwText) { cwText = it }
-                            NumField("帧高", chText) { chText = it }
+                            NumField("列数", colsText) { t ->
+                                colsText = t; countsEdited = true
+                                cwText = max(1, availW / (t.toIntOrNull() ?: 1)
+                                    .coerceIn(1, availW)).toString()
+                            }
+                            NumField("行数", rowsText) { t ->
+                                rowsText = t; countsEdited = true
+                                chText = max(1, availH / (t.toIntOrNull() ?: 1)
+                                    .coerceIn(1, availH)).toString()
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NumField("帧宽", cwText) { t ->
+                                cwText = t; countsEdited = false
+                                colsText = max(1, availW / (t.toIntOrNull() ?: iw)
+                                    .coerceIn(1, max(1, iw))).toString()
+                            }
+                            NumField("帧高", chText) { t ->
+                                chText = t; countsEdited = false
+                                rowsText = max(1, availH / (t.toIntOrNull() ?: ih)
+                                    .coerceIn(1, max(1, ih))).toString()
+                            }
                             NumField("偏移X", offXText) { offXText = it }
                             NumField("偏移Y", offYText) { offYText = it }
                         }
@@ -583,8 +627,30 @@ fun ImageImportDialog() {
                     2 -> {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("格宽", cwText) { cwText = it }
-                            NumField("格高", chText) { chText = it }
+                            NumField("列数", colsText) { t ->
+                                colsText = t; countsEdited = true
+                                cwText = max(1, availW / (t.toIntOrNull() ?: 1)
+                                    .coerceIn(1, availW)).toString()
+                            }
+                            NumField("行数", rowsText) { t ->
+                                rowsText = t; countsEdited = true
+                                chText = max(1, availH / (t.toIntOrNull() ?: 1)
+                                    .coerceIn(1, availH)).toString()
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NumField("格宽", cwText) { t ->
+                                cwText = t; countsEdited = false
+                                colsText = max(1, availW / (t.toIntOrNull() ?: iw)
+                                    .coerceIn(1, max(1, iw))).toString()
+                            }
+                            NumField("格高", chText) { t ->
+                                chText = t; countsEdited = false
+                                rowsText = max(1, availH / (t.toIntOrNull() ?: ih)
+                                    .coerceIn(1, max(1, ih))).toString()
+                            }
                             NumField("偏移X", offXText) { offXText = it }
                             NumField("偏移Y", offYText) { offYText = it }
                         }
