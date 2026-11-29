@@ -813,6 +813,11 @@ fun AdjustSettingsDialog(
                                         .edit().putBoolean("uiShowZoom", v).apply()
                                 }
                             }
+                            SetRow("时间轴适应全画布", "打开时间轴时立即缩放视角看全画布（关闭=保持当前视角）") {
+                                SetToggle(TimelineHub.fitOnOpen) {
+                                    TimelineHub.setFit(!TimelineHub.fitOnOpen)
+                                }
+                            }
                             // 旧项目「信息栏高度」: TopBarCenterY, 0=自动(挖孔高*0.66), 10..320=手动像素
                             SetRow("信息栏高度", "0=自动按前摄比例，或输入像素手动微调") {
                                 var yTxt by remember {

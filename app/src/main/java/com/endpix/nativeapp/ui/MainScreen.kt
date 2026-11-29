@@ -1216,7 +1216,7 @@ private fun InfoPanel(
             autoSaveRemain < 0 -> "自动保存 --:--"
             else -> "自动保存 ${autoSaveRemain / 60}:${(autoSaveRemain % 60).toString().padStart(2, '0')}"
         }
-        listOf("${StatsHub.fpsText} $memTxt", "合成:${StatsHub.compText}ms 正常", saveTxt)
+        listOf("${StatsHub.fpsText} $memTxt", "合成:${StatsHub.compText}ms ${StatsHub.modeText}", saveTxt)
     }
     Box(modifier.width(panelW).height(EpLayout.infoH).then(grad)) {
         lines.forEachIndexed { i, txt ->

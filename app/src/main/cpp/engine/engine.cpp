@@ -1244,6 +1244,7 @@ void Engine::loadSnapshotNow(const std::string& path) {
     refreshLayerPropsCache();
     layerCount_.store(canvas_.layers());
     activeLayer_.store(canvas_.active());
+    structRev_.fetch_add(1, std::memory_order_relaxed);   // 换工程/标签: 时间轴缩略图全量刷新
     LOGI("snapshot load ok: %u tiles %ux%u layers=%u", count, w, h, lc);
 }
 
@@ -2285,6 +2286,16 @@ void Engine::requestReset25DView() {
 void Engine::requestRotate25D(float deltaDeg) {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({99, deltaDeg, 0, 0});
+}
+
+void Engine::requestViewRotate(float deltaDeg) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({100, deltaDeg, 0, 0});
+}
+
+void Engine::requestResetViewRot() {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({101, 0.0f, 0.0f, 0.0f});
 }
 
 // 渲染线程: 更新2.5D视角(yaw), 同步 shader 旋转 + 整屏
@@ -3474,6 +3485,8 @@ void Engine::runDebugScript() {
             undo(); logline("undo");
         } else if (cmd == "redo") {
             redo(); logline("redo");
+        } else if (cmd == "clearhistory") {
+            clearHistory(); logline("clearhistory");
         } else if (cmd == "pixel") {
             int x, y; ls >> x >> y;
             char b[96];
@@ -3518,9 +3531,9 @@ void Engine::runDebugScript() {
         } else if (cmd == "view") {
             const auto& g25 = raster::mode25D();
             char bb[192];
-            snprintf(bb, sizeof bb, "view zoom=%.4f pan=%.1f,%.1f yaw=%.1f on=%d depth=%d mm=%d",
+            snprintf(bb, sizeof bb, "view zoom=%.4f pan=%.1f,%.1f yaw=%.1f on=%d depth=%d mm=%d vr=%.1f",
                      display_.zoom(), display_.panX(), display_.panY(), g25.yawDeg,
-                     g25.on ? 1 : 0, g25.depth, minimapActive_.load() ? 1 : 0);
+                     g25.on ? 1 : 0, g25.depth, minimapActive_.load() ? 1 : 0, viewRotDeg_);
             logline(bb);
         } else if (cmd == "setview") {
             float z = 1.f, pxx = 0.f, pyy = 0.f;
@@ -4333,7 +4346,15 @@ void Engine::drainInput() {
         if (e.action == 13) { display_.setOverlay(e.x > 0.5f, e.y > 0.5f); continue; }
         if (e.action == 16) { sel_.deselect(); continue; }
         if (e.action == 17) { sel_.selectAll(); continue; }
-        if (e.action == 18) { viewAnimActive_ = false; display_.resetView(); screenFull_ = true; continue; }
+        if (e.action == 18) {   // 回中心: 同时放弃非2.5D临时查看旋转
+            viewAnimActive_ = false;
+            viewRotDeg_ = 0.f;
+            const auto& g18 = raster::mode25D();
+            display_.setRotation25(g18.on ? g18.yawDeg : 0.f);
+            display_.resetView();
+            screenFull_ = true;
+            continue;
+        }
         if (e.action == 19 || e.action == 20 || e.action == 21) {
             // 整画布操作: 连空块一起快照(翻转会把内容搬到原本空的块), 完成后落一条撤销+回放步骤
             beginStrokeRecord();
@@ -4485,6 +4506,7 @@ void Engine::drainInput() {
                 frameRev_.fetch_add(1);
                 onionGen_.fetch_add(1);
                 thumbRev_.fetch_add(1);
+                structRev_.fetch_add(1, std::memory_order_relaxed);   // 帧重排: 引擎已换好, 通知 UI 刷全部格子
                 screenFull_ = true;
                 recordReplayFrame();
             }
@@ -4513,6 +4535,7 @@ void Engine::drainInput() {
                 frameRev_.fetch_add(1);
                 onionGen_.fetch_add(1);
                 thumbRev_.fetch_add(1);
+                structRev_.fetch_add(1, std::memory_order_relaxed);   // 帧交换: 缩略图槽位已换
                 screenFull_ = true;
                 recordReplayFrame();
             }
@@ -4539,6 +4562,7 @@ void Engine::drainInput() {
                 mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
                 onionGen_.fetch_add(1);
                 thumbRev_.fetch_add(1);
+                structRev_.fetch_add(1, std::memory_order_relaxed);   // 图层重排: 各帧缩略图行已换
                 screenFull_ = true;
                 recordReplayFrame();
             }
@@ -4688,6 +4712,7 @@ void Engine::drainInput() {
             auto& g = raster::mode25D();
             const bool wasOn = g.on;
             g.on = on; g.depth = depth; g.dir = dir;
+            viewRotDeg_ = 0.f;                     // 切 2.5D: 放弃临时查看旋转, 用 yaw
             if (on && !wasOn) sel_.deselect();     // 2.5D 是查看模式, 清掉选区避免浮层与旋转错位
             if (!on) {
                 raster::setYaw25D(0);              // 关闭时视角归零(旧 Reset25DAngle)
@@ -4723,6 +4748,23 @@ void Engine::drainInput() {
                 if (ny < 0.f) ny += 360.f;
                 applyYaw25D(ny);
             }
+            continue;
+        }
+        if (e.action == 100) {   // 非2.5D 查看旋转(时间轴打开时双指旋转): 只转显示, 不动像素
+            const auto& g = raster::mode25D();
+            if (!g.on) {
+                viewRotDeg_ = std::fmod(viewRotDeg_ + e.x, 360.f);
+                if (viewRotDeg_ < 0.f) viewRotDeg_ += 360.f;
+                display_.setRotation25(viewRotDeg_);
+                screenFull_ = true;
+            }
+            continue;
+        }
+        if (e.action == 101) {   // 放弃临时查看旋转(时间轴开合/回中心; 2.5D 时回到 yaw)
+            viewRotDeg_ = 0.f;
+            const auto& g = raster::mode25D();
+            display_.setRotation25(g.on ? g.yawDeg : 0.f);
+            screenFull_ = true;
             continue;
         }
         if (e.action == 40) {
@@ -4864,6 +4906,7 @@ void Engine::drainInput() {
             frameIdx_.store(frame_);
             frameCount_.store((int)frameData_.size());
             loadFrameData(frame_);
+            structRev_.fetch_add(1, std::memory_order_relaxed);   // 帧增删/移动: 时间轴全量刷新
             if (op == 0 || op == 1 || op == 2) recordReplayFrame();
             continue;
         }
@@ -5094,6 +5137,7 @@ void Engine::drainInput() {
             refreshLayerMetaCache();
         refreshLayerPropsCache();
             if (op == 0 || op == 1) { thumbRev_.fetch_add(1); recordReplayFrame(); }
+            if (op == 0 || op == 1) structRev_.fetch_add(1, std::memory_order_relaxed);   // 图层增删: 行数/槽位变化
             continue;
         }
         int cx = 0, cy = 0;

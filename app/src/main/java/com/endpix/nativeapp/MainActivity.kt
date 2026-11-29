@@ -107,6 +107,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var suppressPanUntilUp = false      // 双指手势后剩下的手指不再平移(否则用旧prevPan算出差值, 松手跳视角)
     private var prevFx = 0f
     private var prevFy = 0f
+    // 时间轴打开时的双指旋转(2.5D 转 yaw; 普通转查看角度)
+    private var twistPrevDeg = 0f
+    private var pinch25D = false
     private var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var exportPngLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportGifLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -3048,6 +3051,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 prefs?.edit()?.putString("ScShort", s)?.putString("ScLong", l)?.apply()
             }
             timelineOpenState.value = p.getBoolean("uiTimelineOpen", false)
+            com.endpix.nativeapp.ui.TimelineHub.fitOnOpen = p.getBoolean("tlFitView", true)
+            com.endpix.nativeapp.ui.TimelineHub.persistFit = { v ->
+                prefs?.edit()?.putBoolean("tlFitView", v)?.apply()
+            }
             minimapOnState.value = p.getBoolean("uiMinimapOn", false)
             minimapBgState.intValue = p.getInt("uiMinimapBg", 3).let { if (it in 1..3) it else 3 }
             refOnState.value = p.getBoolean("uiRefOn", false)
@@ -3574,10 +3581,27 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     if (lm != layerMetaState.value) layerMetaState.value = lm
                                 }
                             } catch (_: Throwable) { }
+                            // 性能栏模式标签: 2.5D / 正常 / 正常(蒙版)(当前图层是蒙版层)
+                            try {
+                                val m25 = nativeGet25D()
+                                val on25 = m25 != null && m25.isNotEmpty() && m25[0] != 0
+                                val act = activeState.intValue.coerceAtLeast(0)
+                                val props = nativeLayerProps()
+                                val stride = com.endpix.nativeapp.ui.LayerOps.STRIDE
+                                val lmode = if (props != null && props.size >= (act + 1) * stride)
+                                    props[act * stride] else 0
+                                val txt = if (lmode == 2) "正常(蒙版)" else if (on25) "2.5D" else "正常"
+                                if (com.endpix.nativeapp.ui.StatsHub.modeText != txt)
+                                    com.endpix.nativeapp.ui.StatsHub.modeText = txt
+                            } catch (_: Throwable) { }
                             // 缩略图版本: 小地图只在内容/帧变化时重建位图(避免每 300ms 无谓 JNI+Bitmap)
                             try {
                                 val r = nativeThumbRevision()
                                 if (r != thumbRevState.intValue) thumbRevState.intValue = r
+                                // 时间轴结构版本: 引擎处理完帧/层重排/交换/增删后 +1
+                                val sr = nativeStructRevision()
+                                if (sr != com.endpix.nativeapp.ui.TimelineHub.structRev)
+                                    com.endpix.nativeapp.ui.TimelineHub.structRev = sr
                             } catch (_: Throwable) { }
                             delay(if (android.os.SystemClock.elapsedRealtime() <
                                     com.endpix.nativeapp.ui.StatsHub.fastUntilMs) 80L else 500L)
@@ -3923,17 +3947,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         onTimelineOpen = { open ->
                             timelineOpenState.value = open
                             prefs?.edit()?.putBoolean("uiTimelineOpen", open)?.apply()
+                            // 开/关时间轴都放弃非2.5D临时查看旋转(2.5D 下保持当前 yaw)
+                            try { nativeResetViewRot() } catch (_: Throwable) { }
                             if (open) {
-                                timelinePrevView = try { nativeGetView() } catch (_: Throwable) { null }
-                                timelinePrevView?.let { pv ->
-                                    if (pv.size >= 3 && pv[0] > 0f) {
-                                        prefs?.edit()?.putFloat("tlPrevZ", pv[0])
-                                            ?.putFloat("tlPrevPX", pv[1])
-                                            ?.putFloat("tlPrevPY", pv[2])?.apply()
+                                if (com.endpix.nativeapp.ui.TimelineHub.fitOnOpen) {
+                                    timelinePrevView = try { nativeGetView() } catch (_: Throwable) { null }
+                                    timelinePrevView?.let { pv ->
+                                        if (pv.size >= 3 && pv[0] > 0f) {
+                                            prefs?.edit()?.putFloat("tlPrevZ", pv[0])
+                                                ?.putFloat("tlPrevPX", pv[1])
+                                                ?.putFloat("tlPrevPY", pv[2])?.apply()
+                                        }
                                     }
+                                    fitCanvasAboveTimeline()
+                                } else {
+                                    // 设置关闭: 不动视角(也不记录"打开前视角", 关闭时无需恢复)
+                                    timelinePrevView = null
                                 }
-                                fitCanvasAboveTimeline()
-                            } else {
+                            } else if (com.endpix.nativeapp.ui.TimelineHub.fitOnOpen) {
                                 var pv = timelinePrevView
                                 timelinePrevView = null
                                 // 进程被杀后"时间轴开着"的状态会被恢复, 但打开前视角字段没了:
@@ -4329,9 +4360,35 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val f = focusOf(ev); prevFx = f.first; prevFy = f.second
         smoothFx = f.first; smoothFy = f.second
         nativeBeginZoom(f.first, f.second)
+        twistPrevDeg = angleOf(ev)
+        pinch25D = try {
+            val m = nativeGet25D(); m != null && m.isNotEmpty() && m[0] != 0
+        } catch (_: Throwable) { false }
+    }
+
+    private fun angleOf(ev: MotionEvent): Float {
+        if (ev.pointerCount < 2) return 0f
+        val dx = ev.getX(1) - ev.getX(0)
+        val dy = ev.getY(1) - ev.getY(0)
+        return Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    }
+
+    // 时间轴打开时: 双指扭转 = 旋转查看视角(2.5D 转 yaw, 普通转显示角度); 平时不启用, 避免捏合误转。
+    private fun maybeTwistView(ev: MotionEvent) {
+        if (!timelineOpenState.value || ev.pointerCount < 2) return
+        val a = angleOf(ev)
+        var d = a - twistPrevDeg
+        while (d > 180f) d -= 360f
+        while (d < -180f) d += 360f
+        twistPrevDeg = a
+        if (kotlin.math.abs(d) < 0.35f) return
+        try {
+            if (pinch25D) nativeRotate25D(d) else nativeViewRotate(d)
+        } catch (_: Throwable) { }
     }
 
     private fun updatePinch(ev: MotionEvent) {
+        maybeTwistView(ev)
         val f = focusOf(ev)
         val s = spanOf(ev)
         // 旧 ProcessTwoFingerFrame303: 指距/中点直接用原始值, 只过滤单帧尖峰(>60%跳变)。
@@ -5198,6 +5255,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeRecordUiEvent(kind: Int, label: String)
     private external fun nativeFrameThumb(frame: Int, layer: Int): IntArray
     private external fun nativeThumbRevision(): Int
+    private external fun nativeStructRevision(): Int
     private external fun nativeMinimapThumb(): IntArray?
     private external fun nativeCompositeThumb(): IntArray?
     private external fun nativeResizeThumb(): IntArray?
@@ -5207,6 +5265,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMinimapViewport(out: FloatArray)
     private external fun nativeMinimapViewportQuad(out: FloatArray)
     private external fun nativeRotate25D(deltaDeg: Float)
+    private external fun nativeViewRotate(deltaDeg: Float)
+    private external fun nativeResetViewRot()
     private external fun nativeMinimapAspect(): Float
     private external fun nativeIsYawDragging(): Boolean
     private external fun nativeMinimapPoint(nx: Float, ny: Float, out: FloatArray)

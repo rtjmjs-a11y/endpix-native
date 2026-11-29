@@ -281,6 +281,9 @@ public:
     bool exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t>& out,
                        int* ow, int* oh, int* ocw, int* och, int* ocols, int* oframes);
     int thumbRevision() const { return thumbRev_.load(std::memory_order_relaxed); }
+    // 时间轴结构版本: 帧/图层增删、重排、交换、读档后 +1。UI 据此刷新全部格子缩略图,
+    // 且只在引擎真正处理完动作后 +1(避免 UI 先刷新读到旧缩略图, 非活动层格子永久残留)。
+    int structRevision() const { return structRev_.load(std::memory_order_relaxed); }
     // 小地图面板开关: 打开时生成 192 采样, 关闭时不产生额外开销
     void requestSetMinimapActive(bool on) {
         std::lock_guard<std::mutex> lk(mu_);
@@ -326,6 +329,9 @@ public:
                             bool cropFrames, bool framesAcross, bool layered, int depth,
                             std::vector<uint32_t> px);
     void requestRotate25D(float deltaDeg);   // 小地图旋转按钮: 视角角增量
+    // 时间轴打开时的双指旋转(非2.5D): 旋转查看角度(不改画布像素/叠层)
+    void requestViewRotate(float deltaDeg);
+    void requestResetViewRot();
     void requestFlip(bool horizontal);
     void requestGrayscale();
     // 灰度观看(只改屏幕显示, 不动画布像素)
@@ -502,6 +508,7 @@ private:
     std::atomic<int> lastFrameUs_{0}, maxFrameUs_{0};
     std::atomic<int> jank_{0}, over_{0};   // 上一秒超 8.3ms 的帧数
     std::atomic<int> thumbRev_{0};          // 缩略图缓存版本(小地图只在内容变化时重建位图)
+    std::atomic<int> structRev_{0};         // 时间轴结构版本(帧/层重排/交换/增删后 +1)
     std::atomic<int> fillCaps_{0};          // 油漆桶超预算被回滚的次数(UI 提示用)
     // 油漆桶延迟到抬手再填: 第一指按下后若第二指加入(双指缩放)则直接丢弃,
     // 不会先填一块再回滚, 也不会在撤销栈里留下误触记录
@@ -685,6 +692,7 @@ private:
     std::atomic<bool> yawDrag25A_{false};   // UI 线程读: 自转时让位手动旋转
     float yawLastX25_ = 0.f;
     float yawLastY25_ = 0.f;          // 纵向拖动也旋转: 起手方向锁定后按该轴算
+    float viewRotDeg_ = 0.f;          // 非2.5D 临时查看旋转(时间轴打开时双指旋转, 关时间轴/切2.5D时归零)
     int yawAxis25_ = 0;               // 0=未定 1=横轴 2=纵轴(一次手势内锁定)
     float yawAccX25_ = 0.f, yawAccY25_ = 0.f;  // 起手判定累计
     float yawPend25_ = 0.f;           // 节流期间累计未应用的位移(不能丢, 否则快拖只转一点)

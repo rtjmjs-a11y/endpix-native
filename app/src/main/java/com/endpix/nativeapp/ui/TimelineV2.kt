@@ -38,6 +38,19 @@ import kotlin.math.roundToInt
 private const val TL_COLS = 5
 private const val TL_ROWS = 7
 
+// 时间轴 ↔ 原生/设置桥(不给 MainScreen 加参数, 防 64K 方法上限):
+// structRev: 引擎真正处理完帧/图层增删、重排、交换、读档后 +1 —— 时间轴所有格子据此重读缩略图,
+// 解决"重排后非活动层格子不刷新/图像残留"(旧实现 UI 先 ++ 再读, 读到的是引擎处理前的旧图)。
+object TimelineHub {
+    var structRev by mutableIntStateOf(0)
+    var fitOnOpen by mutableStateOf(true)   // 打开时间轴时视角立即适应全画布(默认开)
+    var persistFit: ((Boolean) -> Unit)? = null
+    fun setFit(v: Boolean) {
+        fitOnOpen = v
+        persistFit?.invoke(v)
+    }
+}
+
 // [pm970 全矩阵时间轴本地化] 帧×层矩阵: 窗口化5×7, 循环条拖动, 长按帧拖拽重排/交换, 长按图层行拖拽排序,
 // 上下/左右滚动条与翻页, 播放锁, 播放画笔, 缩略图只在选中格刷新
 @Composable
@@ -156,8 +169,8 @@ fun TimelinePanel2(
     var swapMode by remember { mutableStateOf(uiPrefs.getBoolean("uiSwapMode", false)) }
     var settingsLayer by remember { mutableIntStateOf(-1) }
     var settingsLayerOp0 by remember { mutableIntStateOf(1000) }
-    var structRev by remember { mutableIntStateOf(0) }
-    LaunchedEffect(frameCount, layers) { structRev++ }
+    // 结构版本直接读引擎的: 引擎处理完重排/交换/增删后才 +1, 避免先刷新读到旧缩略图
+    val structRev = TimelineHub.structRev
 
     // 拖拽状态(只在小范围读取, 避免矩阵每帧重组)
     var dragKind by remember { mutableIntStateOf(0) } // 1=帧 2=图层
@@ -206,11 +219,11 @@ fun TimelinePanel2(
         if (a < 0 || b < 0 || a == b) return
         if (kind == 1) {
             if (swapMode) onSwapFrames(a, b) else onReorderFrame(a, b)
-            structRev++
         } else if (kind == 2) {
             onReorderLayer(a, b)
-            structRev++
         }
+        // 动作走引擎队列; 引擎处理完 structRev 才 +1, 这里把 stats/缩略图轮询加快, 不让格子等 500ms
+        StatsHub.fastUntilMs = android.os.SystemClock.elapsedRealtime() + 1500L
     }
 
     Box(

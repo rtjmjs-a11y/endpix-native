@@ -454,6 +454,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeThumbRevision(JNIEnv*, jobject) {
     return gEngine ? (jint)gEngine->thumbRevision() : 0;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeStructRevision(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->structRevision() : 0;
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeCompositeThumb(JNIEnv* env, jobject) {
     const int N = 48 * 48;
@@ -551,6 +556,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeMinimapViewportQuad(JNIEnv* env, jo
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeRotate25D(JNIEnv*, jobject, jfloat deltaDeg) {
     if (gEngine) gEngine->requestRotate25D(deltaDeg);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeViewRotate(JNIEnv*, jobject, jfloat deltaDeg) {
+    if (gEngine) gEngine->requestViewRotate(deltaDeg);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeResetViewRot(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestResetViewRot();
 }
 
 // 小地图缩略图内容宽高比(2.5D 含层错位 pad; UI 用它铺满格子不拉伸)
