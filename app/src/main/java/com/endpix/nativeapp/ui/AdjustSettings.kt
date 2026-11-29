@@ -890,7 +890,7 @@ fun AdjustSettingsDialog(
                                     TouchPrefs.update(!TouchPrefs.ignoreExtra)
                                 }
                             }
-                            SetRow("极限性能模式", "默认关=稳定优先；只有需要极限性能时才开(快速合成/单层 mip 快路)") {
+                            SetRow("极限性能模式", "默认开=快速合成/单层 mip 快路；关=通用合成(更慢，排查画面问题时用)") {
                                 SetToggle(PerfPrefs.extreme) {
                                     PerfPrefs.update(!PerfPrefs.extreme)
                                 }

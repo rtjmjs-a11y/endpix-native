@@ -3333,9 +3333,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         // 极限性能模式(默认关): 打开才启用快速合成/单层 mip 快路
         com.endpix.nativeapp.ui.PerfPrefs.extreme =
-            prefs?.getBoolean("extremePerf", false) ?: false
+            prefs?.getBoolean("fastComposeOn", true) ?: true
         com.endpix.nativeapp.ui.PerfPrefs.onExtreme = { v ->
-            prefs?.edit()?.putBoolean("extremePerf", v)?.apply()
+            prefs?.edit()?.putBoolean("fastComposeOn", v)?.apply()
             try { nativeSetExtremePerf(if (v) 1 else 0) } catch (_: Throwable) { }
         }
         portraitLockState.value = prefs?.getBoolean("fixedPortrait", true) ?: true
