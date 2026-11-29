@@ -248,6 +248,13 @@ public:
     }
     void markDirtyTile(int ti);
     void markDirtyRect(int x0, int y0, int x1, int y1);
+    // 本帧所有脏区的画布像素包围盒。屏幕重绘/可见 mip 只需处理这块,
+    // 不再按 256² tile 整块重画(高倍缩放下一个 tile 常比整个屏幕还大)。
+    bool dirtyBounds(int* x0, int* y0, int* x1, int* y1) const {
+        if (dX1_ < dX0_ || dY1_ < dY0_) return false;
+        *x0 = dX0_; *y0 = dY0_; *x1 = dX1_; *y1 = dY1_;
+        return true;
+    }
     // 只标矩形内"有实际 tile 数据"的块: 空白块的重合成结果和现在一样, 没必要刷
     void markDirtyAllocated(int x0, int y0, int x1, int y1);
     // 只标"除指定层以外还有数据"的块(落定搬走后, 源区域只剩其它层的合成结果要重画)
@@ -256,6 +263,7 @@ public:
     void clearDirty() {
         for (int ti : dirtyList_) dirtyFlags_[ti] = 0;
         dirtyList_.clear();
+        dX0_ = dY0_ = 0; dX1_ = dY1_ = -1;
     }
     bool isTileDirty(int ti) const { return dirtyFlags_[ti] != 0; }
 
@@ -327,6 +335,9 @@ private:
     int cx0_ = 0, cy0_ = 0, cx1_ = -1, cy1_ = -1;
     std::vector<uint8_t> dirtyFlags_;
     std::vector<int> dirtyList_;
+    // 脏区像素包围盒(空: dX1_ < dX0_)
+    int dX0_ = 0, dY0_ = 0, dX1_ = -1, dY1_ = -1;
+    void markDirtyTileRaw(int ti);
     // 整块同色状态(每层每块一个 flag + color), 32767² 一层 ~82KB
     std::vector<std::vector<uint8_t>> solidFlag_;
     std::vector<std::vector<uint32_t>> solidCol_;

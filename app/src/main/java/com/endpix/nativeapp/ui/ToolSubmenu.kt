@@ -73,6 +73,23 @@ fun PenSubmenu(
                 color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
+            // 启用笔刷: 图标开关, 放在尺寸切换左侧(关=默认硬圆笔)
+            if (isPen) {
+                Box(
+                    Modifier.size(22.dp)
+                        .background(if (BrushHub.enabled) Ep.Accent else Ep.Panel2,
+                            RoundedCornerShape(3.dp))
+                        .border(1.dp, if (BrushHub.enabled) Ep.Accent else Ep.Line,
+                            RoundedCornerShape(3.dp))
+                        .clickable(interactionSource = null, indication = null) {
+                            BrushHub.setAdvancedEnabled(!BrushHub.enabled)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    EpIcon(0, if (BrushHub.enabled) Color.Black else Ep.Text, size = 14.dp)
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             // 单按钮大小切换(10px ↔ 60px), 在“画笔”右侧、颜色预览之前
             Box(
                 Modifier.height(22.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
@@ -94,27 +111,6 @@ fun PenSubmenu(
                     Modifier.size(20.dp).background(Color(color), CircleShape)
                         .border(1.dp, Ep.Line, CircleShape)
                 )
-            }
-        }
-        if (isPen) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.fillMaxWidth().height(26.dp)
-                    .background(if (BrushHub.enabled) Ep.HighlightSel else Ep.Panel2,
-                        RoundedCornerShape(4.dp))
-                    .border(1.dp, if (BrushHub.enabled) Ep.Accent else Ep.Line,
-                        RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
-                        BrushHub.setAdvancedEnabled(!BrushHub.enabled)
-                    }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("启用笔刷", color = if (BrushHub.enabled) Color.Black else Ep.Text,
-                    fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.weight(1f))
-                Text(if (BrushHub.enabled) "开" else "关",
-                    color = if (BrushHub.enabled) Color.Black else Ep.Sub, fontSize = 9.sp)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -215,11 +211,6 @@ fun PenSubmenu(
                 SquareBtn(67, "完美线条", { onPerfectLine(!perfectLine) }, selected = perfectLine)
                 SquareBtn(57, "本层蒙版", { onAlphaLock(!alphaLock) }, selected = alphaLock)
                 SquareBtn(70, "叠色", { onBuildup(!buildup) }, selected = buildup)
-            }
-            if (!BrushHub.enabled) {
-                Spacer(Modifier.height(6.dp))
-                Text("启用笔刷后可调整完整笔刷系统（16 种预设、硬度/间距/散射/长宽比/角度/流量）",
-                    color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp)
             }
         }
     }

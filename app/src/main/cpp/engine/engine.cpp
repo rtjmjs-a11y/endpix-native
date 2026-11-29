@@ -7339,6 +7339,8 @@ void Engine::flushScreenDirty() {
         visLevel = (int)std::floor(std::log2(1.0f / std::max(z, 1e-6f)));
         visLevel = std::max(0, std::min(visLevel, 5));
     }
+    int bx0 = 0, by0 = 0, bx1 = -1, by1 = -1;
+    const bool haveBounds = canvas_.dirtyBounds(&bx0, &by0, &bx1, &by1);
     if (nd.size() > 64) {
         // 大范围改动(整片填充等): 逐块 updateRect 会把同一批 mip 块重复重建几十次,
         // 改成一次 invalidateRect + 一个屏幕脏矩形, 下一帧按需重建可见块
@@ -7352,7 +7354,13 @@ void Engine::flushScreenDirty() {
             if (y + h - 1 > y1) y1 = y + h - 1;
         }
         mip_.invalidateRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
-        markScreenRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
+        if (haveBounds) markScreenRect(bx0 - pad, by0 - pad, bx1 + pad, by1 + pad);
+        else markScreenRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
+    } else if (haveBounds) {
+        // 像素级脏区: mip 和屏幕都只重算这一小块。以前按 256² tile 整块重画,
+        // 高倍缩放下一个 tile 比整个屏幕还大, 每一笔都等于整屏合成(band 6~14ms)。
+        mip_.updateRect(bx0 - pad, by0 - pad, bx1 + pad, by1 + pad, visLevel);
+        markScreenRect(bx0 - pad, by0 - pad, bx1 + pad, by1 + pad);
     } else {
         for (int ti : nd) {
             const int x = (ti % tx) * Canvas::TILE, y = (ti / tx) * Canvas::TILE;

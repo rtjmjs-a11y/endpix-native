@@ -917,7 +917,7 @@ void Canvas::installTile(int layer, int ti, const uint32_t* px, uint32_t solidCo
     rev_++;
 }
 
-void Canvas::markDirtyTile(int ti) {
+void Canvas::markDirtyTileRaw(int ti) {
     rev_++;
     if (ti < 0 || ti >= (int)dirtyFlags_.size()) return;
     if (dirtyFlags_[ti]) return;
@@ -925,15 +925,37 @@ void Canvas::markDirtyTile(int ti) {
     dirtyList_.push_back(ti);
 }
 
+void Canvas::markDirtyTile(int ti) {
+    // 只有块索引、没有像素范围: 脏区包围盒按整块扩(保守, 不漏画)
+    if (ti >= 0 && ti < (int)dirtyFlags_.size()) {
+        const int tx = ti % tx_, ty = ti / tx_;
+        const int x0 = tx << TILE_SHIFT, y0 = ty << TILE_SHIFT;
+        const int x1 = std::min(w_ - 1, x0 + TILE - 1);
+        const int y1 = std::min(h_ - 1, y0 + TILE - 1);
+        if (dX1_ < dX0_) { dX0_ = x0; dY0_ = y0; dX1_ = x1; dY1_ = y1; }
+        else {
+            dX0_ = std::min(dX0_, x0); dY0_ = std::min(dY0_, y0);
+            dX1_ = std::max(dX1_, x1); dY1_ = std::max(dY1_, y1);
+        }
+    }
+    markDirtyTileRaw(ti);
+}
+
 void Canvas::markDirtyRect(int x0, int y0, int x1, int y1) {
     x0 = std::max(0, x0); y0 = std::max(0, y0);
     x1 = std::min(w_ - 1, x1); y1 = std::min(h_ - 1, y1);
     if (x0 > x1 || y0 > y1) return;
+    // 像素级脏区: 包围盒收紧到实际改动范围(画笔一拍只重画笔尖那一小片)
+    if (dX1_ < dX0_) { dX0_ = x0; dY0_ = y0; dX1_ = x1; dY1_ = y1; }
+    else {
+        dX0_ = std::min(dX0_, x0); dY0_ = std::min(dY0_, y0);
+        dX1_ = std::max(dX1_, x1); dY1_ = std::max(dY1_, y1);
+    }
     const int t0x = x0 >> TILE_SHIFT, t1x = x1 >> TILE_SHIFT;
     const int t0y = y0 >> TILE_SHIFT, t1y = y1 >> TILE_SHIFT;
     for (int ty = t0y; ty <= t1y; ty++)
         for (int tx = t0x; tx <= t1x; tx++)
-            markDirtyTile(ty * tx_ + tx);
+            markDirtyTileRaw(ty * tx_ + tx);
 }
 
 void Canvas::markDirtyAllocated(int x0, int y0, int x1, int y1) {
