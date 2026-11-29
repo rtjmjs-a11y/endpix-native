@@ -7385,15 +7385,21 @@ void Engine::renderScreen() {
     const bool onNext = onionActive && !onionNext_.empty();
     const int rectW = x1 - x0 + 1;
     const int rectH = y1 - y0 + 1;
-    // 2.5D: 上层沿视角方向错位 (层数-1)*depth, 越出画布的部分也要显示(否则被画布边界
-    // 外的底色/棋盘"吃掉")。pad 用画布像素, 屏幕包围盒按 zoom 放大。
-    int pad25 = 0;
+    // 2.5D: 内容 = 画布 + 顶层位移(off*depth*(N-1)). 越界只出现在位移方向上,
+    // 用非对称内容包围盒(而不是四周都加 pad, 那会白算 2~4 倍的像素).
+    int shift25X = 0, shift25Y = 0;
     {
         const auto& g25 = raster::mode25D();
-        if (!replayOn && g25.on && g25.depth > 0 && canvas_.layers() > 1)
-            pad25 = (canvas_.layers() - 1) * g25.depth;
+        if (!replayOn && g25.on && g25.depth > 0 && canvas_.layers() > 1) {
+            const int off = (canvas_.layers() - 1) * g25.depth;
+            shift25X = (int)std::lround(g25.offX * (float)off);
+            shift25Y = (int)std::lround(g25.offY * (float)off);
+        }
     }
-    const bool pad25on = pad25 > 0;
+    const bool pad25on = shift25X != 0 || shift25Y != 0;
+    // 内容矩形(画布坐标, 含越界方向)
+    const int bandX0 = std::min(0, shift25X), bandX1 = std::max(cw, cw + shift25X);
+    const int bandY0 = std::min(0, shift25Y), bandY1 = std::max(ch, ch + shift25Y);
     const bool plainCanvas = plainPathOn_ && !replayOn && !cut && !fv && !selExt && !selXf &&
                              !lvOn && !onPrev && !onNext && !measLoupe && !pad25on;
     // 2.5D 视角旋转时, 屏幕 x 方向对应画布 (cos, -sin) 方向; 非旋转时退化为 (1,0)
@@ -7404,8 +7410,9 @@ void Engine::renderScreen() {
     const bool clipOutside = !bakeChk && !replayOn;
     int cbx0 = x0, cbx1 = x1, cby0 = y0, cby1 = y1;
     if (clipOutside) {
-        const float cornerX[4] = {0.f, (float)cw, 0.f, (float)cw};
-        const float cornerY[4] = {0.f, 0.f, (float)ch, (float)ch};
+        // 内容包围盒(含2.5D越界)旋转后的屏幕 bbox; 2.5D 关闭时就是画布本身
+        const float cornerX[4] = {(float)bandX0, (float)bandX1, (float)bandX0, (float)bandX1};
+        const float cornerY[4] = {(float)bandY0, (float)bandY0, (float)bandY1, (float)bandY1};
         float mnx = 1e9f, mny = 1e9f, mxx = -1e9f, mxy = -1e9f;
         for (int i = 0; i < 4; i++) {
             float sxf = 0.f, syf = 0.f;
@@ -7413,14 +7420,192 @@ void Engine::renderScreen() {
             mnx = std::min(mnx, sxf); mxx = std::max(mxx, sxf);
             mny = std::min(mny, syf); mxy = std::max(mxy, syf);
         }
-        cbx0 = std::max(x0, (int)std::floor(mnx) - 2 - (pad25on ? (int)std::ceil(pad25 * zoom) : 0));
-        cbx1 = std::min(x1, (int)std::ceil(mxx) + 2 + (pad25on ? (int)std::ceil(pad25 * zoom) : 0));
-        cby0 = std::max(y0, (int)std::floor(mny) - 2 - (pad25on ? (int)std::ceil(pad25 * zoom) : 0));
-        cby1 = std::min(y1, (int)std::ceil(mxy) + 2 + (pad25on ? (int)std::ceil(pad25 * zoom) : 0));
+        cbx0 = std::max(x0, (int)std::floor(mnx) - 2);
+        cbx1 = std::min(x1, (int)std::ceil(mxx) + 2);
+        cby0 = std::max(y0, (int)std::floor(mny) - 2);
+        cby1 = std::min(y1, (int)std::ceil(mxy) + 2);
     }
     auto renderBand = [&](int band, int bands) {
         const int syA = y0 + (rectH * band) / bands;
         const int syB = y0 + (rectH * (band + 1)) / bands - 1;
+        // 2.5D 越界层候选(逐 band 独立: pool 多线程不能共享可变 tile 缓存).
+        // 预取每层位移/透明度/混合, 逐像素只做范围判断 + tile 指针缓存,
+        // 替代 composeLayersPixelExOut 每像素每层的 getPixelL/tile 查找.
+        struct Cand25 {
+            int l = 0, ox = 0, oy = 0;
+            float op = 1.f;
+            int blend = 0;
+            const uint32_t* tile = nullptr;
+            bool solid = false;
+            uint32_t solidCol = 0;
+            int tx = INT_MIN, ty = INT_MIN;
+        };
+        Cand25 cand25[32];
+        int cand25N = 0;
+        bool cand25Fast = pad25on && !cut;
+        if (cand25Fast) {
+            const auto& g25 = raster::mode25D();
+            const int nl = canvas_.layers();
+            for (int l = 0; l < nl && l < 32; l++) {
+                if (!canvas_.layerVisible(l)) continue;
+                if (canvas_.layerMode(l) != 0) { cand25Fast = false; break; }   // 平铺/蒙版走通用慢路径
+                const int off = l * g25.depth;
+                cand25[cand25N].l = l;
+                cand25[cand25N].ox = (int)std::lround(g25.offX * (float)off);
+                cand25[cand25N].oy = (int)std::lround(g25.offY * (float)off);
+                cand25[cand25N].op = canvas_.layerOpacity(l);
+                cand25[cand25N].blend = canvas_.layerBlend(l);
+                cand25N++;
+            }
+        }
+        const int txN25 = canvas_.tilesX();
+        // 单个"画布外"像素的 2.5D 合成: 候选层 + tile 指针缓存
+        auto composeOut25 = [&](int icx, int icy) -> uint32_t {
+            uint32_t acc = 0;
+            for (int k = 0; k < cand25N; k++) {
+                Cand25& c = cand25[k];
+                const int sx = icx - c.ox, sy = icy - c.oy;
+                if ((unsigned)sx >= (unsigned)cw || (unsigned)sy >= (unsigned)ch) continue;
+                const int tx = sx >> 8, ty = sy >> 8;
+                if (tx != c.tx || ty != c.ty) {
+                    const int ti = ty * txN25 + tx;
+                    c.tile = canvas_.tile(c.l, ti);
+                    if (c.tile) { c.solid = false; c.solidCol = 0; }
+                    else {
+                        c.solid = canvas_.isSolidTile(c.l, ti);
+                        c.solidCol = c.solid ? canvas_.solidTileColor(c.l, ti) : 0u;
+                    }
+                    c.tx = tx; c.ty = ty;
+                }
+                uint32_t pv = c.tile
+                    ? c.tile[((size_t)(sy & 255) << 8) + (sx & 255)]
+                    : (c.solid ? c.solidCol : 0u);
+                if (!pv) continue;
+                if (c.op < 0.999f) pv = raster::applyLayerOpacity(pv, c.op);
+                if (c.blend) acc = raster::blendPixel(acc, pv, c.blend);
+                else raster::overPixel(acc, pv);
+            }
+            return acc;
+        };
+        // 2.5D 越界带 run-fill: 放大(z>=1)时一段屏幕像素往往对应同一个画布像素,
+        // 每段只合成一次再整段填充. 旋转时按"x/y 先到整数边界"切段(段内仍是同一画布像素);
+        // 深度大、叠层多时比逐屏幕像素采样快一个数量级.
+        const bool bandFast = pad25on && cand25Fast && plainPathOn_ && !replayOn && !cut &&
+                              !fv && !selExt && !selXf && !lvOn && !onPrev && !onNext &&
+                              !measLoupe && !bakeChk && level == 0 && zoom >= 1.0f;
+        if (bandFast) {
+            if (!display_.rotation25Active()) {
+                // 未旋转: 行内只需 x 边界; 整行在内容外时一次 memset, 不逐段跑
+                for (int sy = syA; sy <= syB; sy++) {
+                    uint32_t* drow = p + (size_t)(sy - y0) * stride;
+                    if (clipOutside && (sy < cby0 || sy > cby1)) {
+                        memset(drow, 0, (size_t)rectW * 4);
+                        continue;
+                    }
+                    int lx0 = x0, lx1 = x1;
+                    if (clipOutside) {
+                        lx0 = std::max(x0, cbx0);
+                        lx1 = std::min(x1, cbx1);
+                        if (lx0 > lx1) { memset(drow, 0, (size_t)rectW * 4); continue; }
+                        if (lx0 > x0) memset(drow, 0, (size_t)(lx0 - x0) * 4);
+                        if (lx1 < x1) memset(drow + (lx1 - x0 + 1), 0, (size_t)(x1 - lx1) * 4);
+                    }
+                    float cxf = 0.f, cyf = 0.f;
+                    display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
+                    const int icy = (int)std::floor(cyf);
+                    const bool rowInCanvas = icy >= 0 && icy < ch;
+                    const bool rowInBand = icy >= bandY0 && icy < bandY1;
+                    if (!rowInCanvas && !rowInBand) {
+                        memset(drow + (lx0 - x0), 0, (size_t)(lx1 - lx0 + 1) * 4);
+                        continue;
+                    }
+                    const uint32_t* tile = nullptr;
+                    int lastTx = INT_MIN, lastTy = INT_MIN;
+                    int sx = lx0;
+                    while (sx <= lx1) {
+                        const float cx = cxf + (sx - x0) * dCx;
+                        const int icx = (int)std::floor(cx);
+                        float txl = ((float)(icx + 1) - cx) / dCx;
+                        int len = (int)std::ceil(txl);
+                        if (len < 1) len = 1;
+                        int ex = std::min(lx1, sx + len - 1);
+                        while (ex > sx && (int)std::floor(cxf + (ex - x0) * dCx) != icx) ex--;
+                        while (ex < lx1 && (int)std::floor(cxf + (ex + 1 - x0) * dCx) == icx) ex++;
+                        uint32_t v = 0;
+                        if (rowInCanvas && icx >= 0 && icx < cw) {
+                            const int tx = icx >> 8, ty = icy >> 8;
+                            if (tx != lastTx || ty != lastTy) {
+                                tile = mip_.tile(0, tx, ty);
+                                lastTx = tx; lastTy = ty;
+                            }
+                            if (tile) v = tile[((size_t)(icy & 255) << 8) + (icx & 255)];
+                        } else if (rowInBand && icx >= bandX0 && icx < bandX1) {
+                            v = composeOut25(icx, icy);
+                        }
+                        std::fill(drow + (sx - x0), drow + (ex - x0) + 1, v);
+                        sx = ex + 1;
+                    }
+                }
+            } else {
+                // 旋转: 屏幕横排 = 画布斜线, x/y 谁先到整数边界就切段(乘法代替除法)
+                const float invDcx = dCx != 0.f ? 1.f / dCx : 0.f;
+                const float invDcy = dCy != 0.f ? 1.f / dCy : 0.f;
+                for (int sy = syA; sy <= syB; sy++) {
+                    uint32_t* drow = p + (size_t)(sy - y0) * stride;
+                    if (clipOutside && (sy < cby0 || sy > cby1)) {
+                        memset(drow, 0, (size_t)rectW * 4);
+                        continue;
+                    }
+                    int lx0 = x0, lx1 = x1;
+                    if (clipOutside) {
+                        lx0 = std::max(x0, cbx0);
+                        lx1 = std::min(x1, cbx1);
+                        if (lx0 > lx1) { memset(drow, 0, (size_t)rectW * 4); continue; }
+                        if (lx0 > x0) memset(drow, 0, (size_t)(lx0 - x0) * 4);
+                        if (lx1 < x1) memset(drow + (lx1 - x0 + 1), 0, (size_t)(x1 - lx1) * 4);
+                    }
+                    float cxf = 0.f, cyf = 0.f;
+                    display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
+                    const uint32_t* tile = nullptr;
+                    int lastTx = INT_MIN, lastTy = INT_MIN;
+                    int sx = lx0;
+                    while (sx <= lx1) {
+                        const float fx = (float)(sx - x0);
+                        const float cx = cxf + fx * dCx;
+                        const float cy = cyf + fx * dCy;
+                        const int icx = (int)std::floor(cx);
+                        const int icy = (int)std::floor(cy);
+                        float txl = 1e9f, tyl = 1e9f;
+                        if (dCx > 0.f) txl = ((float)(icx + 1) - cx) * invDcx;
+                        else if (dCx < 0.f) txl = (cx - (float)icx) * (-invDcx);
+                        if (dCy > 0.f) tyl = ((float)(icy + 1) - cy) * invDcy;
+                        else if (dCy < 0.f) tyl = (cy - (float)icy) * (-invDcy);
+                        const float tmin = std::min(txl, tyl);
+                        int len = (tmin >= 1e8f) ? (lx1 - sx + 1) : (int)std::ceil(tmin);
+                        if (len < 1) len = 1;
+                        int ex = std::min(lx1, sx + len - 1);
+                        while (ex > sx && ((int)std::floor(cxf + (ex - x0) * dCx) != icx ||
+                                           (int)std::floor(cyf + (ex - x0) * dCy) != icy)) ex--;
+                        while (ex < lx1 && (int)std::floor(cxf + (ex + 1 - x0) * dCx) == icx &&
+                               (int)std::floor(cyf + (ex + 1 - x0) * dCy) == icy) ex++;
+                        uint32_t v = 0;
+                        if ((unsigned)icx < (unsigned)cw && (unsigned)icy < (unsigned)ch) {
+                            const int tx = icx >> 8, ty = icy >> 8;
+                            if (tx != lastTx || ty != lastTy) {
+                                tile = mip_.tile(0, tx, ty);
+                                lastTx = tx; lastTy = ty;
+                            }
+                            if (tile) v = tile[((size_t)(icy & 255) << 8) + (icx & 255)];
+                        } else if (icx >= bandX0 && icy >= bandY0 && icx < bandX1 && icy < bandY1) {
+                            v = composeOut25(icx, icy);
+                        }
+                        std::fill(drow + (sx - x0), drow + (ex - x0) + 1, v);
+                        sx = ex + 1;
+                    }
+                }
+            }
+            return;
+        }
         // 捏合烘帧 + 纯画布 + 放大(z>=1): 屏幕上一段连续像素往往对应同一个画布像素,
         // 按"画布像素→屏幕段"整段填充, 省掉逐屏幕像素的浮点反算/瓦片查表 + 逐像素烘棋盘。
         // 棋盘/网格用同一套烘帧颜色(段内格子/底色不变), 像素结果与逐像素路径一致。
@@ -7561,9 +7746,11 @@ void Engine::renderScreen() {
                 if (clipOutside) {
                     lx0 = std::max(x0, cbx0);
                     lx1 = std::min(x1, cbx1);
+                    // 先判空区间: 内容整体在视口右侧/下方时 lx0 会超过 x1,
+                    // 先做左/右补零会写出整行(甚至越界, 之前 54x 缩放崩溃就是这里)
+                    if (lx0 > lx1) { memset(drow, 0, (size_t)rectW * 4); continue; }
                     if (lx0 > x0) memset(drow, 0, (size_t)(lx0 - x0) * 4);
                     if (lx1 < x1) memset(drow + (lx1 - x0 + 1), 0, (size_t)(x1 - lx1) * 4);
-                    if (lx0 > lx1) continue;
                 }
                 float cxf = 0, cyf = 0;
                 display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
@@ -7601,9 +7788,9 @@ void Engine::renderScreen() {
             if (clipOutside) {
                 lx0 = std::max(x0, cbx0);
                 lx1 = std::min(x1, cbx1);
+                if (lx0 > lx1) { memset(drow, 0, (size_t)rectW * 4); continue; }
                 if (lx0 > x0) memset(drow, 0, (size_t)(lx0 - x0) * 4);
                 if (lx1 < x1) memset(drow + (lx1 - x0 + 1), 0, (size_t)(x1 - lx1) * 4);
-                if (lx0 > lx1) continue;
             }
             float cxf = 0, cyf = 0;
             display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
@@ -7661,10 +7848,12 @@ void Engine::renderScreen() {
                         }
                     }
                 } else if (pad25on) {
-                    // 画布外: 2.5D 上层错位溢出画布的部分(只画在 pad 范围内)
+                    // 画布外: 2.5D 上层错位溢出画布的部分(只画在内容矩形里)
                     const int icx = (int)std::floor(cx), icy = (int)std::floor(cy);
-                    if (icx >= -pad25 && icy >= -pad25 && icx < cw + pad25 && icy < ch + pad25)
-                        v = raster::composeLayersPixelExOut(canvas_, icx, icy, true);
+                    if (icx >= bandX0 && icy >= bandY0 && icx < bandX1 && icy < bandY1) {
+                        v = cand25Fast ? composeOut25(icx, icy)
+                                       : raster::composeLayersPixelExOut(canvas_, icx, icy, true);
+                    }
                 }
                 // 图形工具预览已经直接画进画布像素(和落层同源), 这里不再叠加屏幕预览
                 // bbox 未算(普通浮层移动/未变换)时不做提前跳过
