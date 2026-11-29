@@ -1514,7 +1514,8 @@ void Engine::refreshMinimapThumb() {
             const float W2 = (float)(w + 2 * pad), H2 = (float)(h + 2 * pad);
             const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
             const float rc = std::cos(rad), rs = std::sin(rad);
-            const float bbox = std::fabs(rc) + std::fabs(rs);   // 旋转后 bbox 占归一化空间的边长
+            // 固定按画布对角(√2)归一化: 自转/手动旋转时缩略图尺寸保持恒定, 不随角度一张一缩
+            const float bbox = 1.41421356f;
             for (int ty = 0; ty < MMTHUMB; ty++) {
                 for (int tx = 0; tx < MMTHUMB; tx++) {
                     // 每格 1 个中心采样: 2.5D 拖动时 30Hz 重建, 控制耗时
@@ -1587,7 +1588,7 @@ void Engine::minimapViewportQuad(float* out) {
     if (use25) {
         const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
         rc = std::cos(rad); rs = std::sin(rad);
-        bbox = std::fabs(rc) + std::fabs(rs);
+        bbox = 1.41421356f;   // 与缩略图一致: 固定对角尺寸
     }
     const float sx[4] = {0.f, vw, vw, 0.f};
     const float sy[4] = {0.f, 0.f, vh, vh};
@@ -1626,7 +1627,7 @@ void Engine::minimapPointToCanvas(float nx, float ny, float* out) {
     }
     const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
     const float rc = std::cos(rad), rs = std::sin(rad);
-    const float bbox = std::fabs(rc) + std::fabs(rs);
+    const float bbox = 1.41421356f;   // 固定对角尺寸, 红线框不随角度变大小
     const int pad = minimap25Pad(canvas_);
     const float w2 = w + 2.f * pad, h2 = h + 2.f * pad;
     const float u = (nx - 0.5f) * bbox, v = (ny - 0.5f) * bbox;
@@ -4161,6 +4162,7 @@ void Engine::drainInput() {
             if (g25.on && e.action >= 0 && e.action <= 3) {
                 if (e.action == 0) {
                     yawDrag25_ = true;
+                    yawDrag25A_.store(true, std::memory_order_relaxed);
                     yawLastX25_ = e.x;
                     yawLastT25_ = 0;
                     continue;
@@ -4182,6 +4184,7 @@ void Engine::drainInput() {
                 }
                 if (e.action == 2 || e.action == 3) {
                     yawDrag25_ = false;
+                    yawDrag25A_.store(false, std::memory_order_relaxed);
                     continue;
                 }
             }
@@ -4661,6 +4664,8 @@ void Engine::drainInput() {
             if (!on) {
                 raster::setYaw25D(0);              // 关闭时视角归零(旧 Reset25DAngle)
                 display_.setRotation25(0);
+                yawDrag25_ = false;
+                yawDrag25A_.store(false, std::memory_order_relaxed);
             } else {
                 display_.setRotation25(g.yawDeg);
             }

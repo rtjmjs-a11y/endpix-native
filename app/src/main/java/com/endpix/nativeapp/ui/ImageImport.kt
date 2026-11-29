@@ -437,9 +437,9 @@ fun ImageImportDialog() {
                             val rs = abs(sin(rad))
                             val contentW = cw + 2f * extra
                             val contentH = ch + 2f * extra
-                            val rotW = contentW * rc + contentH * rs
-                            val rotH = contentW * rs + contentH * rc
-                            val s = min(size.width / rotW, size.height / rotH)
+                            // 旋转预览按内容对角线定尺寸: 转起来大小恒定, 不再随视角放大缩小
+                            val diag = kotlin.math.sqrt(contentW * contentW + contentH * contentH)
+                            val s = min(size.width / diag, size.height / diag)
                             val cx = size.width / 2f
                             val cy = size.height / 2f
                             // 未旋转时画布(帧)矩形左上角

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  auto-rotate : circular arrow (clockwise) around a small isometric cube = 2.5D view auto rotation
+  grid       : 24 x 24, y down
+  colors     : #FFFFFF primary, #C9D1D9 / #9AA6B2 cube faces
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <!-- orbit arc: 305 deg of a r=8.2 circle, gap in the upper right -->
+  <path d="M19.70 9.20 A8.20 8.20 0 1 1 14.12 4.08"
+        stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <!-- arrow head -->
+  <path d="M15.96 4.57 L14.56 2.44 L13.68 5.72 Z" fill="#FFFFFF"/>
+  <!-- isometric cube: top / left / right face -->
+  <path d="M12 6.80 L16.80 9.20 L12 11.60 L7.20 9.20 Z" fill="#FFFFFF"/>
+  <path d="M7.20 9.20 L12 11.60 L12 15.20 L7.20 12.80 Z" fill="#B9C3CD"/>
+  <path d="M12 11.60 L16.80 9.20 L16.80 12.80 L12 15.20 Z" fill="#8A96A3"/>
+</svg>

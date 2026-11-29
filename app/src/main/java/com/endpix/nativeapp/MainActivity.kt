@@ -2855,6 +2855,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MinimapNavHub.rotate = { d ->
             try { nativeRotate25D(d) } catch (_: Throwable) { }
         }
+        // 小地图: 手动旋转开关(即 2.5D 开关) + 竖向叠层高度滑条
+        com.endpix.nativeapp.ui.MinimapNavHub.set25D = { on, depth, dir ->
+            try { nativeSet25D(on, depth, dir) } catch (_: Throwable) { }
+        }
         // 系统截屏: 立即收起横屏菜单/☰(Android 14+ 有系统回调; 三指截图另有触摸预判)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             try {
@@ -3594,6 +3598,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                             com.endpix.nativeapp.ui.MinimapNavHub.mode25On = on
                                             if (!on) com.endpix.nativeapp.ui.MinimapNavHub.autoSpin = false
                                         }
+                                        if (m != null && m.size >= 3) {
+                                            if (m[1] != com.endpix.nativeapp.ui.MinimapNavHub.depth25)
+                                                com.endpix.nativeapp.ui.MinimapNavHub.depth25 = m[1]
+                                            if (m[2] != com.endpix.nativeapp.ui.MinimapNavHub.dir25)
+                                                com.endpix.nativeapp.ui.MinimapNavHub.dir25 = m[2]
+                                        }
                                         // 缩略图内容宽高比(含层错位 pad): 面板按它铺满不拉伸
                                         try {
                                             val a = nativeMinimapAspect()
@@ -3609,12 +3619,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             }
                         }
                     }
-                    // 小地图"自转": 开着 2.5D 时持续给原生发小角度增量(约 30°/s)
+                    // 小地图"自转": 开着 2.5D 时持续给原生发小角度增量(约 30°/s)。
+                    // 用户正在手动旋转时让位(优先手动), 松手后下一拍自动恢复.
                     LaunchedEffect(Unit) {
                         while (true) {
                             if (com.endpix.nativeapp.ui.MinimapNavHub.autoSpin &&
                                 com.endpix.nativeapp.ui.MinimapNavHub.mode25On) {
-                                try { nativeRotate25D(1.5f) } catch (_: Throwable) { }
+                                val dragging = try { nativeIsYawDragging() } catch (_: Throwable) { false }
+                                if (!dragging) {
+                                    try { nativeRotate25D(1.5f) } catch (_: Throwable) { }
+                                }
                                 delay(50)
                             } else {
                                 delay(150)
@@ -5190,6 +5204,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMinimapViewportQuad(out: FloatArray)
     private external fun nativeRotate25D(deltaDeg: Float)
     private external fun nativeMinimapAspect(): Float
+    private external fun nativeIsYawDragging(): Boolean
     private external fun nativeMinimapPoint(nx: Float, ny: Float, out: FloatArray)
     private external fun nativeAnimateViewCenter(cx: Float, cy: Float, animate: Int)
     private external fun nativeSetLoopRange(start: Int, end: Int)

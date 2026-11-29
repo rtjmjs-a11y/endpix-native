@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  depth : three flat isometric planes stacked with an even vertical offset = layer height / depth
+  grid       : 24 x 24, y down
+  colors     : #FFFFFF
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <path d="M12 2.00 L20 4.60 L12 7.20 L4 4.60 Z"
+        stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M12 9.60 L20 12.20 L12 14.80 L4 12.20 Z"
+        stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M12 17.20 L20 19.80 L12 22.40 L4 19.80 Z"
+        stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+</svg>

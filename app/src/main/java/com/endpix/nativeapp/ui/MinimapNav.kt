@@ -19,4 +19,8 @@ object MinimapNavHub {
     var aspect by mutableStateOf(0f)
     // 自动旋转(小地图"自转"按钮): 开时持续给原生发角度增量
     var autoSpin by mutableStateOf(false)
+    // 2.5D 叠层高度/方向 + 开关(小地图右侧竖滑条 & 手动旋转按钮)
+    var depth25 by mutableIntStateOf(3)
+    var dir25 by mutableIntStateOf(0)
+    var set25D: ((Boolean, Int, Int) -> Unit)? = null
 }

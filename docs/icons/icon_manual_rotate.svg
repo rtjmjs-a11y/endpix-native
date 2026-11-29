@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  manual rotate : a finger pressing a tilted isometric tile + a rotation arc = manually turning the view
+  grid       : 24 x 24, y down
+  colors     : #FFFFFF primary (tile + arc), #C9D1D9 finger
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <!-- tilted isometric tile (square rotated 22 deg) -->
+  <path d="M11.18 9.50 L17.30 11.98 L14.82 18.10 L8.70 15.62 Z"
+        stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <!-- rotation arc around the tile -->
+  <path d="M15.74 21.32 A8.00 8.00 0 0 0 20.52 11.06"
+        stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <!-- arrow head -->
+  <path d="M19.84 9.18 L18.83 11.68 L22.21 10.44 Z" fill="#FFFFFF"/>
+  <!-- finger (rounded capsule) pressing the top edge of the tile -->
+  <path d="M11.53 4.85 A1.70 1.70 0 0 1 14.85 4.15 L16.01 9.63 A1.70 1.70 0 0 1 12.69 10.33 Z"
+        fill="#C9D1D9"/>
+</svg>

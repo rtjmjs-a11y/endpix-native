@@ -540,6 +540,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMinimapAspect(JNIEnv*, jobject) {
     return gEngine ? gEngine->minimapContentAspect() : 1.0f;
 }
 
+// 2.5D 手动旋转中: 自转要暂停, 松手后恢复
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeIsYawDragging(JNIEnv*, jobject) {
+    return (gEngine && gEngine->isYawDragging25()) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMinimapPoint(JNIEnv* env, jobject, jfloat nx, jfloat ny, jfloatArray out) {
     if (!out || env->GetArrayLength(out) < 2) return;

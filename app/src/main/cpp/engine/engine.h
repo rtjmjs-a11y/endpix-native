@@ -304,6 +304,7 @@ public:
     void requestSet25D(bool on, int depth, int dir);
     void requestReset25DView();             // 旋转视角: yaw 归零
     void mode25DState(int out[3]);          // UI 线程: on,depth,dir
+    bool isYawDragging25() const { return yawDrag25A_.load(std::memory_order_relaxed); }
     void requestCancelSel();
     void requestRotateSel(int quarter);      // 1=顺时针 3=逆时针
     void requestFlipSel(bool horizontal);
@@ -678,6 +679,7 @@ private:
     std::atomic<bool> m25OnA_{false};
     std::atomic<int> m25DepthA_{5}, m25DirA_{0};
     bool yawDrag25_ = false;          // 2.5D 单指拖动旋转视角中
+    std::atomic<bool> yawDrag25A_{false};   // UI 线程读: 自转时让位手动旋转
     float yawLastX25_ = 0.f;
     int64_t yawLastT25_ = 0;          // 33ms 节流
     void applyYaw25D(float deg);      // 更新 raster/display/mip/屏幕
