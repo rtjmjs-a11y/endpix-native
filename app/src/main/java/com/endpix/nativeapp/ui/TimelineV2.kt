@@ -179,6 +179,10 @@ fun TimelinePanel2(
     val winLLatest = rememberUpdatedState(winL)
     val maxFLatest = rememberUpdatedState(maxWinF)
     val maxLLatest = rememberUpdatedState(maxWinL)
+    val layersLatest = rememberUpdatedState(layers)
+    val rowsWinLatest = rememberUpdatedState(rowsWin)
+    val playingLatest = rememberUpdatedState(playing)
+    val dragKindLatest = rememberUpdatedState(dragKind)
 
     fun beginDrag(kind: Int, from: Int, label: String, key: String, local: Offset) {
         if (playing) return
@@ -363,7 +367,7 @@ fun TimelinePanel2(
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (dragKind == 2) break   // 长按图层拖拽优先
+                                        if (dragKindLatest.value == 2) break   // 长按图层拖拽优先
                                         acc += ch.positionChange().y
                                         if (!scrolling && kotlin.math.abs(acc) > 8f) scrolling = true
                                         if (scrolling) {
@@ -396,42 +400,55 @@ fun TimelinePanel2(
                                             .clickable(interactionSource = null, indication = null) {
                                                 onLayerOp(2, l)
                                             }
-                                            .pointerInput(l, playing) {
-                                                var total = Offset.Zero
+                                            // 长按拖拽: 手势键固定 Unit(不是 l), 自动滚动改 winL 时这一槽位的
+                                            // 行内容会换成别的层, 但手势节点不重建 -> 拖拽不会"滚一下就断开";
+                                            // 目标层按最新 winL + 幽灵所在行实时换算。
+                                            .pointerInput(Unit) {
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { p ->
-                                                        total = Offset.Zero
-                                                        beginDrag(2, l, "图层 ${l + 1}", "row:$l", p)
+                                                        if (!playingLatest.value) {
+                                                            val lNow = layersLatest.value - 1 -
+                                                                (winLLatest.value + r)
+                                                            if (lNow in 0 until layersLatest.value)
+                                                                beginDrag(2, lNow, "图层 ${lNow + 1}",
+                                                                    "row:$lNow", p)
+                                                        }
                                                     },
                                                     onDrag = { ch, delta ->
                                                         if (dragKind == 2) {
                                                             ch.consume()
                                                             ghostPos.value += delta
-                                                            total += delta
-                                                            // 拖到列表上/下边缘自动滚动, 才能把图层拖出当前 7 行
                                                             val now = android.os.SystemClock.uptimeMillis()
-                                                            if (now - lastAutoScrollMs > 110L &&
-                                                                layerViewBottom > layerViewTop + 1f
-                                                            ) {
+                                                            if (now - lastAutoScrollMs > 110L) {
                                                                 val gy = ghostPos.value.y
+                                                                val rowsNow = rowsWinLatest.value
                                                                 val rowF = (gy - layerViewTop) / cellPx
-                                                                if (rowF < 0.9f && winL > 0) {
-                                                                    winL = (winL - 1).coerceAtLeast(0)
+                                                                if (rowF < 0.9f && winLLatest.value > 0) {
+                                                                    winL = (winLLatest.value - 1).coerceAtLeast(0)
                                                                     lastAutoScrollMs = now
-                                                                } else if (rowF > rowsWin - 0.9f && winL < maxWinL) {
-                                                                    winL = (winL + 1).coerceAtMost(maxWinL)
+                                                                } else if (rowF > rowsNow - 0.9f &&
+                                                                    winLLatest.value < maxLLatest.value) {
+                                                                    winL = (winLLatest.value + 1)
+                                                                        .coerceAtMost(maxLLatest.value)
                                                                     lastAutoScrollMs = now
                                                                 }
                                                             }
-                                                            // 按手指当前所在行换算目标层(已含滚动后的 winL)
+                                                            val rowsNow = rowsWinLatest.value.coerceAtLeast(1)
                                                             val rowNow = ((ghostPos.value.y - layerViewTop) / cellPx)
-                                                                .toInt().coerceIn(0, rowsWin - 1)
-                                                            dragTo = (layers - 1 - (winL + rowNow))
-                                                                .coerceIn(0, layers - 1)
+                                                                .toInt().coerceIn(0, rowsNow - 1)
+                                                            dragTo = (layersLatest.value - 1 -
+                                                                (winLLatest.value + rowNow))
+                                                                .coerceIn(0, layersLatest.value - 1)
                                                         }
                                                     },
                                                     onDragEnd = { if (dragKind == 2) endDrag() },
-                                                    onDragCancel = { dragKind = 0 }
+                                                    onDragCancel = {
+                                                        if (dragKind == 2) {
+                                                            dragKind = 0
+                                                            dragFrom = -1
+                                                            dragTo = -1
+                                                        }
+                                                    }
                                                 )
                                             },
                                         verticalAlignment = Alignment.CenterVertically
