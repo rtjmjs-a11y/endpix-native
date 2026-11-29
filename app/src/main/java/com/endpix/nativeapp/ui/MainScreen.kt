@@ -512,11 +512,11 @@ fun MainScreen(
                 interactionSource = null, indication = null
             ) { /* 吃点击, 防止误触画布; 不关闭时间轴 */ })
         }
-        // 设置面板: 点空白关闭(底部按钮仍可点)
+        // 设置面板: 点空白不关闭(只能点面板里的关闭/✕), 遮罩只吃点击防误触画布
         if (showSettings) {
             Box(Modifier.fillMaxSize().clickable(
                 interactionSource = null, indication = null
-            ) { showSettings = false })
+            ) { /* 不关闭 */ })
         }
 
         // 左侧工具栏(6 钮 52u, 垂直居中, 左缘 -6u); 时间轴专注模式/回放时隐藏

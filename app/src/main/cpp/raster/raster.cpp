@@ -220,7 +220,10 @@ uint32_t composeLayersPixelExOut(const Canvas& c, int x, int y, bool showGrid) {
             v = scaleAlpha(v, maskA);
             acc = blendPixel(acc, v, c.layerBlend(l));
         }
-        if (showGrid && mode == 1 && c.layerShowGrid(l)) {
+        // 网格只画在画布平面(棋盘格那一侧), 2.5D 越界区(顶部图层的挤出部分)不画,
+        // 否则网格线会跟着顶层跑到画布外, 看起来"网格在顶部图层那边".
+        if (showGrid && mode == 1 && c.layerShowGrid(l) &&
+            x >= 0 && y >= 0 && x < cw && y < ch) {
             const int tw = std::max(1, c.layerTileW(l));
             const int th = std::max(1, c.layerTileH(l));
             const int gox = c.layerTileOffX(l), goy = c.layerTileOffY(l);
