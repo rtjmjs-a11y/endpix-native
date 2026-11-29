@@ -664,7 +664,8 @@ fun AdjustSettingsDialog(
     val catOrder = listOf(1, 3, 0, 2, 4, 5)   // 旧项目分类显示顺序
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
-            .clickable(interactionSource = null, indication = null) { cancelColors() })
+            // 点面板外不关闭: 只能点 ✕ / 关闭 / 保存更改; 这里只吃点击防止误触画布
+            .clickable(interactionSource = null, indication = null) { })
         Column(
             Modifier.align(Alignment.Center)
                 .fillMaxWidth().padding(horizontal = 12.dp).height(520.dp)
