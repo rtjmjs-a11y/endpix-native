@@ -1118,7 +1118,10 @@ fun MainScreen(
                     BrowserHub.close()
                     onTabAdd(w, h)
                 },
-                onClose = { },
+                // 长按标签 → 画布信息弹窗里的「关闭标签」也走统一关闭确认(关闭/导出/保留缓存)
+                onClose = { id ->
+                    CloseTabHub.request(id, tabs.firstOrNull { it.first == id }?.second ?: "")
+                },
                 replayAvailable = ReplayHub.session != null,
                 replaySelected = replayOn,
                 onReplaySelect = { BrowserHub.close(); ReplayHub.visible = true },

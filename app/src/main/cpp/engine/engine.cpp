@@ -2287,12 +2287,12 @@ void Engine::requestRotate25D(float deltaDeg) {
     if (queue_.size() < 4096) queue_.push_back({99, deltaDeg, 0, 0});
 }
 
-// 渲染线程: 更新2.5D视角(yaw), 同步 shader 旋转 + mip(层错位)+整屏
+// 渲染线程: 更新2.5D视角(yaw), 同步 shader 旋转 + 整屏
+// 叠层位移固定在画布空间(见 raster::setYaw25D), mip 内容与视角无关 -> 旋转不再重建 mip。
 void Engine::applyYaw25D(float deg) {
     raster::setYaw25D(deg);
     display_.setRotation25(deg);
     sync25DPad();
-    mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
     // 小地图跟着旋转: 缩略图是"旋转后的画布 bbox 铺满格子", 红框分数不变仍对齐
     if (minimapActive_.load(std::memory_order_relaxed)) {
         refreshMinimapThumb();
@@ -4164,18 +4164,38 @@ void Engine::drainInput() {
                     yawDrag25_ = true;
                     yawDrag25A_.store(true, std::memory_order_relaxed);
                     yawLastX25_ = e.x;
+                    yawLastY25_ = e.y;
+                    yawAxis25_ = 0;
+                    yawAccX25_ = 0.f;
+                    yawAccY25_ = 0.f;
+                    yawPend25_ = 0.f;
                     yawLastT25_ = 0;
                     continue;
                 }
                 if (e.action == 1 && yawDrag25_) {
                     const float dx = e.x - yawLastX25_;
+                    const float dy = e.y - yawLastY25_;
                     yawLastX25_ = e.x;
+                    yawLastY25_ = e.y;
+                    // 起手 8px 内按累计位移决定本次手势用横轴还是纵轴, 之后锁定:
+                    // 任意方向拖动都能转, 斜拖也不会双倍速度。
+                    if (yawAxis25_ == 0) {
+                        yawAccX25_ += dx;
+                        yawAccY25_ += dy;
+                        if (std::fabs(yawAccX25_) + std::fabs(yawAccY25_) >= 8.f) {
+                            yawAxis25_ = std::fabs(yawAccX25_) >= std::fabs(yawAccY25_) ? 1 : 2;
+                            yawPend25_ = yawAxis25_ == 1 ? yawAccX25_ : yawAccY25_;
+                        } else continue;
+                    } else {
+                        yawPend25_ += yawAxis25_ == 1 ? dx : dy;
+                    }
                     const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now().time_since_epoch()).count();
                     if (now - yawLastT25_ >= 33) {
                         yawLastT25_ = now;
-                        // 手往右拖 = 画布逆时针转(与手指方向一致); 之前是 +dx 导致反向
-                        float ny = g25.yawDeg - dx * 0.5f;
+                        // 手往右/往下拖 = 画布逆时针转(与手指方向一致); 节流期间位移累计, 不丢帧
+                        float ny = g25.yawDeg - yawPend25_ * 0.5f;
+                        yawPend25_ = 0.f;
                         ny = std::fmod(ny, 360.f);
                         if (ny < 0.f) ny += 360.f;
                         applyYaw25D(ny);
@@ -4183,6 +4203,14 @@ void Engine::drainInput() {
                     continue;
                 }
                 if (e.action == 2 || e.action == 3) {
+                    // 抬手前把节流窗口里没应用的位移补上, 快速短拖的尾段不丢
+                    if (yawDrag25_ && yawPend25_ != 0.f) {
+                        float ny = g25.yawDeg - yawPend25_ * 0.5f;
+                        yawPend25_ = 0.f;
+                        ny = std::fmod(ny, 360.f);
+                        if (ny < 0.f) ny += 360.f;
+                        applyYaw25D(ny);
+                    }
                     yawDrag25_ = false;
                     yawDrag25A_.store(false, std::memory_order_relaxed);
                     continue;

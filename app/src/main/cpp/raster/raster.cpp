@@ -108,10 +108,11 @@ Mode25D& mode25D() {
 void setYaw25D(float deg) {
     Mode25D& g = mode25D();
     g.yawDeg = deg;
-    const float r = deg * 3.14159265358979f / 180.0f;
-    // 画布/屏幕坐标 y 向下; 内容顺时针旋转 yaw 后, 上层位移取 (-sin, -cos) 保证屏幕上向上堆叠
-    g.offX = -std::sin(r);
-    g.offY = -std::cos(r);
+    // 叠层方向固定在画布空间"向上"(0,-1): 旋转查看时厚度和画面一起转, 始终贴着画布上边缘。
+    // 旧逻辑用 yaw 反算 (-sin,-cos) 让叠层永远朝屏幕上方, 转到斜角时层与画布边缘错位,
+    // 表现为"只有特定角度贴合、覆盖很差"; 且 yaw 变化会连带 mip 重建, 旋转也卡。
+    g.offX = 0.f;
+    g.offY = -1.f;
 }
 
 static inline uint32_t scaleAlpha(uint32_t v, int ma) {

@@ -433,8 +433,6 @@ fun ImageImportDialog() {
                             // 旋转只属于叠层预览: 裁剪帧/压成单层的预览必须保持正放
                             val yawEff = if (stackable) yaw else 0f
                             val rad = yawEff * 3.14159265f / 180f
-                            val rc = abs(cos(rad))
-                            val rs = abs(sin(rad))
                             val contentW = cw + 2f * extra
                             val contentH = ch + 2f * extra
                             // 旋转预览按内容对角线定尺寸: 转起来大小恒定, 不再随视角放大缩小
@@ -449,8 +447,9 @@ fun ImageImportDialog() {
                                 // 棋盘只铺在"画布范围"内, 叠层越界部分显示在棋盘外(和主画布一致)
                                 drawImportChecker(Rect(bx, by, bx + cw * s, by + ch * s),
                                     s, style)
-                                val offXv = -sin(rad) * depth * s
-                                val offYv = -cos(rad) * depth * s
+                                // 叠层方向固定"画布向上", 跟着预览一起旋转(与主画布 2.5D 一致)
+                                val offXv = 0f
+                                val offYv = -depth * s
                                 if (mode == 1) {
                                     val c = frameIdx % cols
                                     val r = frameIdx / cols

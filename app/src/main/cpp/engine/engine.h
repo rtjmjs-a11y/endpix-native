@@ -681,6 +681,10 @@ private:
     bool yawDrag25_ = false;          // 2.5D 单指拖动旋转视角中
     std::atomic<bool> yawDrag25A_{false};   // UI 线程读: 自转时让位手动旋转
     float yawLastX25_ = 0.f;
+    float yawLastY25_ = 0.f;          // 纵向拖动也旋转: 起手方向锁定后按该轴算
+    int yawAxis25_ = 0;               // 0=未定 1=横轴 2=纵轴(一次手势内锁定)
+    float yawAccX25_ = 0.f, yawAccY25_ = 0.f;  // 起手判定累计
+    float yawPend25_ = 0.f;           // 节流期间累计未应用的位移(不能丢, 否则快拖只转一点)
     int64_t yawLastT25_ = 0;          // 33ms 节流
     void applyYaw25D(float deg);      // 更新 raster/display/mip/屏幕
     std::mutex layerPropsMu_;
