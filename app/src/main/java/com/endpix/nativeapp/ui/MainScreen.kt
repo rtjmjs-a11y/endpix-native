@@ -2630,26 +2630,33 @@ private fun MinimapPanel(
             }
         }
         // 2.5D: 左缘两个图标按钮(手动旋转=2.5D 开关 / 自转), 右缘竖向叠层高度滑条
-        Column(Modifier.align(Alignment.CenterStart).padding(2.dp)) {
-            val manualOn = MinimapNavHub.mode25On
-            MapIconBtn(1, selected = manualOn) {
-                val on = !manualOn
-                MinimapNavHub.mode25On = on   // 立即反映, 不等下一次轮询
-                MinimapNavHub.set25D?.invoke(on, MinimapNavHub.depth25, MinimapNavHub.dir25)
-                if (!on) MinimapNavHub.autoSpin = false
-            }
-            Spacer(Modifier.height(2.dp))
-            MapIconBtn(0, selected = MinimapNavHub.autoSpin && manualOn,
-                enabled = manualOn) {
-                MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
-            }
+        // 画布任一边 >500 时整个 2.5D 入口隐藏(大画布不支持)
+        val tooBig25 = remember(canvasLabel) {
+            val ds = canvasLabel.split('×', 'x').mapNotNull { it.trim().toIntOrNull() }
+            (ds.getOrNull(0) ?: 0) > 500 || (ds.getOrNull(1) ?: 0) > 500
         }
-        if (MinimapNavHub.mode25On) {
-            MinimapDepthSlider(
-                Modifier.align(Alignment.CenterEnd)
-                    .padding(vertical = 6.dp, horizontal = 2.dp)
-                    .width(18.dp).fillMaxHeight()
-            )
+        if (!tooBig25) {
+            Column(Modifier.align(Alignment.CenterStart).padding(2.dp)) {
+                val manualOn = MinimapNavHub.mode25On
+                MapIconBtn(1, selected = manualOn) {
+                    val on = !manualOn
+                    MinimapNavHub.mode25On = on   // 立即反映, 不等下一次轮询
+                    MinimapNavHub.set25D?.invoke(on, MinimapNavHub.depth25, MinimapNavHub.dir25)
+                    if (!on) MinimapNavHub.autoSpin = false
+                }
+                Spacer(Modifier.height(2.dp))
+                MapIconBtn(0, selected = MinimapNavHub.autoSpin && manualOn,
+                    enabled = manualOn) {
+                    MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
+                }
+            }
+            if (MinimapNavHub.mode25On) {
+                MinimapDepthSlider(
+                    Modifier.align(Alignment.CenterEnd)
+                        .padding(vertical = 6.dp, horizontal = 2.dp)
+                        .width(18.dp).fillMaxHeight()
+                )
+            }
         }
         }
         Spacer(Modifier.height(2.dp))

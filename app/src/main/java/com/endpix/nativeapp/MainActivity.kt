@@ -3583,6 +3583,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             } catch (_: Throwable) { }
                             // 性能栏模式标签: 2.5D / 正常 / 正常(蒙版)(当前图层是蒙版层)
                             try {
+                                // 当前画布尺寸(时间轴/小地图据此隐藏或禁用 2.5D)
+                                Regex("""(\d+)x(\d+)""").find(s)?.let { mm ->
+                                    val w = mm.groupValues[1].toIntOrNull() ?: 0
+                                    val h = mm.groupValues[2].toIntOrNull() ?: 0
+                                    if (w > 0 && h > 0) {
+                                        if (com.endpix.nativeapp.ui.TimelineHub.canvasW != w)
+                                            com.endpix.nativeapp.ui.TimelineHub.canvasW = w
+                                        if (com.endpix.nativeapp.ui.TimelineHub.canvasH != h)
+                                            com.endpix.nativeapp.ui.TimelineHub.canvasH = h
+                                    }
+                                }
                                 val m25 = nativeGet25D()
                                 val on25 = m25 != null && m25.isNotEmpty() && m25[0] != 0
                                 val act = activeState.intValue.coerceAtLeast(0)

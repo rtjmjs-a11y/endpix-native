@@ -447,9 +447,9 @@ fun ImageImportDialog() {
                                 // 棋盘只铺在"画布范围"内, 叠层越界部分显示在棋盘外(和主画布一致)
                                 drawImportChecker(Rect(bx, by, bx + cw * s, by + ch * s),
                                     s, style)
-                                // 叠层方向固定"画布向上", 跟着预览一起旋转(与主画布 2.5D 一致)
-                                val offXv = 0f
-                                val offYv = -depth * s
+                                // 与画布 2.5D 同向: 层位移 (-sin,-cos)*depth, 旋转后屏幕上始终向上
+                                val offXv = -sin(rad) * depth * s
+                                val offYv = -cos(rad) * depth * s
                                 if (mode == 1) {
                                     val c = frameIdx % cols
                                     val r = frameIdx / cols

@@ -1150,10 +1150,12 @@ void Engine::loadSnapshotNow(const std::string& path) {
         }
         uint32_t on = 0, dep = 5, dir = 0;
         if (!rd(p, on) || !rd(p, dep) || !rd(p, dir)) return;
-        auto& g = raster::mode25D();
-        g.on = on != 0;
-        g.depth = std::max(1, std::min(20, (int)dep));
-        g.dir = (int)dir & 3;
+            auto& g = raster::mode25D();
+            g.on = on != 0;
+            // 画布任一边 >500: 不支持 2.5D(启用请求直接拒绝, UI 也会隐藏入口)
+            if (g.on && std::max(canvas_.width(), canvas_.height()) > 500) g.on = false;
+            g.depth = std::max(1, std::min(20, (int)dep));
+            g.dir = (int)dir & 3;
         raster::setYaw25D(0);          // 视角角不落盘, 读档回正面
         display_.setRotation25(0);
         m25OnA_.store(g.on, std::memory_order_relaxed);
@@ -2298,12 +2300,13 @@ void Engine::requestResetViewRot() {
     if (queue_.size() < 4096) queue_.push_back({101, 0.0f, 0.0f, 0.0f});
 }
 
-// 渲染线程: 更新2.5D视角(yaw), 同步 shader 旋转 + 整屏
-// 叠层位移固定在画布空间(见 raster::setYaw25D), mip 内容与视角无关 -> 旋转不再重建 mip。
+// 渲染线程: 更新2.5D视角(yaw), 同步 shader 旋转 + mip(层错位方向随 yaw 变)+整屏
 void Engine::applyYaw25D(float deg) {
     raster::setYaw25D(deg);
     display_.setRotation25(deg);
     sync25DPad();
+    // 堆叠方向在纹理空间随 yaw 旋转(屏幕上始终向上), mip 的层错位内容与 yaw 有关 -> 必须重建
+    mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
     // 小地图跟着旋转: 缩略图是"旋转后的画布 bbox 铺满格子", 红框分数不变仍对齐
     if (minimapActive_.load(std::memory_order_relaxed)) {
         refreshMinimapThumb();
@@ -2885,7 +2888,9 @@ void Engine::runDebugScript() {
             int on = 0, dep = 5, dir = 0;
             ls >> on >> dep >> dir;
             auto& g = raster::mode25D();
-            g.on = on != 0; g.depth = std::max(1, std::min(20, dep)); g.dir = dir & 3;
+            g.on = on != 0;
+            if (g.on && std::max(canvas_.width(), canvas_.height()) > 500) g.on = false;   // 大画布不支持
+            g.depth = std::max(1, std::min(20, dep)); g.dir = dir & 3;
             raster::setYaw25D(0);        // 元数据撤销不保留视角角, 避免和快照状态不一致
             display_.setRotation25(0);
             m25OnA_.store(g.on); m25DepthA_.store(g.depth); m25DirA_.store(g.dir);
@@ -4707,8 +4712,11 @@ void Engine::drainInput() {
                 std::lock_guard<std::mutex> lk(layerOpMu_);
                 on = m25On_; depth = m25Depth_; dir = m25Dir_; m25Pending_ = false;
             }
+            // 画布任一边 >500: 不支持 2.5D(启用请求直接拒绝, 不记录撤销; UI 已隐藏/禁用入口)
+            const bool rejected25 = on && std::max(canvas_.width(), canvas_.height()) > 500;
+            if (rejected25) on = false;
             const bool merged = metaCoalesce(3000);   // 2.5D 深度拖动合并成一步
-            if (!merged) pushMetaUndo();
+            if (!merged && !rejected25) pushMetaUndo();
             auto& g = raster::mode25D();
             const bool wasOn = g.on;
             g.on = on; g.depth = depth; g.dir = dir;

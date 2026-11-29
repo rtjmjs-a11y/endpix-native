@@ -52,6 +52,9 @@ object TimelineHub {
     // 时间轴图层行的状态行(透明度·模式·混合·Lx)读它, 改模式后自动刷新。
     var layerModes by mutableStateOf(IntArray(0))
     var layerBlends by mutableStateOf(IntArray(0))
+    // 当前画布尺寸(由 stats 轮询同步): 画布任一边 >500 时 2.5D 入口隐藏/禁用
+    var canvasW by mutableIntStateOf(0)
+    var canvasH by mutableIntStateOf(0)
     fun setFit(v: Boolean) {
         fitOnOpen = v
         persistFit?.invoke(v)
@@ -746,6 +749,7 @@ private fun LayerSettingsOverlay(
     onClose: () -> Unit,
 ) {
     val props = remember(layer) { LayerOps.propsFor(layer) }
+    val uiCtx = androidx.compose.ui.platform.LocalContext.current
     var name by remember(layer, initialName) { mutableStateOf(initialName) }
     var op by remember(layer, initialOpacity) { mutableFloatStateOf(initialOpacity / 1000f) }
     var lastPush by remember { mutableLongStateOf(0L) }
@@ -873,11 +877,28 @@ private fun LayerSettingsOverlay(
             }
             // ---- 2.5D 叠层 ----
             LpSep()
+            val tooBig25 = maxOf(TimelineHub.canvasW, TimelineHub.canvasH) > 500
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("2.5D 叠层", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                LpChip(if (on25) "开" else "关", on25) { on25 = !on25 }
+                if (tooBig25) {
+                    // 大画布不支持: 开关不可启用, 点击只提示
+                    Box(
+                        Modifier.height(24.dp)
+                            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                            .clickable(interactionSource = null, indication = null) {
+                                android.widget.Toast.makeText(uiCtx,
+                                    "画布当前大小不支持 2.5D（最大 500×500）",
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("不支持", color = Ep.Sub, fontSize = 10.sp) }
+                } else {
+                    LpChip(if (on25) "开" else "关", on25) { on25 = !on25 }
+                }
             }
-            if (on25) {
+            if (on25 && !tooBig25) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("叠层高度 $dep25", color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
                     EpSlider(
