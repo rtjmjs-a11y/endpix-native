@@ -116,6 +116,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var strokeLastX = 0f
     private var strokeLastY = 0f
     private var ignoreExtraPointers = false
+    // 本段手势已经进入过双指模式: 中途抬起一指后再落第二指, 直接恢复双指(缩放/旋转),
+    // 不再按"误触"忽略, 也不退化成单指画画。
+    private var gestureHadPinch = false
     private var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var exportPngLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportGifLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -3328,6 +3331,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.TouchPrefs.onIgnoreExtra = { v ->
             prefs?.edit()?.putBoolean("ignoreExtraTouch", v)?.apply()
         }
+        // 极限性能模式(默认关): 打开才启用快速合成/单层 mip 快路
+        com.endpix.nativeapp.ui.PerfPrefs.extreme =
+            prefs?.getBoolean("extremePerf", false) ?: false
+        com.endpix.nativeapp.ui.PerfPrefs.onExtreme = { v ->
+            prefs?.edit()?.putBoolean("extremePerf", v)?.apply()
+            try { nativeSetExtremePerf(if (v) 1 else 0) } catch (_: Throwable) { }
+        }
         portraitLockState.value = prefs?.getBoolean("fixedPortrait", true) ?: true
         landscapeModeState.value = !portraitLockState.value &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -4347,6 +4357,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     suppressPanUntilUp = false
                     primaryPointerId = ev.getPointerId(0)
                     ignoreExtraPointers = false
+                    gestureHadPinch = false
                     strokeMovedPx = 0f
                     strokeLastX = ev.x; strokeLastY = ev.y
                     if (panMode) { prevPanX = ev.x; prevPanY = ev.y }
@@ -4363,7 +4374,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         val strokeStarted = strokeMovedPx >= 8f || (now - gestureDownMs) >= 150L
                         if (com.endpix.nativeapp.ui.TouchPrefs.ignoreExtra &&
                             drawTool && !panMode && !transforming && !landscapeModeState.value &&
-                            strokeStarted) {
+                            !gestureHadPinch && strokeStarted) {
                             ignoreExtraPointers = true
                             android.util.Log.i("endpix", "ignore extra pointer count=" +
                                 ev.pointerCount + " moved=" + strokeMovedPx +
@@ -4419,6 +4430,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     suppressPanUntilUp = false
                     transforming = false
                     ignoreExtraPointers = false
+                    gestureHadPinch = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (transforming) nativeEndZoom()
@@ -4427,6 +4439,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     suppressPanUntilUp = false
                     transforming = false
                     ignoreExtraPointers = false
+                    gestureHadPinch = false
                 }
             }
             true
@@ -4445,6 +4458,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         nativeCancelSelectionGesture()
         nativeTouch(3, ev.x, ev.y, ev.eventTime)
         transforming = true
+        gestureHadPinch = true
         prevSpan = spanOf(ev)
         gestureStartSpan = prevSpan
         smoothSpan = prevSpan
@@ -4892,6 +4906,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             applyCanvasStyle()
             applyBrush()   // 新引擎: 恢复笔刷大小/颜色/预设
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
+            try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             nativeLoadSnapshot(activeTabFile().absolutePath)   // 新引擎: 恢复当前标签的画布
             nativeSetTabHistory(activeTabState.intValue)       // 撤销栈按标签归位
@@ -4967,6 +4982,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             applyCanvasStyle()
             applyBrush()   // 新引擎: 恢复笔刷大小/颜色/预设
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
+            try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             nativeLoadSnapshot(activeTabFile().absolutePath)
             nativeSetTabHistory(activeTabState.intValue)
@@ -5412,6 +5428,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeFlip(horizontal: Int)
     private external fun nativeGrayscale()
     private external fun nativeSetGrayView(on: Int)
+    private external fun nativeSetExtremePerf(on: Int)
     private external fun nativeCanvasRect(): IntArray
 
     companion object {

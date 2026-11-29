@@ -7,6 +7,7 @@
 #include <string>
 #include <unistd.h>
 #include "engine/engine.h"
+#include "raster/raster.h"
 
 namespace endpix { std::string runCanvasBench(); }
 
@@ -271,6 +272,13 @@ Java_com_endpix_nativeapp_MainActivity_nativeGrayscale(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetGrayView(JNIEnv*, jobject, jint on) {
     if (gEngine) gEngine->setGrayView(on != 0);
+}
+
+// 极限性能模式: 默认关(稳定优先, 走通用合成); 打开才启用快速合成/单层 mip 快路
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetExtremePerf(JNIEnv*, jobject, jint on) {
+    __android_log_print(ANDROID_LOG_INFO, "endpix", "extreme perf %d", (int)on);
+    endpix::raster::setFastComposeEnabled(on != 0);
 }
 
 extern "C" JNIEXPORT jintArray JNICALL

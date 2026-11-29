@@ -890,6 +890,11 @@ fun AdjustSettingsDialog(
                                     TouchPrefs.update(!TouchPrefs.ignoreExtra)
                                 }
                             }
+                            SetRow("极限性能模式", "默认关=稳定优先；只有需要极限性能时才开(快速合成/单层 mip 快路)") {
+                                SetToggle(PerfPrefs.extreme) {
+                                    PerfPrefs.update(!PerfPrefs.extreme)
+                                }
+                            }
                             val holdOpts = listOf(200, 300, 500, 800, 1000, 1500, 2000, 3000)
                             val holdMs = SelectionPrefs.holdMs
                             val holdLabel = if (holdMs % 1000 == 0) "${holdMs / 1000}秒"
