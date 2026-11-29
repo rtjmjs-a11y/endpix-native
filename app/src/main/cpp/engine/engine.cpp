@@ -6825,7 +6825,95 @@ void Engine::composeFrameCell(int f, int scale, std::vector<uint32_t>& cell, int
     }
 }
 
-// 多帧/多模式导出(在渲染线程执行; 大尺寸有像素上限, 超限直接报错避免 OOM)
+// 导出预览: 按导出模式在内存里合成缩小版结果图(不写文件), 供导出对话框显示"实际导出结果"。
+// 输出 ARGB(非预乘, 直接给 Bitmap.createBitmap); 叠层图保留 #141414 底板, 其余模式空处透明。
+bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t>& out,
+                           int* ow, int* oh, int* ocw, int* och, int* ocols, int* oframes) {
+    if (!ow || !oh || !ocw || !och || !ocols || !oframes) return false;
+    const int cw = canvas_.width(), ch = canvas_.height();
+    if (cw <= 0 || ch <= 0) return false;
+    int lo = 0, hi = 0;
+    exportLoopRange(lo, hi);
+    const int frames = std::max(1, hi - lo + 1);
+    const int layers = std::max(1, canvas_.layers());
+    const bool overlay = kind == 5;
+    int c = 1, r = 1;
+    if (kind == 2) {                       // 精灵图: 每行 cols 帧
+        c = std::max(1, std::min(10, cols));
+        r = (frames + c - 1) / c;
+    } else if (kind == 3 || kind == 4) {   // 逐帧/GIF 预览: 自动方格
+        c = std::max(1, std::min(10, (int)std::ceil(std::sqrt((double)frames))));
+        r = (frames + c - 1) / c;
+    } else if (overlay) {                  // 叠层图: 左右=图层, 上下=帧
+        c = layers;
+        r = frames;
+    }
+    maxSide = std::max(64, std::min(1024, maxSide));
+    const float k = std::min(1.f, (float)maxSide / (float)std::max(c * cw, r * ch));
+    const int cellW = std::max(1, (int)std::lround((float)cw * k));
+    const int cellH = std::max(1, (int)std::lround((float)ch * k));
+    const int sw = cellW * c, sh = cellH * r;
+    if (sw <= 0 || sh <= 0 || (long long)sw * sh > 8ll * 1024 * 1024) return false;
+    out.assign((size_t)sw * sh, overlay ? 0xFF141414u : 0u);
+    // 画布像素是预乘 RGBA(内存 A<<24|B<<16|G<<8|R); Compose 位图要非预乘 ARGB
+    auto toArgb = [](uint32_t v) -> uint32_t {
+        const uint32_t a = v >> 24;
+        if (!a) return 0u;
+        uint32_t rr = v & 255u, gg = (v >> 8) & 255u, bb = (v >> 16) & 255u;
+        rr = std::min(255u, (rr * 255u + a / 2) / a);
+        gg = std::min(255u, (gg * 255u + a / 2) / a);
+        bb = std::min(255u, (bb * 255u + a / 2) / a);
+        return (a << 24) | (rr << 16) | (gg << 8) | bb;
+    };
+    const auto& g25 = raster::mode25D();
+    const bool d25 = overlay && g25.on && g25.depth > 0 && layers > 1;
+    for (int fi = 0; fi < frames; fi++) {
+        const int f = lo + fi;
+        Canvas tmp;
+        Canvas* src = &canvas_;
+        if (f != frame_) {
+            if (!frameCanvasForExport(f, tmp)) continue;
+            src = &tmp;
+        }
+        if (overlay) {
+            const int baseY = fi * cellH;
+            for (int li = 0; li < layers; li++) {
+                const int baseX = li * cellW;
+                const int off = d25 ? li * g25.depth : 0;
+                const int ox25 = (int)std::lround(g25.offX * (float)off);
+                const int oy25 = (int)std::lround(g25.offY * (float)off);
+                for (int y = 0; y < cellH; y++) {
+                    const int cy = (int)((long long)y * ch / cellH) - oy25;
+                    if (cy < 0 || cy >= ch) continue;
+                    uint32_t* drow = out.data() + (size_t)(baseY + y) * sw + baseX;
+                    for (int x = 0; x < cellW; x++) {
+                        const int cx = (int)((long long)x * cw / cellW) - ox25;
+                        if (cx < 0 || cx >= cw) continue;
+                        const uint32_t v = src->getPixelL(li, cx, cy);
+                        if (v) drow[x] = toArgb(v);
+                    }
+                }
+            }
+        } else {
+            const int baseX = (fi % c) * cellW;
+            const int baseY = (fi / c) * cellH;
+            const bool fast = raster::composeLayersFastEligible(*src, false, false, true);
+            for (int y = 0; y < cellH; y++) {
+                const int cy = (int)((long long)y * ch / cellH);
+                uint32_t* drow = out.data() + (size_t)(baseY + y) * sw + baseX;
+                for (int x = 0; x < cellW; x++) {
+                    const int cx = (int)((long long)x * cw / cellW);
+                    drow[x] = toArgb(fast ? raster::composeLayersPixelFast(*src, cx, cy)
+                                          : raster::composeLayersPixelEx(*src, cx, cy, false, false));
+                }
+            }
+        }
+    }
+    *ow = sw; *oh = sh; *ocw = cellW; *och = cellH; *ocols = c; *oframes = frames;
+    return true;
+}
+
+
 // 帧/图层互相独立的部分用 parallelFor 并行(最多 4 线程), 导出期间界面依旧会被渲染线程阻塞,
 // 但同样的工作用 4 核完成, 大画布/多帧导出的卡顿时间明显缩短。
 std::string Engine::doMultiExport(const std::string& path, int kind, int scale, int cols, int delayMs) {

@@ -3485,6 +3485,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             nativeExportMode(path, kind, scale, cols, delayMs)
         }
         com.endpix.nativeapp.ui.ExportOps.info = { nativeExportInfo() }
+        com.endpix.nativeapp.ui.ExportOps.preview = { kind, cols, maxSide ->
+            nativeExportPreview(kind, cols, maxSide)
+        }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
 
@@ -5199,6 +5202,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeCompositeThumb(): IntArray?
     private external fun nativeResizeThumb(): IntArray?
     private external fun nativeExportThumb(): IntArray?
+    private external fun nativeExportPreview(kind: Int, cols: Int, maxSide: Int): IntArray?
     private external fun nativeSetMinimapActive(on: Int)
     private external fun nativeMinimapViewport(out: FloatArray)
     private external fun nativeMinimapViewportQuad(out: FloatArray)

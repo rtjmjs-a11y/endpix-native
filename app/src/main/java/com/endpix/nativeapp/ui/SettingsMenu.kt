@@ -55,8 +55,8 @@ fun SettingsMenu(
             SettingsSubColumn(
                 topPad = 5.dp + (30.dp + 1.dp),
                 items = listOf(
-                    SettingsSubItem("导出 PNG", dim = false, onExportPng),
-                    SettingsSubItem("导出 WebP", dim = false, onExportWebp),
+                    // PNG/WebP 合并: 格式在对话框里选(默认 PNG)
+                    SettingsSubItem("导出图像文件", dim = false, onExportPng),
                     SettingsSubItem("导出项目", dim = false, onExportProject),
                     SettingsSubItem("导出为缓存项目", dim = false, onExportCache),
                     SettingsSubItem("导出 PSD", dim = false, onExportPsd),

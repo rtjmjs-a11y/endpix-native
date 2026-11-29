@@ -50,6 +50,8 @@ fun ExportPngDialog(
 ) {
     var scale by remember { mutableIntStateOf(1) }
     var mode by remember { mutableIntStateOf(if (allowMultiModes) 0 else 0) }
+    // 文件格式: PNG / WebP(仅单帧); 每次打开默认 PNG
+    var fmt by remember { mutableStateOf(if (format == "WebP") "WebP" else "PNG") }
     var cols by remember { mutableIntStateOf(4) }
     var delayMs by remember { mutableIntStateOf(100) }
     var delayText by remember { mutableStateOf("100") }
@@ -73,6 +75,33 @@ fun ExportPngDialog(
     val cellW = w.toLong() * scale
     val cellH = h.toLong() * scale
     val gifOk = cellW * cellH <= 64_000_000L
+    // WebP 只支持单帧; 切成 WebP 时强制单帧并禁用多帧模式
+    val multiEnabled = allowMultiModes && fmt == "PNG"
+    LaunchedEffect(fmt) { if (fmt == "WebP" && mode != 0) mode = 0 }
+    // 导出结果预览: 精灵图/逐帧/叠层按实际导出布局缩小合成; GIF 用帧格动画; 单帧沿用合成缩略图
+    val sheetKind = when {
+        !multiEnabled || cropMode -> 0
+        mode == 1 -> 2
+        mode == 2 -> 3
+        mode == 3 -> 4
+        mode == 4 -> 5
+        else -> 0
+    }
+    val sheet = remember(sheetKind, cols, w, h) {
+        if (sheetKind == 0) null else ExportOps.previewSheet(sheetKind, cols)
+    }
+    val sheetBmp = remember(sheet) { sheet?.let { exportSheetToImage(it) } }
+    var gifFrame by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sheetKind, sheetBmp, delayMs) {
+        gifFrame = 0
+        if (sheetKind == 4 && sheetBmp != null) {
+            val nf = (sheet?.getOrNull(5) ?: 1).coerceAtLeast(1)
+            while (true) {
+                kotlinx.coroutines.delay(delayMs.toLong().coerceIn(20, 60000))
+                gifFrame = (gifFrame + 1) % nf
+            }
+        }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -81,11 +110,31 @@ fun ExportPngDialog(
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             // ---- 预览区(上 42%) ----
             Box(Modifier.weight(0.36f).fillMaxWidth().background(Color(0xFF1E1E1E))) {
-                if (img != null) {
+                val shData = sheet
+                val previewBmp = sheetBmp ?: img
+                if (previewBmp != null) {
                     Canvas(Modifier.fillMaxSize().padding(16.dp)) {
-                        val sc = minOf(size.width / w, size.height / h).coerceAtLeast(0.0001f)
-                        val dw = w * sc
-                        val dh = h * sc
+                        // 预览画的是"实际导出结果": 单帧=当前帧合成; 精灵图/逐帧/叠层=整张导出图;
+                        // GIF=按帧延迟循环播放单格。
+                        val isGif = shData != null && sheetKind == 4
+                        val srcW: Int
+                        val srcH: Int
+                        val gifOff: IntOffset
+                        if (shData != null) {
+                            srcW = if (isGif) shData[2] else shData[0]
+                            srcH = if (isGif) shData[3] else shData[1]
+                            val c = shData[4].coerceAtLeast(1)
+                            val nf = shData[5].coerceAtLeast(1)
+                            val fi = if (nf > 0) gifFrame % nf else 0
+                            gifOff = IntOffset((fi % c) * shData[2], (fi / c) * shData[3])
+                        } else {
+                            srcW = w
+                            srcH = h
+                            gifOff = IntOffset.Zero
+                        }
+                        val sc = minOf(size.width / srcW, size.height / srcH).coerceAtLeast(0.0001f)
+                        val dw = srcW * sc
+                        val dh = srcH * sc
                         val dx = (size.width - dw) * 0.5f
                         val dy = (size.height - dh) * 0.5f
                         // 预览底(仿小地图背景模式): 0=棋盘格 1=棋盘色A 2=棋盘色B 3=深色
@@ -113,17 +162,43 @@ fun ExportPngDialog(
                                 }
                             }
                         }
-                        drawImage(
-                            img,
-                            dstOffset = IntOffset(dx.toInt(), dy.toInt()),
-                            dstSize = IntSize(maxOf(2, dw.toInt()), maxOf(2, dh.toInt())),
-                            filterQuality = FilterQuality.None
-                        )
-                        // 导出水印预览: 在成品输出像素坐标系里平铺, 与导出烘焙完全一致
-                        if (ExportHub.wmOn && ExportHub.wmAlpha > 0) {
-                            val outW = w.toFloat() * scale
-                            val outH = h.toFloat() * scale
-                            if (outW > 0f && outH > 0f && dw > 0f && dh > 0f) {
+                        if (isGif) {
+                            drawImage(
+                                previewBmp,
+                                srcOffset = gifOff,
+                                srcSize = IntSize(shData!![2], shData[3]),
+                                dstOffset = IntOffset(dx.toInt(), dy.toInt()),
+                                dstSize = IntSize(maxOf(2, dw.toInt()), maxOf(2, dh.toInt())),
+                                filterQuality = FilterQuality.None
+                            )
+                        } else {
+                            drawImage(
+                                previewBmp,
+                                dstOffset = IntOffset(dx.toInt(), dy.toInt()),
+                                dstSize = IntSize(maxOf(2, dw.toInt()), maxOf(2, dh.toInt())),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                        // 导出水印预览: 精灵图/叠层图水印烘在整张成品上; 逐帧每张各自带水印, GIF 不支持
+                        var wmOutW = w.toFloat() * scale
+                        var wmOutH = h.toFloat() * scale
+                        val wmDraw = when {
+                            shData == null -> true
+                            mode == 1 -> {
+                                val rows = (frames + cols - 1) / cols
+                                wmOutW = w.toFloat() * scale * cols
+                                wmOutH = h.toFloat() * scale * rows
+                                true
+                            }
+                            mode == 4 -> {
+                                wmOutW = w.toFloat() * scale * layers
+                                wmOutH = h.toFloat() * scale * frames
+                                true
+                            }
+                            else -> false
+                        }
+                        if (wmDraw && ExportHub.wmOn && ExportHub.wmAlpha > 0) {
+                            if (wmOutW > 0f && wmOutH > 0f && dw > 0f && dh > 0f) {
                                 val text = ExportHub.wmText.ifBlank {
                                     ExportHub.wmBaseText.ifBlank { "Endpix" }
                                 }
@@ -131,9 +206,9 @@ fun ExportPngDialog(
                                 clipRect(dx, dy, dx + dw, dy + dh) {
                                     val save = nc.save()
                                     nc.translate(dx, dy)
-                                    nc.scale(dw / outW, dh / outH)
+                                    nc.scale(dw / wmOutW, dh / wmOutH)
                                     drawExportWatermarkText(
-                                        nc, outW, outH,
+                                        nc, wmOutW, wmOutH,
                                         text, ExportHub.wmAlpha,
                                         (ExportHub.wmSize.coerceIn(8, 96) * scale).toFloat(),
                                         ExportHub.wmColor, scale.toFloat(),
@@ -185,8 +260,23 @@ fun ExportPngDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             ) {
-                Text("导出 $format", color = Ep.Text, fontSize = 14.sp,
+                Text(if (allowMultiModes) "导出图像文件" else "导出 $format", color = Ep.Text, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                if (allowMultiModes) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("文件格式", color = Ep.Sub, fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        ExpFmtChip("PNG", fmt == "PNG") { fmt = "PNG" }
+                        Spacer(Modifier.width(4.dp))
+                        ExpFmtChip("WebP", fmt == "WebP") { fmt = "WebP" }
+                    }
+                    if (fmt == "WebP") {
+                        Spacer(Modifier.height(2.dp))
+                        Text("WebP 仅支持单帧图像（无损、保留透明）。",
+                            color = Ep.Sub, fontSize = 8.sp)
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("放大倍率", color = Ep.Sub, fontSize = 11.sp)
@@ -211,8 +301,8 @@ fun ExportPngDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val names = listOf("单帧", "精灵图", "逐帧", "GIF", "叠层图")
                     for (i in names.indices) {
-                        ExpModeChip(names[i], on = mode == i, enabled = allowMultiModes) {
-                            if (allowMultiModes) mode = i
+                        ExpModeChip(names[i], on = mode == i, enabled = multiEnabled) {
+                            if (multiEnabled) mode = i
                         }
                     }
                 }
@@ -288,7 +378,7 @@ fun ExportPngDialog(
                         4 -> if (d25) "叠层图: 左右按图层、上下按帧；已按当前 2.5D 叠层高度/视角错位导出。"
                         else "叠层图: 左右按图层、上下按帧，每格是该层原始像素。"
                         else -> if (cropMode) "按裁剪目标区域导出 PNG（保留透明像素）。"
-                        else if (format == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
+                        else if (fmt == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
                         else "按完整画布、实际尺寸导出 PNG（不裁剪透明边）。"
                     },
                     color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
@@ -376,6 +466,10 @@ fun ExportPngDialog(
                         Text("GIF 导出暂不支持水印（其余模式生效）",
                             color = Ep.Sub, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
                     }
+                    if (mode == 2) {
+                        Text("逐帧导出时每帧图片各自带水印（预览里不叠加）",
+                            color = Ep.Sub, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -385,6 +479,7 @@ fun ExportPngDialog(
                             .background(if (mode == 3 && !gifOk) Ep.Panel2 else Ep.Accent, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 if (!(mode == 3 && !gifOk)) {
+                                    ExportHub.format = fmt
                                     ExportHub.mode = mode
                                     ExportHub.cols = cols
                                     ExportHub.delayMs = delayMs
@@ -436,6 +531,34 @@ private fun RowScope.ExpModeChip(text: String, on: Boolean, enabled: Boolean, on
             enabled -> Ep.Text
             else -> Ep.Sub.copy(alpha = 0.55f)
         }, fontSize = 8.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun ExpFmtChip(text: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.width(58.dp).height(24.dp)
+            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = if (on) Ep.Bg else Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** 原生导出预览: [sw,sh,cellW,cellH,cols,frames, ...ARGB] → ImageBitmap。 */
+private fun exportSheetToImage(data: IntArray): ImageBitmap? {
+    if (data.size < 6) return null
+    val w = data[0]
+    val h = data[1]
+    if (w <= 0 || h <= 0 || data.size < 6 + w * h) return null
+    return try {
+        android.graphics.Bitmap.createBitmap(
+            data, 6, w, w, h, android.graphics.Bitmap.Config.ARGB_8888
+        ).asImageBitmap()
+    } catch (_: Throwable) {
+        null
     }
 }
 

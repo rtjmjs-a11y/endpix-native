@@ -348,8 +348,7 @@ fun MainScreen(
     var showSettingsMenu by remember { mutableStateOf(false) }
     var showNoisePanel by remember { mutableStateOf(false) }
     var showProcessDialog by remember { mutableStateOf(false) }
-    var showExportPngDialog by remember { mutableStateOf(false) }
-    var showExportWebpDialog by remember { mutableStateOf(false) }
+    var showExportPngDialog by remember { mutableStateOf(false) }   // 导出图像文件(PNG/WebP 合并)
     var showLevels by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     // 工具栏上下位置: toolYOffset 是 -50..50 的百分比(0=居中), 随屏幕/UI缩放保持比例
@@ -376,7 +375,6 @@ fun MainScreen(
             StudioHub.mode = -1
             showLevels = false
             showExportPngDialog = false
-            showExportWebpDialog = false
             showStretch = false
             if (SelDrawer.open) closeDrawerRestore()
         }
@@ -921,7 +919,7 @@ fun MainScreen(
             SettingsMenu(
                 onSaveProject = { showSettingsMenu = false; onSaveNow() },
                 onExportPng = { showSettingsMenu = false; showExportPngDialog = true },
-                onExportWebp = { showSettingsMenu = false; showExportWebpDialog = true },
+                onExportWebp = { showSettingsMenu = false; showExportPngDialog = true },
                 onExportProject = { showSettingsMenu = false; onExportProject() },
                 onExportCache = { showSettingsMenu = false; ProjectCacheHub.saveActive { } },
                 onExportPsd = { showSettingsMenu = false; onExportPsd() },
@@ -1042,24 +1040,9 @@ fun MainScreen(
                 onDismiss = { showExportPngDialog = false },
                 onExport = { scale ->
                     showExportPngDialog = false
-                    onExportPng(scale)
+                    // 格式在对话框里选(默认 PNG); WebP 走单帧转码通道
+                    if (ExportHub.format == "WebP") onExportWebp(scale) else onExportPng(scale)
                 }
-            )
-        }
-        if (showExportWebpDialog) {
-            val dims = ui.canvas.split("×").mapNotNull { it.toIntOrNull() }
-            val px = remember { exportThumb() }
-            ExportPngDialog(
-                currentW = dims.getOrNull(0) ?: 512,
-                currentH = dims.getOrNull(1) ?: 512,
-                thumb = if (px.isNotEmpty()) px else (tabThumb(activeTab) ?: IntArray(0)),
-                onDismiss = { showExportWebpDialog = false },
-                onExport = { scale ->
-                    showExportWebpDialog = false
-                    onExportWebp(scale)
-                },
-                format = "WebP",
-                allowMultiModes = false
             )
         }
         // 旧项目 HSV 对话框(全屏遮罩+居中面板): 方块/色环 + H/S/V/A + HEX + 取消/确认

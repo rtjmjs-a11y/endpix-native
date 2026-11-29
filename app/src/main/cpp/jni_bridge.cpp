@@ -481,6 +481,25 @@ Java_com_endpix_nativeapp_MainActivity_nativeExportThumb(JNIEnv* env, jobject) {
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeExportPreview(JNIEnv* env, jobject,
+                                                           jint kind, jint cols, jint maxSide) {
+    if (!gEngine) return nullptr;
+    static std::vector<uint32_t> buf;
+    int sw = 0, sh = 0, cw = 0, ch = 0, c = 0, nf = 0;
+    // 返回 [sw,sh,cellW,cellH,cols,frames, ...ARGB]
+    if (!gEngine->exportPreview((int)kind, (int)cols, (int)maxSide, buf,
+                                &sw, &sh, &cw, &ch, &c, &nf))
+        return nullptr;
+    const int N = sw * sh;
+    jintArray arr = env->NewIntArray(6 + N);
+    if (!arr) return nullptr;
+    const jint head[6] = {(jint)sw, (jint)sh, (jint)cw, (jint)ch, (jint)c, (jint)nf};
+    env->SetIntArrayRegion(arr, 0, 6, head);
+    if (N > 0) env->SetIntArrayRegion(arr, 6, N, (const jint*)buf.data());
+    return arr;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeResizeThumb(JNIEnv* env, jobject) {
     const int N = 192;   // 调整画布预览用的高分辨率合成缩略图
     jintArray arr = env->NewIntArray(N * N);

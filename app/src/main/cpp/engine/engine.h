@@ -277,6 +277,9 @@ public:
     bool minimapThumbApi(uint32_t* out, int n) { return minimapThumb(out, n); }
     // 调整画布预览: 现生成 n×n 可见层合成缩略图(盒平均采样, 比 48² 缓存清晰)
     void makeCompositeThumbN(int n, std::vector<uint32_t>& out);
+    // 导出预览(JNI 调用): 按导出模式在内存合成缩小版结果图(ARGB), 不写文件。
+    bool exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t>& out,
+                       int* ow, int* oh, int* ocw, int* och, int* ocols, int* oframes);
     int thumbRevision() const { return thumbRev_.load(std::memory_order_relaxed); }
     // 小地图面板开关: 打开时生成 192 采样, 关闭时不产生额外开销
     void requestSetMinimapActive(bool on) {

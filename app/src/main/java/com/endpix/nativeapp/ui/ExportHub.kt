@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 // mode: 0=单帧 1=精灵图 2=逐帧 3=GIF动画 4=叠层图像
 object ExportHub {
     var mode by mutableIntStateOf(0)
+    // 导出图像文件格式: "PNG" / "WebP"(WebP 仅单帧); 每次打开对话框默认 PNG
+    var format by mutableStateOf("PNG")
     var cols by mutableIntStateOf(4)        // 精灵图每行帧数 1..10
     var delayMs by mutableIntStateOf(100)   // GIF 帧速 20..1000, 步进 20
     // 导出水印(只作用于本次导出): 开关 / 文字 / 透明度 0..100%
@@ -45,10 +47,19 @@ object ExportOps {
     var run: ((path: String, kind: Int, scale: Int, cols: Int, delayMs: Int) -> String)? = null
     // w,h,frameCount,loopStart,loopEnd,layers
     var info: (() -> IntArray)? = null
+    // 导出结果预览: kind 同 doMultiExport(2=精灵图 3=逐帧 4=GIF 5=叠层), 返回
+    // [sw,sh,cellW,cellH,cols,frames, ...ARGB]; 按导出布局缩小合成, 不写文件。
+    var preview: ((kind: Int, cols: Int, maxSide: Int) -> IntArray?)? = null
 
     fun infoArray(): IntArray = try {
         info?.invoke()
     } catch (_: Throwable) {
         null
     } ?: intArrayOf(0, 0, 1, 0, 0, 1)
+
+    fun previewSheet(kind: Int, cols: Int, maxSide: Int = 640): IntArray? = try {
+        preview?.invoke(kind, cols, maxSide)
+    } catch (_: Throwable) {
+        null
+    }
 }
