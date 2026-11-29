@@ -885,6 +885,11 @@ fun AdjustSettingsDialog(
                                     onPinchUndoMs(opts[(i + 1) % opts.size])
                                 }
                             }
+                            SetRow("绘制防误触", "画笔/橡皮/图形画到一半落下的第二根手指不再触发缩放") {
+                                SetToggle(TouchPrefs.ignoreExtra) {
+                                    TouchPrefs.update(!TouchPrefs.ignoreExtra)
+                                }
+                            }
                             val holdOpts = listOf(200, 300, 500, 800, 1000, 1500, 2000, 3000)
                             val holdMs = SelectionPrefs.holdMs
                             val holdLabel = if (holdMs % 1000 == 0) "${holdMs / 1000}秒"

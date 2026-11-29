@@ -110,6 +110,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // 时间轴打开时的双指旋转(2.5D 转 yaw; 普通转查看角度)
     private var twistPrevDeg = 0f
     private var pinch25D = false
+    // 绘制防误触: 笔画开始后落下的第二根手指(手掌/误触)不再触发捏合缩放
+    private var primaryPointerId = -1
+    private var strokeMovedPx = 0f
+    private var strokeLastX = 0f
+    private var strokeLastY = 0f
+    private var ignoreExtraPointers = false
     private var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var exportPngLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportGifLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -3316,6 +3322,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         pinchUndoMsState.intValue = prefs?.getInt("pinchUndoMs", 3000) ?: 3000
+        // 绘制防误触(默认开): 笔画开始后出现的第二根手指不再触发捏合缩放
+        com.endpix.nativeapp.ui.TouchPrefs.ignoreExtra =
+            prefs?.getBoolean("ignoreExtraTouch", true) ?: true
+        com.endpix.nativeapp.ui.TouchPrefs.onIgnoreExtra = { v ->
+            prefs?.edit()?.putBoolean("ignoreExtraTouch", v)?.apply()
+        }
         portraitLockState.value = prefs?.getBoolean("fixedPortrait", true) ?: true
         landscapeModeState.value = !portraitLockState.value &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -4333,14 +4345,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     transforming = false
                     suppressSingleUntilUp = false
                     suppressPanUntilUp = false
+                    primaryPointerId = ev.getPointerId(0)
+                    ignoreExtraPointers = false
+                    strokeMovedPx = 0f
+                    strokeLastX = ev.x; strokeLastY = ev.y
                     if (panMode) { prevPanX = ev.x; prevPanY = ev.y }
                     else if (!landscapeModeState.value) nativeTouch(0, ev.x, ev.y, ev.eventTime)
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (ev.pointerCount >= 2) {
-                        beginPinch(ev)
-                        // 单指移动模式下也进入双指手势: 抬起一指后不许再用旧prevPan驱动平移
-                        suppressPanUntilUp = true
+                        // 绘制防误触: 笔已经画起来(移动过或按下超过 150ms)后出现的第二根手指
+                        // 多半是手掌/误触, 不能进捏合——否则手指还在画, 画布却被第二指来回缩放抖动。
+                        // 真正想缩放时两指几乎同时落下, 或者先抬手再捏合, 不受影响。
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val drawTool = toolState.intValue == 0 || toolState.intValue == 2 ||
+                            toolState.intValue == 4
+                        val strokeStarted = strokeMovedPx >= 8f || (now - gestureDownMs) >= 150L
+                        if (com.endpix.nativeapp.ui.TouchPrefs.ignoreExtra &&
+                            drawTool && !panMode && !transforming && !landscapeModeState.value &&
+                            strokeStarted) {
+                            ignoreExtraPointers = true
+                            android.util.Log.i("endpix", "ignore extra pointer count=" +
+                                ev.pointerCount + " moved=" + strokeMovedPx +
+                                " dt=" + (now - gestureDownMs))
+                        } else {
+                            beginPinch(ev)
+                            // 单指移动模式下也进入双指手势: 抬起一指后不许再用旧prevPan驱动平移
+                            suppressPanUntilUp = true
+                        }
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -4350,6 +4382,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         if (!suppressPanUntilUp) nativePan(ev.x - prevPanX, ev.y - prevPanY)
                         prevPanX = ev.x; prevPanY = ev.y
                     } else if (!transforming && !suppressSingleUntilUp && !landscapeModeState.value) {
+                        if (!ignoreExtraPointers) {
+                            strokeMovedPx += kotlin.math.hypot(ev.x - strokeLastX, ev.y - strokeLastY)
+                        }
+                        strokeLastX = ev.x; strokeLastY = ev.y
                         for (h in 0 until ev.historySize) {
                             nativeTouch(1, ev.getHistoricalX(h), ev.getHistoricalY(h), ev.getHistoricalEventTime(h))
                         }
@@ -4361,6 +4397,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         nativeEndZoom()
                         transforming = false
                         suppressSingleUntilUp = true
+                    }
+                    // 防误触模式下第一根手指抬起: 结束笔画, 剩下的手掌触点不许继续画
+                    if (ignoreExtraPointers && ev.getPointerId(ev.actionIndex) == primaryPointerId) {
+                        nativeTouch(2, ev.getX(ev.actionIndex), ev.getY(ev.actionIndex), ev.eventTime)
+                        suppressSingleUntilUp = true
+                        ignoreExtraPointers = false
                     }
                     // 双指结束后: 剩余手指位置作为新的平移基准, 且本段手势不再平移
                     suppressPanUntilUp = true
@@ -4376,6 +4418,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     suppressSingleUntilUp = false
                     suppressPanUntilUp = false
                     transforming = false
+                    ignoreExtraPointers = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (transforming) nativeEndZoom()
@@ -4383,6 +4426,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     suppressSingleUntilUp = false
                     suppressPanUntilUp = false
                     transforming = false
+                    ignoreExtraPointers = false
                 }
             }
             true
@@ -4408,6 +4452,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         smoothFx = f.first; smoothFy = f.second
         nativeBeginZoom(f.first, f.second)
         twistPrevDeg = angleOf(ev)
+        // 诊断: 记录捏合起手(触点/间距/触点大小), 真机再出现"画布自己缩放"时可直接对照日志
+        android.util.Log.i("endpix", "beginPinch p=" + ev.pointerCount +
+            " span=" + prevSpan + " dev=" + ev.deviceId +
+            " major0=" + ev.getTouchMajor(0) +
+            (if (ev.pointerCount > 1) " major1=" + ev.getTouchMajor(1) else ""))
         pinch25D = try {
             val m = nativeGet25D(); m != null && m.isNotEmpty() && m[0] != 0
         } catch (_: Throwable) { false }
