@@ -3588,6 +3588,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                 val act = activeState.intValue.coerceAtLeast(0)
                                 val props = nativeLayerProps()
                                 val stride = com.endpix.nativeapp.ui.LayerOps.STRIDE
+                                // 时间轴图层状态行: 每层模式/混合模式的轻量同步(变了才写状态)
+                                if (props != null && props.size >= stride) {
+                                    val n = props.size / stride
+                                    var changed = n != com.endpix.nativeapp.ui.TimelineHub.layerModes.size
+                                    if (!changed) {
+                                        for (i in 0 until n) {
+                                            if (props[i * stride] != com.endpix.nativeapp.ui.TimelineHub.layerModes[i] ||
+                                                props[i * stride + 9] != com.endpix.nativeapp.ui.TimelineHub.layerBlends[i]) {
+                                                changed = true; break
+                                            }
+                                        }
+                                    }
+                                    if (changed) {
+                                        com.endpix.nativeapp.ui.TimelineHub.layerModes =
+                                            IntArray(n) { props[it * stride] }
+                                        com.endpix.nativeapp.ui.TimelineHub.layerBlends =
+                                            IntArray(n) { props[it * stride + 9] }
+                                    }
+                                }
                                 val lmode = if (props != null && props.size >= (act + 1) * stride)
                                     props[act * stride] else 0
                                 val txt = if (lmode == 2) "正常(蒙版)" else if (on25) "2.5D" else "正常"

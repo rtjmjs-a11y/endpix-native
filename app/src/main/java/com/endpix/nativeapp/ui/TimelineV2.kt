@@ -28,8 +28,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -45,10 +48,27 @@ object TimelineHub {
     var structRev by mutableIntStateOf(0)
     var fitOnOpen by mutableStateOf(true)   // 打开时间轴时视角立即适应全画布(默认开)
     var persistFit: ((Boolean) -> Unit)? = null
+    // 每层状态(图层模式/混合模式), 由 MainActivity stats 轮询从 nativeLayerProps 同步;
+    // 时间轴图层行的状态行(透明度·模式·混合·Lx)读它, 改模式后自动刷新。
+    var layerModes by mutableStateOf(IntArray(0))
+    var layerBlends by mutableStateOf(IntArray(0))
     fun setFit(v: Boolean) {
         fitOnOpen = v
         persistFit?.invoke(v)
     }
+}
+
+private fun tlLayerModeName(m: Int): String = when (m) {
+    1 -> "平铺"
+    2 -> "蒙版"
+    else -> "正常"
+}
+
+private fun tlBlendName(b: Int): String = when (b) {
+    1 -> "正片叠底"
+    2 -> "滤色"
+    3 -> "叠加"
+    else -> "正常"
 }
 
 // [pm970 全矩阵时间轴本地化] 帧×层矩阵: 窗口化5×7, 循环条拖动, 长按帧拖拽重排/交换, 长按图层行拖拽排序,
@@ -403,7 +423,7 @@ fun TimelinePanel2(
                                     val on = l == active
                                     val vis = (visBits and (1L shl l)) != 0L
                                     val lck = (lckBits and (1L shl l)) != 0L
-                                    Row(
+                                    Column(
                                         Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
                                             .background(if (on) Ep.Accent.copy(alpha = 0.32f) else Ep.Panel2,
                                                 RoundedCornerShape(2.dp))
@@ -464,56 +484,82 @@ fun TimelinePanel2(
                                                     }
                                                 )
                                             },
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.Top
                                     ) {
-                                        TlCellThumb(
-                                            frameIdx, l, if (l == active) thumbRev else structRev, frameThumb,
-                                            Modifier.size(20.dp).padding(start = 2.dp)
-                                        )
-                                        Spacer(Modifier.width(3.dp))
                                         val meta = layerMeta.getOrNull(l)
                                         val nm = meta?.first?.ifBlank { "图层 ${l + 1}" } ?: "图层 ${l + 1}"
                                         val op = meta?.second ?: 1000
+                                        // 名称行整体上移一点, 状态行放在下面, 全部落在当前图层的框内
+                                        Row(
+                                            Modifier.fillMaxWidth().height(20.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            TlCellThumb(
+                                                frameIdx, l, if (l == active) thumbRev else structRev, frameThumb,
+                                                Modifier.size(20.dp).padding(start = 2.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                nm,
+                                                color = if (on) Color.White else Ep.Text,
+                                                fontSize = 9.sp, maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            // 可见: 眼睛(睁开/闭眼), 16dp 点击区保持不缩小
+                                            Box(
+                                                Modifier.size(16.dp)
+                                                    .clickable(interactionSource = null, indication = null) {
+                                                        onLayerOp(4, l)
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                EpIcon(if (vis) 22 else 23,
+                                                    if (on) Color.White else Ep.Sub, size = 11.dp)
+                                            }
+                                            // 锁定: 锁(锁定/解锁), 16dp 点击区保持不缩小
+                                            Box(
+                                                Modifier.size(16.dp)
+                                                    .clickable(interactionSource = null, indication = null) {
+                                                        onLayerOp(5, l)
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                EpIcon(if (lck) 24 else 25,
+                                                    if (on) Color.White else Ep.Sub, size = 11.dp)
+                                            }
+                                            // 编辑/图层设置: 铅笔, 16dp 点击区保持不缩小
+                                            Box(
+                                                Modifier.size(16.dp)
+                                                    .clickable(interactionSource = null, indication = null) {
+                                                        settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
+                                                        settingsLayer = l
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                EpIcon(26, if (on) Color.White else Ep.Sub, size = 11.dp)
+                                            }
+                                        }
+                                        // 图层状态: 透明度 · 图层模式 · 混合模式 · 当前层(Lx 金色)
+                                        val lm = TimelineHub.layerModes.getOrElse(l) { 0 }
+                                        val lb = TimelineHub.layerBlends.getOrElse(l) { 0 }
+                                        val status = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = Ep.Sub)) {
+                                                append("${op / 10}% · ${tlLayerModeName(lm)} · ${tlBlendName(lb)} · ")
+                                            }
+                                            withStyle(
+                                                SpanStyle(
+                                                    color = if (on) Color(0xFFFFC24A) else Ep.Sub,
+                                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            ) { append("L${l + 1}") }
+                                        }
                                         Text(
-                                            if (op < 1000) "$nm ${op / 10}%" else nm,
-                                            color = if (on) Color.White else Ep.Text,
-                                            fontSize = 9.sp, maxLines = 1,
+                                            status, fontSize = 7.sp, lineHeight = 8.sp,
+                                            maxLines = 1, softWrap = false,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 1.dp)
                                         )
-                                        // 可见: 眼睛(睁开/闭眼), 16dp 点击区保持不缩小
-                                        Box(
-                                            Modifier.size(16.dp)
-                                                .clickable(interactionSource = null, indication = null) {
-                                                    onLayerOp(4, l)
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            EpIcon(if (vis) 22 else 23,
-                                                if (on) Color.White else Ep.Sub, size = 11.dp)
-                                        }
-                                        // 锁定: 锁(锁定/解锁), 16dp 点击区保持不缩小
-                                        Box(
-                                            Modifier.size(16.dp)
-                                                .clickable(interactionSource = null, indication = null) {
-                                                    onLayerOp(5, l)
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            EpIcon(if (lck) 24 else 25,
-                                                if (on) Color.White else Ep.Sub, size = 11.dp)
-                                        }
-                                        // 编辑/图层设置: 铅笔, 16dp 点击区保持不缩小
-                                        Box(
-                                            Modifier.size(16.dp)
-                                                .clickable(interactionSource = null, indication = null) {
-                                                    settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
-                                                    settingsLayer = l
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            EpIcon(26, if (on) Color.White else Ep.Sub, size = 11.dp)
-                                        }
                                     }
                                 }
                             }
