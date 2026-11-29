@@ -188,6 +188,12 @@ fun ImageImportDialog() {
     }
     val mode0Ok = mode != 0 || mode0OutW.toLong() * mode0OutH <= 16_000_000L
     val canImport = cellsOk && mode0Ok
+    // 2.5D 旋转/叠层预览只属于"并列帧 + 叠层". 切到裁剪帧或压成单层时,
+    // 必须停掉自转并把视角归零, 否则残留的 yaw 会把别的预览也转起来.
+    val stackPreview = mode == 2 && layered
+    LaunchedEffect(mode, layered) {
+        if (!stackPreview) { spin = false; yaw = 0f }
+    }
     LaunchedEffect(mode, cw, ch, offX, offY, framesAcross, layered) { frameIdx = 0 }
     LaunchedEffect(frameCount) { if (frameIdx >= frameCount) frameIdx = 0 }
     // 播放: 裁剪帧/并列帧都能循环预览
@@ -385,7 +391,7 @@ fun ImageImportDialog() {
                         Text(if (mode == 2 && layered) "叠层结果预览" else "单帧结果预览",
                             color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
                         Spacer(Modifier.height(3.dp))
-                        val stackable = mode == 2 && layered
+                        val stackable = stackPreview
                         Canvas(Modifier.fillMaxWidth().height(150.dp)
                             .background(Ep.Panel2, RoundedCornerShape(3.dp))
                             .pointerInput(stackable, bmp) {
@@ -424,7 +430,9 @@ fun ImageImportDialog() {
                             }
                             val n = if (stackable) layerCount else 1
                             val extra = if (stackable) max(0, n - 1) * depth else 0
-                            val rad = yaw * 3.14159265f / 180f
+                            // 旋转只属于叠层预览: 裁剪帧/压成单层的预览必须保持正放
+                            val yawEff = if (stackable) yaw else 0f
+                            val rad = yawEff * 3.14159265f / 180f
                             val rc = abs(cos(rad))
                             val rs = abs(sin(rad))
                             val contentW = cw + 2f * extra
@@ -437,7 +445,7 @@ fun ImageImportDialog() {
                             // 未旋转时画布(帧)矩形左上角
                             val bx = cx - cw * s / 2f
                             val by = cy - ch * s / 2f
-                            rotate(yaw, Offset(cx, cy)) {
+                            rotate(yawEff, Offset(cx, cy)) {
                                 // 棋盘只铺在"画布范围"内, 叠层越界部分显示在棋盘外(和主画布一致)
                                 drawImportChecker(Rect(bx, by, bx + cw * s, by + ch * s),
                                     s, style)
