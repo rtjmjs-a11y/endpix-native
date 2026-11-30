@@ -778,6 +778,15 @@ private:
     std::vector<uint32_t> minimapThumb_;                            // 小地图 192*192(全可见层合成)
     std::vector<uint32_t> compositeThumb_;                          // 当前帧合成 48*48(设置预览/小地图兜底)
     std::atomic<bool> minimapActive_{false};
+    // 小地图同步: 叠层属性(layerMetaRev_)或帧状态(loadFrameData)变化后置脏,
+    // 渲染循环里按 ~20Hz 重建, 避免播放/切帧/图层显隐时小地图停留在旧画面.
+    std::atomic<bool> minimapDirty_{false};
+    uint32_t minimapLastMeta_ = 0;
+    std::chrono::steady_clock::time_point minimapRefreshAt_{};
+    void markMinimapDirty() {
+        if (minimapActive_.load(std::memory_order_relaxed))
+            minimapDirty_.store(true, std::memory_order_relaxed);
+    }
     void makeThumb(int frame, int layer, std::vector<uint32_t>& out);
     void makeCompositeThumb(std::vector<uint32_t>& out);
     void refreshFrameThumbs();

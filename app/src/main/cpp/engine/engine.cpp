@@ -1536,6 +1536,9 @@ void Engine::refreshMinimapThumb() {
                 }
             }
         } else {
+            // 与主画布同一套叠层语义: 不透明度/混合模式/剪切蒙版/平铺网格/裁剪全部一致,
+            // 不能只按可见性逐层 over(旧实现会让小地图的叠层和画布不一样)
+            const bool fastOk = raster::composeLayersFastEligible(canvas_, true, false, false);
             for (int ty = 0; ty < MMTHUMB; ty++) {
                 const int sy0 = (int)((long long)ty * h / MMTHUMB);
                 int sy1 = (int)((long long)(ty + 1) * h / MMTHUMB);
@@ -1550,13 +1553,9 @@ void Engine::refreshMinimapThumb() {
                     int bestA = 0;
                     for (int yy = sy0; yy < sy1; yy += syStep) {
                         for (int xx = sx0; xx < sx1; xx += sxStep) {
-                            uint32_t acc = 0;
-                            const int nl = canvas_.layers();
-                            for (int l = 0; l < nl; l++) {
-                                if (!canvas_.layerVisible(l)) continue;
-                                const uint32_t v = raster::layerPixel(canvas_, l, xx, yy);
-                                if (v) raster::overPixel(acc, v);
-                            }
+                            const uint32_t acc = fastOk
+                                ? raster::composeLayersPixelFast(canvas_, xx, yy)
+                                : raster::composeLayersPixelExOut(canvas_, xx, yy, true);
                             const int a = (int)(acc >> 24);
                             if (a > bestA) { bestA = a; best = acc; }
                         }
@@ -1894,6 +1893,8 @@ void Engine::loadFrameData(int idx) {
     screenFull_ = true;
     // 不再清空撤销栈: Hist 带 frame, 切帧后撤销会先切回记录所属帧
     lastSavedRev_.store(canvas_.revision());
+    // 帧内容已换(同步切帧/播放/重排都走这里): 小地图跟着换
+    markMinimapDirty();
 }
 
 void Engine::applyFrame(int idx) {
@@ -1981,6 +1982,8 @@ void Engine::finishFrameSwitch() {
     activeLayer_.store(canvas_.active());
     sel_.deselect();
     lastSavedRev_.store(canvas_.revision());
+    // 异步切帧完成: tile 数据已 swap 到目标帧, 小地图也要换成这一帧
+    markMinimapDirty();
     frameOld_ = -1;
     frameTarget_ = -1;
     frameBusy_.store(false);
@@ -4487,6 +4490,9 @@ void Engine::drainInput() {
             if (on) {
                 refreshMinimapThumb();
                 thumbRev_.fetch_add(1, std::memory_order_relaxed);
+                minimapLastMeta_ = layerMetaRev_;
+                minimapRefreshAt_ = std::chrono::steady_clock::now();
+                minimapDirty_.store(false, std::memory_order_relaxed);
             }
             continue;
         }
@@ -5865,6 +5871,25 @@ void Engine::loop() {
                     const int nl = std::max(0, std::min(keepLayer, canvas_.layers() - 1));
                     canvas_.setActive(nl);
                     activeLayer_.store(nl);
+                }
+            }
+        }
+        // 小地图同步: 叠层属性/帧状态变了就按 ~20Hz 重建缩略图.
+        // 播放时 loadFrameData 每帧置脏, 这里按 50ms 节流, 既跟手又不拖慢播放.
+        if (minimapActive_.load(std::memory_order_relaxed)) {
+            const uint32_t lm = layerMetaRev_;
+            if (lm != minimapLastMeta_) {
+                minimapLastMeta_ = lm;
+                minimapDirty_.store(true, std::memory_order_relaxed);
+            }
+            if (minimapDirty_.load(std::memory_order_relaxed)) {
+                const auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now - minimapRefreshAt_).count() >= 50) {
+                    refreshMinimapThumb();
+                    thumbRev_.fetch_add(1, std::memory_order_relaxed);
+                    minimapRefreshAt_ = now;
+                    minimapDirty_.store(false, std::memory_order_relaxed);
                 }
             }
         }
