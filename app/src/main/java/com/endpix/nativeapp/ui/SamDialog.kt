@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun SamDialog() {
-    if (!SamHub.open) return
+    if (!SamHub.open || !FeatureGate.SAM_VOICE) return
     Dialog(
         onDismissRequest = { SamHub.open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)

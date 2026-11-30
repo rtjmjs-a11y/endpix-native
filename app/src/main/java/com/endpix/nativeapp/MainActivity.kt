@@ -3384,7 +3384,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             toolYOffsetState.intValue = p.getInt("toolYOffsetPct", migToolY).coerceIn(-50, 50)
             sfxOnState.value = p.getBoolean("sfxOn", true)
             noiseMixState.value = com.endpix.nativeapp.ui.NoiseMix(
-                on = p.getBoolean("noiseOn", false),
+                // 白噪音暂时停用: 即使旧偏好是开也不启动
+                on = com.endpix.nativeapp.ui.FeatureGate.WHITE_NOISE && p.getBoolean("noiseOn", false),
                 master = p.getFloat("noiseMaster", 0.65f).coerceIn(0f, 1f),
                 rain = p.getFloat("noiseRain", 0.5f).coerceIn(0f, 1f),
                 wind = p.getFloat("noiseWind", 0f).coerceIn(0f, 1f),
@@ -5519,7 +5520,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }, 1500)
         }
         if (!started || !nativeIsAlive()) ensureEngineStarted() else nativeRequestRedraw()
-        com.endpix.nativeapp.ui.NatureNoise.resumeEngine(noiseMixState.value)
+        if (com.endpix.nativeapp.ui.FeatureGate.WHITE_NOISE) {
+            com.endpix.nativeapp.ui.NatureNoise.resumeEngine(noiseMixState.value)
+        } else {
+            com.endpix.nativeapp.ui.NatureNoise.suspendEngine()   // 白噪音暂时停用
+        }
         // DEBUG 自动化: adb 拉起时用 --es dbgLoadPath <路径> 直接走"加载文件"流程(测试 PSD/ASE 用)
         val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         android.util.Log.i("EndpixLoad", "onResume debuggable=$debuggable done=$dbgLoadDone dbg=${intent?.getStringExtra("dbgLoadPath")}")
