@@ -7734,8 +7734,7 @@ void Engine::renderScreen() {
         // 深度大、叠层多时比逐屏幕像素采样快一个数量级.
         const bool bandFast = pad25on && cand25Fast && plainPathOn_ && !replayOn && !cut &&
                               !fv && !selExt && !selXf && !lvOn && !onPrev && !onNext &&
-                              !measLoupe && !bakeChk && level == 0 && zoom >= 1.0f &&
-                              !display_.rotation25Active();   // 旋转要走双线性采样路径
+                              !measLoupe && !bakeChk && level == 0 && zoom >= 1.0f;
         if (bandFast) {
             if (!display_.rotation25Active()) {
                 // 未旋转: 行内只需 x 边界; 整行在内容外时一次 memset, 不逐段跑
@@ -8039,10 +8038,6 @@ void Engine::renderScreen() {
             display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
             int lastTx = INT_MIN, lastTy = INT_MIN;
             const uint32_t* tile = nullptr;
-            // 2.5D 旋转: 双线性采样用的小 tile 缓存(当前行两块, 跨 256 块边界才查一次)
-            const bool rot25 = display_.rotation25Active();
-            int l2Tx = INT_MIN, l2Ty = INT_MIN, l2Tx2 = INT_MIN, l2Ty2 = INT_MIN;
-            const uint32_t* l2Tile = nullptr; const uint32_t* l2Tile2 = nullptr;
             for (int sx = lx0; sx <= lx1; sx++) {
                 const float cx = cxf + (sx - x0) * dCx;
                 const float cy = cyf + (sx - x0) * dCy;
@@ -8067,42 +8062,10 @@ void Engine::renderScreen() {
                         // 只挖空被剪层, 其它层照常合成, 避免"隔几个图层也被裁掉"。
                         v = raster::composeLayersPixelEx(canvas_, icx, icy, true, true, true);
                     } else if (!(cutHideAll && inCut)) {
-                        if (rot25) {
-                            // 2.5D 旋转: 4 邻域双线性(预乘 alpha 直接插值), 旋转连续、不再按画布像素格跳
-                            auto texel = [&](int tx2, int ty2) -> uint32_t {
-                                if (tx2 < 0 || ty2 < 0 || tx2 >= cw || ty2 >= ch) return 0;
-                                const int lx2 = tx2 >> level, ly2 = ty2 >> level;
-                                const int bx = lx2 >> 8, by = ly2 >> 8;
-                                const uint32_t* t;
-                                if (bx == l2Tx && by == l2Ty) t = l2Tile;
-                                else if (bx == l2Tx2 && by == l2Ty2) t = l2Tile2;
-                                else {
-                                    t = mip_.tile(level, bx, by);
-                                    l2Tx2 = l2Tx; l2Ty2 = l2Ty; l2Tile2 = l2Tile;
-                                    l2Tx = bx; l2Ty = by; l2Tile = t;
-                                }
-                                return t ? t[((size_t)(ly2 & 255) << 8) + (lx2 & 255)] : 0;
-                            };
-                            const float u = cx - 0.5f, w = cy - 0.5f;
-                            const int fx0 = (int)std::floor(u), fy0 = (int)std::floor(w);
-                            const float ax = u - (float)fx0, ay = w - (float)fy0;
-                            const uint32_t c00 = texel(fx0, fy0), c10 = texel(fx0 + 1, fy0);
-                            const uint32_t c01 = texel(fx0, fy0 + 1), c11 = texel(fx0 + 1, fy0 + 1);
-                            auto mixc = [](uint32_t c1, uint32_t c2, float t) -> uint32_t {
-                                const float it = 1.f - t;
-                                const uint32_t a = (uint32_t)((c1 >> 24) * it + (c2 >> 24) * t + 0.5f);
-                                const uint32_t b = (uint32_t)(((c1 >> 16) & 255) * it + ((c2 >> 16) & 255) * t + 0.5f);
-                                const uint32_t g = (uint32_t)(((c1 >> 8) & 255) * it + ((c2 >> 8) & 255) * t + 0.5f);
-                                const uint32_t r = (uint32_t)((c1 & 255) * it + (c2 & 255) * t + 0.5f);
-                                return (a << 24) | (b << 16) | (g << 8) | r;
-                            };
-                            v = mixc(mixc(c00, c10, ax), mixc(c01, c11, ax), ay);
-                        } else {
-                            const int lx = icx >> level, ly = icy >> level;
-                            const int tx = lx >> 8, ty = ly >> 8;
-                            if (tx != lastTx || ty != lastTy) { tile = mip_.tile(level, tx, ty); lastTx = tx; lastTy = ty; }
-                            if (tile) v = tile[((size_t)(ly & 255) << 8) + (lx & 255)];
-                        }
+                        const int lx = icx >> level, ly = icy >> level;
+                        const int tx = lx >> 8, ty = ly >> 8;
+                        if (tx != lastTx || ty != lastTy) { tile = mip_.tile(level, tx, ty); lastTx = tx; lastTy = ty; }
+                        if (tile) v = tile[((size_t)(ly & 255) << 8) + (lx & 255)];
                     }
                     // 色阶实时预览: 对合成后的画布像素做 LUT(与 applyLevelsLut 同 pre-multiply 语义)
                     if (lvR && v) {

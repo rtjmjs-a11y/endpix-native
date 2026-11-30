@@ -44,6 +44,12 @@ uint32_t composeLayersPixelEx(const Canvas& c, int x, int y, bool showGrid, bool
 // 2.5D 外溢显示: x/y 允许落在画布外(向上层错位后越出画布的部分也要画出来)。
 // 逐层采样仍检查源坐标是否在画布内; 画布外且没有层内容的像素返回 0。
 uint32_t composeLayersPixelExOut(const Canvas& c, int x, int y, bool showGrid);
+// 2.5D 查看旋转专用: 画布坐标可以是小数, 每层按**浮点错位**采样(最近邻) —
+// 层内容保持锐利, 但挤出的位置按角度连续移动, 不再吸附到画布像素格。
+uint32_t composeLayersPixelEx25F(const Canvas& c, float x, float y, bool showGrid,
+                                 bool applyCut = true);
+// 同上, 目标点可以在画布外(2.5D 越界带)
+uint32_t composeLayersPixelEx25FOut(const Canvas& c, float x, float y);
 // 普通层快路径: 无蒙版/无2.5D/无平铺网格/不透明度100%/正常混合/不应用裁剪时可用
 bool composeLayersFastEligible(const Canvas& c, bool showGrid, bool view25d, bool applyCut);
 uint32_t composeLayersPixelFast(const Canvas& c, int x, int y);

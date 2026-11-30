@@ -197,6 +197,81 @@ uint32_t composeLayersPixelEx(const Canvas& c, int x, int y, bool showGrid, bool
 
 // 2.5D 外溢/越界合成: 目标坐标可以越出画布, 只要某层的错位源点还在画布内就照常合成。
 // 主画布外溢区域和小地图的 pad 采样都用它(纯 yaw 旋转/depth=0 时也能用, 退化为普通合成)。
+uint32_t composeLayersPixelEx25F(const Canvas& c, float x, float y, bool showGrid,
+                                 bool applyCut) {
+    const int nl = c.layers();
+    const int cw = c.width(), ch = c.height();
+    const int tx = (int)std::floor(x), ty = (int)std::floor(y);
+    if (tx < 0 || ty < 0 || tx >= cw || ty >= ch) return 0;
+    const Mode25D& g = mode25D();
+    const bool d25 = g.on && g.depth > 0 && nl > 1;
+    uint32_t acc = 0;
+    for (int l = 0; l < nl; l++) {
+        if (!c.layerVisible(l)) continue;
+        const int mode = c.layerMode(l);
+        if (mode == 2) continue;
+        // 关键: 层错位用浮点(不 lround), 最近邻取整只发生在采样点;
+        // 高倍缩放下挤出位置按屏幕像素连续移动, 不再整画布像素跳。
+        float fx = x, fy = y;
+        if (d25) {
+            const float off = (float)l * (float)g.depth;
+            fx -= g.offX * off;
+            fy -= g.offY * off;
+        }
+        const int sx = (int)std::floor(fx), sy = (int)std::floor(fy);
+        if (sx < 0 || sy < 0 || sx >= cw || sy >= ch) continue;
+        if (applyCut && c.cutActive() && c.cutLayer() >= 0 && l == c.cutLayer() &&
+            sx >= c.cutX0() && sx <= c.cutX1() &&
+            sy >= c.cutY0() && sy <= c.cutY1()) continue;
+        const int maskA = clipMaskAlpha(c, l, sx, sy);
+        if (maskA == 0) continue;
+        uint32_t v = applyLayerOpacity(c.getPixelL(l, sx, sy), c.layerOpacity(l));
+        if (v) {
+            v = scaleAlpha(v, maskA);
+            acc = blendPixel(acc, v, c.layerBlend(l));
+        }
+        if (showGrid && mode == 1 && c.layerShowGrid(l)) {
+            const int tw = std::max(1, c.layerTileW(l));
+            const int th = std::max(1, c.layerTileH(l));
+            const int ox = c.layerTileOffX(l), oy = c.layerTileOffY(l);
+            const int mx = ((tx - ox) % tw + tw) % tw;
+            const int my = ((ty - oy) % th + th) % th;
+            if (mx == 0 || my == 0) {
+                uint32_t gc = c.layerGridColor(l);
+                if ((gc >> 24) == 0) gc |= 0x66000000u;
+                raster::overPixel(acc, gc);
+            }
+        }
+    }
+    return acc;
+}
+
+uint32_t composeLayersPixelEx25FOut(const Canvas& c, float x, float y) {
+    const int nl = c.layers();
+    const int cw = c.width(), ch = c.height();
+    const Mode25D& g = mode25D();
+    uint32_t acc = 0;
+    for (int l = 0; l < nl; l++) {
+        if (!c.layerVisible(l)) continue;
+        const int mode = c.layerMode(l);
+        if (mode == 2) continue;
+        const float off = (float)l * (float)g.depth;
+        const int sx = (int)std::floor(x - g.offX * off);
+        const int sy = (int)std::floor(y - g.offY * off);
+        if (sx < 0 || sy < 0 || sx >= cw || sy >= ch) continue;
+        if (c.cutActive() && c.cutLayer() >= 0 && l == c.cutLayer() &&
+            sx >= c.cutX0() && sx <= c.cutX1() && sy >= c.cutY0() && sy <= c.cutY1()) continue;
+        const int maskA = clipMaskAlpha(c, l, sx, sy);
+        if (maskA == 0) continue;
+        uint32_t v = applyLayerOpacity(c.getPixelL(l, sx, sy), c.layerOpacity(l));
+        if (v) {
+            v = scaleAlpha(v, maskA);
+            acc = blendPixel(acc, v, c.layerBlend(l));
+        }
+    }
+    return acc;
+}
+
 uint32_t composeLayersPixelExOut(const Canvas& c, int x, int y, bool showGrid) {
     const int nl = c.layers();
     const Mode25D& g = mode25D();
