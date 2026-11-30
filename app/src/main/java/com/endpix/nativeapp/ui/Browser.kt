@@ -922,6 +922,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
 <a href="https://mail.tm/">Mail.tm 注册邮箱</a>
 <a href="https://www.pinterest.com/">Pinterest（需代理）</a>
 <a href="https://x.com/i/flow/login">X / Twitter 登录（需代理）</a>
+<a href="https://sam-tts.com/">SAM TTS 复古语音</a>
 <a href="http://pixelgif.cn/">PixelGIF</a>
 <a href="https://www.slynyrd.com/pixelblog-catalogue">Slynyrd 像素教程</a>
 <a href="https://wwd.lanzouq.com/iiwWj1tmfung">蓝奏云</a>
