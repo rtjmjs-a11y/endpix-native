@@ -1427,6 +1427,287 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     // ---- SAM 复古语音(本地合成, 22050Hz 8-bit 单声道) ----
+    private fun isHan(c: Char) = c in '一'..'鿿'
+
+    private data class SamSeg(val text: String, val phonetic: Boolean, val tone: Int = 0, val pauseMs: Int = 0)
+
+    // 数字按中文读(1→一/yī), 不再读英文 one; 纯英文句子里保持原样
+    private val cnDigit = charArrayOf('零', '一', '二', '三', '四', '五', '六', '七', '八', '九')
+    private val cnUnit = arrayOf("", "十", "百", "千")
+    private val cnBig = arrayOf("", "万", "亿", "万亿")
+
+    private fun digitVal(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in '０'..'９' -> c - '０'
+        else -> -1
+    }
+
+    private fun intToHanCn(n0: Long): String {
+        if (n0 == 0L) return "零"
+        var n = n0
+        val neg = n < 0
+        if (neg) n = -n
+        val groups = ArrayList<Int>()
+        while (n > 0) { groups.add((n % 10000L).toInt()); n /= 10000L }
+        val sb = StringBuilder()
+        var needZero = false
+        for (gi in groups.indices.reversed()) {
+            val g = groups[gi]
+            if (g == 0) { if (sb.isNotEmpty()) needZero = true; continue }
+            if (sb.isNotEmpty() && (needZero || g < 1000)) sb.append('零')
+            var zero = false
+            var started = false
+            var p = 1000
+            for (ui in 3 downTo 0) {
+                val d = (g / p) % 10
+                p /= 10
+                if (d == 0) { if (started) zero = true; continue }
+                if (zero) { sb.append('零'); zero = false }
+                sb.append(cnDigit[d])
+                sb.append(cnUnit[ui])
+                started = true
+            }
+            sb.append(cnBig[gi])
+            needZero = false
+        }
+        // 10-19 读作 十X, 不是 一十X
+        if (sb.length >= 2 && sb[0] == '一' && sb[1] == '十') sb.deleteCharAt(0)
+        return (if (neg) "负" else "") + sb.toString()
+    }
+
+    private fun chineseNumberRun(digits: String, afterYear: Boolean): String {
+        if (digits.isEmpty()) return ""
+        // 年份/手机号/前导 0 → 逐位读(二零二六), 其余按数值读(一百二十三)
+        if (afterYear || digits.length > 9 || (digits.length > 1 && digits[0] == '0')) {
+            val sb = StringBuilder()
+            for (c in digits) sb.append(cnDigit[c - '0'])
+            return sb.toString()
+        }
+        val v = digits.toLongOrNull()
+        return if (v != null) intToHanCn(v) else digits
+    }
+
+    private fun hanifyDigits(raw: String): String {
+        val sb = StringBuilder(raw.length + 8)
+        var i = 0
+        while (i < raw.length) {
+            if (digitVal(raw[i]) < 0) { sb.append(raw[i]); i++; continue }
+            val st = i
+            while (i < raw.length && digitVal(raw[i]) >= 0) i++
+            var dec = -1
+            if (i + 1 < raw.length && (raw[i] == '.' || raw[i] == '．') && digitVal(raw[i + 1]) >= 0) {
+                dec = i; i++
+                while (i < raw.length && digitVal(raw[i]) >= 0) i++
+            }
+            val digitsEnd = i   // 数字结尾(不含 %)
+            val percent = i < raw.length && (raw[i] == '%' || raw[i] == '％')
+            if (percent) i++
+            val intEnd = if (dec >= 0) dec else digitsEnd
+            val intDigits = StringBuilder()
+            for (k in st until intEnd) intDigits.append(digitVal(raw[k]))
+            val afterYear = i < raw.length && raw[i] == '年'
+            if (percent) sb.append("百分之")
+            sb.append(chineseNumberRun(intDigits.toString(), afterYear))
+            if (dec >= 0) {
+                sb.append('点')
+                for (k in dec + 1 until digitsEnd) sb.append(cnDigit[digitVal(raw[k])])
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun useChineseDigits(raw: String): Boolean {
+        if (raw.any { isHan(it) }) return true
+        return raw.none { it in 'a'..'z' || it in 'A'..'Z' }
+    }
+
+    // 拼音单音节 → SAM 音素(直接喂 SAM 的 phonetic 模式, 比英文拼写近似准确)
+    private fun pinyinToSam(sylRaw: String): String {
+        var s = sylRaw.lowercase().replace("ü", "v")
+        val whole = mapOf(
+            "yi" to "IY", "ya" to "Y AA", "ye" to "Y EH", "yao" to "Y AW", "you" to "Y OW",
+            "yan" to "Y EH N", "yin" to "IY N", "yang" to "Y AA NX", "ying" to "IY NX",
+            "yong" to "Y UW NX", "yu" to "Y UW", "yue" to "Y UW EH",
+            "yuan" to "Y UW EH N", "yun" to "Y UW N", "wu" to "UW", "wa" to "W AA",
+            "wo" to "W OW", "wai" to "W AY", "wei" to "W EY", "wan" to "W AA N",
+            "wen" to "W AH N", "wang" to "W AA NX", "weng" to "W AH NX",
+            "er" to "ER", "e" to "AH", "o" to "OW", "a" to "AA", "ai" to "AY",
+            "ei" to "EY", "ao" to "AW", "ou" to "OW", "an" to "AA N",
+            "en" to "AH N", "ang" to "AA NX", "eng" to "AH NX"
+        )
+        whole[s]?.let { return it }
+        val inits = listOf("zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l",
+            "g", "k", "h", "j", "q", "x", "r", "z", "c", "s")
+        var ini = ""
+        for (i in inits) if (s.startsWith(i)) { ini = i; s = s.substring(i.length); break }
+        val iniMap = mapOf(
+            "b" to "B", "p" to "P", "m" to "M", "f" to "F", "d" to "D", "t" to "T",
+            "n" to "N", "l" to "L", "g" to "G", "k" to "K", "h" to "/H",
+            "j" to "J", "q" to "CH", "x" to "SH", "zh" to "J", "ch" to "CH",
+            "sh" to "SH", "r" to "R", "z" to "Z", "c" to "T S", "s" to "S"
+        )
+        val finals = mapOf(
+            "iang" to "Y AA NX", "iong" to "Y UW NX", "uang" to "W AA NX",
+            "ueng" to "W AH NX", "ang" to "AA NX", "eng" to "AH NX",
+            "ing" to "IY NX", "ong" to "UW NX", "ian" to "Y EH N",
+            "iao" to "Y AW", "uai" to "W AY", "uan" to "W AA N", "ai" to "AY",
+            "ei" to "EY", "ao" to "AW", "ou" to "OW", "ia" to "Y AA",
+            "ie" to "Y EH", "iu" to "Y OW", "ua" to "W AA", "uo" to "W OW",
+            "ui" to "W EY", "ve" to "Y UW EH", "v" to "Y UW", "ue" to "Y UW EH",
+            "un" to "W AH N", "vn" to "Y UW N", "an" to "AA N", "en" to "AH N",
+            "in" to "IY N", "a" to "AA", "o" to "OW", "e" to "AH", "i" to "IY",
+            "u" to "UW"
+        )
+        var fin = finals[s]
+        if (fin == null && s.length > 1 && s.endsWith("r")) {
+            // 儿化: nar → AA R
+            val base = finals[s.dropLast(1)]
+            if (base != null) fin = "$base R"
+        }
+        if (fin == null) fin = s
+        if (s == "i" && ini in listOf("zh", "ch", "sh", "r", "z", "c", "s")) fin = "IH"
+        val iniOut = iniMap[ini] ?: ""
+        return listOf(iniOut, fin).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    // NFD 拼音: 分离声调(1-4, 0=轻声)并还原无调拼音(ü→v)
+    private fun splitTone(nfd: String): Pair<String, Int> {
+        var tone = 0
+        val sb = StringBuilder(nfd.length)
+        for (c in nfd) {
+            when (c) {
+                '\u0304' -> tone = 1
+                '\u0301' -> tone = 2
+                '\u030C' -> tone = 3
+                '\u0300' -> tone = 4
+                '\u0308' -> if (sb.isNotEmpty() && (sb.last() == 'u' || sb.last() == 'U')) sb.setCharAt(sb.length - 1, 'v')
+                else -> if (c.code !in 0x0300..0x036F) sb.append(c)
+            }
+        }
+        return sb.toString() to tone
+    }
+
+    // SAM 单次调用输入缓冲 256 字节: 英文长句按词边界切片
+    private fun samTextChunks(txt0: String, max: Int = 220): List<String> {
+        val txt = txt0.replace('，', ',').replace('。', '.').replace('！', '!')
+            .replace('？', '?').replace('、', ',').replace('；', ',')
+            .replace('：', ',').replace('（', '(').replace('）', ')')
+            .replace('“', '"').replace('”', '"')
+        val out = ArrayList<String>()
+        var rest = txt.trim()
+        while (rest.isNotEmpty()) {
+            if (rest.length <= max) { out.add(rest); break }
+            var cut = rest.lastIndexOf(' ', max)
+            if (cut < max / 3) cut = max
+            out.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trimStart()
+        }
+        return out.filter { it.isNotBlank() }
+    }
+
+    // 把整段文本拆成发音片段: 汉字逐音节(带声调) / 英文文本切片 / 标点停顿; 长度不限
+    private fun samSegments(raw0: String): List<SamSeg> {
+        val raw = if (useChineseDigits(raw0)) hanifyDigits(raw0) else raw0
+        val out = ArrayList<SamSeg>()
+        val tr = try {
+            android.icu.text.Transliterator.getInstance("Han-Latin")
+        } catch (e: Throwable) {
+            android.util.Log.i("EndpixSam", "pinyin failed: $e")
+            null
+        }
+        val sbNon = StringBuilder()
+        fun flushNon() {
+            val txt = sbNon.toString()
+            sbNon.setLength(0)
+            if (txt.isBlank()) return
+            if (txt.any { it.isLetterOrDigit() }) {
+                for (chunk in samTextChunks(txt)) out.add(SamSeg(chunk, false))
+                return
+            }
+            // 纯标点 → 停顿, 让断句更像中文
+            val pause = when {
+                txt.any { it in "。！？!?" } -> 320
+                txt.any { it in "，、；：,;:" } -> 180
+                else -> 0
+            }
+            if (pause > 0) out.add(SamSeg("", false, 0, pause))
+        }
+        var i = 0
+        while (i < raw.length) {
+            if (isHan(raw[i]) && tr != null) {
+                flushNon()
+                var j = i
+                while (j < raw.length && isHan(raw[j])) j++
+                val pyNfd = java.text.Normalizer.normalize(
+                    tr.transliterate(raw.substring(i, j)), java.text.Normalizer.Form.NFD
+                )
+                for (wRaw in pyNfd.split(Regex("\\s+"))) {
+                    if (wRaw.isBlank()) continue
+                    // 西安 → xī'ān 这类用撇号分音节
+                    for (w in wRaw.split('\'', '’')) {
+                        if (w.isBlank()) continue
+                        val (syl, tone) = splitTone(w)
+                        val ph = pinyinToSam(syl)
+                        if (ph.isNotBlank() && ph.any { it.isLetter() }) out.add(SamSeg(ph, true, tone))
+                    }
+                }
+                i = j
+            } else {
+                sbNon.append(raw[i])
+                i++
+            }
+        }
+        flushNon()
+        android.util.Log.i("EndpixSam",
+            "segs=" + out.size + " han=" + out.count { it.phonetic } + " tones=" +
+                out.filter { it.phonetic }.joinToString("") { it.tone.toString() })
+        return out
+    }
+
+    private fun u8(b: Byte) = b.toInt() and 0xFF
+    private fun sil(ms: Int) = ByteArray(22050 * ms / 1000) { 128.toByte() }
+
+    private fun trimSam(pcm: ByteArray, pad: Int = 60): ByteArray {
+        var a = 0
+        var b = pcm.size - 1
+        while (a <= b && kotlin.math.abs(u8(pcm[a]) - 128) <= 2) a++
+        while (b >= a && kotlin.math.abs(u8(pcm[b]) - 128) <= 2) b--
+        if (b < a) return ByteArray(0)
+        return pcm.copyOfRange(maxOf(0, a - pad), minOf(pcm.size, b + pad + 1))
+    }
+
+    private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int): ByteArray {
+        val segs = samSegments(raw)
+        val out = java.io.ByteArrayOutputStream()
+        // 最后 4 个参数交给 SAM 引擎, 在音节内部逐帧做音高曲线
+        fun render(text: String, pitch: Int, phonetic: Boolean,
+                   cm: Int = 0, ca: Int = 0, cb: Int = 0, cc: Int = 0): ByteArray = try {
+            nativeSamRender(text, pitch.coerceIn(34, 250), s, m, t, phonetic, cm, ca, cb, cc)
+        } catch (e: Throwable) { ByteArray(0) }
+
+        for (seg in segs) {
+            if (seg.pauseMs > 0) { out.write(sil(seg.pauseMs)); continue }
+            if (!seg.phonetic) {
+                for (chunk in samTextChunks(seg.text)) {
+                    val pcm = trimSam(render(chunk, p0, false))
+                    if (pcm.isNotEmpty()) { out.write(pcm); out.write(sil(80)) }
+                }
+                continue
+            }
+            // 声调 → 引擎内逐帧音高曲线(周期单位, 正值=降低基频): 1 高平, 2 升, 3 降升, 4 降, 0 轻声
+            val pcm = when (seg.tone) {
+                1 -> render(seg.text, p0, true, 1, -8, -8, 0)
+                2 -> render(seg.text, p0, true, 1, 5, -8, 0)
+                3 -> render(seg.text, p0, true, 2, 1, 12, 4)
+                4 -> render(seg.text, p0, true, 1, -10, 6, 0)
+                else -> render(seg.text, p0, true, 1, 2, 2, 0)
+            }
+            val one = trimSam(pcm)
+            if (one.isNotEmpty()) { out.write(one); out.write(sil(35)) }
+        }
+        return out.toByteArray()
+    }
+
     private fun startSamPlay() {
         val hub = com.endpix.nativeapp.ui.SamHub
         if (hub.busy) return
@@ -1438,11 +1719,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val m = hub.mouth
         val t = hub.throat
         Thread {
-            val pcm = try { nativeSamRender(text, p, s, m, t) } catch (e: Throwable) { null }
+            val pcm = try {
+                samSynthesize(text, p, s, m, t)
+            } catch (e: Throwable) {
+                android.util.Log.i("EndpixSam", "synth failed: $e")
+                ByteArray(0)
+            }
             runOnUiThread {
                 hub.busy = false
-                if (pcm == null || pcm.isEmpty()) {
-                    hub.error = "合成失败：请输入英文文本（SAM 只支持英文）"
+                if (pcm.isEmpty()) {
+                    hub.error = "合成失败：文本无法转成发音"
                 } else {
                     samLastPcm = pcm
                     playSamPcm(pcm)
@@ -3271,6 +3557,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                         if (txt.trim() == "statdump") {
                             logFile.appendText("statdump " + statsState.value + "\n")
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "samdump" || txt.trim().startsWith("samdump ")) {
+                            // 调试: 合成样例到 sam_test.wav, 供电脑端分析音高轮廓; 可带任意文本
+                            val sample = txt.trim().removePrefix("samdump").trim()
+                                .ifBlank { "妈麻马骂，123个。Hello, I am Sam." }
+                            logFile.appendText("samdump start len=" + sample.length + "\n")
+                            val dump = java.io.File(getExternalFilesDir(null), "sam_test.wav")
+                            Thread {
+                                try {
+                                    val pcm = samSynthesize(sample, 64, 72, 128, 128)
+                                    dump.writeBytes(samWavBytes(pcm))
+                                    logFile.appendText("samdump ok bytes=" + pcm.size + "\n")
+                                } catch (e: Throwable) {
+                                    logFile.appendText("samdump err " + e + "\n")
+                                }
+                            }.start()
                             f.writeText("")
                             return
                         }
@@ -5473,7 +5777,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportMode(path: String, kind: Int, scale: Int, cols: Int, delayMs: Int): String
     private external fun nativeExportInfo(): IntArray
     // SAM 复古语音: 英文文本 → 22050Hz 8-bit 无符号单声道 PCM
-    private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int): ByteArray
+    private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int, phonetic: Boolean, cMode: Int, cA: Int, cB: Int, cC: Int): ByteArray
     private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
     private external fun nativeSetExportOverlayRev(rev: Boolean)

@@ -32,6 +32,12 @@ extern unsigned char phonemeLengthOutput[60]; //tab47416
 
 unsigned char pitches[256]; // tab43008
 
+// endpix: 逐帧音高轮廓(声调近似)
+unsigned char pitchContourMode = 0;
+signed char pitchContourA = 0;
+signed char pitchContourB = 0;
+signed char pitchContourC = 0;
+
 unsigned char frequency1[256];
 unsigned char frequency2[256];
 unsigned char frequency3[256];
@@ -750,6 +756,49 @@ do
             // subtract half the frequency of the formant 1.
             // this adds variety to the voice
             pitches[i] -= (frequency1[i] >> 1);
+        }
+    }
+
+    // endpix: 声调轮廓. 在 F1 修正之后按帧号平滑加减, 让一个音节内部走完升/降/降升.
+    // mem48 此时=总帧数(含最后一个音素, 元音), mem49 只是最后一帧的起点.
+    if (!singmode && pitchContourMode && mem48 > 1)
+    {
+        int nfr = mem48;
+        // 浊音帧范围(浊辅音+元音): 声调轮廓整个落在浊音上, 元音才能走完全程
+        int v0 = -1, v1 = -1;
+        for (i = 0; i < nfr; i++)
+        {
+            if (amplitude1[i] != 0)
+            {
+                if (v0 < 0) v0 = i;
+                v1 = i;
+            }
+        }
+        if (v0 < 0) { v0 = 0; v1 = nfr - 1; }
+        int span = v1 - v0;
+        if (span < 1) span = 1;
+        for (i = 0; i < nfr; i++)
+        {
+            int off;
+            if (i <= v0)
+                off = pitchContourA;
+            else if (i >= v1)
+                off = (pitchContourMode == 2) ? pitchContourC : pitchContourB;
+            else if (pitchContourMode == 2)
+            {
+                int mid = v0 + span / 2;
+                if (mid <= v0) mid = v0 + 1;
+                if (mid >= v1) mid = v1 - 1;
+                if (i < mid)
+                    off = pitchContourA + (pitchContourB - pitchContourA) * (i - v0) / (mid - v0);
+                else
+                    off = pitchContourB + (pitchContourC - pitchContourB) * (i - mid) / (v1 - mid);
+            }
+            else
+                off = pitchContourA + (pitchContourB - pitchContourA) * (i - v0) / span;
+            int v = (int)pitches[i] + off;
+            if (v < 8) v = 8; else if (v > 250) v = 250;
+            pitches[i] = (unsigned char)v;
         }
     }
 

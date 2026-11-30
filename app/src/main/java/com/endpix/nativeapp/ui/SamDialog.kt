@@ -32,7 +32,8 @@ import kotlin.math.roundToInt
 
 /**
  * SAM 复古语音对话框: 文本 + 预设 + 4 个参数(音高/速度/嘴型/喉音) + 播放/保存 WAV。
- * 合成引擎是本地 SAM(Software Automatic Mouth, 22050Hz 8-bit), 离线可用, 只支持英文。
+ * 合成引擎是本地 SAM(Software Automatic Mouth, 22050Hz 8-bit), 离线可用;
+ * 中文按拼音+声调近似, 数字按中文读法, 输入长度不限。
  */
 @Composable
 fun SamDialog() {
@@ -58,7 +59,7 @@ fun SamDialog() {
                             SamHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("复古机器人语音（本地合成，只支持英文）", color = Ep.Sub, fontSize = 8.5.sp)
+                Text("复古机器人语音（本地合成；中文按拼音+声调，数字读中文，长度不限）", color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
                 // 文本框
                 Box(
@@ -68,16 +69,16 @@ fun SamDialog() {
                 ) {
                     BasicTextField(
                         value = SamHub.text,
-                        onValueChange = { v -> SamHub.text = v.take(240) },
+                        onValueChange = { v -> SamHub.text = v },
                         textStyle = TextStyle(color = Ep.Text, fontSize = 11.sp),
                         cursorBrush = SolidColor(Ep.Accent),
                         modifier = Modifier.fillMaxSize()
                     )
                     if (SamHub.text.isEmpty()) {
-                        Text("输入英文文本…", color = Ep.Sub, fontSize = 11.sp)
+                        Text("输入中文 / 英文文本…", color = Ep.Sub, fontSize = 11.sp)
                     }
                 }
-                Text("${SamHub.text.length}/240", color = Ep.Sub, fontSize = 8.sp,
+                Text("共 ${SamHub.text.length} 字", color = Ep.Sub, fontSize = 8.sp,
                     modifier = Modifier.align(Alignment.End))
                 // 预设
                 Spacer(Modifier.height(4.dp))

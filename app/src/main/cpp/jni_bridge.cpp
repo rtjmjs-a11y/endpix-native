@@ -14,6 +14,7 @@
 extern "C" {
 #include "sam/sam.h"
 #include "sam/reciter.h"
+#include "sam/render.h"
 }
 
 namespace endpix { std::string runCanvasBench(); }
@@ -293,7 +294,8 @@ Java_com_endpix_nativeapp_MainActivity_nativeSetExtremePerf(JNIEnv*, jobject, ji
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSamRender(JNIEnv* env, jobject, jstring jtext,
                                                        jint pitch, jint speed, jint mouth,
-                                                       jint throat) {
+                                                       jint throat, jboolean phonetic,
+                                                       jint cMode, jint cA, jint cB, jint cC) {
     static std::mutex samMu;
     std::lock_guard<std::mutex> lk(samMu);
     char input[256];
@@ -306,16 +308,26 @@ Java_com_endpix_nativeapp_MainActivity_nativeSamRender(JNIEnv* env, jobject, jst
         env->ReleaseStringUTFChars(jtext, utf);
     }
     for (int i = 0; input[i]; i++) input[i] = (char)toupper((unsigned char)input[i]);
-    strncat(input, "[", sizeof(input) - strlen(input) - 1);
-    if (!TextToPhonemes((unsigned char*)input)) {
-        __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: phoneme failed");
-        return env->NewByteArray(0);
+    if (phonetic == JNI_TRUE) {
+        // 已是 SAM 音素串(拼音映射): 用 0x9B 结束, 跳过英文 reciter
+        strncat(input, "\x9b", sizeof(input) - strlen(input) - 1);
+    } else {
+        strncat(input, "[", sizeof(input) - strlen(input) - 1);
+        if (!TextToPhonemes((unsigned char*)input)) {
+            __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: phoneme failed");
+            return env->NewByteArray(0);
+        }
     }
     SetInput(input);
     SetPitch((unsigned char)(pitch < 0 ? 0 : pitch > 255 ? 255 : pitch));
     SetSpeed((unsigned char)(speed < 0 ? 0 : speed > 255 ? 255 : speed));
     SetMouth((unsigned char)(mouth < 0 ? 0 : mouth > 255 ? 255 : mouth));
     SetThroat((unsigned char)(throat < 0 ? 0 : throat > 255 ? 255 : throat));
+    // 声调轮廓: mode 1=线性 A→B, 2=折线 A→B→C (周期单位)
+    pitchContourMode = (unsigned char)(cMode < 0 ? 0 : (cMode > 2 ? 2 : cMode));
+    pitchContourA = (signed char)(cA < -60 ? -60 : (cA > 60 ? 60 : cA));
+    pitchContourB = (signed char)(cB < -60 ? -60 : (cB > 60 ? 60 : cB));
+    pitchContourC = (signed char)(cC < -60 ? -60 : (cC > 60 ? 60 : cC));
     if (!SAMMain()) {
         __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: SAMMain failed");
         return env->NewByteArray(0);

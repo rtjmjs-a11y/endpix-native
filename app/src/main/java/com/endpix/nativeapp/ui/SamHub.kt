@@ -14,7 +14,7 @@ data class SamPreset(val name: String, val pitch: Int, val speed: Int, val mouth
  */
 object SamHub {
     var open by mutableStateOf(false)
-    var text by mutableStateOf("Hello, I am Sam.")
+    var text by mutableStateOf("你好，我是萨姆。Hello, I am Sam.")
     var pitch by mutableIntStateOf(64)
     var speed by mutableIntStateOf(72)
     var mouth by mutableIntStateOf(128)
