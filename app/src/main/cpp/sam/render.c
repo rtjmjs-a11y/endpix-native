@@ -32,11 +32,8 @@ extern unsigned char phonemeLengthOutput[60]; //tab47416
 
 unsigned char pitches[256]; // tab43008
 
-// endpix: 逐帧音高轮廓(声调近似)
-unsigned char pitchContourMode = 0;
-signed char pitchContourA = 0;
-signed char pitchContourB = 0;
-signed char pitchContourC = 0;
+// endpix: 拼音音素串里元音后的 1-4 当作声调标记, 引擎按元音逐段做音高曲线
+unsigned char stressAsTone = 0;
 
 unsigned char frequency1[256];
 unsigned char frequency2[256];
@@ -361,6 +358,19 @@ pos48315:
 
 
 
+// endpix: 四声音高偏移(周期单位, 正值=降低基频). tone 0=轻声
+static void toneDeltas(int tone, int *a, int *b, int *c)
+{
+    switch (tone)
+    {
+        case 1:  *a = -8;  *b = -8; *c = -8; break;
+        case 2:  *a = 5;   *b = -8; *c = -8; break;
+        case 3:  *a = 1;   *b = 12; *c = 4;  break;
+        case 4:  *a = -10; *b = 6;  *c = 6;  break;
+        default: *a = 2;   *b = 2;  *c = 2;  break;
+    }
+}
+
 //void Code47574()
 void Render()
 {
@@ -373,6 +383,9 @@ void Render()
     unsigned char speedcounter=0; //mem45
     unsigned char mem48=0;
     int i;
+    int phStart[64];
+    int phLen[64];
+    int phN = 0;
     if (phonemeIndexOutput[0] == 255) return; //exit if no data
 
     A = 0;
@@ -424,7 +437,12 @@ do
     //  pos47615:
 
     // get the stress amount (more stress = higher pitch)
-    phase1 = tab47492[stressOutput[Y] + 1];
+    // endpix: 声调模式下数字只作标记, 不用 SAM 原来的压力音高偏移
+    phase1 = stressAsTone ? 0 : tab47492[stressOutput[Y] + 1];
+
+    // endpix: 记录该音素在帧缓冲里的起点/长度, 供元音声调曲线使用
+    phStart[mem44] = X;
+    phLen[mem44] = phonemeLengthOutput[Y];
 
     // get number of frames to write
     phase2 = phonemeLengthOutput[Y];
@@ -446,6 +464,7 @@ do
     } while(phase2 != 0);
     mem44++;
 } while(mem44 != 0);
+phN = mem44;
 // -------------------
 //pos47694:
 
@@ -759,46 +778,102 @@ do
         }
     }
 
-    // endpix: 声调轮廓. 在 F1 修正之后按帧号平滑加减, 让一个音节内部走完升/降/降升.
-    // mem48 此时=总帧数(含最后一个音素, 元音), mem49 只是最后一帧的起点.
-    if (!singmode && pitchContourMode && mem48 > 1)
+    // endpix: 声调. 拼音音素串里元音后的 1-4 是声调标记; 每个元音帧上走音高曲线,
+    // 元音之间线性过渡, 整句一条连续曲线(不再逐字合成拼接).
+    if (!singmode && stressAsTone && mem48 > 1 && phN > 0)
     {
         int nfr = mem48;
-        // 浊音帧范围(浊辅音+元音): 声调轮廓整个落在浊音上, 元音才能走完全程
-        int v0 = -1, v1 = -1;
-        for (i = 0; i < nfr; i++)
+        int vs[32], vl[32], vt[32], vn = 0;
+        int p;
+        for (p = 0; p < 60 && p < phN; p++)
         {
-            if (amplitude1[i] != 0)
-            {
-                if (v0 < 0) v0 = i;
-                v1 = i;
-            }
+            int pi = phonemeIndexOutput[p];
+            int isVowel = (pi >= 5 && pi <= 16) || (pi >= 48 && pi <= 53);
+            int s, l;
+            if (!isVowel) continue;
+            if (vn >= 32) break;
+            s = phStart[p];
+            l = phLen[p];
+            if (s < 0) s = 0;
+            if (s >= nfr) continue;
+            if (s + l > nfr) l = nfr - s;
+            if (l < 1) continue;
+            vs[vn] = s;
+            vl[vn] = l;
+            vt[vn] = stressOutput[p];
+            vn++;
         }
-        if (v0 < 0) { v0 = 0; v1 = nfr - 1; }
-        int span = v1 - v0;
-        if (span < 1) span = 1;
-        for (i = 0; i < nfr; i++)
+        // 相邻且同声调的元音(如 üe = Y UW4 EH4)合并成一段曲线
+        if (vn > 1)
         {
-            int off;
-            if (i <= v0)
-                off = pitchContourA;
-            else if (i >= v1)
-                off = (pitchContourMode == 2) ? pitchContourC : pitchContourB;
-            else if (pitchContourMode == 2)
+            int m = 0;
+            for (p = 0; p < vn; p++)
             {
-                int mid = v0 + span / 2;
-                if (mid <= v0) mid = v0 + 1;
-                if (mid >= v1) mid = v1 - 1;
-                if (i < mid)
-                    off = pitchContourA + (pitchContourB - pitchContourA) * (i - v0) / (mid - v0);
+                if (m > 0 && vt[p] != 0 && vt[p] == vt[m - 1] &&
+                    vs[p] <= vs[m - 1] + vl[m - 1] + 1)
+                {
+                    int e = vs[p] + vl[p];
+                    vl[m - 1] = e - vs[m - 1];
+                }
                 else
-                    off = pitchContourB + (pitchContourC - pitchContourB) * (i - mid) / (v1 - mid);
+                {
+                    vs[m] = vs[p];
+                    vl[m] = vl[p];
+                    vt[m] = vt[p];
+                    m++;
+                }
             }
-            else
-                off = pitchContourA + (pitchContourB - pitchContourA) * (i - v0) / span;
-            int v = (int)pitches[i] + off;
-            if (v < 8) v = 8; else if (v > 250) v = 250;
-            pitches[i] = (unsigned char)v;
+            vn = m;
+        }
+        if (vn > 0)
+        {
+            int off[256];
+            int a, b, c, prevEnd, prevOff, k, j;
+            for (i = 0; i < 256; i++) off[i] = 0;
+            toneDeltas(vt[0], &a, &b, &c);
+            for (i = 0; i < vs[0]; i++) off[i] = a;
+            prevEnd = vs[0] + vl[0] - 1;
+            prevOff = (vt[0] == 3) ? c : b;
+            for (k = 0; k < vn; k++)
+            {
+                int s = vs[k], l = vl[k], tone = vt[k];
+                toneDeltas(tone, &a, &b, &c);
+                if (tone == 3 && l > 2)
+                {
+                    int mid = l / 2;
+                    for (j = 0; j < l; j++)
+                    {
+                        int o;
+                        if (j < mid) o = a + (b - a) * j / mid;
+                        else o = b + (c - b) * (j - mid) / (l - mid);
+                        off[s + j] = o;
+                    }
+                }
+                else
+                {
+                    for (j = 0; j < l; j++)
+                        off[s + j] = (l > 1) ? (a + (b - a) * j / (l - 1)) : a;
+                }
+                if (k > 0)
+                {
+                    int g0 = prevEnd + 1, g1 = s - 1;
+                    if (g1 >= g0)
+                    {
+                        int n = g1 - g0 + 1;
+                        for (j = 0; j < n; j++)
+                            off[g0 + j] = prevOff + (a - prevOff) * (j + 1) / (n + 1);
+                    }
+                }
+                prevEnd = s + l - 1;
+                prevOff = (tone == 3) ? c : b;
+            }
+            for (i = prevEnd + 1; i < nfr; i++) off[i] = prevOff;
+            for (i = 0; i < nfr; i++)
+            {
+                int v = (int)pitches[i] + off[i];
+                if (v < 8) v = 8; else if (v > 250) v = 250;
+                pitches[i] = (unsigned char)v;
+            }
         }
     }
 

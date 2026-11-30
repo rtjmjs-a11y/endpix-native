@@ -295,7 +295,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSamRender(JNIEnv* env, jobject, jstring jtext,
                                                        jint pitch, jint speed, jint mouth,
                                                        jint throat, jboolean phonetic,
-                                                       jint cMode, jint cA, jint cB, jint cC) {
+                                                       jboolean toneMode) {
     static std::mutex samMu;
     std::lock_guard<std::mutex> lk(samMu);
     char input[256];
@@ -323,11 +323,8 @@ Java_com_endpix_nativeapp_MainActivity_nativeSamRender(JNIEnv* env, jobject, jst
     SetSpeed((unsigned char)(speed < 0 ? 0 : speed > 255 ? 255 : speed));
     SetMouth((unsigned char)(mouth < 0 ? 0 : mouth > 255 ? 255 : mouth));
     SetThroat((unsigned char)(throat < 0 ? 0 : throat > 255 ? 255 : throat));
-    // 声调轮廓: mode 1=线性 A→B, 2=折线 A→B→C (周期单位)
-    pitchContourMode = (unsigned char)(cMode < 0 ? 0 : (cMode > 2 ? 2 : cMode));
-    pitchContourA = (signed char)(cA < -60 ? -60 : (cA > 60 ? 60 : cA));
-    pitchContourB = (signed char)(cB < -60 ? -60 : (cB > 60 ? 60 : cB));
-    pitchContourC = (signed char)(cC < -60 ? -60 : (cC > 60 ? 60 : cC));
+    // 声调模式: 音素串里元音后的 1-4 当声调标记, 引擎按元音做音高曲线
+    stressAsTone = (toneMode == JNI_TRUE) ? 1 : 0;
     if (!SAMMain()) {
         __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: SAMMain failed");
         return env->NewByteArray(0);

@@ -1605,7 +1605,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out.filter { it.isNotBlank() }
     }
 
-    // 把整段文本拆成发音片段: 汉字逐音节(带声调) / 英文文本切片 / 标点停顿; 长度不限
+    // SAM 元音音素表(声调数字要贴在元音后面)
+    private val samVowelCodes = setOf(
+        "IY", "IH", "EH", "AE", "AA", "AH", "AO", "OH", "UH", "UX", "ER", "AX", "IX",
+        "EY", "AY", "OY", "AW", "OW", "UW"
+    )
+
+    // 声调数字 1-4 贴到该音节每个元音音素后面(SAM 的 stress 位); 轻声不加数字.
+    // 同一音节相邻的元音(üe = Y UW EH)都标同一个数字, 引擎会把它们合成一段曲线.
+    private fun samWithTone(ph: String, tone: Int): String {
+        if (tone !in 1..4) return ph
+        val toks = ph.split(' ').toMutableList()
+        var marked = false
+        for (idx in toks.indices) {
+            if (toks[idx] in samVowelCodes) {
+                toks[idx] = toks[idx] + tone.toString()
+                marked = true
+            }
+        }
+        return if (marked) toks.joinToString(" ") else ph
+    }
+
+    // 把整段文本拆成发音片段: 汉字连续段 → 连续音素流(每个元音带声调数字, 段内不逐字停顿);
+    // 英文文本切片 / 标点停顿; 长度不限
     private fun samSegments(raw0: String): List<SamSeg> {
         val raw = if (useChineseDigits(raw0)) hanifyDigits(raw0) else raw0
         val out = ArrayList<SamSeg>()
@@ -1616,6 +1638,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             null
         }
         val sbNon = StringBuilder()
+        val allTones = StringBuilder()
+        var sylCount = 0
         fun flushNon() {
             val txt = sbNon.toString()
             sbNon.setLength(0)
@@ -1641,6 +1665,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val pyNfd = java.text.Normalizer.normalize(
                     tr.transliterate(raw.substring(i, j)), java.text.Normalizer.Form.NFD
                 )
+                val phrase = ArrayList<String>()
+                var phCount = 0
+                fun flushPhrase() {
+                    if (phrase.isEmpty()) return
+                    out.add(SamSeg(phrase.joinToString(" "), true))
+                    phrase.clear()
+                    phCount = 0
+                }
                 for (wRaw in pyNfd.split(Regex("\\s+"))) {
                     if (wRaw.isBlank()) continue
                     // 西安 → xī'ān 这类用撇号分音节
@@ -1648,9 +1680,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         if (w.isBlank()) continue
                         val (syl, tone) = splitTone(w)
                         val ph = pinyinToSam(syl)
-                        if (ph.isNotBlank() && ph.any { it.isLetter() }) out.add(SamSeg(ph, true, tone))
+                        if (ph.isBlank() || !ph.any { it.isLetter() }) continue
+                        val toks = ph.count { it == ' ' } + 1
+                        // SAM 输出只有 60 个音素槽: 每块控制在 ~30 音素(约 10 个汉字)
+                        if (phrase.isNotEmpty() &&
+                            (phCount + toks > 30 || phrase.joinToString(" ").length + ph.length > 190)
+                        ) {
+                            flushPhrase()
+                        }
+                        phrase.add(samWithTone(ph, tone))
+                        phCount += toks
+                        allTones.append(tone)
+                        sylCount++
                     }
                 }
+                flushPhrase()
                 i = j
             } else {
                 sbNon.append(raw[i])
@@ -1659,8 +1703,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         flushNon()
         android.util.Log.i("EndpixSam",
-            "segs=" + out.size + " han=" + out.count { it.phonetic } + " tones=" +
-                out.filter { it.phonetic }.joinToString("") { it.tone.toString() })
+            "segs=" + out.size + " chunks=" + out.count { it.phonetic } + " syl=" + sylCount +
+                " tones=" + allTones)
         return out
     }
 
@@ -1679,31 +1723,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int): ByteArray {
         val segs = samSegments(raw)
         val out = java.io.ByteArrayOutputStream()
-        // 最后 4 个参数交给 SAM 引擎, 在音节内部逐帧做音高曲线
-        fun render(text: String, pitch: Int, phonetic: Boolean,
-                   cm: Int = 0, ca: Int = 0, cb: Int = 0, cc: Int = 0): ByteArray = try {
-            nativeSamRender(text, pitch.coerceIn(34, 250), s, m, t, phonetic, cm, ca, cb, cc)
+        fun render(text: String, pitch: Int, phonetic: Boolean, tone: Boolean = false): ByteArray = try {
+            nativeSamRender(text, pitch.coerceIn(34, 250), s, m, t, phonetic, tone)
         } catch (e: Throwable) { ByteArray(0) }
 
+        var lastPhonetic = false
         for (seg in segs) {
-            if (seg.pauseMs > 0) { out.write(sil(seg.pauseMs)); continue }
+            if (seg.pauseMs > 0) { out.write(sil(seg.pauseMs)); lastPhonetic = false; continue }
             if (!seg.phonetic) {
+                if (lastPhonetic) out.write(sil(60))
                 for (chunk in samTextChunks(seg.text)) {
                     val pcm = trimSam(render(chunk, p0, false))
                     if (pcm.isNotEmpty()) { out.write(pcm); out.write(sil(80)) }
                 }
+                lastPhonetic = false
                 continue
             }
-            // 声调 → 引擎内逐帧音高曲线(周期单位, 正值=降低基频): 1 高平, 2 升, 3 降升, 4 降, 0 轻声
-            val pcm = when (seg.tone) {
-                1 -> render(seg.text, p0, true, 1, -8, -8, 0)
-                2 -> render(seg.text, p0, true, 1, 5, -8, 0)
-                3 -> render(seg.text, p0, true, 2, 1, 12, 4)
-                4 -> render(seg.text, p0, true, 1, -10, 6, 0)
-                else -> render(seg.text, p0, true, 1, 2, 2, 0)
-            }
-            val one = trimSam(pcm)
-            if (one.isNotEmpty()) { out.write(one); out.write(sil(35)) }
+            // 段内是连续音素流, 声调由引擎按元音逐个处理; 两块之间只留很短气口
+            if (lastPhonetic) out.write(sil(45))
+            val pcm = trimSam(render(seg.text, p0, true, true))
+            if (pcm.isNotEmpty()) { out.write(pcm); lastPhonetic = true }
         }
         return out.toByteArray()
     }
@@ -5776,8 +5815,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportPng(path: String, scale: Int): String
     private external fun nativeExportMode(path: String, kind: Int, scale: Int, cols: Int, delayMs: Int): String
     private external fun nativeExportInfo(): IntArray
-    // SAM 复古语音: 英文文本 → 22050Hz 8-bit 无符号单声道 PCM
-    private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int, phonetic: Boolean, cMode: Int, cA: Int, cB: Int, cC: Int): ByteArray
+    // SAM 复古语音: 文本/音素串 → 22050Hz 8-bit 无符号单声道 PCM; toneMode=元音后的 1-4 当声调
+    private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int, phonetic: Boolean, toneMode: Boolean): ByteArray
     private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
     private external fun nativeSetExportOverlayRev(rev: Boolean)
