@@ -47,9 +47,10 @@ static const char* FS =
     "uniform float uLoupeOn;\n"
     "uniform vec3 uChkA, uChkB, uBgColor;\n"
     "uniform float uGray;\n"
+    "uniform float uSkipContent;\n"   // 1=只画棋盘/网格/边界(GPU 分层路径), 忽略屏幕缓冲内容
     "in vec2 vUv; out vec4 o;\n"
     "void main(){\n"
-    "  vec4 c = texture(uTex, vUv);\n"
+    "  vec4 c = uSkipContent > 0.5 ? vec4(0.0) : texture(uTex, vUv);\n"
     "  vec3 crgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.299, 0.587, 0.114))), uGray);\n"
     "  vec2 q = gl_FragCoord.xy - uCenter;\n"
     "  float rc = cos(uRot), rs = sin(uRot);\n"
@@ -170,6 +171,33 @@ bool GlDisplay::init(ANativeWindow* win, int canvasW, int canvasH) {
     uGray_ = glGetUniformLocation(prog_, "uGray");
     uLoupeRect_ = glGetUniformLocation(prog_, "uLoupeRect");
     uLoupeOn_ = glGetUniformLocation(prog_, "uLoupeOn");
+    uSkipContent_ = glGetUniformLocation(prog_, "uSkipContent");
+
+    // 2.5D 分层绘制程序: 顶点已是 NDC, UV 直接采样每层纹理(预乘 alpha, GL_ONE 混合)
+    {
+        static const char* L25_VS =
+            "#version 300 es\n"
+            "layout(location=0) in vec2 aPos;\n"
+            "layout(location=1) in vec2 aUv;\n"
+            "out vec2 vUv;\n"
+            "void main(){ vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+        static const char* L25_FS =
+            "#version 300 es\n"
+            "precision mediump float;\n"
+            "uniform sampler2D uTex;\n"
+            "in vec2 vUv; out vec4 o;\n"
+            "void main(){ o = texture(uTex, vUv); }\n";
+        GLuint lvs = compile(GL_VERTEX_SHADER, L25_VS);
+        GLuint lfs = compile(GL_FRAGMENT_SHADER, L25_FS);
+        layer25Prog_ = glCreateProgram();
+        glAttachShader(layer25Prog_, lvs); glAttachShader(layer25Prog_, lfs);
+        glLinkProgram(layer25Prog_);
+        glDeleteShader(lvs); glDeleteShader(lfs);
+        l25Pos_ = glGetAttribLocation(layer25Prog_, "aPos");
+        l25Uv_ = glGetAttribLocation(layer25Prog_, "aUv");
+        l25Tex_ = glGetUniformLocation(layer25Prog_, "uTex");
+        glGenBuffers(1, &layer25Vbo_);
+    }
 
     // 蚂蚁线程序
     static const char* ANTS_VS =
@@ -551,6 +579,44 @@ bool GlDisplay::endUpdate() {
     return true;
 }
 
+void GlDisplay::set25DLayerMode(bool on) {
+    if (layers25_ == on) return;
+    layers25_ = on;
+    LOGI("2.5D GPU layers %s texs=%zu", on ? "on" : "off", layer25Tex_.size());
+    if (!on) {
+        for (GLuint t : layer25Tex_) if (t) glDeleteTextures(1, &t);
+        layer25Tex_.clear();
+        layer25Off_.clear();
+        layer25Vis_.clear();
+    }
+}
+
+void GlDisplay::upload25DLayer(int index, const uint32_t* px, int w, int h) {
+    if (index < 0 || !px || w <= 0 || h <= 0) return;
+    if (index >= (int)layer25Tex_.size()) layer25Tex_.resize((size_t)index + 1, 0);
+    GLuint& t = layer25Tex_[(size_t)index];
+    if (!t) glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+}
+
+void GlDisplay::set25DLayerOffset(int index, float ox, float oy) {
+    if (index < 0) return;
+    if (index >= (int)layer25Off_.size())
+        layer25Off_.resize((size_t)index + 1, std::pair<float, float>(0.f, 0.f));
+    layer25Off_[(size_t)index] = std::pair<float, float>(ox, oy);
+}
+
+void GlDisplay::set25DLayerVisible(int index, bool vis) {
+    if (index < 0) return;
+    if (index >= (int)layer25Vis_.size()) layer25Vis_.resize((size_t)index + 1, 1);
+    layer25Vis_[(size_t)index] = vis ? 1 : 0;
+}
+
 void GlDisplay::computeFit(float* scaleX, float* offsetX, float* scaleY, float* offsetY) const {
     // screen = (canvas - pan) * zoom ; aPos 是画布比例 [0,1]
     *scaleX = 2.0f * cw_ * zoom_ / vw_;
@@ -738,10 +804,11 @@ void GlDisplay::draw() {
     // ceil(left)..ceil(right)-1 / ceil(top)..ceil(bottom)-1。之前用 floor/ceil 外扩,
     // 画布上边/左边会多出一像素: 该像素合成是透明的(0), 着色器却判 inside 画出棋盘格 → "棋盘格的缝"。
     // 棋盘格/网格/画布边界使用"已上传屏幕帧"的变换; 未上传过帧时才用实时变换。
-    const float dz = haveDrawFrame_ ? drawZoom_ : zoom_;
-    const float dpx = haveDrawFrame_ ? drawPanX_ : panX_;
-    const float dpy = haveDrawFrame_ ? drawPanY_ : panY_;
-    const float drot = haveDrawFrame_ ? drawRot25_ : rot25Deg_;
+    // GPU 分层路径不经过屏幕缓冲上传, 直接用实时变换。
+    const float dz = layers25_ ? zoom_ : (haveDrawFrame_ ? drawZoom_ : zoom_);
+    const float dpx = layers25_ ? panX_ : (haveDrawFrame_ ? drawPanX_ : panX_);
+    const float dpy = layers25_ ? panY_ : (haveDrawFrame_ ? drawPanY_ : panY_);
+    const float drot = layers25_ ? rot25Deg_ : (haveDrawFrame_ ? drawRot25_ : rot25Deg_);
     const float cl = (0.0f - dpx) * dz + (float)inL_;
     const float ct = (0.0f - dpy) * dz + (float)inT_;
     const float cr = ((float)cw_ - dpx) * dz + (float)inL_;
@@ -761,8 +828,8 @@ void GlDisplay::draw() {
     glUniform1f(uRot_, drot * 3.14159265358979f / 180.0f);
     glUniform2f(uCenter_, orgX + cw_ * 0.5f * dz, (float)vh_ - orgY - ch_ * 0.5f * dz);
     glUniform2f(uCanvasSize_, (float)cw_, (float)ch_);
-    glUniform1f(uChkOn_, (chkOn_ && !drawBaked_) ? 1.0f : 0.0f);
-    glUniform1f(uGridOn_, (gridOn_ && !drawBaked_) ? 1.0f : 0.0f);
+    glUniform1f(uChkOn_, (chkOn_ && (!drawBaked_ || layers25_)) ? 1.0f : 0.0f);
+    glUniform1f(uGridOn_, (gridOn_ && (!drawBaked_ || layers25_)) ? 1.0f : 0.0f);
     glUniform1f(uGridW_, gridW_);
     glUniform1f(uGridH_, gridH_);
     glUniform3f(uGridColor_, gridR_, gridG_, gridB_);
@@ -778,6 +845,7 @@ void GlDisplay::draw() {
     glUniform4f(uLoupeRect_, (float)loupeX0_, (float)(vh_ - loupeY1_),
                 (float)loupeX1_, (float)(vh_ - loupeY0_));
     glUniform1i(uTex_, 0);
+    glUniform1f(uSkipContent_, layers25_ ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, screenTex());
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -785,6 +853,45 @@ void GlDisplay::draw() {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
+    // 2.5D GPU 分层: 每层纹理按浮点错位和当前视角画 quad(最近邻), 挤出位置连续不吸附画布像素
+    if (layers25_ && layer25Prog_) {
+        glUseProgram(layer25Prog_);
+        glUniform1i(l25Tex_, 0);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        const int W = cw_, H = ch_;
+        for (size_t i = 0; i < layer25Tex_.size(); i++) {
+            if (!layer25Tex_[i]) continue;
+            if (i < layer25Vis_.size() && !layer25Vis_[i]) continue;
+            const float ox = i < layer25Off_.size() ? layer25Off_[i].first : 0.f;
+            const float oy = i < layer25Off_.size() ? layer25Off_[i].second : 0.f;
+            const float cx[4] = {ox, ox + (float)W, ox, ox + (float)W};
+            const float cy[4] = {oy, oy, oy + (float)H, oy + (float)H};
+            const float uu[4] = {0.f, 1.f, 0.f, 1.f};
+            const float vv[4] = {0.f, 0.f, 1.f, 1.f};
+            float verts[4 * 4];
+            for (int k = 0; k < 4; k++) {
+                float sx = 0.f, sy = 0.f;
+                canvasToScreenF(cx[k], cy[k], &sx, &sy);
+                verts[k * 4 + 0] = 2.f * sx / (float)vw_ - 1.f;
+                verts[k * 4 + 1] = 1.f - 2.f * sy / (float)vh_;
+                verts[k * 4 + 2] = uu[k];
+                verts[k * 4 + 3] = vv[k];
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, layer25Vbo_);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+            glEnableVertexAttribArray((GLuint)l25Pos_);
+            glVertexAttribPointer((GLuint)l25Pos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+            glEnableVertexAttribArray((GLuint)l25Uv_);
+            glVertexAttribPointer((GLuint)l25Uv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, layer25Tex_[i]);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        glDisable(GL_BLEND);
+        glDisableVertexAttribArray((GLuint)l25Uv_);
+        glUseProgram(prog_);
+    }
     if (haveFloat_ && floatFromCanvas_) {
         glUseProgram(prog_);
         glUniform1i(uTex_, 0);

@@ -27,6 +27,13 @@ public:
     // 只上传本批真正合成过的 tile(避免外接矩形里的其它 tile 用旧 staging 覆盖屏幕)
 
     void draw();
+    // 2.5D 旋转查看的 GPU 分层路径: 每层一张纹理, 按浮点错位绘制(最近邻),
+    // 内容保持锐利、挤出位置按实际角度连续移动, 不吸附画布像素。
+    bool layers25Active() const { return layers25_; }
+    void set25DLayerMode(bool on);
+    void upload25DLayer(int index, const uint32_t* px, int w, int h);
+    void set25DLayerOffset(int index, float ox, float oy);
+    void set25DLayerVisible(int index, bool vis);
     bool screenToCanvas(float sx, float sy, int* cx, int* cy) const;
     // 2.5D 视角旋转(度): 内容围绕画布中心旋转, 屏幕/画布映射同步
     void setRotation25(float deg) {
@@ -285,6 +292,14 @@ private:
     GLint uGridW_ = -1, uGridH_ = -1, uGridColor_ = -1, uGridAlpha_ = -1, uGridLineW_ = -1;
     GLint uChkTile_ = -1, uChkA_ = -1, uChkB_ = -1, uBgColor_ = -1, uGray_ = -1;
     GLint uLoupeRect_ = -1, uLoupeOn_ = -1;
+    // 2.5D 旋转查看的 GPU 分层路径
+    bool layers25_ = false;
+    GLuint layer25Prog_ = 0, layer25Vbo_ = 0;
+    GLint l25Pos_ = -1, l25Uv_ = -1, l25Tex_ = -1;
+    GLint uSkipContent_ = -1;
+    std::vector<GLuint> layer25Tex_;
+    std::vector<std::pair<float, float>> layer25Off_;
+    std::vector<uint8_t> layer25Vis_;
     bool loupeOn_ = false;
     int loupeX0_ = 0, loupeY0_ = 0, loupeX1_ = 0, loupeY1_ = 0;
     bool chkOn_ = true, gridOn_ = true;

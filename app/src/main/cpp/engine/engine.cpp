@@ -7639,6 +7639,63 @@ void Engine::renderScreen() {
     if (onionActive && onionBuiltGen_ != onionGen_.load()) rebuildOnion();
     const bool onPrev = onionActive && !onionPrev_.empty();
     const bool onNext = onionActive && !onionNext_.empty();
+    // 2.5D 旋转查看: GPU 分层路径 — 每层一张纹理, 按浮点错位/视角画 quad(最近邻),
+    // 内容保持锐利, 层挤出位置连续、不吸附画布像素格。只走"正常/不透明/正常混合"的简单层,
+    // 其它(蒙版/平铺/混合/裁剪/选区/浮层/洋葱/色阶/测距)回退 CPU 合成。
+    bool gl25 = display_.rotation25Active() && raster::mode25D().on &&
+                raster::mode25D().depth > 0 && canvas_.layers() > 1 &&
+                plainPathOn_ && !replayOn && !bakeChk && !canvas_.cutActive() &&
+                !sel_.active() && !fv && !selExt && !lvOn && !onPrev && !onNext &&
+                !measLoupe && !grayView_.load();
+    if (gl25) {
+        for (int l = 0; l < canvas_.layers(); l++) {
+            if (!canvas_.layerVisible(l)) continue;
+            if (canvas_.layerMode(l) != 0 || canvas_.layerOpacity(l) < 0.999f ||
+                canvas_.layerBlend(l) != 0) { gl25 = false; break; }
+        }
+    }
+    if (!gl25 && display_.layers25Active()) {
+        display_.set25DLayerMode(false);
+        last25UploadRev_ = 0;
+        last25VisMask_ = 0;
+        mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
+        screenFull_ = true;
+    }
+    if (gl25) {
+        uint64_t visMask = 0;
+        for (int l = 0; l < canvas_.layers() && l < 64; l++)
+            if (canvas_.layerVisible(l)) visMask |= (1ull << l);
+        if (!display_.layers25Active() || last25UploadRev_ != canvas_.revision() ||
+            last25VisMask_ != visMask) {
+            const int W = canvas_.width(), H = canvas_.height();
+            std::vector<uint32_t> buf((size_t)W * H);
+            for (int l = 0; l < canvas_.layers(); l++) {
+                if (!canvas_.layerVisible(l)) continue;
+                for (int y = 0; y < H; y++) {
+                    uint32_t* row = buf.data() + (size_t)y * W;
+                    for (int x = 0; x < W; x++) row[x] = canvas_.getPixelL(l, x, y);
+                }
+                display_.upload25DLayer(l, buf.data(), W, H);
+            }
+            last25UploadRev_ = canvas_.revision();
+            last25VisMask_ = visMask;
+            display_.set25DLayerMode(true);
+        }
+        const auto& g25 = raster::mode25D();
+        for (int l = 0; l < canvas_.layers(); l++) {
+            const bool vis = canvas_.layerVisible(l);
+            display_.set25DLayerVisible(l, vis);
+            if (!vis) continue;
+            const float off = (float)l * (float)g25.depth;
+            display_.set25DLayerOffset(l, g25.offX * off, g25.offY * off);
+        }
+        // 屏幕由 GlDisplay::draw() 画(棋盘/网格 + 层 quad), 不需要 CPU 合成
+        canvas_.clearDirty();
+        sdX1_ = sdX0_ - 1;
+        screenFull_ = false;
+        fullBurst_ = 0;
+        return;
+    }
     const int rectW = x1 - x0 + 1;
     const int rectH = y1 - y0 + 1;
     // 2.5D: 内容 = 画布 + 顶层位移(off*depth*(N-1)). 越界只出现在位移方向上,

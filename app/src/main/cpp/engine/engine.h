@@ -717,6 +717,9 @@ private:
     std::string snapPath_;
     bool snapWait_ = false;
     std::atomic<uint64_t> lastSavedRev_{0};
+    // 2.5D GPU 分层: 上次上传纹理时的画布内容版本
+    uint64_t last25UploadRev_ = 0;
+    uint64_t last25VisMask_ = 0;   // 上次上传时的可见层位图(可见性变化要重传)
     void applyLevelsImpl(int channel, int black, int white, float gamma, int outBlack, int outWhite);
     void applyLevelsAllImpl(const uint8_t luts[4][256]);
     // 快照序列化分帧作业: 自动保存(异步)不再一次性复制几十 MB 卡住渲染线程,
