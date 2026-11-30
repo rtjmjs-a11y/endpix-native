@@ -3124,6 +3124,20 @@ void Engine::runDebugScript() {
             const bool on = !(v == "0" || v == "off" || v == "false");
             exportOverlayRev_.store(on);
             logline(std::string("exportrev ") + (on ? "on" : "off"));
+        } else if (cmd == "comp25bench") {   // 调试: 浮点层挤出逐像素合成成本(200万像素)
+            const int n = 2000000;
+            uint64_t sum = 0;
+            const auto tb = std::chrono::steady_clock::now();
+            for (int i = 0; i < n; i++) {
+                sum += raster::composeLayersPixelEx25F(canvas_,
+                    50.0f + (float)(i % 997) * 0.137f, 50.0f + (float)(i % 887) * 0.151f, true);
+            }
+            const double ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - tb).count();
+            char bb[128];
+            snprintf(bb, sizeof bb, "comp25bench n=%d ms=%.1f ns/px=%.2f sum=%llu",
+                     n, ms, ms * 1e6 / n, (unsigned long long)sum);
+            logline(bb);
         } else if (cmd == "plainpath") {
             std::string v; ls >> v;
             plainPathOn_ = !(v == "0" || v == "off" || v == "false");

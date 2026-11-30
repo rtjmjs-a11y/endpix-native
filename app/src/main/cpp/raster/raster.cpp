@@ -205,6 +205,32 @@ uint32_t composeLayersPixelEx25F(const Canvas& c, float x, float y, bool showGri
     if (tx < 0 || ty < 0 || tx >= cw || ty >= ch) return 0;
     const Mode25D& g = mode25D();
     const bool d25 = g.on && g.depth > 0 && nl > 1;
+    // 快路: 全部可见层都是"正常/不透明/正常混合", 无剪切、无平铺网格/蒙版/裁剪。
+    // 逐层只做"浮点错位→最近邻采样→over", 省掉蒙版/混合/属性判断(逐屏像素代价敏感)。
+    bool plain = !applyCut && !c.cutActive();
+    if (plain) {
+        for (int l = 0; l < nl && plain; l++) {
+            if (!c.layerVisible(l)) continue;
+            if (c.layerMode(l) != 0 || c.layerOpacity(l) < 0.999f || c.layerBlend(l) != 0) plain = false;
+        }
+    }
+    if (plain) {
+        const float oxStep = d25 ? g.offX * (float)g.depth : 0.f;
+        const float oyStep = d25 ? g.offY * (float)g.depth : 0.f;
+        float fx = x, fy = y;
+        uint32_t acc = 0;
+        for (int l = 0; l < nl; l++) {
+            if (!c.layerVisible(l)) continue;
+            const int sx = (int)std::floor(fx), sy = (int)std::floor(fy);
+            if (sx >= 0 && sy >= 0 && sx < cw && sy < ch) {
+                const uint32_t v = c.getPixelL(l, sx, sy);
+                if (v) overPixel(acc, v);
+            }
+            fx -= oxStep;
+            fy -= oyStep;
+        }
+        return acc;
+    }
     uint32_t acc = 0;
     for (int l = 0; l < nl; l++) {
         if (!c.layerVisible(l)) continue;
