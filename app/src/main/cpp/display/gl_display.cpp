@@ -80,7 +80,9 @@ static const char* FS =
     "    * step(uLoupeRect.x, gl_FragCoord.x) * step(gl_FragCoord.x, uLoupeRect.z)\n"
     "    * step(uLoupeRect.y, gl_FragCoord.y) * step(gl_FragCoord.y, uLoupeRect.w);\n"
     "  vec3 bg = mix(uBgColor, checker, inside * uChkOn);\n"
-    "  vec3 col = mix(bg, crgb, c.a);\n"
+    // 画布缓冲是预乘 alpha: 正确合成是 bg*(1-a) + c.rgb。旧写法 mix(bg, crgb, a)
+    // 会再乘一次 alpha, 半透明像素(2.5D 旋转双线性边缘/半透明笔画)发黑。
+    "  vec3 col = bg * (1.0 - c.a) + crgb;\n"
     "  col = mix(col, uGridColor, uGridAlpha * line * inside * (1.0 - inLoupe));\n"
     "  o = vec4(col, 1.0);\n"
     "}\n";

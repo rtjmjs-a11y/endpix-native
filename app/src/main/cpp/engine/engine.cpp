@@ -3109,6 +3109,21 @@ void Engine::runDebugScript() {
             const bool on = !(v == "0" || v == "off" || v == "false");
             raster::setFastComposeEnabled(on);
             logline(std::string("fastcompose ") + (on ? "on" : "off"));
+        } else if (cmd == "setloop") {   // 调试: 设时间轴循环区间(导出循环帧自测)
+            int a = 0, b = -1; ls >> a >> b;
+            loopStart_.store(a);
+            loopEnd_.store(b);
+            logline("setloop " + std::to_string(a) + "-" + std::to_string(b));
+        } else if (cmd == "exportlooponly") {   // 调试: 导出是否只取循环区间
+            std::string v; ls >> v;
+            const bool on = !(v == "0" || v == "off" || v == "false");
+            exportLoopOnly_.store(on);
+            logline(std::string("exportlooponly ") + (on ? "on" : "off"));
+        } else if (cmd == "exportrev") {   // 调试: 叠层图反序
+            std::string v; ls >> v;
+            const bool on = !(v == "0" || v == "off" || v == "false");
+            exportOverlayRev_.store(on);
+            logline(std::string("exportrev ") + (on ? "on" : "off"));
         } else if (cmd == "plainpath") {
             std::string v; ls >> v;
             plainPathOn_ = !(v == "0" || v == "off" || v == "false");
@@ -6788,6 +6803,8 @@ void Engine::exportInfo(int out[7]) {
 
 void Engine::exportLoopRange(int& lo, int& hi) {
     const int last = std::max(0, (int)frameData_.size() - 1);
+    // 不勾"按循环帧导出"时导出全部帧; 勾选(默认)时只取时间轴循环区间
+    if (!exportLoopOnly_.load(std::memory_order_relaxed)) { lo = 0; hi = last; return; }
     const int a = std::max(0, std::min(loopStart_.load(), last));
     const int bRaw = loopEnd_.load();
     const int b = bRaw < 0 ? last : std::max(0, std::min(bRaw, last));
@@ -6881,7 +6898,7 @@ void Engine::composeFrameCell(int f, int scale, std::vector<uint32_t>& cell, int
 }
 
 // 导出预览: 按导出模式在内存里合成缩小版结果图(不写文件), 供导出对话框显示"实际导出结果"。
-// 输出 ARGB(非预乘, 直接给 Bitmap.createBitmap); 叠层图保留 #141414 底板, 其余模式空处透明。
+// 输出 ARGB(非预乘, 直接给 Bitmap.createBitmap); 所有模式空处透明。
 bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t>& out,
                            int* ow, int* oh, int* ocw, int* och, int* ocols, int* oframes) {
     if (!ow || !oh || !ocw || !och || !ocols || !oframes) return false;
@@ -6920,7 +6937,7 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
     const int cellH = std::max(1, (int)std::lround((float)ch * k));
     const int sw = cellW * c, sh = cellH * r;
     if (sw <= 0 || sh <= 0 || (long long)sw * sh > 8ll * 1024 * 1024) return false;
-    out.assign((size_t)sw * sh, overlay ? 0xFF141414u : 0u);
+    out.assign((size_t)sw * sh, 0u);   // 叠层图也用透明底(与其它导出模式一致)
     // 画布像素是预乘 RGBA(内存 A<<24|B<<16|G<<8|R); Compose 位图要非预乘 ARGB
     auto toArgb = [](uint32_t v) -> uint32_t {
         const uint32_t a = v >> 24;
@@ -6943,10 +6960,17 @@ bool Engine::exportPreview(int kind, int cols, int maxSide, std::vector<uint32_t
         }
         if (overlay) {
             const bool fa = exportOverlayFA_.load(std::memory_order_relaxed);
+            const bool rev = exportOverlayRev_.load(std::memory_order_relaxed);
+            const int colsN = fa ? frames : layers;
+            const int rowsN = fa ? layers : frames;
             for (int li = 0; li < layers; li++) {
                 const int layer = useLayers[(size_t)li];
-                const int baseX = (fa ? fi : li) * cellW;
-                const int baseY = (fa ? li : fi) * cellH;
+                int col, row;
+                if (fa) { col = fi; row = layers - 1 - li; }
+                else { col = li; row = fi; }
+                if (rev) { col = colsN - 1 - col; row = rowsN - 1 - row; }
+                const int baseX = col * cellW;
+                const int baseY = row * cellH;
                 const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * (float)off);
                 const int oy25 = (int)std::lround(g25.offY * (float)off);
@@ -7094,7 +7118,7 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
                  cellW, cellH, frames, std::max(20, delayMs), bytes, elapsedMs());
         return msg;
     }
-    if (kind == 5) {   // 叠层图像: 左右=图层, 上下=帧(第1帧在顶), 背景 #141414; 2.5D开时按显示偏移
+    if (kind == 5) {   // 叠层图像: 默认左右=图层, 上下=帧(第1帧在顶); 透明底色; 2.5D开时按显示偏移
         // 隐藏图层不导出(默认): 列表只含可见层; 2.5D 偏移仍用原始层号, 与主画布一致
         std::vector<int> useLayers;
         const bool skipHidden = exportSkipHidden_.load(std::memory_order_relaxed);
@@ -7109,13 +7133,15 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
         const bool d25 = g25.on && g25.depth > 0 && layers > 1;
         // 排列方向: 默认横排图层·竖排帧; 可切成横排帧·竖排图层(与导入叠层列表一致)
         const bool fa = exportOverlayFA_.load(std::memory_order_relaxed);
+        const bool rev = exportOverlayRev_.load(std::memory_order_relaxed);
         const int colsN = fa ? frames : layers;
         const int rowsN = fa ? layers : frames;
-        LOGI("overlay export fa=%d layers=%d frames=%d", fa ? 1 : 0, layers, frames);
+        LOGI("overlay export fa=%d rev=%d layers=%d frames=%d", fa ? 1 : 0, rev ? 1 : 0, layers, frames);
         const long long sw = (long long)cellW * colsN, sh = (long long)cellH * rowsN;
         if (sw <= 0 || sh <= 0 || sw > 65535 || sh > 65535 || sw * sh > 64ll * 1024 * 1024)
             return "err overlay too large";
-        std::vector<uint32_t> sheet((size_t)(sw * sh), 0xFF141414u);
+        // 透明底色(与精灵图/逐帧/GIF 一致), 查看器自带的棋盘格背景会透出来
+        std::vector<uint32_t> sheet((size_t)(sw * sh), 0u);
         // 每帧/每层写自己的矩形块(互不重叠), 每线程自己的临时 Canvas
         parallelFor(frames, [&](int fi) {
             if (exportAbort_.load(std::memory_order_relaxed)) return;
@@ -7125,8 +7151,13 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
             if (f != frame_) { if (!frameCanvasForExport(f, tmp)) return; src = &tmp; }
             for (int li = 0; li < layers; li++) {
                 const int layer = useLayers[(size_t)li];
-                const int baseX = (fa ? fi : li) * cellW;
-                const int baseY = (fa ? li : fi) * cellH;
+                // 横排帧·竖排图层: 第0层在最下面(与叠层堆叠方向一致); 反序再整体翻转
+                int col, row;
+                if (fa) { col = fi; row = layers - 1 - li; }
+                else { col = li; row = fi; }
+                if (rev) { col = colsN - 1 - col; row = rowsN - 1 - row; }
+                const int baseX = col * cellW;
+                const int baseY = row * cellH;
                 const int off = d25 ? layer * g25.depth : 0;
                 const int ox25 = (int)std::lround(g25.offX * off);
                 const int oy25 = (int)std::lround(g25.offY * off);
@@ -7137,7 +7168,7 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
                         const int sx = x - ox25;
                         if (sx < 0 || sx >= cw) continue;
                         const uint32_t v = src->getPixelL(layer, sx, sy);
-                        if (!v) continue;   // 空像素保留 #141414 底板, 叠层图才看得出层/帧网格
+                        if (!v) continue;   // 空像素保持透明(让查看器棋盘格透出)
                         for (int oy = 0; oy < scale; oy++) {
                             uint32_t* drow = sheet.data() + (size_t)(baseY + y * scale + oy) * sw + baseX + (size_t)x * scale;
                             for (int ox = 0; ox < scale; ox++) drow[ox] = v;
@@ -7703,7 +7734,8 @@ void Engine::renderScreen() {
         // 深度大、叠层多时比逐屏幕像素采样快一个数量级.
         const bool bandFast = pad25on && cand25Fast && plainPathOn_ && !replayOn && !cut &&
                               !fv && !selExt && !selXf && !lvOn && !onPrev && !onNext &&
-                              !measLoupe && !bakeChk && level == 0 && zoom >= 1.0f;
+                              !measLoupe && !bakeChk && level == 0 && zoom >= 1.0f &&
+                              !display_.rotation25Active();   // 旋转要走双线性采样路径
         if (bandFast) {
             if (!display_.rotation25Active()) {
                 // 未旋转: 行内只需 x 边界; 整行在内容外时一次 memset, 不逐段跑
@@ -8007,6 +8039,10 @@ void Engine::renderScreen() {
             display_.screenToCanvasF((float)x0, (float)sy, &cxf, &cyf);
             int lastTx = INT_MIN, lastTy = INT_MIN;
             const uint32_t* tile = nullptr;
+            // 2.5D 旋转: 双线性采样用的小 tile 缓存(当前行两块, 跨 256 块边界才查一次)
+            const bool rot25 = display_.rotation25Active();
+            int l2Tx = INT_MIN, l2Ty = INT_MIN, l2Tx2 = INT_MIN, l2Ty2 = INT_MIN;
+            const uint32_t* l2Tile = nullptr; const uint32_t* l2Tile2 = nullptr;
             for (int sx = lx0; sx <= lx1; sx++) {
                 const float cx = cxf + (sx - x0) * dCx;
                 const float cy = cyf + (sx - x0) * dCy;
@@ -8031,10 +8067,42 @@ void Engine::renderScreen() {
                         // 只挖空被剪层, 其它层照常合成, 避免"隔几个图层也被裁掉"。
                         v = raster::composeLayersPixelEx(canvas_, icx, icy, true, true, true);
                     } else if (!(cutHideAll && inCut)) {
-                        const int lx = icx >> level, ly = icy >> level;
-                        const int tx = lx >> 8, ty = ly >> 8;
-                        if (tx != lastTx || ty != lastTy) { tile = mip_.tile(level, tx, ty); lastTx = tx; lastTy = ty; }
-                        if (tile) v = tile[((size_t)(ly & 255) << 8) + (lx & 255)];
+                        if (rot25) {
+                            // 2.5D 旋转: 4 邻域双线性(预乘 alpha 直接插值), 旋转连续、不再按画布像素格跳
+                            auto texel = [&](int tx2, int ty2) -> uint32_t {
+                                if (tx2 < 0 || ty2 < 0 || tx2 >= cw || ty2 >= ch) return 0;
+                                const int lx2 = tx2 >> level, ly2 = ty2 >> level;
+                                const int bx = lx2 >> 8, by = ly2 >> 8;
+                                const uint32_t* t;
+                                if (bx == l2Tx && by == l2Ty) t = l2Tile;
+                                else if (bx == l2Tx2 && by == l2Ty2) t = l2Tile2;
+                                else {
+                                    t = mip_.tile(level, bx, by);
+                                    l2Tx2 = l2Tx; l2Ty2 = l2Ty; l2Tile2 = l2Tile;
+                                    l2Tx = bx; l2Ty = by; l2Tile = t;
+                                }
+                                return t ? t[((size_t)(ly2 & 255) << 8) + (lx2 & 255)] : 0;
+                            };
+                            const float u = cx - 0.5f, w = cy - 0.5f;
+                            const int fx0 = (int)std::floor(u), fy0 = (int)std::floor(w);
+                            const float ax = u - (float)fx0, ay = w - (float)fy0;
+                            const uint32_t c00 = texel(fx0, fy0), c10 = texel(fx0 + 1, fy0);
+                            const uint32_t c01 = texel(fx0, fy0 + 1), c11 = texel(fx0 + 1, fy0 + 1);
+                            auto mixc = [](uint32_t c1, uint32_t c2, float t) -> uint32_t {
+                                const float it = 1.f - t;
+                                const uint32_t a = (uint32_t)((c1 >> 24) * it + (c2 >> 24) * t + 0.5f);
+                                const uint32_t b = (uint32_t)(((c1 >> 16) & 255) * it + ((c2 >> 16) & 255) * t + 0.5f);
+                                const uint32_t g = (uint32_t)(((c1 >> 8) & 255) * it + ((c2 >> 8) & 255) * t + 0.5f);
+                                const uint32_t r = (uint32_t)((c1 & 255) * it + (c2 & 255) * t + 0.5f);
+                                return (a << 24) | (b << 16) | (g << 8) | r;
+                            };
+                            v = mixc(mixc(c00, c10, ax), mixc(c01, c11, ax), ay);
+                        } else {
+                            const int lx = icx >> level, ly = icy >> level;
+                            const int tx = lx >> 8, ty = ly >> 8;
+                            if (tx != lastTx || ty != lastTy) { tile = mip_.tile(level, tx, ty); lastTx = tx; lastTy = ty; }
+                            if (tile) v = tile[((size_t)(ly & 255) << 8) + (lx & 255)];
+                        }
                     }
                     // 色阶实时预览: 对合成后的画布像素做 LUT(与 applyLevelsLut 同 pre-multiply 语义)
                     if (lvR && v) {

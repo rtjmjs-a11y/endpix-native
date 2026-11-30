@@ -347,6 +347,8 @@ public:
     void exportInfo(int out[7]);   // w,h,frameCount,loopStart,loopEnd,layers,visibleLayers
     void setExportSkipHidden(bool on) { exportSkipHidden_.store(on, std::memory_order_relaxed); }
     void setExportOverlayFA(bool framesAcross) { exportOverlayFA_.store(framesAcross, std::memory_order_relaxed); }
+    void setExportOverlayRev(bool rev) { exportOverlayRev_.store(rev, std::memory_order_relaxed); }
+    void setExportLoopOnly(bool on) { exportLoopOnly_.store(on, std::memory_order_relaxed); }
     std::string exportPsdFile(const std::string& path);
     std::string stats();
 
@@ -439,6 +441,8 @@ private:
     std::atomic<bool> exportAbort_{false};
     std::atomic<bool> exportSkipHidden_{true};   // 导出时跳过隐藏图层(叠层图列表也不含隐藏层)
     std::atomic<bool> exportOverlayFA_{false};   // 叠层图排列: false=横排图层·竖排帧; true=横排帧·竖排图层
+    std::atomic<bool> exportOverlayRev_{false};  // 叠层图反序: 从左上格起按相反方向排
+    std::atomic<bool> exportLoopOnly_{true};     // 多帧导出只取时间轴循环区间(默认开, 与旧行为一致)
     std::thread exportTh_;
     std::thread dbgExportTh_;   // 调试命令 exportasync 的调用线程(模拟 Kotlin IO 协程)
     // 异步切帧: 工作线程序列化旧帧 + 反序列化新帧到临时 Canvas, 渲染线程一次 swap

@@ -15,6 +15,10 @@ object ExportHub {
     var hideHidden by mutableStateOf(true)
     // 叠层图排列方向: false=横排图层·竖排帧(默认); true=横排帧·竖排图层(与导入叠层列表一致)
     var overlayFramesAcross by mutableStateOf(false)
+    // 叠层图反序: 从左上格开始按相反方向排(帧/图层顺序都翻转)
+    var overlayReverse by mutableStateOf(false)
+    // 按循环帧导出(默认开): 只导出时间轴循环区间; 关=全部帧
+    var loopOnly by mutableStateOf(true)
     var cols by mutableIntStateOf(4)        // 精灵图每行帧数 1..10
     var delayMs by mutableIntStateOf(100)   // GIF 帧速 20..1000, 步进 20
     // 导出水印(只作用于本次导出): 开关 / 文字 / 透明度 0..100%
@@ -58,6 +62,10 @@ object ExportOps {
     var setSkipHidden: ((Boolean) -> Unit)? = null
     // 叠层图排列方向开关(同步到原生)
     var setOverlayDir: ((Boolean) -> Unit)? = null
+    // 叠层图反序开关(同步到原生)
+    var setOverlayRev: ((Boolean) -> Unit)? = null
+    // 按循环帧导出开关(同步到原生)
+    var setLoopOnly: ((Boolean) -> Unit)? = null
 
     fun infoArray(): IntArray = try {
         info?.invoke()

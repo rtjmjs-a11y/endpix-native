@@ -1088,6 +1088,22 @@ Java_com_endpix_nativeapp_MainActivity_nativeSetExportOverlayFA(JNIEnv*, jobject
     if (eng) eng->setExportOverlayFA(framesAcross == JNI_TRUE);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetExportOverlayRev(JNIEnv*, jobject, jboolean rev) {
+    endpix::Engine* eng = waitEngine(6000);
+    __android_log_print(ANDROID_LOG_INFO, "endpix", "JNI setExportOverlayRev %d engine=%p",
+                        rev == JNI_TRUE ? 1 : 0, (void*)eng);
+    if (eng) eng->setExportOverlayRev(rev == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetExportLoopOnly(JNIEnv*, jobject, jboolean on) {
+    endpix::Engine* eng = waitEngine(6000);
+    __android_log_print(ANDROID_LOG_INFO, "endpix", "JNI setExportLoopOnly %d engine=%p",
+                        on == JNI_TRUE ? 1 : 0, (void*)eng);
+    if (eng) eng->setExportLoopOnly(on == JNI_TRUE);
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeExportPsd(JNIEnv* env, jobject, jstring jpath) {
     endpix::Engine* eng = waitEngine(6000);

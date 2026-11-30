@@ -1364,11 +1364,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (mode == 4) {
                     try {
                         nativeSetExportOverlayFA(com.endpix.nativeapp.ui.ExportHub.overlayFramesAcross)
+                        nativeSetExportOverlayRev(com.endpix.nativeapp.ui.ExportHub.overlayReverse)
                         android.util.Log.i("EndpixDir", "setter ok")
                     } catch (e: Throwable) {
                         android.util.Log.i("EndpixDir", "setter err $e")
                     }
                 }
+                try { nativeSetExportLoopOnly(com.endpix.nativeapp.ui.ExportHub.loopOnly) } catch (_: Throwable) { }
                 android.util.Log.i("EndpixDir",
                     "doExportPng mode=$mode fa=${com.endpix.nativeapp.ui.ExportHub.overlayFramesAcross}")
                 val r = try {
@@ -1404,6 +1406,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val f = java.io.File(cacheDir, "endpix.gif")
             if (f.exists()) f.delete()
             val r = try {
+                nativeSetExportLoopOnly(com.endpix.nativeapp.ui.ExportHub.loopOnly)
                 nativeExportMode(f.absolutePath, 4, scale,
                     com.endpix.nativeapp.ui.ExportHub.cols, com.endpix.nativeapp.ui.ExportHub.delayMs)
             } catch (e: Throwable) { "err ${e.message}" }
@@ -1427,6 +1430,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             dir.deleteRecursively()
             dir.mkdirs()
             val r = try {
+                nativeSetExportLoopOnly(com.endpix.nativeapp.ui.ExportHub.loopOnly)
                 nativeExportMode(dir.absolutePath, 3, scale,
                     com.endpix.nativeapp.ui.ExportHub.cols, com.endpix.nativeapp.ui.ExportHub.delayMs)
             } catch (e: Throwable) { "err ${e.message}" }
@@ -3534,6 +3538,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ExportOps.setOverlayDir = { fa ->
             nativeSetExportOverlayFA(fa)
         }
+        com.endpix.nativeapp.ui.ExportOps.setOverlayRev = { rev ->
+            nativeSetExportOverlayRev(rev)
+        }
+        com.endpix.nativeapp.ui.ExportOps.setLoopOnly = { on ->
+            nativeSetExportLoopOnly(on)
+        }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
 
@@ -5338,6 +5348,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportInfo(): IntArray
     private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
+    private external fun nativeSetExportOverlayRev(rev: Boolean)
+    private external fun nativeSetExportLoopOnly(on: Boolean)
     private external fun nativeExportPsd(path: String): String
     private external fun nativeSetPickMode(on: Int)
     private external fun nativeDeselect()

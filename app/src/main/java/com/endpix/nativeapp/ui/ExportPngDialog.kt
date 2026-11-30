@@ -68,8 +68,9 @@ fun ExportPngDialog(
         if (cropMode) cropPreviewImage(w, h) else thumbSquareToImage(thumb)
     }
     val frameCount = if (cropMode) 1 else info.getOrElse(2) { 1 }.coerceAtLeast(1)
-    val loopA = if (cropMode) 0 else info.getOrElse(3) { 0 }
-    val loopB = if (cropMode) 0 else info.getOrElse(4) { frameCount - 1 }
+    val loopA = if (cropMode || !ExportHub.loopOnly) 0 else info.getOrElse(3) { 0 }
+    val loopB = if (cropMode || !ExportHub.loopOnly) frameCount - 1
+                else info.getOrElse(4) { frameCount - 1 }
     val frames = if (cropMode) 1 else (loopB - loopA + 1).coerceIn(1, frameCount)
     // 图层数: 开启"隐藏图层不导出"时用可见层数(叠层图列数/输出尺寸跟着变)
     val layers = if (cropMode) 1 else {
@@ -92,8 +93,15 @@ fun ExportPngDialog(
         else -> 0
     }
     val sheet = remember(sheetKind, cols, w, h, ExportHub.hideHidden,
-        ExportHub.overlayFramesAcross) {
-        if (sheetKind == 0) null else ExportOps.previewSheet(sheetKind, cols)
+        ExportHub.overlayFramesAcross, ExportHub.overlayReverse, ExportHub.loopOnly) {
+        if (sheetKind == 0) null else {
+            // 预览必须和导出用同一组原生开关(方向/反序/隐藏层/循环帧)
+            ExportOps.setOverlayDir?.invoke(ExportHub.overlayFramesAcross)
+            ExportOps.setOverlayRev?.invoke(ExportHub.overlayReverse)
+            ExportOps.setSkipHidden?.invoke(ExportHub.hideHidden)
+            ExportOps.setLoopOnly?.invoke(ExportHub.loopOnly)
+            ExportOps.previewSheet(sheetKind, cols)
+        }
     }
     val sheetBmp = remember(sheet) { sheet?.let { exportSheetToImage(it) } }
     var gifFrame by remember { mutableIntStateOf(0) }
@@ -401,6 +409,47 @@ fun ExportPngDialog(
                                 ExportOps.setOverlayDir?.invoke(true)
                                 ExportHub.overlayFramesAcross = true
                             }
+                            ExpModeChip("反序", on = ExportHub.overlayReverse,
+                                enabled = true) {
+                                val v = !ExportHub.overlayReverse
+                                // 先同步原生再改状态, 预览重算才读得到
+                                ExportOps.setOverlayRev?.invoke(v)
+                                ExportHub.overlayReverse = v
+                            }
+                        }
+                    }
+                }
+                // 按循环帧导出: 默认只导出时间轴循环区间; 关=全部帧
+                if (multiEnabled && mode >= 1 && !cropMode) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("按循环帧导出", color = Ep.Sub, fontSize = 11.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (ExportHub.loopOnly) "第 ${loopA + 1}–${loopB + 1} 帧 / 共 $frameCount 帧"
+                            else "全部 $frameCount 帧",
+                            color = Ep.Sub, fontSize = 8.5.sp
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(if (ExportHub.loopOnly) "开" else "关",
+                            color = if (ExportHub.loopOnly) Ep.Accent else Ep.Sub, fontSize = 10.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.width(44.dp).height(22.dp)
+                                .background(if (ExportHub.loopOnly) Ep.Accent else Ep.Panel2,
+                                    RoundedCornerShape(9.dp))
+                                .border(1.dp, if (ExportHub.loopOnly) Ep.Accent else Ep.Line,
+                                    RoundedCornerShape(9.dp))
+                                .clickable(interactionSource = null, indication = null) {
+                                    val v = !ExportHub.loopOnly
+                                    ExportOps.setLoopOnly?.invoke(v)
+                                    ExportHub.loopOnly = v
+                                }
+                                .padding(2.dp),
+                            contentAlignment = if (ExportHub.loopOnly) Alignment.CenterEnd
+                                               else Alignment.CenterStart
+                        ) {
+                            Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(8.dp)))
                         }
                     }
                 }
@@ -428,10 +477,11 @@ fun ExportPngDialog(
                         2 -> "逐帧: 每帧一张 PNG，全部打包成一个 zip 保存。"
                         3 -> "GIF: 每帧独立 256 色量化 + LZW，透明背景保留；帧延迟可直接输入 20–60000ms。"
                         4 -> {
-                            val dir = if (ExportHub.overlayFramesAcross) "左右按帧、上下按图层"
+                            val dir = if (ExportHub.overlayFramesAcross) "左右按帧、上下按图层（第0层在最下）"
                                       else "左右按图层、上下按帧"
-                            if (d25) "叠层图: $dir；已按当前 2.5D 叠层高度/视角错位导出。"
-                            else "叠层图: $dir，每格是该层原始像素。"
+                            val rev = if (ExportHub.overlayReverse) "；反序" else ""
+                            if (d25) "叠层图: $dir$rev；已按当前 2.5D 叠层高度/视角错位导出。"
+                            else "叠层图: $dir$rev，每格是该层原始像素。"
                         }
                         else -> if (cropMode) "按裁剪目标区域导出 PNG（保留透明像素）。"
                         else if (fmt == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
