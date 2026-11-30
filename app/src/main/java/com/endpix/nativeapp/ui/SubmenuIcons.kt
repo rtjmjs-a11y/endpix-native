@@ -275,6 +275,20 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 drawPath(p, tint, style = st)
                 dot(4f, 6f); dot(20f, 6f); dot(7f, 19f); dot(17f, 19f)
             }
+            90 -> { // 扬声器(SAM 语音)
+                path({
+                    moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)
+                    lineTo(12f * k, 19f * k); lineTo(8f * k, 15f * k); lineTo(4f * k, 15f * k)
+                }, close = true)
+                path({
+                    moveTo(15f * k, 9.5f * k)
+                    quadraticBezierTo(17.2f * k, 12f * k, 15f * k, 14.5f * k)
+                })
+                path({
+                    moveTo(17.5f * k, 7.5f * k)
+                    quadraticBezierTo(21f * k, 12f * k, 17.5f * k, 16.5f * k)
+                })
+            }
             else -> { // 未知编号: 简单圆环+圆点
                 drawCircle(tint, 7f * k, o(12f, 12f), style = st)
                 drawCircle(tint, 1.2f * k, o(12f, 12f))

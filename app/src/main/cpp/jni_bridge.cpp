@@ -5,9 +5,16 @@
 #include <atomic>
 #include <chrono>
 #include <string>
+#include <cstring>
+#include <cctype>
+#include <mutex>
 #include <unistd.h>
 #include "engine/engine.h"
 #include "raster/raster.h"
+extern "C" {
+#include "sam/sam.h"
+#include "sam/reciter.h"
+}
 
 namespace endpix { std::string runCanvasBench(); }
 
@@ -279,6 +286,46 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetExtremePerf(JNIEnv*, jobject, jint on) {
     __android_log_print(ANDROID_LOG_INFO, "endpix", "extreme perf %d", (int)on);
     endpix::raster::setFastComposeEnabled(on != 0);
+}
+
+// SAM 复古语音合成(Software Automatic Mouth): 英文文本 → 22050Hz 8-bit 无符号单声道 PCM。
+// 返回空数组表示文本无法转音素/合成失败。SAM 内部是全局状态, 串行调用。
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSamRender(JNIEnv* env, jobject, jstring jtext,
+                                                       jint pitch, jint speed, jint mouth,
+                                                       jint throat) {
+    static std::mutex samMu;
+    std::lock_guard<std::mutex> lk(samMu);
+    char input[256];
+    memset(input, 0, sizeof(input));
+    const char* utf = jtext ? env->GetStringUTFChars(jtext, nullptr) : nullptr;
+    if (utf) {
+        size_t n = strlen(utf);
+        if (n > 240) n = 240;
+        memcpy(input, utf, n);
+        env->ReleaseStringUTFChars(jtext, utf);
+    }
+    for (int i = 0; input[i]; i++) input[i] = (char)toupper((unsigned char)input[i]);
+    strncat(input, "[", sizeof(input) - strlen(input) - 1);
+    if (!TextToPhonemes((unsigned char*)input)) {
+        __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: phoneme failed");
+        return env->NewByteArray(0);
+    }
+    SetInput(input);
+    SetPitch((unsigned char)(pitch < 0 ? 0 : pitch > 255 ? 255 : pitch));
+    SetSpeed((unsigned char)(speed < 0 ? 0 : speed > 255 ? 255 : speed));
+    SetMouth((unsigned char)(mouth < 0 ? 0 : mouth > 255 ? 255 : mouth));
+    SetThroat((unsigned char)(throat < 0 ? 0 : throat > 255 ? 255 : throat));
+    if (!SAMMain()) {
+        __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: SAMMain failed");
+        return env->NewByteArray(0);
+    }
+    const int n = GetBufferLength() / 50;
+    __android_log_print(ANDROID_LOG_INFO, "endpix", "sam: %d samples", n);
+    if (n <= 0) return env->NewByteArray(0);
+    jbyteArray arr = env->NewByteArray(n);
+    if (arr) env->SetByteArrayRegion(arr, 0, n, (const jbyte*)GetBuffer());
+    return arr;
 }
 
 extern "C" JNIEXPORT jintArray JNICALL

@@ -645,6 +645,8 @@ fun MoreToolsMenu(
             SquareBtn(66, "竖屏锁", { onPortraitLock(!portraitLock) }, selected = portraitLock)
             // 标签栏显示开关(默认打开), 直接改全局 TabBarPrefs, 由 MainActivity 持久化
             SquareBtn(79, "标签栏", { TabBarPrefs.toggle() }, selected = TabBarPrefs.visible)
+            // SAM 复古语音(本地合成, 英文)
+            SquareBtn(90, "SAM语音", { SamHub.open = true })
         }
     }
 }

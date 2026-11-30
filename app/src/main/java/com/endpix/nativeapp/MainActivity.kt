@@ -119,6 +119,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // 本段手势已经进入过双指模式: 中途抬起一指后再落第二指, 直接恢复双指(缩放/旋转),
     // 不再按"误触"忽略, 也不退化成单指画画。
     private var gestureHadPinch = false
+    // SAM 复古语音
+    private var samWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var samPendingWav: ByteArray? = null
+    private var samLastPcm: ByteArray? = null
+    private var samTrack: android.media.AudioTrack? = null
     private var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var exportPngLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportGifLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -1419,6 +1424,85 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ).show()
             }
         }.start()
+    }
+
+    // ---- SAM 复古语音(本地合成, 22050Hz 8-bit 单声道) ----
+    private fun startSamPlay() {
+        val hub = com.endpix.nativeapp.ui.SamHub
+        if (hub.busy) return
+        hub.busy = true
+        hub.error = ""
+        val text = hub.text
+        val p = hub.pitch
+        val s = hub.speed
+        val m = hub.mouth
+        val t = hub.throat
+        Thread {
+            val pcm = try { nativeSamRender(text, p, s, m, t) } catch (e: Throwable) { null }
+            runOnUiThread {
+                hub.busy = false
+                if (pcm == null || pcm.isEmpty()) {
+                    hub.error = "合成失败：请输入英文文本（SAM 只支持英文）"
+                } else {
+                    samLastPcm = pcm
+                    playSamPcm(pcm)
+                }
+            }
+        }.start()
+    }
+
+    private fun stopSamPlay() {
+        try { samTrack?.pause(); samTrack?.flush(); samTrack?.release() } catch (_: Throwable) { }
+        samTrack = null
+        com.endpix.nativeapp.ui.SamHub.playing = false
+    }
+
+    private fun playSamPcm(data: ByteArray) {
+        stopSamPlay()
+        try {
+            val sr = 22050
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(android.media.AudioFormat.Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_8BIT)
+                    .setSampleRate(sr)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(data.size).build()
+            track.write(data, 0, data.size)
+            track.play()
+            samTrack = track
+            com.endpix.nativeapp.ui.SamHub.playing = true
+            Thread {
+                val ms = data.size * 1000L / sr + 150
+                try { Thread.sleep(ms) } catch (_: Throwable) { }
+                runOnUiThread { if (samTrack === track) stopSamPlay() }
+            }.start()
+        } catch (e: Throwable) {
+            com.endpix.nativeapp.ui.SamHub.error = "播放失败: ${e.message}"
+            stopSamPlay()
+        }
+    }
+
+    private fun samWavBytes(pcm: ByteArray): ByteArray {
+        val n = pcm.size
+        val out = ByteArray(44 + n)
+        fun le32(v: Int, o: Int) {
+            out[o] = v.toByte(); out[o + 1] = (v shr 8).toByte()
+            out[o + 2] = (v shr 16).toByte(); out[o + 3] = (v shr 24).toByte()
+        }
+        fun le16(v: Int, o: Int) {
+            out[o] = v.toByte(); out[o + 1] = (v shr 8).toByte()
+        }
+        fun str(s: String, o: Int) { for (i in s.indices) out[o + i] = s[i].code.toByte() }
+        str("RIFF", 0); le32(36 + n, 4); str("WAVE", 8)
+        str("fmt ", 12); le32(16, 16); le16(1, 20); le16(1, 22)
+        le32(22050, 24); le32(22050, 28); le16(1, 32); le16(8, 34)
+        str("data", 36); le32(n, 40)
+        System.arraycopy(pcm, 0, out, 44, n)
+        return out
     }
 
     // 逐帧导出: 原生写 PNG 到缓存目录, 这里打包成 zip 再交给系统保存
@@ -3350,6 +3434,27 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         presetExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) exportPresetsTo(uri)
         }
+        // SAM 语音: 保存 WAV
+        samWavLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+            // SAF 选择器可能让 Activity 重建: 待保存的 WAV 先落到 cache 文件, 回调只做拷贝
+            val src = java.io.File(cacheDir, "sam_voice_pending.wav")
+            android.util.Log.i("EndpixSam", "save result uri=$uri src=${src.exists()} len=${src.length()}")
+            if (uri != null && src.exists()) {
+                try {
+                    val os = contentResolver.openOutputStream(uri)
+                    android.util.Log.i("EndpixSam", "save stream=$os")
+                    if (os == null) throw java.io.IOException("openOutputStream null")
+                    os.use { out -> src.inputStream().use { it.copyTo(out) }; out.flush() }
+                    android.util.Log.i("EndpixSam", "save ok bytes=${src.length()}")
+                    src.delete()
+                    android.widget.Toast.makeText(this, "已保存 WAV", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Throwable) {
+                    android.util.Log.i("EndpixSam", "save err $e")
+                    android.widget.Toast.makeText(this, "保存失败: ${e.message}",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         presetImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importPresetsFrom(uri)
         }
@@ -3543,6 +3648,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.ExportOps.setLoopOnly = { on ->
             nativeSetExportLoopOnly(on)
+        }
+        // SAM 复古语音: 合成/播放/保存 WAV
+        com.endpix.nativeapp.ui.SamHub.onPlay = { startSamPlay() }
+        com.endpix.nativeapp.ui.SamHub.onStop = { stopSamPlay() }
+        com.endpix.nativeapp.ui.SamHub.onSave = {
+            val pcm = samLastPcm
+            if (pcm == null || pcm.isEmpty()) {
+                android.widget.Toast.makeText(this, "先播放一次再保存",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                // 先写 cache 文件: SAF 选择器可能重建 Activity, 内存字段会丢
+                try {
+                    java.io.File(cacheDir, "sam_voice_pending.wav").writeBytes(samWavBytes(pcm))
+                    samWavLauncher?.launch("sam_voice.wav")
+                } catch (e: Throwable) {
+                    android.widget.Toast.makeText(this, "保存失败: ${e.message}",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
@@ -4341,6 +4465,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.SliceImportDialog()
                 // 通用图像导入预览(单图像/裁剪帧/并列帧/叠层)
                 com.endpix.nativeapp.ui.ImageImportDialog()
+                // SAM 复古语音
+                com.endpix.nativeapp.ui.SamDialog()
                 }
             }
         }
@@ -5346,6 +5472,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportPng(path: String, scale: Int): String
     private external fun nativeExportMode(path: String, kind: Int, scale: Int, cols: Int, delayMs: Int): String
     private external fun nativeExportInfo(): IntArray
+    // SAM 复古语音: 英文文本 → 22050Hz 8-bit 无符号单声道 PCM
+    private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int): ByteArray
     private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
     private external fun nativeSetExportOverlayRev(rev: Boolean)

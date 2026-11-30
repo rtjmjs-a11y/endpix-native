@@ -11,6 +11,7 @@
 | Gradle Wrapper | Apache License 2.0 | `gradle/wrapper` |
 | ArkPixel 12px 字体（`assets/fonts/ArkPixel12.otf`） | SIL Open Font License 1.1 | 版权与完整许可证见 `assets/fonts/ArkPixel-OFL.txt`；上游 https://github.com/TakWolf/ark-pixel-font |
 | 默认模板图 / UI 点击音效 | 项目原创（除非另有标注） | `assets/templates`、`res/raw/ui_tap.wav` |
+| SAM（Software Automatic Mouth）C 版（`app/src/main/cpp/sam`） | 原软件版权 SoftVoice, Inc.（1982 Don't Ask Software）；C 移植 S. Macke / V. Hokstad / 8BitPimp，上游未给出明确开源许可（abandonware） | 内置用于本地复古语音合成（SAM 语音工具），仅随本项目非商业使用 |
 
 ## 未随仓库分发
 
