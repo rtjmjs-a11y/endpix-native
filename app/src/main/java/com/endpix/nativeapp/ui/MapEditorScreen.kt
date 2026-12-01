@@ -81,12 +81,15 @@ private suspend fun PointerInputScope.mapGestures() {
         var lastX = first.position.x
         var lastY = first.position.y
         var pinching = false
-        var pinchSkip = false
+        var pinchId1: androidx.compose.ui.input.pointer.PointerId? = null
+        var pinchId2: androidx.compose.ui.input.pointer.PointerId? = null
+        var pinchBaseDist = 1f
+        var pinchAnchorX = 0f
+        var pinchAnchorY = 0f
         var panning = false
         var panId: androidx.compose.ui.input.pointer.PointerId? = null
         var panLastX = 0f
         var panLastY = 0f
-        var zoomAcc = 1f
 
         fun sendDown() {
             if (painting && !downSent) {
@@ -100,39 +103,47 @@ private suspend fun PointerInputScope.mapGestures() {
             val pressed = ev.changes.count { it.pressed }
 
             if (!pinching && pressed >= 2) {
-                // 第二指落下: 取消当前笔画, 进入双指缩放/平移
+                // 第二指落下: 取消当前笔画, 记录两指基准距离后进入双指缩放/平移
                 if (painting) {
                     if (downSent) MapInput.cancel?.invoke(lastX, lastY)
                     painting = false
                 }
-                val c = ev.calculateCentroid(useCurrent = true)
-                MapInput.zoomBegin?.invoke(c.x, c.y)
-                pinching = true
-                pinchSkip = true
-                panning = false
-                panId = null
-                zoomAcc = 1f
+                val pts = ev.changes.filter { it.pressed }.take(2)
+                if (pts.size >= 2) {
+                    pinchId1 = pts[0].id
+                    pinchId2 = pts[1].id
+                    pinchBaseDist = (pts[0].position - pts[1].position).getDistance().coerceAtLeast(1f)
+
+                    val c = (pts[0].position + pts[1].position) * 0.5f
+                    pinchAnchorX = c.x
+                    pinchAnchorY = c.y
+                    MapInput.zoomBegin?.invoke(c.x, c.y)
+                    pinching = true
+                    panning = false
+                    panId = null
+                }
                 ev.changes.forEach { it.consume() }
                 continue
             }
 
             if (pinching) {
-                if (pressed >= 2) {
-                    if (pinchSkip) {
-                        // 第二指加入的那一帧指针集合不完整, 跳过防止缩放突跳
-                        pinchSkip = false
-                        ev.changes.forEach { it.consume() }
-                        continue
-                    }
-                    val z = ev.calculateZoom()
-                    if (z.isFinite() && z > 0f) zoomAcc = (zoomAcc * z).coerceIn(0.02f, 50f)
-                    val c = ev.calculateCentroid(useCurrent = true)
-                    MapInput.zoomTo?.invoke(zoomAcc, c.x, c.y)
+                val p1 = ev.changes.firstOrNull { it.id == pinchId1 && it.pressed }
+                val p2 = ev.changes.firstOrNull { it.id == pinchId2 && it.pressed }
+                if (p1 != null && p2 != null) {
+                    // 绝对比例: 当前两指距离 / 按下时基准距离。
+                    // 不用 calculateZoom 累乘(指针集合变化的帧会突跳)。
+                    val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                    val factor = (d / pinchBaseDist).coerceIn(0.05f, 20f)
+
+                    // 焦点固定在捏合起点: 不跟随中点抖动/跳变, 只做缩放
+                    MapInput.zoomTo?.invoke(factor, pinchAnchorX, pinchAnchorY)
                     ev.changes.forEach { it.consume() }
                 } else {
                     // 双指→单指: 结束缩放, 剩余手指从当前位置重新开始平移(不跳)
                     MapInput.zoomEnd?.invoke()
                     pinching = false
+                    pinchId1 = null
+                    pinchId2 = null
                     panning = pressed == 1
                     panId = null
                     if (!panning && pressed == 0) break
