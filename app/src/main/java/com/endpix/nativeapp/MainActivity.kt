@@ -121,6 +121,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var gestureHadPinch = false
     // SAM 复古语音
     private var samWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var audioPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var audioOggLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var audioWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var audioSrcUri: android.net.Uri? = null
+    private var mapBase64Launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var samPendingWav: ByteArray? = null
     private var samLastPcm: ByteArray? = null
     private var samTrack: android.media.AudioTrack? = null
@@ -129,6 +134,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var exportGifLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportZipLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportWebpLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var exportBase64Launcher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var exportProjectLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
     private var exportPsdLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var loadProjectLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
@@ -899,6 +905,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
             importMapTileset(bmp, tw, th, margin, spacing, cols)
         }
+        hub.onPickBase64File = {
+            mapBase64Launcher?.launch(arrayOf("text/plain", "application/octet-stream"))
+        }
         hub.onToolChanged = { t -> if (started) nativeMapSetTool(t) }
         hub.onTileChanged = { tid -> if (started) nativeMapSetTile(tid) }
         hub.onRefresh = { refreshMapInfo() }
@@ -1531,7 +1540,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         prefs?.edit()?.putInt("autoSaveMin", v)?.apply()
     }
     // 选图期间 Surface 可能被销毁(引擎释放), 回调先暂存, 引擎起来后再导入
-    private var pendingPngScale = 1
     private var pendingWebpScale = 1
     private val templateRevState = mutableIntStateOf(0)   // 模板库增删后通知界面刷新
     private var pendingTemplateExportId: String? = null
@@ -1673,7 +1681,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         val mode = com.endpix.nativeapp.ui.ExportHub.mode
-        val scale = pendingPngScale
+        val scale = com.endpix.nativeapp.ui.ExportHub.pendingScale
         persistExportWm()
         android.util.Log.i("EndpixExportWm", "doExportPng active=${exportWmActive()} on=${com.endpix.nativeapp.ui.ExportHub.wmOn} alpha=${com.endpix.nativeapp.ui.ExportHub.wmAlpha}")
         Thread {
@@ -1721,9 +1729,73 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // Base64 导出: 单帧 PNG 字节 → base64 文本(不含 data URI 前缀)
+    private fun doExportBase64(uri: android.net.Uri) {
+        val cropScale = com.endpix.nativeapp.ui.CropExportHub.consumeExportScale()
+        val scale = com.endpix.nativeapp.ui.ExportHub.pendingScale
+        persistExportWm()
+        Thread {
+            var bytes: ByteArray? = null
+            var detail = ""
+            try {
+                if (cropScale > 0) {
+                    val px = com.endpix.nativeapp.ui.CropExportHub.pixels
+                    val cw = com.endpix.nativeapp.ui.CropExportHub.w
+                    val ch = com.endpix.nativeapp.ui.CropExportHub.h
+                    if (px != null && cw > 0 && ch > 0) {
+                        val src = cropPixelsToBitmap(px, cw, ch, cropScale)
+                        val bmp = if (src != null && exportWmActive()) {
+                            val mut = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                            if (mut != null && mut !== src) src.recycle()
+                            mut
+                        } else src
+                        if (bmp != null) {
+                            if (exportWmActive()) bakeExportWatermark(bmp, cropScale)
+                            val bo = java.io.ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo)
+                            bmp.recycle()
+                            bytes = bo.toByteArray()
+                        }
+                    }
+                } else {
+                    val f = java.io.File(cacheDir, "endpix_export.png")
+                    if (f.exists()) f.delete()
+                    detail = try { nativeExportPng(f.absolutePath, scale) } catch (e: Throwable) { "err ${e.message}" }
+                    if (f.exists()) applyExportWmToFile(f, scale)
+                    if (f.exists()) bytes = f.readBytes()
+                }
+            } catch (e: Throwable) {
+                detail = "err ${e.message}"
+            }
+            val b64 = try {
+                bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+            } catch (_: Throwable) { null }
+            var ok = false
+            if (b64 != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(b64.toByteArray(Charsets.US_ASCII))
+                        out.flush()
+                    }
+                    ok = true
+                } catch (e: Throwable) {
+                    detail = "err ${e.message}"
+                }
+            }
+            val kb = (b64?.length ?: 0) / 1024.0
+            runOnUiThread {
+                android.widget.Toast.makeText(
+                    this,
+                    if (ok) "已导出 Base64（%.1f KB）".format(kb) else "Base64 导出失败: $detail",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }.start()
+    }
+
     // GIF 动画: 原生逐帧编码(每帧 256 色 + LZW)
     private fun doExportGif(uri: android.net.Uri) {
-        val scale = pendingPngScale
+        val scale = com.endpix.nativeapp.ui.ExportHub.pendingScale
         persistExportWm()   // GIF 编码器原生完成, 水印不参与(对话框已注明)
         Thread {
             val f = java.io.File(cacheDir, "endpix.gif")
@@ -2150,7 +2222,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // 逐帧导出: 原生写 PNG 到缓存目录, 这里打包成 zip 再交给系统保存
     private fun doExportFrames(uri: android.net.Uri) {
-        val scale = pendingPngScale
+        val scale = com.endpix.nativeapp.ui.ExportHub.pendingScale
         persistExportWm()
         Thread {
             val dir = java.io.File(cacheDir, "endpix_frames")
@@ -2561,6 +2633,118 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         } catch (_: Throwable) { }
         return name
+    }
+
+    // 地图编辑器: 从 .txt 读 base64 图片文本(便于从电脑/网页导入)
+    private fun loadMapBase64File(uri: android.net.Uri) {
+        val name = displayName(uri)
+        Thread {
+            val txt = try {
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    // 上限 64MB 字符, 防止误选超大文件
+                    val buf = java.io.ByteArrayOutputStream()
+                    val tmp = ByteArray(1 shl 16)
+                    var total = 0L
+                    while (true) {
+                        val r = ins.read(tmp)
+                        if (r <= 0) break
+                        total += r
+                        if (total > 64L * 1024 * 1024) throw IllegalStateException("文件过大")
+                        buf.write(tmp, 0, r)
+                    }
+                    buf.toString("UTF-8")
+                } ?: ""
+            } catch (e: Throwable) {
+                ""
+            }
+            runOnUiThread {
+                if (txt.isBlank()) {
+                    android.widget.Toast.makeText(this, "读取失败: $name",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    com.endpix.nativeapp.ui.MapHub.base64Text = txt.trim()
+                    android.widget.Toast.makeText(this, "已读取 ${txt.length} 字符",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    // ---- 音效转换器 ----
+    private fun probeAudioFile(uri: android.net.Uri) {
+        audioSrcUri = uri
+        val hub = com.endpix.nativeapp.ui.AudioHub
+        hub.srcUri = uri
+        hub.error = ""
+        hub.busy = true
+        val name = displayName(uri)
+        Thread {
+            try {
+                val p = com.endpix.nativeapp.audio.AudioConvert.probe(this, uri, name)
+                runOnUiThread {
+                    hub.srcName = name
+                    hub.srcExt = name.substringAfterLast('.', "").lowercase()
+                    hub.srcContainer = p.container
+                    hub.srcCodec = p.codec
+                    hub.srcMismatch = p.mismatch
+                    hub.sampleRate = p.sampleRate
+                    hub.channels = p.channels
+                    hub.durationMs = p.durationMs
+                    hub.bitrateKbps = p.bitrateKbps
+                    hub.hasSrc = true
+                    hub.busy = false
+                    hub.progress = 0
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    hub.hasSrc = false
+                    hub.busy = false
+                    hub.error = "读取失败: " + (e.message ?: "未知错误")
+                }
+            }
+        }.start()
+    }
+
+    private fun doAudioConvert(outUri: android.net.Uri, fmt: String) {
+        // SAF 另存会让 Activity 重建: 源 URI 从全局 hub 取, 不能读 Activity 字段
+        val uri = com.endpix.nativeapp.ui.AudioHub.srcUri ?: return
+        val hub = com.endpix.nativeapp.ui.AudioHub
+        if (hub.busy) return
+        hub.busy = true
+        hub.progress = 0
+        hub.error = ""
+        val kbps = hub.oggKbps
+        Thread {
+            try {
+                var lastPct = -1
+                val onP: (Int) -> Unit = { p ->
+                    val pc = p.coerceIn(0, 100)
+                    if (pc != lastPct) {
+                        lastPct = pc
+                        runOnUiThread { hub.progress = pc }
+                    }
+                }
+                if (fmt == "WAV")
+                    com.endpix.nativeapp.audio.AudioConvert.toWav(this, uri, outUri, onP)
+                else
+                    com.endpix.nativeapp.audio.AudioConvert.toOgg(this, uri, outUri, kbps, onP)
+                runOnUiThread {
+                    hub.busy = false
+                    hub.progress = 100
+                    android.widget.Toast.makeText(
+                        this,
+                        if (fmt == "WAV") "已导出 WAV（无损 PCM16）" else "已导出 OGG（Opus ${kbps}k）",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    hub.busy = false
+                    hub.error = "转换失败: " + (e.message ?: "未知错误")
+                    android.widget.Toast.makeText(this, "转换失败: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun isSnapFile(f: java.io.File): Boolean = try {
@@ -3878,7 +4062,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.CropExportHub.onRequest = { requestCropExport() }
         com.endpix.nativeapp.ui.CropExportHub.onNewTab = { openCropAsNewTab() }
         com.endpix.nativeapp.ui.CropExportHub.onStartExport = { scale ->
-            pendingPngScale = scale
+            com.endpix.nativeapp.ui.ExportHub.pendingScale = scale
             exportPngLauncher?.launch("endpix_crop.png")
         }
         // 画笔预设/顶级笔刷系统: 启用状态、参数持久化并下发引擎
@@ -4027,6 +4211,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     logFile.appendText("samdump err " + e + "\n")
                                 }
                             }.start()
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "mapb64") {
+                            try {
+                                val bf = java.io.File(getExternalFilesDir(null), "b64.txt")
+                                val b64 = if (bf.exists()) bf.readText() else ""
+                                runOnUiThread {
+                                    com.endpix.nativeapp.ui.MapHub.base64Text = b64.trim()
+                                    com.endpix.nativeapp.ui.MapHub.showBase64 = true
+                                }
+                                logFile.appendText("mapb64 len=" + b64.length + (10.toChar()).toString())
+                            } catch (e: Throwable) {
+                                logFile.appendText("mapb64 err " + e + (10.toChar()).toString())
+                            }
                             f.writeText("")
                             return
                         }
@@ -4235,6 +4434,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         exportWebpLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("image/webp")) { uri ->
             if (uri != null) doExportWebp(uri)
         }
+        exportBase64Launcher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) doExportBase64(uri)
+        }
+        audioPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) probeAudioFile(uri)
+        }
+        mapBase64Launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) loadMapBase64File(uri)
+        }
+        audioOggLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/ogg")) { uri ->
+            if (uri != null) doAudioConvert(uri, "OGG")
+        }
+        audioWavLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+            if (uri != null) doAudioConvert(uri, "WAV")
+        }
         templateImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importTemplate(uri)
         }
@@ -4440,6 +4654,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+        // 音效转换器: 选文件 / 按输出格式启动另存
+        com.endpix.nativeapp.ui.AudioHub.onPick = {
+            audioPickLauncher?.launch(arrayOf("audio/*", "application/octet-stream", "application/ogg"))
+        }
+        com.endpix.nativeapp.ui.AudioHub.onConvert = {
+            if (com.endpix.nativeapp.ui.AudioHub.outFormat == "WAV")
+                audioWavLauncher?.launch("endpix.wav")
+            else audioOggLauncher?.launch("endpix.ogg")
         }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
@@ -5137,8 +5360,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         onFlipSel = { h -> nativeFlipSel(if (h) 1 else 0) },
                         onImportImage = { importLauncher?.launch(arrayOf("image/*")) },
                         onExportPng = { scale ->
-                            pendingPngScale = scale
-                            when (com.endpix.nativeapp.ui.ExportHub.mode) {
+                            com.endpix.nativeapp.ui.ExportHub.pendingScale = scale
+                            if (com.endpix.nativeapp.ui.ExportHub.format == "Base64") {
+                                exportBase64Launcher?.launch("endpix_base64.txt")
+                            } else when (com.endpix.nativeapp.ui.ExportHub.mode) {
                                 2 -> exportZipLauncher?.launch("endpix_frames.zip")
                                 3 -> exportGifLauncher?.launch("endpix.gif")
                                 1 -> exportPngLauncher?.launch("endpix_spritesheet.png")
@@ -5278,6 +5503,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.ImageImportDialog()
                 // SAM 复古语音
                 com.endpix.nativeapp.ui.SamDialog()
+                // 音效转换器(OGG/WAV)
+                com.endpix.nativeapp.ui.AudioDialog()
                 }
             }
         }

@@ -630,6 +630,7 @@ fun MoreToolsMenu(
             MenuBtn(74, "棋盘格", 9, selected = chkOn),
             MenuBtn(73, "网格", 10, selected = gridOn),
             MenuBtn(75, "白噪音", 11, selected = FeatureGate.WHITE_NOISE && noiseOn, dim = !FeatureGate.WHITE_NOISE),
+            MenuBtn(91, "音效转换", 12),
         )) { id ->
             when (id) {
                 0 -> onFit()
@@ -643,6 +644,7 @@ fun MoreToolsMenu(
                 9 -> onChk(!chkOn)
                 10 -> onGrid(!gridOn)
                 11 -> if (FeatureGate.WHITE_NOISE) onNoisePanel() else unavailable("白噪音")
+                12 -> AudioHub.open = true
                 else -> onRecord(!recordOn)
             }
         }

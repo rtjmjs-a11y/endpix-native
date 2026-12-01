@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 // mode: 0=单帧 1=精灵图 2=逐帧 3=GIF动画 4=叠层图像
 object ExportHub {
     var mode by mutableIntStateOf(0)
+    // 导出倍率放全局: SAF 另存会重建 Activity, Activity 字段会退回 1x
+    var pendingScale by mutableIntStateOf(1)
     // 导出图像文件格式: "PNG" / "WebP"(WebP 仅单帧); 每次打开对话框默认 PNG
     var format by mutableStateOf("PNG")
     // 隐藏图层不导出(默认开): 叠层图列表/预览不含隐藏层; 普通合成导出本来就不含隐藏层

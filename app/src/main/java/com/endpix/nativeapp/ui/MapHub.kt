@@ -57,6 +57,8 @@ object MapHub {
     // 对话框
     var showNew by mutableStateOf(false)
     var showTileset by mutableStateOf(false)
+    var showBase64 by mutableStateOf(false)
+    var base64Text by mutableStateOf("")
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
     var showInfo by mutableStateOf(false)
@@ -72,6 +74,7 @@ object MapHub {
     var onLayerOp: ((Int, Int, Int) -> Unit)? = null                // op 0 vis 1 lock 2 active
     var onPickTileset: (() -> Unit)? = null
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
+    var onPickBase64File: (() -> Unit)? = null
     var onToolChanged: ((Int) -> Unit)? = null
     var onTileChanged: ((Int) -> Unit)? = null
     var onRefresh: (() -> Unit)? = null

@@ -51,7 +51,9 @@ fun ExportPngDialog(
     var scale by remember { mutableIntStateOf(1) }
     var mode by remember { mutableIntStateOf(if (allowMultiModes) 0 else 0) }
     // 文件格式: PNG / WebP(仅单帧); 每次打开默认 PNG
-    var fmt by remember { mutableStateOf(if (format == "WebP") "WebP" else "PNG") }
+    var fmt by remember {
+        mutableStateOf(when (format) { "WebP" -> "WebP"; "Base64" -> "Base64"; else -> "PNG" })
+    }
     var cols by remember { mutableIntStateOf(4) }
     var delayMs by remember { mutableIntStateOf(100) }
     var delayText by remember { mutableStateOf("100") }
@@ -82,7 +84,7 @@ fun ExportPngDialog(
     val gifOk = cellW * cellH <= 64_000_000L
     // WebP 只支持单帧; 切成 WebP 时强制单帧并禁用多帧模式
     val multiEnabled = allowMultiModes && fmt == "PNG"
-    LaunchedEffect(fmt) { if (fmt == "WebP" && mode != 0) mode = 0 }
+    LaunchedEffect(fmt) { if ((fmt == "WebP" || fmt == "Base64") && mode != 0) mode = 0 }
     // 导出结果预览: 精灵图/逐帧/叠层按实际导出布局缩小合成; GIF 用帧格动画; 单帧沿用合成缩略图
     val sheetKind = when {
         !multiEnabled || cropMode -> 0
@@ -283,10 +285,17 @@ fun ExportPngDialog(
                         ExpFmtChip("PNG", fmt == "PNG") { fmt = "PNG" }
                         Spacer(Modifier.width(4.dp))
                         ExpFmtChip("WebP", fmt == "WebP") { fmt = "WebP" }
+                        Spacer(Modifier.width(4.dp))
+                        ExpFmtChip("Base64", fmt == "Base64") { fmt = "Base64" }
                     }
                     if (fmt == "WebP") {
                         Spacer(Modifier.height(2.dp))
                         Text("WebP 仅支持单帧图像（无损、保留透明）。",
+                            color = Ep.Sub, fontSize = 8.sp)
+                    }
+                    if (fmt == "Base64") {
+                        Spacer(Modifier.height(2.dp))
+                        Text("Base64 仅支持单帧：把 PNG 编码成 base64 文本文件（.txt）。",
                             color = Ep.Sub, fontSize = 8.sp)
                     }
                 }
@@ -485,6 +494,7 @@ fun ExportPngDialog(
                         }
                         else -> if (cropMode) "按裁剪目标区域导出 PNG（保留透明像素）。"
                         else if (fmt == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
+                        else if (fmt == "Base64") "单帧 PNG 转 base64 文本（不含 data URI 前缀）。"
                         else "按完整画布、实际尺寸导出 PNG（不裁剪透明边）。"
                     },
                     color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,

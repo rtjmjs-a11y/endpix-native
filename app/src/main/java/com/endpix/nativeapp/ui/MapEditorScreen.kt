@@ -1,7 +1,10 @@
 package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -37,7 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 地图视口手势 → 原生。MainActivity 注入。 */
 object MapInput {
@@ -179,6 +186,8 @@ fun MapEditorScreen() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("还没有瓦片集", color = Ep.Sub, fontSize = 9.sp)
                     Spacer(Modifier.weight(1f))
+                    MapTextBtn("Base64", true) { MapHub.showBase64 = true }
+                    Spacer(Modifier.width(4.dp))
                     MapTextBtn("导入瓦片集", true) { MapHub.onPickTileset?.invoke() }
                 }
             } else {
@@ -218,6 +227,8 @@ fun MapEditorScreen() {
                         }
                     }
                     Spacer(Modifier.width(6.dp))
+                    MapTextBtn("Base64", true) { MapHub.showBase64 = true }
+                    Spacer(Modifier.width(4.dp))
                     MapTextBtn("换图", true) { MapHub.onPickTileset?.invoke() }
                 }
             }
@@ -293,6 +304,7 @@ private fun MapTextBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
 fun MapDialogs() {
     if (MapHub.showNew) MapNewDialog()
     if (MapHub.showTileset && MapHub.pendingTileset != null) MapTilesetDialog()
+    if (MapHub.showBase64) MapBase64Dialog()
 }
 
 @Composable
@@ -376,6 +388,87 @@ private fun MapNewDialog() {
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { MapHub.showNew = false },
+                contentAlignment = Alignment.Center
+            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+        }
+    }
+}
+
+// base64 图像导入: 粘贴 data URI 或裸 base64, 解码后进入瓦片集参数对话框
+@Composable
+private fun MapBase64Dialog() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val text = MapHub.base64Text
+    var busy by remember { mutableStateOf(false) }
+    MapDialogFrame("Base64 导入瓦片集", { if (!busy) MapHub.showBase64 = false }) {
+        Text("粘贴 base64 图片文本（可带 data:image/png;base64, 前缀）",
+            color = Ep.Sub, fontSize = 8.5.sp)
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier.fillMaxWidth().height(120.dp)
+                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(8.dp)
+        ) {
+            BasicTextField(
+                value = text,
+                onValueChange = { if (!busy) MapHub.base64Text = it },
+                textStyle = TextStyle(color = Ep.Text, fontSize = 9.sp),
+                cursorBrush = SolidColor(Ep.Accent),
+                modifier = Modifier.fillMaxSize()
+            )
+            if (text.isEmpty()) Text("base64…", color = Ep.Sub, fontSize = 9.sp)
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MapTextBtn("从 .txt 读取", true) { MapHub.onPickBase64File?.invoke() }
+            Spacer(Modifier.width(6.dp))
+            MapTextBtn("清空", text.isNotEmpty()) { MapHub.base64Text = "" }
+            Spacer(Modifier.weight(1f))
+            Text("共 ${text.length} 字符", color = Ep.Sub, fontSize = 8.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.weight(1f).height(30.dp)
+                    .background(if (busy || text.isBlank()) Ep.Panel2 else Ep.Accent,
+                        RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        if (busy || text.isBlank()) return@clickable
+                        busy = true
+                        val raw = text
+                        scope.launch {
+                            val bmp = withContext(Dispatchers.Default) {
+                                try {
+                                    var s = raw.trim()
+                                    val di = s.indexOf("base64,")
+                                    if (di >= 0) s = s.substring(di + 7)
+                                    s = s.filterNot { it.isWhitespace() }
+                                    val bytes = Base64.decode(s, Base64.DEFAULT)
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                } catch (_: Throwable) { null }
+                            }
+                            busy = false
+                            if (bmp != null) {
+                                MapHub.showBase64 = false
+                                MapHub.pendingTileset = bmp
+                                MapHub.showTileset = true
+                            } else {
+                                Toast.makeText(ctx, "Base64 解码失败或不是图片", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (busy) "解码中…" else "解码并载入",
+                    color = if (busy || text.isBlank()) Ep.Sub else Ep.Bg, fontSize = 11.sp)
+            }
+            Box(
+                Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        if (!busy) MapHub.showBase64 = false
+                    },
                 contentAlignment = Alignment.Center
             ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
         }

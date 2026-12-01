@@ -275,6 +275,15 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 drawPath(p, tint, style = st)
                 dot(4f, 6f); dot(20f, 6f); dot(7f, 19f); dot(17f, 19f)
             }
+            91 -> { // 音效转换: 声波 + 输出箭头
+                path({
+                    moveTo(3f * k, 12f * k); lineTo(5.5f * k, 12f * k)
+                    lineTo(7f * k, 7f * k); lineTo(9.5f * k, 17f * k)
+                    lineTo(12f * k, 9f * k); lineTo(14f * k, 12f * k); lineTo(16f * k, 12f * k)
+                })
+                line(19.5f, 6.5f, 19.5f, 16f)
+                path({ moveTo(17f * k, 13.5f * k); lineTo(19.5f * k, 16f * k); lineTo(22f * k, 13.5f * k) })
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)
