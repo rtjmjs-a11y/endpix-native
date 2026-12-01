@@ -64,6 +64,7 @@ object MapHub {
     var base64Text by mutableStateOf("")
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
+    var showMinimap by mutableStateOf(true)
     var showInfo by mutableStateOf(false)
 
     // ---- 由 MainActivity 注入 ----

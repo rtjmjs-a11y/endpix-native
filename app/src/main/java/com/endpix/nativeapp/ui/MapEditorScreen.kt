@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.*
@@ -26,13 +28,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -43,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -56,66 +66,120 @@ object MapInput {
     var zoomBegin: ((Float, Float) -> Unit)? = null
     var zoomTo: ((Float, Float, Float) -> Unit)? = null
     var zoomEnd: (() -> Unit)? = null
+    // 小地图: 缩略图 [w,h,...ARGB] / 视口 [zoom,panX,panY,vw,vh,inL,inT] / 点按定位
+    var thumb: ((Int) -> IntArray?)? = null
+    var view: (() -> FloatArray?)? = null
+    var centerOn: ((Float, Float) -> Unit)? = null
 }
 
 private suspend fun PointerInputScope.mapGestures() {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val t = SystemClock.uptimeMillis()
-        var painting = MapHub.tool != 4
-        if (painting) MapInput.down?.invoke(down.position.x, down.position.y)
-        var lastX = down.position.x
-        var lastY = down.position.y
+        val first = awaitFirstDown(requireUnconsumed = false)
+        val hand = MapHub.tool == 4
+        var painting = !hand
+        var downSent = false
+        var lastX = first.position.x
+        var lastY = first.position.y
         var pinching = false
+        var pinchSkip = false
+        var panning = false
+        var panId: androidx.compose.ui.input.pointer.PointerId? = null
+        var panLastX = 0f
+        var panLastY = 0f
         var zoomAcc = 1f
-        var panX = 0f
-        var panY = 0f
+
+        fun sendDown() {
+            if (painting && !downSent) {
+                MapInput.down?.invoke(lastX, lastY)
+                downSent = true
+            }
+        }
+
         while (true) {
             val ev = awaitPointerEvent()
             val pressed = ev.changes.count { it.pressed }
+
             if (!pinching && pressed >= 2) {
+                // 第二指落下: 取消当前笔画, 进入双指缩放/平移
                 if (painting) {
-                    MapInput.cancel?.invoke(lastX, lastY)
+                    if (downSent) MapInput.cancel?.invoke(lastX, lastY)
                     painting = false
                 }
                 val c = ev.calculateCentroid(useCurrent = true)
                 MapInput.zoomBegin?.invoke(c.x, c.y)
                 pinching = true
+                pinchSkip = true
+                panning = false
+                panId = null
                 zoomAcc = 1f
-                panX = 0f; panY = 0f
                 ev.changes.forEach { it.consume() }
                 continue
             }
+
             if (pinching) {
-                val zoom = ev.calculateZoom()
-                val c = ev.calculateCentroid(useCurrent = true)
-                if (zoom.isFinite() && zoom > 0f) zoomAcc *= zoom
-                MapInput.zoomTo?.invoke(zoomAcc, c.x, c.y)
-                ev.changes.forEach { it.consume() }
-                if (pressed == 0) {
+                if (pressed >= 2) {
+                    if (pinchSkip) {
+                        // 第二指加入的那一帧指针集合不完整, 跳过防止缩放突跳
+                        pinchSkip = false
+                        ev.changes.forEach { it.consume() }
+                        continue
+                    }
+                    val z = ev.calculateZoom()
+                    if (z.isFinite() && z > 0f) zoomAcc = (zoomAcc * z).coerceIn(0.02f, 50f)
+                    val c = ev.calculateCentroid(useCurrent = true)
+                    MapInput.zoomTo?.invoke(zoomAcc, c.x, c.y)
+                    ev.changes.forEach { it.consume() }
+                } else {
+                    // 双指→单指: 结束缩放, 剩余手指从当前位置重新开始平移(不跳)
                     MapInput.zoomEnd?.invoke()
-                    break
+                    pinching = false
+                    panning = pressed == 1
+                    panId = null
+                    if (!panning && pressed == 0) break
                 }
                 continue
             }
+
+            if (panning || hand) {
+                // 单指平移用自家增量: 手指数量变化(双指→单指)时 Compose calculatePan 会跳
+                val ch = ev.changes.firstOrNull { it.pressed && (panId == null || it.id == panId) }
+                    ?: ev.changes.firstOrNull { it.pressed }
+                if (ch != null) {
+                    if (panId == null || ch.id != panId) {
+                        panId = ch.id
+                        panLastX = ch.position.x
+                        panLastY = ch.position.y
+                    } else {
+                        val dx = ch.position.x - panLastX
+                        val dy = ch.position.y - panLastY
+                        if (dx != 0f || dy != 0f) {
+                            MapInput.pan?.invoke(dx, dy)
+                            panLastX = ch.position.x
+                            panLastY = ch.position.y
+                        }
+                    }
+                    ch.consume()
+                }
+                if (pressed == 0) break
+                continue
+            }
+
             if (painting) {
-                val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                val ch = ev.changes.firstOrNull { it.id == first.id } ?: ev.changes.firstOrNull()
                 if (ch == null) break
                 if (ch.pressed) {
+                    if (!downSent) sendDown()
                     if (ch.position.x != lastX || ch.position.y != lastY) {
                         MapInput.move?.invoke(ch.position.x, ch.position.y)
                         lastX = ch.position.x; lastY = ch.position.y
                     }
                 } else {
+                    if (!downSent) sendDown()
                     MapInput.up?.invoke(ch.position.x, ch.position.y)
                     painting = false
                     break
                 }
             } else {
-                // 手型工具: 单指平移
-                val pan = ev.calculatePan()
-                if (pan.x != 0f || pan.y != 0f) MapInput.pan?.invoke(pan.x, pan.y)
-                ev.changes.forEach { it.consume() }
                 if (pressed == 0) break
             }
         }
@@ -125,6 +189,7 @@ private suspend fun PointerInputScope.mapGestures() {
 @Composable
 fun MapEditorScreen() {
     if (!MapHub.visible) return
+    val mmCtx = LocalContext.current
     BackHandler { MapHub.onExit?.invoke() }
     LaunchedEffect(Unit) {
         while (true) {
@@ -157,7 +222,10 @@ fun MapEditorScreen() {
             Spacer(Modifier.weight(1f))
             MapTextBtn("撤销", MapHub.undoCount > 0) { MapHub.onUndo?.invoke() }
             MapTextBtn("重做", MapHub.redoCount > 0) { MapHub.onRedo?.invoke() }
-            MapTextBtn("图层", true) { MapHub.showLayers = !MapHub.showLayers }
+            MapTextBtn("图层", true) {
+                MapHub.showLayers = !MapHub.showLayers
+                if (MapHub.showLayers) MapHub.showMinimap = false
+            }
             MapTextBtn("保存", true) { MapHub.onSave?.invoke() }
             MapTextBtn("✕", true) { MapHub.onExit?.invoke() }
         }
@@ -172,6 +240,16 @@ fun MapEditorScreen() {
             SquareBtn(0, "油漆桶", { MapHub.chooseTool(2) }, selected = MapHub.tool == 2)
             SquareBtn(0, "取色", { MapHub.chooseTool(3) }, selected = MapHub.tool == 3)
             SquareBtn(0, "移动", { MapHub.chooseTool(4) }, selected = MapHub.tool == 4)
+            SquareBtn(71, "小地图", {
+                MapHub.showMinimap = !MapHub.showMinimap
+                if (MapHub.showMinimap) MapHub.showLayers = false
+                mmCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("mapMmOn", MapHub.showMinimap).apply()
+            }, selected = MapHub.showMinimap)
+        }
+
+        if (MapHub.showMinimap) {
+            MapMinimapPanel(Modifier.align(Alignment.TopStart))
         }
 
         // 底部瓦片选择条
@@ -281,6 +359,243 @@ fun MapEditorScreen() {
             }
         }
     }
+}
+
+// 地图小地图: 与画布小地图同款布局(等比缩略图/背景模式/缩放/拖动条/红框导航)
+@Composable
+private fun MapMinimapPanel(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE) }
+    val tab = MapHub.activeTab()
+    val mapPxW = ((tab?.wTiles ?: 1).coerceAtLeast(1)) * (tab?.tileW ?: 1).coerceAtLeast(1)
+    val mapPxH = ((tab?.hTiles ?: 1).coerceAtLeast(1)) * (tab?.tileH ?: 1).coerceAtLeast(1)
+    val ratio = (mapPxW.toFloat() / mapPxH.toFloat()).coerceIn(0.05f, 20f)
+    val screenWdp = cfg.screenWidthDp.toFloat()
+    val screenHdp = cfg.screenHeightDp.toFloat()
+
+    var scale by remember { mutableFloatStateOf(prefs.getFloat("mapMmScale", 1f).coerceIn(0.8f, 1.8f)) }
+    var bgMode by remember { mutableIntStateOf(prefs.getInt("mapMmBg", 3).coerceIn(1, 3)) }
+    val s = scale.coerceIn(0.8f, 1.8f)
+    // 同画布: 缩略图边长 = min(屏宽32%, 200dp) × 缩放
+    val base = with(density) {
+        minOf(cfg.screenWidthDp * density.density * 0.32f, 200f * density.density).toDp()
+    }
+    val thumbBox = base * s
+    val pad = (3 * s).dp
+    val rowH = 22.dp
+    val btnS = 20.dp
+    val panelW = thumbBox + pad * 2
+    val panelH = thumbBox + rowH + 2.dp + pad * 2
+    val panelWdp = panelW.value
+    val panelHdp = panelH.value
+
+    var posX by remember {
+        mutableFloatStateOf(
+            prefs.getFloat("mapMmX", 8f)
+                .coerceIn(0f, (screenWdp - panelWdp).coerceAtLeast(0f))
+        )
+    }
+    var posY by remember {
+        mutableFloatStateOf(
+            prefs.getFloat("mapMmY", 112f).coerceIn(0f, (screenHdp - panelHdp).coerceAtLeast(0f))
+        )
+    }
+
+    var thumb by remember { mutableStateOf<ImageBitmap?>(null) }
+    // 视口在世界像素坐标: x0,y0,x1,y1
+    var vp by remember { mutableStateOf(FloatArray(4)) }
+    LaunchedEffect(tab?.id) {
+        thumb = null
+        var tick = 0
+        while (true) {
+            if (tick % 5 == 0) {
+                try {
+                    val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(260) }
+                    if (t != null && t.size >= 3) {
+                        val w = t[0]
+                        val h = t[1]
+                        if (w > 0 && h > 0 && t.size >= 2 + w * h) {
+                            val px = t.copyOfRange(2, 2 + w * h)
+                            thumb = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
+            try {
+                val v = MapInput.view?.invoke()
+                if (v != null && v.size >= 7) {
+                    val z = v[0]
+                    if (z > 0.0001f) {
+                        val arr = floatArrayOf(
+                            (0f - v[5]) / z + v[1],
+                            (0f - v[6]) / z + v[2],
+                            (v[3] - v[5]) / z + v[1],
+                            (v[4] - v[6]) / z + v[2]
+                        )
+                        if (!arr.contentEquals(vp)) vp = arr
+                    }
+                }
+            } catch (_: Throwable) { }
+            tick++
+            delay(100)
+        }
+    }
+
+    var dragCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    val posXState = rememberUpdatedState(posX)
+    val posYState = rememberUpdatedState(posY)
+
+    fun fitRect(outerW: Float, outerH: Float): Pair<Offset, Size> {
+        if (outerW <= 0f || outerH <= 0f) return Offset.Zero to Size.Zero
+        val w = if (outerW / outerH > ratio) outerH * ratio else outerW
+        val h = if (outerW / outerH > ratio) outerH else outerW / ratio
+        return Offset((outerW - w) * 0.5f, (outerH - h) * 0.5f) to Size(w, h)
+    }
+
+    Column(
+        modifier.offset(x = posX.dp, y = posY.dp)
+            .width(panelW).height(panelH)
+            .background(if (bgMode == 3) Color.Transparent else Ep.Panel, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .padding(pad)
+    ) {
+        Canvas(
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .pointerInput(mapPxW, mapPxH) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dragging = false
+                        var last = down.position
+                        var lastNav = 0L
+                        fun push(p: Offset, animate: Boolean) {
+                            val (o, sz) = fitRect(size.width.toFloat(), size.height.toFloat())
+                            if (sz.width <= 0f || sz.height <= 0f) return
+                            val nx = ((p.x - o.x) / sz.width).coerceIn(0f, 1f)
+                            val ny = ((p.y - o.y) / sz.height).coerceIn(0f, 1f)
+                            if (!animate && mapPxW.toLong() * mapPxH > 4_000_000L) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastNav < 33L) return
+                                lastNav = now
+                            }
+                            MapInput.centerOn?.invoke(nx * mapPxW, ny * mapPxH)
+                        }
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            if (!dragging && (ch.position - down.position).getDistance() > 12.dp.toPx())
+                                dragging = true
+                            if (dragging) push(ch.position, false)
+                            last = ch.position
+                            ev.changes.forEach { it.consume() }
+                        }
+                        if (!dragging) push(last, true)
+                    }
+                }
+        ) {
+            val (o, sz) = fitRect(size.width, size.height)
+            if (bgMode == 1) drawRect(Color(0xFFCCCCCC), o, sz)
+            else if (bgMode == 2) drawRect(Color.White, o, sz)
+            thumb?.let {
+                drawImage(
+                    it,
+                    dstOffset = IntOffset(o.x.roundToInt(), o.y.roundToInt()),
+                    dstSize = IntSize(sz.width.roundToInt().coerceAtLeast(1),
+                        sz.height.roundToInt().coerceAtLeast(1)),
+                    filterQuality = FilterQuality.None
+                )
+            }
+            if (sz.width > 0f && sz.height > 0f && vp[2] > vp[0] && vp[3] > vp[1]) {
+                val x0 = (vp[0] / mapPxW).coerceIn(0f, 1f)
+                val y0 = (vp[1] / mapPxH).coerceIn(0f, 1f)
+                val x1 = (vp[2] / mapPxW).coerceIn(0f, 1f)
+                val y1 = (vp[3] / mapPxH).coerceIn(0f, 1f)
+                clipRect(o.x, o.y, o.x + sz.width, o.y + sz.height) {
+                    drawRect(
+                        Color(0xFFFF2626),
+                        topLeft = Offset(o.x + x0 * sz.width, o.y + y0 * sz.height),
+                        size = Size((x1 - x0) * sz.width, (y1 - y0) * sz.height),
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(Modifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
+            MapMiniBtn("−", btnS) {
+                scale = (scale - 0.2f).coerceIn(0.8f, 1.8f)
+                prefs.edit().putFloat("mapMmScale", scale).apply()
+            }
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.size(btnS).background(Ep.Panel2, RoundedCornerShape(3.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        bgMode = if (bgMode >= 3) 1 else bgMode + 1
+                        prefs.edit().putInt("mapMmBg", bgMode).apply()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.size(btnS * 0.6f)) {
+                    val ca = Color(0xFFCCCCCC)
+                    val cb = Color.White
+                    val hw = size.width / 2f
+                    val hh = size.height / 2f
+                    if (bgMode == 1) drawRect(ca)
+                    else if (bgMode == 2) drawRect(cb)
+                    else {
+                        drawRect(ca.copy(alpha = 0.67f), Offset.Zero, Size(hw, hh))
+                        drawRect(cb.copy(alpha = 0.67f), Offset(hw, 0f), Size(hw, hh))
+                        drawRect(cb.copy(alpha = 0.67f), Offset(0f, hh), Size(hw, hh))
+                        drawRect(ca.copy(alpha = 0.67f), Offset(hw, hh), Size(hw, hh))
+                    }
+                }
+            }
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                    .onGloballyPositioned { dragCoords = it }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val dc = dragCoords
+                            val downWin = dc?.localToWindow(down.position) ?: down.position
+                            val bx = posXState.value
+                            val by = posYState.value
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                val win = dc?.localToWindow(ch.position) ?: ch.position
+                                val dx = (win.x - downWin.x) / density.density
+                                val dy = (win.y - downWin.y) / density.density
+                                posX = (bx + dx).coerceIn(0f, (screenWdp - panelWdp).coerceAtLeast(0f))
+                                posY = (by + dy).coerceIn(0f, (screenHdp - panelHdp).coerceAtLeast(0f))
+                                ch.consume()
+                            }
+                            prefs.edit().putFloat("mapMmX", posX).putFloat("mapMmY", posY).apply()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("⠿ 拖动", color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
+            Spacer(Modifier.width(2.dp))
+            MapMiniBtn("+", btnS) {
+                scale = (scale + 0.2f).coerceIn(0.8f, 1.8f)
+                prefs.edit().putFloat("mapMmScale", scale).apply()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapMiniBtn(text: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) { Text(text, color = Ep.Text, fontSize = 12.sp, maxLines = 1) }
 }
 
 @Composable

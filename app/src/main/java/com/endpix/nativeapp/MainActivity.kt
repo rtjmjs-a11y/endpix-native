@@ -635,6 +635,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun loadMapPrefs() {
+        com.endpix.nativeapp.ui.MapHub.showMinimap =
+            (prefs ?: getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE))
+                .getBoolean("mapMmOn", true)
         com.endpix.nativeapp.ui.MapHub.restore(prefs?.getString("mapTabs", null))
         val act = prefs?.getInt("mapActive", 0) ?: 0
         if (com.endpix.nativeapp.ui.MapHub.tabs.any { it.id == act })
@@ -1335,6 +1338,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.zoomBegin = { x, y -> if (started) nativeBeginZoom(x, y) }
         com.endpix.nativeapp.ui.MapInput.zoomTo = { f, x, y -> if (started) nativeZoomGesture(f, x, y) }
         com.endpix.nativeapp.ui.MapInput.zoomEnd = { if (started) nativeEndZoom() }
+        com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
+        com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
+        com.endpix.nativeapp.ui.MapInput.centerOn = { x, y -> if (started) nativeMapCenterOn(x, y) }
     }
 
     private fun addTab(w: Int = 0, h: Int = 0): Boolean {
@@ -7047,6 +7053,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
+    private external fun nativeMapThumbnail(maxSide: Int): IntArray?
+    private external fun nativeMapView(): FloatArray?
+    private external fun nativeMapCenterOn(x: Float, y: Float)
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()

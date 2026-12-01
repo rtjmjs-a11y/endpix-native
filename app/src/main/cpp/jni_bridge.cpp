@@ -1389,6 +1389,37 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapRedo(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapRedo();
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapThumbnail(JNIEnv* env, jobject, jint maxSide) {
+    if (!gEngine) return nullptr;
+    std::vector<uint32_t> px;
+    int w = 0, h = 0;
+    if (!gEngine->mapThumbnailSync((int)maxSide, px, w, h) || w <= 0 || h <= 0) return nullptr;
+    jintArray arr = env->NewIntArray((jsize)px.size() + 2);
+    if (!arr) return nullptr;
+    std::vector<jint> tmp(px.size() + 2);
+    tmp[0] = w;
+    tmp[1] = h;
+    for (size_t i = 0; i < px.size(); i++) tmp[i + 2] = (jint)px[i];
+    env->SetIntArrayRegion(arr, 0, (jsize)tmp.size(), tmp.data());
+    return arr;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapView(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    float v[7] = {1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    gEngine->mapViewInfo(v);
+    jfloatArray arr = env->NewFloatArray(7);
+    if (arr) env->SetFloatArrayRegion(arr, 0, 7, v);
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapCenterOn(JNIEnv*, jobject, jfloat x, jfloat y) {
+    if (gEngine) gEngine->requestMapCenterOn((float)x, (float)y);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSave(JNIEnv* env, jobject, jstring jpath) {
     if (!gEngine || !jpath) return JNI_FALSE;

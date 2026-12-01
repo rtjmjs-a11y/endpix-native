@@ -54,6 +54,8 @@ public:
     int floodFill(int layer, int x, int y, uint32_t id);
     // 批量替换整层网格(导入 LDtk 等); ids 长度 = w*h, 0=空
     void setGrid(int layer, const uint32_t* ids, int w, int h);
+    // 小地图缩略图: 每 tile 采样图集中心像素, 自下而上合成; ARGB, 透明=空
+    void thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) const;
 
     const std::vector<uint32_t>* chunk(int layer, int cx, int cy) const;
     std::vector<uint32_t>* chunkForWrite(int layer, int cx, int cy, bool createIfMissing);

@@ -520,6 +520,32 @@ std::vector<uint8_t> Engine::mapAtlasPngSync() {
     return out;
 }
 
+bool Engine::mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapThumbMax_ = std::max(32, std::min(maxSide, 512));
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncThumb_ = true;
+    mapSyncWait_ = true;
+    mapThumbOut_.clear();
+    mapThumbW_ = mapThumbH_ = 0;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({123, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        out = std::move(mapThumbOut_);
+        ow = mapThumbW_;
+        oh = mapThumbH_;
+        mapThumbOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 MapViewParams Engine::mapViewParams() const {
     MapViewParams v;
     v.zoom = display_.zoom();
@@ -878,6 +904,39 @@ void Engine::handleMapAction(const Ev& e) {
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 123) {
+        int maxSide = 220;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            maxSide = mapThumbMax_;
+        }
+        std::vector<uint32_t> out;
+        int ow = 0, oh = 0;
+        mapDoc_.thumbnail(maxSide, out, ow, oh);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapThumbOut_ = std::move(out);
+            mapThumbW_ = ow;
+            mapThumbH_ = oh;
+            mapSyncOk_ = ow > 0 && oh > 0;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 124) {
+        const float wx = e.x, wy = e.y;
+        const float z = display_.zoom();
+        if (z > 0.f) {
+            const float vw = (float)display_.viewW();
+            const float vh = (float)display_.viewH();
+            const float px = wx - (vw * 0.5f - display_.insetL()) / z;
+            const float py = wy - (vh * 0.5f - display_.insetT()) / z;
+            display_.setView(z, px, py);
+            mapViewDirty_ = true;
+        }
         return;
     }
     if (e.action == 121) {
@@ -4628,7 +4687,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 122) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 124) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {
@@ -6440,7 +6499,15 @@ void Engine::loop() {
             if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
                 display_.setOverlay(false, false);
                 display_.drawBackdrop(true, true);
-                const bool more = mapR_.draw(mapDoc_, mapViewParams());
+                const MapViewParams mv = mapViewParams();
+                mapVZoom_.store(mv.zoom);
+                mapVPanX_.store(mv.panX);
+                mapVPanY_.store(mv.panY);
+                mapVW_.store(mv.vw);
+                mapVH_.store(mv.vh);
+                mapVInL_.store(mv.inL);
+                mapVInT_.store(mv.inT);
+                const bool more = mapR_.draw(mapDoc_, mv);
                 display_.present();
                 mapViewDirty_ = more;
                 mapDocDirty_ = false;

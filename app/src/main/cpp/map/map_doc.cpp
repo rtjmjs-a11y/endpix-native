@@ -276,6 +276,63 @@ void MapDoc::setGrid(int layer, const uint32_t* ids, int w, int h) {
     rev++;
 }
 
+void MapDoc::thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) const {
+    out.clear();
+    ow = oh = 0;
+    if (wTiles <= 0 || hTiles <= 0) return;
+    const int mapWpx = wTiles * tileW;
+    const int mapHpx = hTiles * tileH;
+    if (mapWpx <= 0 || mapHpx <= 0) return;
+    const int ms = std::max(16, std::min(maxSide, 512));
+    const float scale = std::min(1.f, (float)ms / (float)std::max(mapWpx, mapHpx));
+    ow = std::max(1, (int)std::lround(mapWpx * scale));
+    oh = std::max(1, (int)std::lround(mapHpx * scale));
+    out.assign((size_t)ow * (size_t)oh, 0u);
+    const int cols = std::max(1, tsCols);
+    const int rows = std::max(1, tsRows);
+    const bool hasAtlas = tsW > 0 && tsH > 0 && !atlas.empty();
+    if (!hasAtlas) return;
+    for (int oy = 0; oy < oh; oy++) {
+        const int wy = (int)((int64_t)oy * mapHpx / oh);
+        const int ty = wy / tileH;
+        const int ly = wy - ty * tileH;
+        for (int ox = 0; ox < ow; ox++) {
+            const int wx = (int)((int64_t)ox * mapWpx / ow);
+            const int tx = wx / tileW;
+            const int lx = wx - tx * tileW;
+            uint32_t dst = 0;
+            for (int l = 0; l < layerCount; l++) {
+                const Layer& lay = layers[(size_t)l];
+                if (!lay.visible || lay.opacity <= 0.001f) continue;
+                const uint32_t id = get(l, tx, ty);
+                if (!id) continue;
+                const int li = (int)id - 1;
+                if (li < 0) continue;
+                const int row = li / cols, col = li % cols;
+                if (row >= rows) continue;
+                const int ax = tsMargin + col * (tileW + tsSpacing) + lx;
+                const int ay = tsMargin + row * (tileH + tsSpacing) + ly;
+                if (ax < 0 || ay < 0 || ax >= tsW || ay >= tsH) continue;
+                const uint32_t s = atlas[(size_t)ay * (size_t)tsW + (size_t)ax];
+                const int sa = (int)((s >> 24) & 255u);
+                if (sa <= 0) continue;
+                const int dr = (int)((dst >> 16) & 255u), dg = (int)((dst >> 8) & 255u),
+                          db = (int)(dst & 255u);
+                const int sr = (int)((s >> 16) & 255u), sg = (int)((s >> 8) & 255u),
+                          sb = (int)(s & 255u);
+                const int rr = (sr * sa + dr * (255 - sa)) / 255;
+                const int gg = (sg * sa + dg * (255 - sa)) / 255;
+                const int bb = (sb * sa + db * (255 - sa)) / 255;
+                const int da = std::max(sa, (int)((dst >> 24) & 255u));
+                dst = ((uint32_t)da << 24) | ((uint32_t)rr << 16) | ((uint32_t)gg << 8) |
+                      (uint32_t)bb;
+                if (sa >= 250) break;
+            }
+            out[(size_t)oy * (size_t)ow + (size_t)ox] = dst;
+        }
+    }
+}
+
 void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacing,
                         const uint32_t* argb, size_t argbLen,
                         const uint8_t* png, size_t pngLen) {

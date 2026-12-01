@@ -164,6 +164,18 @@ public:
     bool mapSaveSync(const std::string& path);
     bool mapLoadSync(const std::string& path);
     std::vector<uint8_t> mapAtlasPngSync();
+    // 小地图缩略图(同步): 返回 ARGB 宽高
+    bool mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh);
+    // 地图视口: zoom,panX,panY,viewW,viewH,insetL,insetT
+    void mapViewInfo(float out[7]) const {
+        out[0] = mapVZoom_.load(); out[1] = mapVPanX_.load(); out[2] = mapVPanY_.load();
+        out[3] = mapVW_.load(); out[4] = mapVH_.load();
+        out[5] = mapVInL_.load(); out[6] = mapVInT_.load();
+    }
+    void requestMapCenterOn(float wx, float wy) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({124, wx, wy, 0.0f});
+    }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     int mapPickedTile() const { return mapPicked_.load(); }
@@ -591,6 +603,9 @@ private:
     std::atomic<uint32_t> mapVisMaskA_{0xFFFFFFFFu}, mapLockMaskA_{0u};
     std::atomic<int> mapW_A_{0}, mapH_A_{0}, mapTileW_A_{16}, mapTileH_A_{16};
     std::atomic<int> mapTsW_A_{0}, mapTsH_A_{0}, mapTsColsA_{0}, mapTsRowsA_{0};
+    std::atomic<float> mapVZoom_{1.f}, mapVPanX_{0.f}, mapVPanY_{0.f};
+    std::atomic<int> mapVW_{0}, mapVH_{0};
+    std::atomic<float> mapVInL_{0.f}, mapVInT_{0.f};
     std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
@@ -617,6 +632,9 @@ private:
     std::mutex mapSyncMu_;
     std::condition_variable mapSyncCv_;
     bool mapSyncDone_ = false, mapSyncOk_ = false, mapSyncWait_ = false, mapSyncPng_ = false;
+    bool mapSyncThumb_ = false;
+    int mapThumbMax_ = 220, mapThumbW_ = 0, mapThumbH_ = 0;
+    std::vector<uint32_t> mapThumbOut_;
     std::string mapSyncPath_;
     std::vector<uint8_t> mapSyncPngOut_;
     void handleMapAction(const Ev& e);
