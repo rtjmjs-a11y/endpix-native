@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var ldtkTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private var rwApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var rwTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
+    private var loadFileFolderLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private var samPendingWav: ByteArray? = null
     private var samLastPcm: ByteArray? = null
     private var samTrack: android.media.AudioTrack? = null
@@ -767,6 +768,42 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    private fun confirmLdtkImport(bmp: android.graphics.Bitmap) {
+        val lv = com.endpix.nativeapp.ui.LdtkImport.selected ?: return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
+            lv.identifier, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
+            lv.layers.size, bmp.width, bmp.height, "LDtk 项目",
+            lv.tileset?.imageName ?: ""
+        )
+        hub.onConfirmImport = { importLdtkLevel(bmp) }
+        hub.showImportInfo = true
+    }
+
+    private fun loadFolderAuto(uri: android.net.Uri) {
+        Thread {
+            try {
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                val kids = ldtkChildDocs(uri, rootId)
+                val hasLdtk = kids.any { !it.isDir && it.name.endsWith(".ldtk", true) }
+                val hasApk = kids.any { !it.isDir && it.name.endsWith(".apk", true) }
+                runOnUiThread {
+                    when {
+                        hasLdtk -> loadLdtkFolder(uri)
+                        hasApk -> loadRwFolder(uri)
+                        else -> android.widget.Toast.makeText(this,
+                            "文件夹里没有 .ldtk / .apk", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "读取文件夹失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     // ---- Rusted Warfare 地图导入(读用户提供的游戏 APK, 不内置素材) ----
     private fun loadRwFolder(uri: android.net.Uri) {
         Thread {
@@ -850,7 +887,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         android.widget.Toast.makeText(this, lv.warnings.first(),
                             android.widget.Toast.LENGTH_LONG).show()
                     }
-                    importRwLevel(lv)
+                    val hub = com.endpix.nativeapp.ui.MapHub
+                    hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
+                        lv.name, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
+                        lv.layers.size, lv.atlas.width, lv.atlas.height,
+                        "Rusted Warfare APK", entry.category
+                    )
+                    hub.onConfirmImport = { importRwLevel(lv) }
+                    hub.showImportInfo = true
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
@@ -1290,7 +1334,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             ldtkTreeLauncher?.launch(null)
         }
         com.endpix.nativeapp.ui.LdtkImport.onStartImport = {
-            com.endpix.nativeapp.ui.LdtkImport.selected?.image?.let { importLdtkLevel(it) }
+            com.endpix.nativeapp.ui.LdtkImport.selected?.image?.let { confirmLdtkImport(it) }
         }
         hub.onImportRw = {
             // 优先读应用外部文件目录里的 rw_game.apk(主人/调试放入, 不进 APK 包);
@@ -1320,6 +1364,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.RwImport.onPickApk = { c -> copyAndListRwApk(c.uri) }
         com.endpix.nativeapp.ui.RwImport.onPickMap = { e -> loadRwMap(e) }
+        hub.onLoadFilePick = { pickLoadFile() }
+        hub.onLoadFilePickFolder = { loadFileFolderLauncher?.launch(null) }
         com.endpix.nativeapp.ui.LdtkImport.onPickTileset = {
             ldtkTilesetLauncher?.launch(arrayOf("image/*"))
         }
@@ -3458,6 +3504,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun doLoadFile(uri: android.net.Uri) {
         val name = displayName(uri)
+        val lower = name.lowercase()
+        if (lower.endsWith(".apk")) { loadRwApk(uri); return }
+        if (lower.endsWith(".ldtk")) { loadLdtkProject(uri); return }
         Thread {
             try {
                 val tmp = java.io.File(cacheDir, "endpix_load_new.snap")
@@ -4926,12 +4975,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         rwTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) loadRwFolder(uri)
         }
+        loadFileFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) loadFolderAuto(uri)
+        }
         ldtkTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 Thread {
                     val bmp = com.endpix.nativeapp.ui.LdtkImport.loadBitmap(this, uri)
                     runOnUiThread {
-                        if (bmp != null) importLdtkLevel(bmp)
+                        if (bmp != null) confirmLdtkImport(bmp)
                         else android.widget.Toast.makeText(this, "无法读取瓦片集图片",
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -5871,7 +5923,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         onExportPsd = { exportPsdLauncher?.launch("endpix_export.psd") },
                         onExportReplay = { doExportReplay() },
                         onLoadProject = { pickLoadProject() },
-                        onLoadFile = { pickLoadFile() },
+                        onLoadFile = { com.endpix.nativeapp.ui.MapHub.showLoadFile = true },
                         onLevelsHistogram = { ch -> nativeLevelsHistogram(ch) },
                         onPreviewLevels = { luts -> nativeSetLevelsPreview(luts != null, luts) },
                         onApplyLevelsAll = { luts -> nativeApplyLevelsAll(luts) },
@@ -6005,6 +6057,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 // Rusted Warfare APK/地图选择
                 com.endpix.nativeapp.ui.RwApksDialog()
                 com.endpix.nativeapp.ui.RwMapsDialog()
+                // 统一“加载文件”入口(文件/项目文件夹) + 加载前属性确认
+                com.endpix.nativeapp.ui.LoadFileDialog()
+                com.endpix.nativeapp.ui.MapImportInfoDialog()
                 }
             }
         }

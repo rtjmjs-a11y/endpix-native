@@ -350,18 +350,6 @@ fun CanvasTabBar(
                             ReplayHub.visible = false
                             MapHub.showNew = true
                         }
-                        TabMenuRow(46, "导入 LDtk", "读取 .ldtk 项目并新建地图") {
-                            addMenu = false
-                            BrowserHub.close()
-                            ReplayHub.visible = false
-                            MapHub.onImportLdtk?.invoke()
-                        }
-                        TabMenuRow(46, "导入游戏地图", "Rusted Warfare APK 内置 TMX") {
-                            addMenu = false
-                            BrowserHub.close()
-                            ReplayHub.visible = false
-                            MapHub.onImportRw?.invoke()
-                        }
                         TabMenuRow(42, "缓存列表", "已保留的完整画布与步骤") {
                             addMenu = false; StudioHub.mode = 3
                         }

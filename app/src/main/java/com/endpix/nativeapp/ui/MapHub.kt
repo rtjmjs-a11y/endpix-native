@@ -20,6 +20,20 @@ data class MapTabInfo(
     val createdAt: Long
 )
 
+/** 导入地图前的属性摘要(用于确认加载项目属性). */
+data class MapImportInfo(
+    val name: String,
+    val wTiles: Int,
+    val hTiles: Int,
+    val tileW: Int,
+    val tileH: Int,
+    val layers: Int,
+    val atlasW: Int = 0,
+    val atlasH: Int = 0,
+    val source: String = "",
+    val extra: String = "",
+)
+
 /**
  * 地图编辑器全局状态(避免给 MainScreen 加参数撞 64K 方法上限).
  * 文档本体在原生 MapDoc; 这里只保存标签元数据/UI 镜像/回调.
@@ -61,6 +75,13 @@ object MapHub {
     var showLdtkLevels by mutableStateOf(false)
     var showRwMaps by mutableStateOf(false)
     var showRwApks by mutableStateOf(false)
+    var showLoadFile by mutableStateOf(false)
+    var onLoadFilePick: (() -> Unit)? = null
+    var onLoadFilePickFolder: (() -> Unit)? = null
+    // 地图导入前的属性确认
+    var importInfo by mutableStateOf<MapImportInfo?>(null)
+    var showImportInfo by mutableStateOf(false)
+    var onConfirmImport: (() -> Unit)? = null
     var base64Text by mutableStateOf("")
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
