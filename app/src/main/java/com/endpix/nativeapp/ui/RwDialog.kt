@@ -1,0 +1,166 @@
+package com.endpix.nativeapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/**
+ * Rusted Warfare APK 内地图列表(assets/maps/...). 只读取用户选择的游戏 APK,
+ * 不内置任何游戏素材; 选择后按 TMX 解析成地图标签。
+ */
+@Composable
+fun RwMapsDialog() {
+    if (!MapHub.showRwMaps) return
+    val list = RwImport.choices
+    Dialog(
+        onDismissRequest = { MapHub.showRwMaps = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Column(
+                Modifier.align(Alignment.Center).width(360.dp).heightIn(max = 640.dp)
+                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .clickable(interactionSource = null, indication = null) { }
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("导入游戏地图", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    Text("✕", color = Ep.Text, fontSize = 15.sp,
+                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                            MapHub.showRwMaps = false
+                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+                Text("Rusted Warfare · 共 ${list.size} 张（来自你选择的游戏 APK）",
+                    color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                if (list.isEmpty()) {
+                    Text("没有找到地图", color = Ep.Sub, fontSize = 10.sp)
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        items(list) { e ->
+                            Row(
+                                Modifier.fillMaxWidth().height(42.dp)
+                                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                    .clickable(interactionSource = null, indication = null) {
+                                        MapHub.showRwMaps = false
+                                        RwImport.onPickMap?.invoke(e)
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+                                    Text(
+                                        "${e.category} · ${e.w}×${e.h} · ${e.tile}px",
+                                        color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
+                                    )
+                                }
+                                Text("导入", color = Ep.Accent, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Box(
+                        Modifier.width(90.dp).height(30.dp)
+                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) {
+                                MapHub.showRwMaps = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** 文件夹里有多个 APK 时选一个(比如 Download 里有很多旧安装包). */
+@Composable
+fun RwApksDialog() {
+    if (!MapHub.showRwApks) return
+    val list = RwImport.apkChoices
+    Dialog(
+        onDismissRequest = { MapHub.showRwApks = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Column(
+                Modifier.align(Alignment.Center).width(360.dp).heightIn(max = 520.dp)
+                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .clickable(interactionSource = null, indication = null) { }
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("选择游戏 APK", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    Text("✕", color = Ep.Text, fontSize = 15.sp,
+                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                            MapHub.showRwApks = false
+                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+                Text("文件夹里有 ${list.size} 个 APK，选择 Rusted Warfare", color = Ep.Sub, fontSize = 8.5.sp)
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(list) { c ->
+                        Row(
+                            Modifier.fillMaxWidth().height(42.dp)
+                                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                .clickable(interactionSource = null, indication = null) {
+                                    MapHub.showRwApks = false
+                                    RwImport.onPickApk?.invoke(c)
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+                                Text("%.1f MB".format(c.size / 1048576.0), color = Ep.Sub, fontSize = 7.5.sp)
+                            }
+                            Text("选择", color = Ep.Accent, fontSize = 10.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Box(
+                        Modifier.width(90.dp).height(30.dp)
+                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) {
+                                MapHub.showRwApks = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                }
+            }
+        }
+    }
+}

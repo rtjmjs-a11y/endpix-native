@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
+    private var rwApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var rwTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private var samPendingWav: ByteArray? = null
     private var samLastPcm: ByteArray? = null
     private var samTrack: android.media.AudioTrack? = null
@@ -762,8 +764,164 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // ---- Rusted Warfare 地图导入(读用户提供的游戏 APK, 不内置素材) ----
+    private fun loadRwFolder(uri: android.net.Uri) {
+        Thread {
+            try {
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                val apks = ldtkChildDocs(uri, rootId).filter {
+                    !it.isDir && it.name.endsWith(".apk", true)
+                }
+                if (apks.isEmpty()) throw IllegalStateException("所选文件夹里没有 .apk")
+                val choices = apks.map {
+                    com.endpix.nativeapp.ui.RwApkChoice(it.name, it.size, ldtkDocUri(uri, it.docId))
+                }
+                runOnUiThread {
+                    if (choices.size == 1) copyAndListRwApk(choices[0].uri)
+                    else {
+                        com.endpix.nativeapp.ui.RwImport.apkChoices = choices
+                        com.endpix.nativeapp.ui.MapHub.showRwApks = true
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "读取文件夹失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun copyAndListRwApk(uri: android.net.Uri) {
+        android.widget.Toast.makeText(this, "正在读取游戏 APK…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                com.endpix.nativeapp.ui.RwImport.apk = f
+                val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.RwImport.choices = list
+                    com.endpix.nativeapp.ui.MapHub.showRwMaps = true
+                    android.widget.Toast.makeText(this, "找到 ${list.size} 张地图",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "读取 APK 失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun loadRwApk(uri: android.net.Uri) {
+        Thread {
+            try {
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                com.endpix.nativeapp.ui.RwImport.apk = f
+                val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.RwImport.choices = list
+                    com.endpix.nativeapp.ui.MapHub.showRwMaps = true
+                    android.widget.Toast.makeText(this, "找到 ${list.size} 张地图",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "读取 APK 失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun loadRwMap(entry: com.endpix.nativeapp.ui.RwMapEntry) {
+        val apk = com.endpix.nativeapp.ui.RwImport.apk ?: return
+        android.widget.Toast.makeText(this, "正在解析 ${entry.name}…",
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(apk, entry)
+                runOnUiThread {
+                    if (lv.warnings.isNotEmpty()) {
+                        android.widget.Toast.makeText(this, lv.warnings.first(),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    importRwLevel(lv)
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "地图解析失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun importRwLevel(lv: com.endpix.nativeapp.ui.RwLevelData) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!started) return
+        val layersN = lv.layers.size.coerceIn(1, 8)
+        val before = hub.tabs.size
+        mapNewTab(lv.wTiles, lv.hTiles, lv.tileW, lv.tileH, layersN)
+        if (hub.tabs.size <= before) {
+            android.widget.Toast.makeText(this, "地图标签已达上限或新建失败，未导入",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val id = hub.activeId
+        val idx = hub.tabs.indexOfFirst { it.id == id }
+        if (idx >= 0) hub.tabs[idx] = hub.tabs[idx].copy(name = lv.name.take(12))
+        hub.tileset = lv.atlas
+        hub.tsTileW = lv.tileW
+        hub.tsTileH = lv.tileH
+        hub.tsCols = lv.cols
+        hub.tsRows = lv.rows
+        hub.tsMargin = 0
+        hub.tsSpacing = 0
+        hub.chooseTile(1)
+        saveMapPrefs()
+        val layerData = lv.layers
+        Thread {
+            try {
+                val w = lv.atlas.width
+                val h = lv.atlas.height
+                val argb = IntArray(w * h)
+                lv.atlas.getPixels(argb, 0, w, 0, 0, w, h)
+                val bos = java.io.ByteArrayOutputStream()
+                lv.atlas.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                nativeMapSetTileset(w, h, lv.cols, lv.rows, 0, 0, argb, bos.toByteArray(), true)
+                for (i in layerData.indices) {
+                    val lay = layerData[i]
+                    nativeMapLayerOp(0, i, if (lay.visible) 1 else 0)
+                    nativeMapSetGrid(i, lay.ids)
+                }
+                val ok = try {
+                    nativeMapSave(mapFile(id).absolutePath)
+                } catch (_: Throwable) { false }
+                runOnUiThread {
+                    hub.dirty = false
+                    refreshMapInfo()
+                    saveMapPrefs()
+                    android.widget.Toast.makeText(
+                        this,
+                        if (ok) "已导入 ${lv.name}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）"
+                        else "地图已载入，但保存失败",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "地图导入失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     // ---- LDtk 导入(按公开 JSON 规范自行解析) ----
-    private data class LdtkDocEntry(val name: String, val docId: String, val isDir: Boolean)
+    private data class LdtkDocEntry(val name: String, val docId: String, val isDir: Boolean,
+                                    val size: Long = -1L)
 
     private fun ldtkChildDocs(tree: android.net.Uri, parentId: String): List<LdtkDocEntry> {
         val out = ArrayList<LdtkDocEntry>()
@@ -772,14 +930,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             contentResolver.query(childrenUri, arrayOf(
                 android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
-                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_SIZE
             ), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val name = c.getString(0) ?: continue
                     val mime = c.getString(1) ?: ""
                     val id = c.getString(2) ?: continue
+                    val size = if (c.isNull(3)) -1L else c.getLong(3)
                     out.add(LdtkDocEntry(name, id,
-                        mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR))
+                        mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR, size))
                 }
             }
         } catch (_: Throwable) { }
@@ -1129,6 +1289,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.LdtkImport.onStartImport = {
             com.endpix.nativeapp.ui.LdtkImport.selected?.image?.let { importLdtkLevel(it) }
         }
+        hub.onImportRw = {
+            // 优先读应用外部文件目录里的 rw_game.apk(主人/调试放入, 不进 APK 包);
+            // 没有再用文件夹选择器选 APK。
+            val preset = java.io.File(getExternalFilesDir(null), "rw_game.apk")
+            if (preset.exists() && preset.length() > 1_000_000L) {
+                com.endpix.nativeapp.ui.RwImport.apk = preset
+                Thread {
+                    try {
+                        val list = com.endpix.nativeapp.ui.RwImport.listMaps(preset)
+                        runOnUiThread {
+                            com.endpix.nativeapp.ui.RwImport.choices = list
+                            com.endpix.nativeapp.ui.MapHub.showRwMaps = true
+                            android.widget.Toast.makeText(this, "找到 ${list.size} 张地图",
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Throwable) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this, "读取 APK 失败: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            } else {
+                rwTreeLauncher?.launch(null)
+            }
+        }
+        com.endpix.nativeapp.ui.RwImport.onPickApk = { c -> copyAndListRwApk(c.uri) }
+        com.endpix.nativeapp.ui.RwImport.onPickMap = { e -> loadRwMap(e) }
         com.endpix.nativeapp.ui.LdtkImport.onPickTileset = {
             ldtkTilesetLauncher?.launch(arrayOf("image/*"))
         }
@@ -4726,6 +4914,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         ldtkTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) loadLdtkFolder(uri)
         }
+        rwApkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) loadRwApk(uri)
+        }
+        rwTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) loadRwFolder(uri)
+        }
         ldtkTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 Thread {
@@ -5802,6 +5996,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.AudioDialog()
                 // LDtk 项目关卡选择
                 com.endpix.nativeapp.ui.LdtkLevelsDialog()
+                // Rusted Warfare APK/地图选择
+                com.endpix.nativeapp.ui.RwApksDialog()
+                com.endpix.nativeapp.ui.RwMapsDialog()
                 }
             }
         }

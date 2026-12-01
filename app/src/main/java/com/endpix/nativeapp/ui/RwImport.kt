@@ -1,0 +1,371 @@
+package com.endpix.nativeapp.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.net.Uri
+import android.util.Base64
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
+import java.util.zip.ZipFile
+
+/** Rusted Warfare 内置的一张地图(assets/maps/**/xxx.tmx). */
+data class RwMapEntry(
+    val path: String,
+    val name: String,
+    val category: String,
+    val w: Int,
+    val h: Int,
+    val tile: Int,
+)
+
+data class RwApkChoice(val name: String, val size: Long, val uri: Uri)
+
+data class RwLayerData(val name: String, val visible: Boolean, val opacity: Float, val ids: IntArray)
+
+data class RwLevelData(
+    val name: String,
+    val wTiles: Int,
+    val hTiles: Int,
+    val tileW: Int,
+    val tileH: Int,
+    val layers: List<RwLayerData>,
+    val atlas: Bitmap,
+    val cols: Int,
+    val rows: Int,
+    val warnings: List<String>,
+)
+
+/**
+ * Rusted Warfare 地图导入: 游戏里地图是 Tiled TMX + 多图集(terrain/ridges/units)。
+ * 这里只读取用户自己提供的游戏 APK / 地图文件, 不内置、不打包任何游戏素材。
+ * 做法: 把 TMX 里用到的所有图集按 20px 瓦片重新拼成一张图集, 重映射 gid 后交给地图编辑器。
+ */
+object RwImport {
+    var choices: List<RwMapEntry> = emptyList()
+    var apkChoices: List<RwApkChoice> = emptyList()
+    var onPickApk: ((RwApkChoice) -> Unit)? = null
+    var apk: File? = null
+    var onPickMap: ((RwMapEntry) -> Unit)? = null
+
+    fun copyApk(ctx: Context, uri: Uri): File {
+        val dst = File(ctx.cacheDir, "rw_game.apk")
+        val tmp = File(ctx.cacheDir, "rw_game.apk.tmp")
+        ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            FileOutputStream(tmp).use { out -> ins.copyTo(out, 1 shl 16) }
+        } ?: throw IllegalStateException("无法读取 APK")
+        if (dst.exists()) dst.delete()
+        if (!tmp.renameTo(dst)) {
+            tmp.copyTo(dst, true)
+            tmp.delete()
+        }
+        return dst
+    }
+
+    fun listMaps(apk: File): List<RwMapEntry> {
+        val out = ArrayList<RwMapEntry>()
+        ZipFile(apk).use { zip ->
+            val en = zip.entries()
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (e.isDirectory) continue
+                if (!e.name.startsWith("assets/maps/")) continue
+                if (!e.name.endsWith(".tmx", true)) continue
+                val head = try {
+                    zip.getInputStream(e).use { ins ->
+                        val buf = ByteArray(4096)
+                        val n = ins.read(buf)
+                        if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
+                    }
+                } catch (_: Throwable) { "" }
+                val mapTag = Regex("<map\\b[^>]*>").find(head)?.value ?: ""
+                val a = attrs(mapTag)
+                val w = a["width"]?.toIntOrNull() ?: 0
+                val h = a["height"]?.toIntOrNull() ?: 0
+                val tile = a["tilewidth"]?.toIntOrNull() ?: 20
+                if (w <= 0 || h <= 0) continue
+                val rel = e.name.removePrefix("assets/maps/").removeSuffix(".tmx")
+                val category = if (rel.contains('/')) rel.substringBefore('/') else ""
+                val name = if (rel.contains('/')) rel.substringAfter('/') else rel
+                out.add(RwMapEntry(e.name, name, category, w, h, tile))
+            }
+        }
+        return out.sortedWith(compareBy({ it.category }, { it.name }))
+    }
+
+    fun loadLevel(apk: File, entry: RwMapEntry): RwLevelData {
+        val bytes = ZipFile(apk).use { zip ->
+            val e = zip.getEntry(entry.path) ?: throw IllegalStateException("地图不存在")
+            zip.getInputStream(e).use { it.readBytes() }
+        }
+        val xml = String(bytes, Charsets.UTF_8)
+        val mapTag = Regex("<map\\b[^>]*>").find(xml)?.value ?: throw IllegalStateException("不是 TMX 地图")
+        val ma = attrs(mapTag)
+        val mapW = ma["width"]?.toIntOrNull() ?: entry.w
+        val mapH = ma["height"]?.toIntOrNull() ?: entry.h
+        val tileW = ma["tilewidth"]?.toIntOrNull() ?: entry.tile
+        val tileH = ma["tileheight"]?.toIntOrNull() ?: tileW
+        val warnings = ArrayList<String>()
+
+        // 地图 gid -> 图集块/局部坐标
+        val tsList = ArrayList<TsDef>()
+        Regex("(?s)<tileset\\b([^>]*?)(?:/>|>(.*?)</tileset>)").findAll(xml).forEach { m ->
+            val a = attrs(m.groupValues[1])
+            val firstgid = a["firstgid"]?.toIntOrNull() ?: return@forEach
+            val src = a["source"]
+            val ts = if (!src.isNullOrBlank()) loadTsx(apk, src, firstgid) else {
+                val imgTag = Regex("<image\\b[^>]*>").find(m.groupValues[2])?.value ?: ""
+                TsDef(
+                    firstgid, a["name"] ?: "", a["tilewidth"]?.toIntOrNull() ?: tileW,
+                    a["tileheight"]?.toIntOrNull() ?: tileH,
+                    a["margin"]?.toIntOrNull() ?: 0, a["spacing"]?.toIntOrNull() ?: 0,
+                    a["columns"]?.toIntOrNull() ?: 0, a["tilecount"]?.toIntOrNull() ?: 0,
+                    attrs(imgTag)["source"] ?: "", attrs(imgTag)["trans"] ?: "",
+                    attrs(imgTag)["width"]?.toIntOrNull() ?: 0,
+                    attrs(imgTag)["height"]?.toIntOrNull() ?: 0,
+                )
+            }
+            if (ts != null) tsList.add(ts)
+        }
+        if (tsList.isEmpty()) throw IllegalStateException("没有瓦片集定义")
+
+        // 读图层
+        val rawLayers = ArrayList<RwLayerData>()
+        var flips = 0
+        Regex("(?s)<layer\\b([^>]*)>(.*?)</layer>").findAll(xml).forEach { m ->
+            val la = attrs(m.groupValues[1])
+            val dataTag = Regex("(?s)<data\\b([^>]*)>(.*?)</data>").find(m.groupValues[2]) ?: return@forEach
+            val da = attrs(dataTag.groupValues[1])
+            val enc = da["encoding"] ?: ""
+            if (enc != "base64") return@forEach
+            var bin = Base64.decode(dataTag.groupValues[2].filterNot { it.isWhitespace() }, Base64.DEFAULT)
+            bin = when (da["compression"]) {
+                "gzip" -> GZIPInputStream(ByteArrayInputStream(bin)).use { it.readBytes() }
+                "zlib" -> InflaterInputStream(ByteArrayInputStream(bin)).use { it.readBytes() }
+                else -> bin
+            }
+            val n = bin.size / 4
+            val gids = IntArray(n)
+            ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(gids)
+            val lw = la["width"]?.toIntOrNull() ?: mapW
+            val lh = la["height"]?.toIntOrNull() ?: mapH
+            // 统一到地图尺寸
+            val ids = IntArray(mapW * mapH)
+            for (y in 0 until minOf(mapH, lh)) {
+                for (x in 0 until minOf(mapW, lw)) {
+                    var g = gids[y * lw + x]
+                    if ((g.toLong() and 0xE0000000L) != 0L) { flips++; g = g and 0x1FFFFFFF }
+                    ids[y * mapW + x] = g
+                }
+            }
+            rawLayers.add(
+                RwLayerData(
+                    la["name"] ?: "layer${rawLayers.size + 1}",
+                    la["visible"] != "0",
+                    la["opacity"]?.toFloatOrNull() ?: 1f,
+                    ids,
+                )
+            )
+        }
+        if (rawLayers.isEmpty()) throw IllegalStateException("没有瓦片层")
+        if (rawLayers.size > 8) {
+            warnings.add("瓦片层 ${rawLayers.size} 个，只导入前 8 层")
+            while (rawLayers.size > 8) rawLayers.removeAt(rawLayers.size - 1)
+        }
+        if (flips > 0) warnings.add("$flips 个翻转瓦片按未翻转导入")
+        rawLayers.forEach { if (it.opacity < 0.99f) warnings.add("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略") }
+
+        // 只保留用到的 gid 范围, 拼图集
+        val used = BooleanArray(1 shl 21)
+        var maxGid = 0
+        rawLayers.forEach { l -> l.ids.forEach { g -> if (g > 0 && g < used.size) { used[g] = true; if (g > maxGid) maxGid = g } } }
+        val usedTs = tsList.filter { ts ->
+            val next = tsList.filter { it.firstgid > ts.firstgid }
+                .minOfOrNull { it.firstgid } ?: (maxGid + 1)
+            val hi = if (ts.tilecount > 0)
+                minOf(ts.firstgid + ts.tilecount - 1, next - 1)
+            else next - 1
+            (ts.firstgid..hi).any { it <= maxGid && it < used.size && used[it] }
+        }
+        if (usedTs.isEmpty()) throw IllegalStateException("没有用到的瓦片集")
+
+        // 计算图集布局
+        val blocks = ArrayList<Block>()
+        var totalRows = 0
+        var atlasCols = 1
+        for (ts in usedTs) {
+            val src = loadTilesetBitmap(apk, ts)
+            if (src == null) {
+                warnings.add("缺少图集图片 ${ts.image}")
+                continue
+            }
+            if (ts.tw != tileW || ts.th != tileH) {
+                warnings.add("图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与地图 ${tileW}x${tileH} 不一致，已跳过")
+                src.recycle()
+                continue
+            }
+            val cols = if (ts.columns > 0) ts.columns
+                       else ((src.width - 2 * ts.margin + ts.spacing) / (tileW + ts.spacing)).coerceAtLeast(1)
+            val rows = if (ts.tilecount > 0 && cols > 0) ((ts.tilecount + cols - 1) / cols)
+                       else ((src.height - 2 * ts.margin + ts.spacing) / (tileH + ts.spacing)).coerceAtLeast(1)
+            blocks.add(Block(ts, src, cols, rows, totalRows))
+            totalRows += rows
+            if (cols > atlasCols) atlasCols = cols
+        }
+        if (blocks.isEmpty()) throw IllegalStateException("没有可用的瓦片集图片")
+        val atlasW = atlasCols * tileW
+        val atlasH = totalRows * tileH
+        if (atlasW > 16383 || atlasH > 16383) {
+            blocks.forEach { it.bmp.recycle() }
+            throw IllegalStateException("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限")
+        }
+        val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(atlas)
+        val paint = Paint().apply { isFilterBitmap = false }
+        for (b in blocks) {
+            val ts = b.ts
+            for (r in 0 until b.rows) {
+                for (c in 0 until b.cols) {
+                    val sx = ts.margin + c * (tileW + ts.spacing)
+                    val sy = ts.margin + r * (tileH + ts.spacing)
+                    if (sx + tileW > b.bmp.width || sy + tileH > b.bmp.height) continue
+                    val src = Rect(sx, sy, sx + tileW, sy + tileH)
+                    val dx = c * tileW
+                    val dy = (b.blockRow + r) * tileH
+                    val dst = Rect(dx, dy, dx + tileW, dy + tileH)
+                    canvas.drawBitmap(b.bmp, src, dst, paint)
+                }
+            }
+            b.bmp.recycle()
+        }
+
+        // gid 重映射
+        val gidMap = IntArray(maxGid + 1)
+        for (b in blocks) {
+            val ts = b.ts
+            val cnt = if (ts.tilecount > 0) ts.tilecount else b.cols * b.rows
+            for (local in 0 until cnt) {
+                val gid = ts.firstgid + local
+                if (gid > maxGid) break
+                if (!used.getOrElse(gid) { false }) continue
+                val r = local / b.cols
+                val c = local % b.cols
+                if (r >= b.rows) continue
+                gidMap[gid] = (b.blockRow + r) * atlasCols + c + 1
+            }
+        }
+        val layers = rawLayers.map { l ->
+            val ids = IntArray(l.ids.size)
+            for (i in l.ids.indices) {
+                val g = l.ids[i]
+                ids[i] = if (g in 1..maxGid) gidMap[g] else 0
+            }
+            RwLayerData(l.name, l.visible, l.opacity, ids)
+        }
+        return RwLevelData(
+            entry.name, mapW, mapH, tileW, tileH, layers, atlas,
+            atlasCols, totalRows, warnings,
+        )
+    }
+
+    // ---------- 内部 ----------
+
+    private data class TsDef(
+        val firstgid: Int, val name: String, val tw: Int, val th: Int,
+        val margin: Int, val spacing: Int, val columns: Int, val tilecount: Int,
+        val image: String, val trans: String, val imgW: Int, val imgH: Int,
+    )
+
+    private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
+
+    private fun loadTsx(apk: File, source: String, firstgid: Int): TsDef? {
+        val path = resolveEntry(apk, "assets/tilesets/$source", source)
+        if (path == null) return null
+        val xml = ZipFile(apk).use { zip ->
+            val e = zip.getEntry(path) ?: return null
+            zip.getInputStream(e).use { it.readBytes() }
+        }
+        val text = String(xml, Charsets.UTF_8)
+        val tag = Regex("<tileset\\b[^>]*>").find(text)?.value ?: return null
+        val a = attrs(tag)
+        val imgTag = Regex("<image\\b[^>]*>").find(text)?.value ?: ""
+        val ia = attrs(imgTag)
+        return TsDef(
+            firstgid, a["name"] ?: "", a["tilewidth"]?.toIntOrNull() ?: 20,
+            a["tileheight"]?.toIntOrNull() ?: 20,
+            a["margin"]?.toIntOrNull() ?: 0, a["spacing"]?.toIntOrNull() ?: 0,
+            a["columns"]?.toIntOrNull() ?: 0, a["tilecount"]?.toIntOrNull() ?: 0,
+            ia["source"] ?: "", ia["trans"] ?: "",
+            ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
+        )
+    }
+
+    private fun resolveEntry(apk: File, primary: String, source: String): String? {
+        ZipFile(apk).use { zip ->
+            if (zip.getEntry(primary) != null) return primary
+            val base = source.substringAfterLast('/').substringAfterLast('\\')
+            val en = zip.entries()
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (!e.isDirectory && e.name.substringAfterLast('/').equals(base, true)) return e.name
+            }
+        }
+        return null
+    }
+
+    private fun loadTilesetBitmap(apk: File, ts: TsDef): Bitmap? {
+        if (ts.image.isBlank()) return null
+        val base = ts.image.substringAfterLast('/').substringAfterLast('\\')
+        val candidates = listOf(
+            "assets/tilesets/bitmaps/$base",
+            "assets/tilesets/${ts.image}",
+        )
+        ZipFile(apk).use { zip ->
+            var entry = candidates.firstOrNull { zip.getEntry(it) != null }?.let { zip.getEntry(it) }
+            if (entry == null) {
+                val en = zip.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (!e.isDirectory && e.name.substringAfterLast('/').equals(base, true)) {
+                        entry = e; break
+                    }
+                }
+            }
+            if (entry == null) return null
+            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val bmp = if (raw.isMutable) raw
+                      else raw.copy(Bitmap.Config.ARGB_8888, true).also { raw.recycle() }
+            val trans = ts.trans.toIntOrNull(16) ?: -1
+            if (trans >= 0) {
+                val w = bmp.width
+                val h = bmp.height
+                val px = IntArray(w * h)
+                bmp.getPixels(px, 0, w, 0, 0, w, h)
+                var changed = false
+                val key = trans and 0xFFFFFF
+                for (i in px.indices) {
+                    if ((px[i] and 0xFFFFFF) == key) { px[i] = 0; changed = true }
+                }
+                if (changed) bmp.setPixels(px, 0, w, 0, 0, w, h)
+            }
+            return bmp
+        }
+    }
+
+    private fun attrs(tag: String): Map<String, String> {
+        val out = HashMap<String, String>()
+        Regex("([A-Za-z_:][-A-Za-z0-9_:.]*)=\"([^\"]*)\"").findAll(tag).forEach {
+            out[it.groupValues[1]] = it.groupValues[2]
+        }
+        return out
+    }
+}

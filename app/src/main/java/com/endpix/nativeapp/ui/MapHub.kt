@@ -59,6 +59,8 @@ object MapHub {
     var showTileset by mutableStateOf(false)
     var showBase64 by mutableStateOf(false)
     var showLdtkLevels by mutableStateOf(false)
+    var showRwMaps by mutableStateOf(false)
+    var showRwApks by mutableStateOf(false)
     var base64Text by mutableStateOf("")
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
@@ -77,6 +79,7 @@ object MapHub {
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
     var onPickBase64File: (() -> Unit)? = null
     var onImportLdtk: (() -> Unit)? = null
+    var onImportRw: (() -> Unit)? = null
     var onToolChanged: ((Int) -> Unit)? = null
     var onTileChanged: ((Int) -> Unit)? = null
     var onRefresh: (() -> Unit)? = null
