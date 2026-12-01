@@ -1,0 +1,46 @@
+#pragma once
+#include "map_doc.h"
+#include <GLES3/gl3.h>
+#include <unordered_map>
+#include <vector>
+
+namespace endpix {
+
+struct MapViewParams {
+    float zoom = 1.f;
+    float panX = 0.f, panY = 0.f;
+    float inL = 0.f, inT = 0.f;
+    int vw = 0, vh = 0;
+};
+
+// 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.
+// GL 对象必须在渲染线程创建/使用/销毁.
+class MapRenderer {
+public:
+    void init();
+    void shutdown();
+    void invalidateAll();
+    // 返回 true 表示还有脏 chunk 没重建完, 需要下一帧继续.
+    bool draw(MapDoc& doc, const MapViewParams& v);
+
+private:
+    struct ChunkBuf {
+        GLuint vbo = 0;
+        int count = 0;
+    };
+    struct TileInst {
+        uint16_t x, y;
+        uint32_t id;
+    };
+    GLuint prog_ = 0, quadVbo_ = 0, atlasTex_ = 0;
+    GLint aPos_ = -1, aXY_ = -1, aId_ = -1;
+    GLint uZoom_ = -1, uPan_ = -1, uInset_ = -1, uScreen_ = -1, uTex_ = -1;
+    GLint uTileWH_ = -1, uCols_ = -1, uAtlas_ = -1, uMargin_ = -1, uSpacing_ = -1;
+    std::unordered_map<uint64_t, ChunkBuf> chunkBufs_;
+    std::vector<TileInst> inst_;
+    uint32_t atlasRev_ = 0;
+    int atlasW_ = 0, atlasH_ = 0;
+    bool ready_ = false;
+};
+
+} // namespace endpix

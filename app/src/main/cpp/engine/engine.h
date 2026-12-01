@@ -14,6 +14,8 @@
 #include "../canvas/canvas.h"
 #include "../canvas/mip.h"
 #include "../display/gl_display.h"
+#include "../map/map_doc.h"
+#include "../map/map_renderer.h"
 #include "selection.h"
 #include "png_export.h"
 
@@ -110,6 +112,69 @@ public:
     void requestDropTabHistory(int id) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({82, (float)id, 0.0f, 0.0f});
+    }
+    // ---- 地图场景(独立于画布) ----
+    enum class SceneMode { Canvas = 0, Map = 1 };
+    void requestMapScene(int on) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({110, (float)(on ? 1 : 0), 0.0f, 0.0f});
+    }
+    void requestMapNew(int w, int h, int tw, int th, int layersN) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapNewW_ = w; mapNewH_ = h; mapNewTW_ = tw; mapNewTH_ = th;
+            mapNewLayers_ = layersN; mapNewValid_ = true;
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({111, 0.0f, 0.0f, 0.0f});
+    }
+    void requestMapSetTileset(int w, int h, int cols, int rows, int margin, int spacing,
+                              const uint32_t* argb, size_t argbN, const uint8_t* png, size_t pngN,
+                              bool markDirty);
+    void requestMapFillRect(int layer, int x0, int y0, int x1, int y1, uint32_t id) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapRectQ_.push_back({layer, x0, y0, x1, y1, id});
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({114, 0.0f, 0.0f, 0.0f});
+    }
+    void requestMapFloodFill(int layer, int x, int y, uint32_t id) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapFloodQ_.push_back({layer, x, y, id});
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({115, 0.0f, 0.0f, 0.0f});
+    }
+    void requestMapLayer(int op, int layer, int value) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({116, (float)op, (float)layer, (float)value});
+    }
+    void requestMapUndo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({117, 0, 0, 0}); }
+    void requestMapRedo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({118, 0, 0, 0}); }
+    bool mapSaveSync(const std::string& path);
+    bool mapLoadSync(const std::string& path);
+    std::vector<uint8_t> mapAtlasPngSync();
+    void mapSetTool(int t) { mapTool_.store(t); }
+    void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
+    int mapPickedTile() const { return mapPicked_.load(); }
+    bool mapUnsaved() const { return mapUnsaved_.load(); }
+    int mapUndoCount() const { return mapUndoN_.load(); }
+    int mapRedoCount() const { return mapRedoN_.load(); }
+    int mapSceneOn() const { return scene_.load(); }
+    void mapLayerInfo(int out[4]) const {
+        out[0] = mapLayerCountA_.load(); out[1] = mapActiveLayerA_.load();
+        out[2] = (int)mapVisMaskA_.load(); out[3] = (int)mapLockMaskA_.load();
+    }
+    int mapW() const { return mapW_A_.load(); }
+    int mapH() const { return mapH_A_.load(); }
+    int mapTileW() const { return mapTileW_A_.load(); }
+    int mapTileH() const { return mapTileH_A_.load(); }
+    void mapTsInfo(int out[6]) const {
+        out[0] = mapTsW_A_.load(); out[1] = mapTsH_A_.load();
+        out[2] = mapTsColsA_.load(); out[3] = mapTsRowsA_.load();
+        out[4] = mapTsMarginA_.load(); out[5] = mapTsSpacingA_.load();
     }
     void setAlphaLock(bool on) { alphaLock_.store(on); }
     // 裁剪工具栏「透明叠加」: false(默认)=半透明落定直接覆盖; true=over 混合
@@ -491,6 +556,54 @@ private:
     std::vector<Ev> queue_;
     std::vector<int> pending_;   // 旧分帧合成队列(视口渲染后不再使用)
     MipPyramid mip_;
+    // ---- 地图场景 ----
+    std::atomic<int> scene_{0};
+    MapDoc mapDoc_;
+    MapRenderer mapR_;
+    bool mapViewDirty_ = true;
+    bool mapDocDirty_ = false;
+    std::atomic<bool> mapUnsaved_{false};
+    std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶 3取色
+    std::atomic<uint32_t> mapTileId_{0};     // 1-based 图集 tile id, 0=空
+    std::atomic<int> mapPicked_{0};
+    std::atomic<int> mapUndoN_{0}, mapRedoN_{0};
+    std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};
+    std::atomic<uint32_t> mapVisMaskA_{0xFFFFFFFFu}, mapLockMaskA_{0u};
+    std::atomic<int> mapW_A_{0}, mapH_A_{0}, mapTileW_A_{16}, mapTileH_A_{16};
+    std::atomic<int> mapTsW_A_{0}, mapTsH_A_{0}, mapTsColsA_{0}, mapTsRowsA_{0};
+    std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
+    bool mapStroke_ = false;
+    int mapLastTx_ = -1, mapLastTy_ = -1;
+    bool mapBucket_ = false;
+    int mapBucketX_ = 0, mapBucketY_ = 0;
+    bool mapSavedCanvasView_ = false;
+    float savedCanvasZoom_ = 1.f, savedCanvasPanX_ = 0.f, savedCanvasPanY_ = 0.f;
+    float savedRot25_ = 0.f;
+    bool savedChk_ = true, savedGrid_ = true;
+    std::mutex mapPendMu_;
+    int mapNewW_ = 0, mapNewH_ = 0, mapNewTW_ = 16, mapNewTH_ = 16, mapNewLayers_ = 1;
+    bool mapNewValid_ = false;
+    std::vector<uint32_t> mapTsArgb_;
+    std::vector<uint8_t> mapTsPng_;
+    int mapTsW_ = 0, mapTsH_ = 0, mapTsCols_ = 0, mapTsRows_ = 0, mapTsMargin_ = 0, mapTsSpacing_ = 0;
+    bool mapTsValid_ = false;
+    bool mapTsDirty_ = true;
+    struct MapRectReq { int layer, x0, y0, x1, y1; uint32_t id; };
+    struct MapFloodReq { int layer, x, y; uint32_t id; };
+    std::deque<MapRectReq> mapRectQ_;
+    std::deque<MapFloodReq> mapFloodQ_;
+    std::mutex mapSyncMu_;
+    std::condition_variable mapSyncCv_;
+    bool mapSyncDone_ = false, mapSyncOk_ = false, mapSyncWait_ = false, mapSyncPng_ = false;
+    std::string mapSyncPath_;
+    std::vector<uint8_t> mapSyncPngOut_;
+    void handleMapAction(const Ev& e);
+    void mapApplyScene(int on);
+    void mapTouch(int action, float sx, float sy);
+    void mapPaintTile(int tx, int ty);
+    void mapStrokeTo(int tx, int ty);
+    void mapRefreshLayerAtomics();
+    MapViewParams mapViewParams() const;
     bool screenFull_ = true;
     int fullBurst_ = 0;   // 尺寸/旋转后的强制整屏重绘帧数(防首帧上传失败留下空白缓冲)
     bool plainPathOn_ = true;   // 调试 A/B: 纯画布快路径

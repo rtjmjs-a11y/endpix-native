@@ -448,6 +448,436 @@ void Engine::ppFeedSegment(int x0, int y0, int x1, int y1, uint32_t color) {
     }
 }
 
+// ---------------- 地图场景 ----------------
+void Engine::requestMapSetTileset(int w, int h, int cols, int rows, int margin, int spacing,
+                                  const uint32_t* argb, size_t argbN, const uint8_t* png, size_t pngN,
+                                  bool markDirty) {
+    {
+        std::lock_guard<std::mutex> lk(mapPendMu_);
+        mapTsW_ = w; mapTsH_ = h; mapTsCols_ = cols; mapTsRows_ = rows;
+        mapTsMargin_ = margin; mapTsSpacing_ = spacing;
+        mapTsArgb_.assign(argb, argb + argbN);
+        mapTsPng_.assign(png, png + pngN);
+        mapTsValid_ = true;
+        mapTsDirty_ = markDirty;
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({112, 0.0f, 0.0f, 0.0f});
+}
+
+bool Engine::mapSaveSync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({119, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
+bool Engine::mapLoadSync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({120, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
+std::vector<uint8_t> Engine::mapAtlasPngSync() {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = true;
+    mapSyncWait_ = true;
+    mapSyncPngOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return {};
+        queue_.push_back({121, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    std::vector<uint8_t> out = std::move(mapSyncPngOut_);
+    mapSyncPngOut_.clear();
+    mapSyncWait_ = false;
+    return out;
+}
+
+MapViewParams Engine::mapViewParams() const {
+    MapViewParams v;
+    v.zoom = display_.zoom();
+    v.panX = display_.panX();
+    v.panY = display_.panY();
+    v.inL = display_.insetL();
+    v.inT = display_.insetT();
+    v.vw = display_.viewW();
+    v.vh = display_.viewH();
+    return v;
+}
+
+void Engine::mapRefreshLayerAtomics() {
+    mapLayerCountA_.store(mapDoc_.layerCount);
+    mapActiveLayerA_.store(mapDoc_.activeLayer);
+    uint32_t vis = 0, lock = 0;
+    for (int l = 0; l < mapDoc_.layerCount && l < 32; l++) {
+        if (mapDoc_.layers[(size_t)l].visible) vis |= (1u << l);
+        if (mapDoc_.layers[(size_t)l].locked) lock |= (1u << l);
+    }
+    mapVisMaskA_.store(vis);
+    mapLockMaskA_.store(lock);
+    mapW_A_.store(mapDoc_.wTiles);
+    mapH_A_.store(mapDoc_.hTiles);
+    mapTileW_A_.store(mapDoc_.tileW);
+    mapTileH_A_.store(mapDoc_.tileH);
+    mapUndoN_.store(mapDoc_.undoCount());
+    mapRedoN_.store(mapDoc_.redoCount());
+    mapTsW_A_.store(mapDoc_.tsW);
+    mapTsH_A_.store(mapDoc_.tsH);
+    mapTsColsA_.store(mapDoc_.tsCols);
+    mapTsRowsA_.store(mapDoc_.tsRows);
+    mapTsMarginA_.store(mapDoc_.tsMargin);
+    mapTsSpacingA_.store(mapDoc_.tsSpacing);
+}
+
+void Engine::mapApplyScene(int on) {
+    if (on) {
+        if (scene_.load() == (int)SceneMode::Map) { mapViewDirty_ = true; return; }
+        if (!mapSavedCanvasView_) {
+            savedCanvasZoom_ = display_.zoom();
+            savedCanvasPanX_ = display_.panX();
+            savedCanvasPanY_ = display_.panY();
+            savedRot25_ = display_.rotation25Deg();
+            savedChk_ = display_.overlayChecker();
+            savedGrid_ = display_.overlayGrid();
+            mapSavedCanvasView_ = true;
+        }
+        sel_.deselect();
+        display_.set25DLayerMode(false);
+        display_.setRotation25(0.f);
+        display_.setOverlay(false, false);
+        const int mw = std::max(1, mapDoc_.wTiles * mapDoc_.tileW);
+        const int mh = std::max(1, mapDoc_.hTiles * mapDoc_.tileH);
+        display_.resizeCanvas(mw, mh);
+        display_.setMinZoomOverride(2.f / (float)std::max(1, mapDoc_.tileW));
+        display_.resetView();
+        const float minZ = display_.minZoomOverride();
+        if (minZ > 0.f && display_.zoom() < minZ) {
+            const float vw = (float)display_.viewW(), vh = (float)display_.viewH();
+            display_.setView(minZ, (float)mw * 0.5f - vw * 0.5f / minZ,
+                             (float)mh * 0.5f - vh * 0.5f / minZ);
+        }
+        scene_.store((int)SceneMode::Map);
+        mapViewDirty_ = true;
+        screenFull_ = true;
+        fullBurst_ = 30;
+        LOGI("map scene on %dx%d tiles", mapDoc_.wTiles, mapDoc_.hTiles);
+    } else {
+        if (scene_.load() == (int)SceneMode::Canvas) return;
+        display_.setMinZoomOverride(0.f);
+        display_.setOverlay(savedChk_, savedGrid_);
+        display_.setRotation25(savedRot25_);
+        display_.resizeCanvas(canvas_.width(), canvas_.height());
+        display_.setView(savedCanvasZoom_, savedCanvasPanX_, savedCanvasPanY_);
+        mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
+        scene_.store((int)SceneMode::Canvas);
+        mapSavedCanvasView_ = false;
+        mapViewDirty_ = false;
+        screenFull_ = true;
+        fullBurst_ = 30;
+        LOGI("map scene off");
+    }
+}
+
+void Engine::mapPaintTile(int tx, int ty) {
+    if (mapDoc_.layerCount <= 0) return;
+    const int l = mapDoc_.activeLayer;
+    if (l < 0 || l >= mapDoc_.layerCount) return;
+    const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+    if (!lay.visible || lay.locked) return;
+    const int tool = mapTool_.load();
+    uint32_t id = tool == 1 ? 0u : mapTileId_.load();
+    if (tool == 0 && id == 0) return;
+    if (tool == 0 && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
+    if (mapDoc_.set(l, tx, ty, id)) {
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+    }
+}
+
+void Engine::mapStrokeTo(int tx, int ty) {
+    int x0 = mapLastTx_, y0 = mapLastTy_;
+    if (x0 < 0 || y0 < 0) { mapPaintTile(tx, ty); return; }
+    int dx = std::abs(tx - x0), sx = x0 < tx ? 1 : -1;
+    int dy = -std::abs(ty - y0), sy = y0 < ty ? 1 : -1;
+    int err = dx + dy;
+    int x = x0, y = y0;
+    for (;;) {
+        if (!(x == x0 && y == y0)) mapPaintTile(x, y);
+        if (x == tx && y == ty) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+    }
+}
+
+void Engine::mapTouch(int action, float sx, float sy) {
+    if (mapDoc_.layerCount <= 0) return;
+    float fcx = 0.f, fcy = 0.f;
+    display_.screenToCanvasF(sx, sy, &fcx, &fcy);
+    const int tx = (int)std::floor(fcx / (float)std::max(1, mapDoc_.tileW));
+    const int ty = (int)std::floor(fcy / (float)std::max(1, mapDoc_.tileH));
+    const bool inside = tx >= 0 && ty >= 0 && tx < mapDoc_.wTiles && ty < mapDoc_.hTiles;
+    const int tool = mapTool_.load();
+    if (action == 0) {
+        if (!inside) return;
+        if (tool == 2) {
+            mapBucket_ = true;
+            mapBucketX_ = tx; mapBucketY_ = ty;
+            return;
+        }
+        if (tool == 3) {
+            mapPicked_.store((int)mapDoc_.get(mapDoc_.activeLayer, tx, ty));
+            mapViewDirty_ = true;
+            return;
+        }
+        if (tool == 0 || tool == 1) {
+            mapDoc_.beginStroke();
+            mapStroke_ = true;
+            mapLastTx_ = tx; mapLastTy_ = ty;
+            mapPaintTile(tx, ty);
+        }
+        return;
+    }
+    if (action == 1) {
+        if (mapStroke_ && (tool == 0 || tool == 1) && inside) {
+            mapStrokeTo(tx, ty);
+            mapLastTx_ = tx; mapLastTy_ = ty;
+        }
+        return;
+    }
+    if (action == 2) {
+        if (mapBucket_ && tool == 2) {
+            mapBucket_ = false;
+            const int l = mapDoc_.activeLayer;
+            if (l >= 0 && l < mapDoc_.layerCount) {
+                const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                if (lay.visible && !lay.locked) {
+                    if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, mapTileId_.load())) {
+                        mapDocDirty_ = true;
+                        mapUnsaved_.store(true);
+                        mapViewDirty_ = true;
+                    }
+                }
+            }
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+            return;
+        }
+        if (mapStroke_) {
+            mapDoc_.endStroke();
+            mapStroke_ = false;
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+            mapViewDirty_ = true;
+        }
+        return;
+    }
+    if (action == 3) {
+        if (mapStroke_) {
+            mapDoc_.cancelStroke();
+            mapStroke_ = false;
+            mapViewDirty_ = true;
+        }
+        mapBucket_ = false;
+    }
+}
+
+void Engine::handleMapAction(const Ev& e) {
+    if (e.action == 110) {
+        mapApplyScene((int)e.x);
+        return;
+    }
+    if (e.action == 111) {
+        int w = 0, h = 0, tw = 16, th = 16, layersN = 1;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapNewValid_) {
+                w = mapNewW_; h = mapNewH_; tw = mapNewTW_; th = mapNewTH_; layersN = mapNewLayers_;
+                mapNewValid_ = false;
+            }
+        }
+        mapDoc_.create(w, h, tw, th, layersN);
+        mapR_.invalidateAll();
+        mapRefreshLayerAtomics();
+        mapUnsaved_.store(false);
+        mapDocDirty_ = false;
+        mapViewDirty_ = true;
+        if (scene_.load() == (int)SceneMode::Map) {
+            display_.resizeCanvas(std::max(1, w * tw), std::max(1, h * th));
+            display_.setMinZoomOverride(2.f / (float)std::max(1, tw));
+            display_.resetView();
+        }
+        fullBurst_ = 30;
+        return;
+    }
+    if (e.action == 112) {
+        int w = 0, h = 0, cols = 0, rows = 0, margin = 0, spacing = 0;
+        std::vector<uint32_t> argb;
+        std::vector<uint8_t> png;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (!mapTsValid_) return;
+            w = mapTsW_; h = mapTsH_; cols = mapTsCols_; rows = mapTsRows_;
+            margin = mapTsMargin_; spacing = mapTsSpacing_;
+            argb.swap(mapTsArgb_);
+            png.swap(mapTsPng_);
+            mapTsValid_ = false;
+        }
+        bool dirty = true;
+        { std::lock_guard<std::mutex> lk(mapPendMu_); dirty = mapTsDirty_; }
+        mapDoc_.setTileset(w, h, cols, rows, margin, spacing,
+                           argb.empty() ? nullptr : argb.data(), argb.size(),
+                           png.empty() ? nullptr : png.data(), png.size());
+        if (dirty) mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 114) {
+        int l = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        uint32_t id = 0;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapRectQ_.empty()) return;
+            MapRectReq r = mapRectQ_.front();
+            mapRectQ_.pop_front();
+            l = r.layer; x0 = r.x0; y0 = r.y0; x1 = r.x1; y1 = r.y1; id = r.id;
+        }
+        mapDoc_.fillRect(l, x0, y0, x1, y1, id);
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        return;
+    }
+    if (e.action == 115) {
+        int l = 0, x = 0, y = 0;
+        uint32_t id = 0;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapFloodQ_.empty()) return;
+            MapFloodReq r = mapFloodQ_.front();
+            mapFloodQ_.pop_front();
+            l = r.layer; x = r.x; y = r.y; id = r.id;
+        }
+        if (mapDoc_.floodFill(l, x, y, id)) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+        }
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        return;
+    }
+    if (e.action == 116) {
+        const int op = (int)e.x, l = (int)e.y, v = (int)e.z;
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+        if (op == 0) lay.visible = v != 0;
+        else if (op == 1) lay.locked = v != 0;
+        else if (op == 2) mapDoc_.activeLayer = l;
+        mapRefreshLayerAtomics();
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 117 || e.action == 118) {
+        if (e.action == 117) mapDoc_.undo(); else mapDoc_.redo();
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        mapUnsaved_.store(true);
+        mapDocDirty_ = true;
+        mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 119) {
+        bool ok = false;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            path = mapSyncPath_;
+        }
+        if (!path.empty()) ok = mapDoc_.save(path);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        if (ok) mapUnsaved_.store(false);
+        return;
+    }
+    if (e.action == 120) {
+        bool ok = false;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            path = mapSyncPath_;
+        }
+        if (!path.empty()) ok = mapDoc_.load(path);
+        if (ok) {
+            mapR_.invalidateAll();
+            mapRefreshLayerAtomics();
+            mapUnsaved_.store(false);
+            mapDocDirty_ = false;
+            mapViewDirty_ = true;
+            if (scene_.load() == (int)SceneMode::Map) {
+                display_.resizeCanvas(std::max(1, mapDoc_.wTiles * mapDoc_.tileW),
+                                      std::max(1, mapDoc_.hTiles * mapDoc_.tileH));
+                display_.setMinZoomOverride(2.f / (float)std::max(1, mapDoc_.tileW));
+                display_.resetView();
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 121) {
+        std::vector<uint8_t> copy;
+        copy.assign(mapDoc_.atlasPng.begin(), mapDoc_.atlasPng.end());
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncPngOut_ = std::move(copy);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+}
+
 void Engine::requestNewDocument(int w, int h) {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({41, (float)w, (float)h, 0.0f});
@@ -4182,6 +4612,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
+        if (e.action >= 110 && e.action <= 121) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {
@@ -4267,17 +4698,17 @@ void Engine::drainInput() {
                 }
             }
         }
-        if (e.action == 4) {
+        if (e.action == 4) { if (scene_.load()==(int)SceneMode::Map) mapViewDirty_=true;
             viewAnimActive_ = false;
             sel_.noteViewChange();
             display_.zoomAt(e.x, e.y, e.z);
             screenFull_ = true;
             continue;
         }
-        if (e.action == 5) { viewAnimActive_ = false; sel_.noteViewChange(); display_.panBy(e.x, e.y); screenFull_ = true; continue; }
-        if (e.action == 44) { viewAnimActive_ = false; display_.beginZoomGesture(e.x, e.y); continue; }
-        if (e.action == 45) { viewAnimActive_ = false; sel_.noteViewChange(); display_.zoomGestureTo(e.x, e.y, e.z); screenFull_ = true; continue; }
-        if (e.action == 46) { display_.endZoomGesture(); screenFull_ = true; continue; }
+        if (e.action == 5) { viewAnimActive_ = false; sel_.noteViewChange(); display_.panBy(e.x, e.y); screenFull_ = true; if (scene_.load()==(int)SceneMode::Map) mapViewDirty_=true; continue; }
+        if (e.action == 44) { viewAnimActive_ = false; display_.beginZoomGesture(e.x, e.y); if (scene_.load()==(int)SceneMode::Map) mapViewDirty_=true; continue; }
+        if (e.action == 45) { viewAnimActive_ = false; sel_.noteViewChange(); display_.zoomGestureTo(e.x, e.y, e.z); screenFull_ = true; if (scene_.load()==(int)SceneMode::Map) mapViewDirty_=true; continue; }
+        if (e.action == 46) { display_.endZoomGesture(); screenFull_ = true; if (scene_.load()==(int)SceneMode::Map) mapViewDirty_=true; continue; }
         // 测距模式按钮(旧 Measure.cs: 主动设置起点/中心设置起点/回到手指起点)
         if (e.action == 70) { measFixed_ = e.x > 0.5f; if (!measFixed_) measSetStartPending_ = false; continue; }
         if (e.action == 71) {
@@ -4378,13 +4809,24 @@ void Engine::drainInput() {
             sel_.cut();   // 浮起/再按放下; 落像素由选区 edit-guard 记入撤销, 不再清空历史
             continue;
         }
-        if (e.action == 11) { if (gradActive_) gradCancel(); undo(); continue; }
-        if (e.action == 12) { if (gradActive_) gradCancel(); redo(); continue; }
+        if (e.action == 11) {
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.undo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapViewDirty_ = true; continue; }
+            if (gradActive_) gradCancel(); undo(); continue;
+        }
+        if (e.action == 12) {
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.redo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapViewDirty_ = true; continue; }
+            if (gradActive_) gradCancel(); redo(); continue;
+        }
         if (e.action == 13) { display_.setOverlay(e.x > 0.5f, e.y > 0.5f); continue; }
         if (e.action == 16) { sel_.deselect(); continue; }
         if (e.action == 17) { sel_.selectAll(); continue; }
         if (e.action == 18) {   // 回中心: 同时放弃非2.5D临时查看旋转
             viewAnimActive_ = false;
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+                display_.resetView();
+                mapViewDirty_ = true;
+                continue;
+            }
             viewRotDeg_ = 0.f;
             const auto& g18 = raster::mode25D();
             display_.setRotation25(g18.on ? g18.yawDeg : 0.f);
@@ -5185,6 +5627,10 @@ void Engine::drainInput() {
         }
         int cx = 0, cy = 0;
         bool inside = display_.screenToCanvas(e.x, e.y, &cx, &cy);
+        if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+            mapTouch(e.action, e.x, e.y);
+            continue;
+        }
         // 取色器优先于选区手势: 两色混合/取色器进入后, 即使用户当前是框选工具也能吸色
         // 取色器: 接下来 n 次点击画布拾取所有层合成后的可见色(两色混合 n=2)
         if (pickMode_.load()) {
@@ -5941,8 +6387,8 @@ void Engine::loop() {
         }
         // 异步切帧就绪: 渲染线程只做一次 tile 指针表 swap
         if (frameReady_.exchange(false)) finishFrameSwitch();
-        // 画布脏区 → 金字塔局部更新 + 屏幕脏矩形
-        flushScreenDirty();
+        // 画布脏区 → 金字塔局部更新 + 屏幕脏矩形(地图场景不碰画布)
+        if (scene_.load(std::memory_order_relaxed) != (int)SceneMode::Map) flushScreenDirty();
         // 剪切蒙版变化(裁剪/落定) → 整屏重绘
         {
             const bool cut = canvas_.cutActive();
@@ -5968,13 +6414,27 @@ void Engine::loop() {
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
                                 sel_.active() || playing_.load() || viewAnimActive_ ||
-                                measMagShown_ || gradActive_;
+                                measMagShown_ || gradActive_ ||
+                                (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
+                                 (mapViewDirty_ || mapDocDirty_));
         const bool warm = (nowP - lastPresentT_) < std::chrono::milliseconds(400);
         const bool presenting = activeWork || warm;
         if (presenting) {
             if (activeWork) lastPresentT_ = nowP;
-            if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0) renderScreen();
-            display_.draw();
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+                display_.setOverlay(false, false);
+                display_.drawBackdrop(true, true);
+                const bool more = mapR_.draw(mapDoc_, mapViewParams());
+                display_.present();
+                mapViewDirty_ = more;
+                mapDocDirty_ = false;
+                screenFull_ = false;
+                sdX0_ = 0; sdY0_ = 0; sdX1_ = -1; sdY1_ = -1;
+                if (fullBurst_ > 0) fullBurst_--;
+            } else {
+                if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0) renderScreen();
+                display_.draw();
+            }
             if (frames == 0) {   // 首帧落屏(用于量应用启动)
                 static bool firstLogged = false;
                 if (!firstLogged) { firstLogged = true; LOGI("first frame drawn"); }

@@ -1,0 +1,163 @@
+package com.endpix.nativeapp.ui
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 一张地图标签(与画布标签完全隔离的 id/文件空间). */
+data class MapTabInfo(
+    val id: Int,
+    var name: String,
+    var wTiles: Int,
+    var hTiles: Int,
+    var tileW: Int,
+    var tileH: Int,
+    val createdAt: Long
+)
+
+/**
+ * 地图编辑器全局状态(避免给 MainScreen 加参数撞 64K 方法上限).
+ * 文档本体在原生 MapDoc; 这里只保存标签元数据/UI 镜像/回调.
+ */
+object MapHub {
+    var visible by mutableStateOf(false)
+    var activeId by mutableIntStateOf(0)
+    val tabs = mutableStateListOf<MapTabInfo>()
+
+    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 取色
+    var tool by mutableIntStateOf(0)
+    var selectedTile by mutableIntStateOf(0)
+    var pickedTile by mutableIntStateOf(0)
+
+    // 瓦片集(UI 显示用; 原生另有图集像素)
+    var tileset by mutableStateOf<Bitmap?>(null)
+    var tsTileW by mutableIntStateOf(16)
+    var tsTileH by mutableIntStateOf(16)
+    var tsCols by mutableIntStateOf(0)
+    var tsRows by mutableIntStateOf(0)
+    var tsMargin by mutableIntStateOf(0)
+    var tsSpacing by mutableIntStateOf(0)
+
+    // 图层镜像
+    var layerCount by mutableIntStateOf(0)
+    var activeLayer by mutableIntStateOf(0)
+    var visMask by mutableIntStateOf(0)
+    var lockMask by mutableIntStateOf(0)
+
+    var undoCount by mutableIntStateOf(0)
+    var redoCount by mutableIntStateOf(0)
+    var dirty by mutableStateOf(false)
+    var status by mutableStateOf("")
+
+    // 对话框
+    var showNew by mutableStateOf(false)
+    var showTileset by mutableStateOf(false)
+    var pendingTileset by mutableStateOf<Bitmap?>(null)
+    var showLayers by mutableStateOf(false)
+    var showInfo by mutableStateOf(false)
+
+    // ---- 由 MainActivity 注入 ----
+    var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers
+    var onSelect: ((Int) -> Unit)? = null
+    var onClose: ((Int) -> Unit)? = null
+    var onExit: (() -> Unit)? = null
+    var onSave: (() -> Unit)? = null
+    var onUndo: (() -> Unit)? = null
+    var onRedo: (() -> Unit)? = null
+    var onLayerOp: ((Int, Int, Int) -> Unit)? = null                // op 0 vis 1 lock 2 active
+    var onPickTileset: (() -> Unit)? = null
+    var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
+    var onToolChanged: ((Int) -> Unit)? = null
+    var onTileChanged: ((Int) -> Unit)? = null
+    var onRefresh: (() -> Unit)? = null
+    var persist: ((String) -> Unit)? = null
+
+    fun tab(id: Int): MapTabInfo? = tabs.firstOrNull { it.id == id }
+    fun activeTab(): MapTabInfo? = tab(activeId)
+
+    fun layerVisible(i: Int): Boolean = ((visMask shr i) and 1) == 1
+    fun layerLocked(i: Int): Boolean = ((lockMask shr i) and 1) == 1
+
+    fun chooseTool(t: Int) {
+        tool = t.coerceIn(0, 4)
+        onToolChanged?.invoke(tool)
+    }
+
+    fun chooseTile(id: Int) {
+        selectedTile = id.coerceAtLeast(0)
+        onTileChanged?.invoke(selectedTile)
+    }
+
+    fun chooseLayer(i: Int) {
+        if (i < 0 || i >= layerCount) return
+        activeLayer = i
+        onLayerOp?.invoke(2, i, 0)
+    }
+
+    fun toggleLayerVisible(i: Int) {
+        if (i < 0 || i >= layerCount) return
+        val on = !layerVisible(i)
+        visMask = if (on) visMask or (1 shl i) else visMask and (1 shl i).inv()
+        onLayerOp?.invoke(0, i, if (on) 1 else 0)
+    }
+
+    fun toggleLayerLocked(i: Int) {
+        if (i < 0 || i >= layerCount) return
+        val on = !layerLocked(i)
+        lockMask = if (on) lockMask or (1 shl i) else lockMask and (1 shl i).inv()
+        onLayerOp?.invoke(1, i, if (on) 1 else 0)
+    }
+
+    fun toJson(): String {
+        val arr = JSONArray()
+        for (t in tabs) {
+            arr.put(JSONObject().apply {
+                put("id", t.id); put("name", t.name)
+                put("w", t.wTiles); put("h", t.hTiles)
+                put("tw", t.tileW); put("th", t.tileH)
+                put("created", t.createdAt)
+            })
+        }
+        return JSONObject().apply {
+            put("tabs", arr)
+            put("active", activeId)
+        }.toString()
+    }
+
+    fun restore(raw: String?) {
+        tabs.clear()
+        activeId = 0
+        if (raw.isNullOrBlank()) return
+        try {
+            val o = JSONObject(raw)
+            val arr = o.optJSONArray("tabs") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val id = j.optInt("id", 0)
+                if (id <= 0) continue
+                tabs.add(MapTabInfo(
+                    id = id,
+                    name = j.optString("name", "地图$id"),
+                    wTiles = j.optInt("w", 64),
+                    hTiles = j.optInt("h", 64),
+                    tileW = j.optInt("tw", 16),
+                    tileH = j.optInt("th", 16),
+                    createdAt = j.optLong("created", System.currentTimeMillis())
+                ))
+            }
+            val act = o.optInt("active", 0)
+            activeId = if (tabs.any { it.id == act }) act else (tabs.firstOrNull()?.id ?: 0)
+        } catch (_: Throwable) {
+            tabs.clear(); activeId = 0
+        }
+    }
+
+    fun saveNow() {
+        persist?.invoke(toJson())
+    }
+}

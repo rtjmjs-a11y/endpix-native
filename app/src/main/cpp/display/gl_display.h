@@ -27,6 +27,10 @@ public:
     // 只上传本批真正合成过的 tile(避免外接矩形里的其它 tile 用旧 staging 覆盖屏幕)
 
     void draw();
+    // 只画背景/棋盘/网格/画布边界(不画 2.5D 层/浮起/蚂蚁线), 供地图场景复用;
+    // skipContent=true 时忽略屏幕缓冲内容(地图 tiles 由 MapRenderer 画), live=true 用实时变换.
+    void drawBackdrop(bool skipContent, bool live);
+    void present();
     // 2.5D 旋转查看的 GPU 分层路径: 每层一张纹理, 按浮点错位绘制(最近邻),
     // 内容保持锐利、挤出位置按实际角度连续移动, 不吸附画布像素。
     bool layers25Active() const { return layers25_; }
@@ -225,6 +229,15 @@ public:
     void zoomAt(float factor, float sx, float sy);
     void panBy(float dxPx, float dyPx);
     void clampPan();
+    // 地图场景: 瓦片屏幕尺寸下限 → 最小 zoom 覆盖(0=用画布默认 fit*0.8)
+    void setMinZoomOverride(float z) { minZoomOverride_ = std::max(0.f, z); }
+    float minZoomOverride() const { return minZoomOverride_; }
+    int canvasW() const { return cw_; }
+    int canvasH() const { return ch_; }
+    float insetL() const { return (float)inL_; }
+    float insetT() const { return (float)inT_; }
+    bool overlayChecker() const { return chkOn_; }
+    bool overlayGrid() const { return gridOn_; }
     float zoom() const { return zoom_; }
     float panX() const { return panX_; }
     float panY() const { return panY_; }
@@ -265,6 +278,7 @@ private:
     int texW_ = 0, texH_ = 0;                  // 屏幕缓冲尺寸(与画布无关)
     int dw_ = 0, dh_ = 0;                      // 显示缓冲(屏幕)尺寸
     float zoom_ = 1.0f, panX_ = 0.0f, panY_ = 0.0f;
+    float minZoomOverride_ = 0.0f;
     float rot25Deg_ = 0.0f, rot25Cos_ = 1.0f, rot25Sin_ = 0.0f;
     // 2.5D 顶层位移(画布px): 叠层内容包围盒 = 画布 + 它
     float shift25X_ = 0.0f, shift25Y_ = 0.0f;

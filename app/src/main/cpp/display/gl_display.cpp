@@ -481,8 +481,8 @@ void GlDisplay::clampPan() {
 
 // 旧项目 MinZoom=0.8×适配: 允许缩到适配的 80%, 画布四周露出背景(看画布外)。
 // 最大放大保持现有 64px/画布px(不比旧项目浅), 不动。
-static void applyZoomLimits(float fit, float* nz) {
-    const float minZ = fit * 0.8f;
+static void applyZoomLimits(float fit, float* nz, float minOverride) {
+    const float minZ = minOverride > 0.00001f ? minOverride : fit * 0.8f;
     const float maxZ = std::max(64.0f, fit);
     if (*nz < minZ) *nz = minZ;
     if (*nz > maxZ) *nz = maxZ;
@@ -490,7 +490,7 @@ static void applyZoomLimits(float fit, float* nz) {
 
 void GlDisplay::zoomAt(float factor, float sx, float sy) {
     float nz = zoom_ * factor;
-    applyZoomLimits(fitZoom(), &nz);
+    applyZoomLimits(fitZoom(), &nz, minZoomOverride_);
     if (nz == zoom_) return;
     // 保持手指下的画布点不动
     float cx = (sx - inL_) / zoom_ + panX_;
@@ -511,7 +511,7 @@ void GlDisplay::beginZoomGesture(float sx, float sy) {
 void GlDisplay::zoomGestureTo(float totalFactor, float sx, float sy) {
     if (!zoomGesture_) { beginZoomGesture(sx, sy); return; }
     float nz = zgBaseZoom_ * std::max(0.01f, totalFactor);
-    applyZoomLimits(fitZoom(), &nz);
+    applyZoomLimits(fitZoom(), &nz, minZoomOverride_);
     zoom_ = nz;
     // 手势起点手指下的画布点始终跟住当前（平滑后的）双指中点
     panX_ = zgCanvasX_ - (sx - inL_) / zoom_;
@@ -786,29 +786,19 @@ bool GlDisplay::setFloatScaled(const uint32_t* px, int w, int h, int logicalW, i
     return haveFloat_;
 }
 
-void GlDisplay::draw() {
+void GlDisplay::drawBackdrop(bool skipContent, bool live) {
     if (surf_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, vw_, vh_);
     glClear(GL_COLOR_BUFFER_BIT);
-    float sx, ox, sy, oy;
-    computeFit(&sx, &ox, &sy, &oy);
     glUseProgram(prog_);
-    // 主 quad 现在显示"屏幕缓冲"(1:1), 画布变换已由 CPU 视口合成完成
     glUniform2f(uScale_, 2.0f, 2.0f);
     glUniform2f(uOffset_, -1.0f, -1.0f);
-    // AHB 行序是屏幕自上而下, GL 纹理 v=0 在窗口底部 → 采样 V 必须翻转, 否则整屏上下颠倒
     glUniform2f(uUvScale_, 1.0f, -1.0f);
     glUniform2f(uUvOffset_, 0.0f, 1.0f);
-    // 棋盘格/网格裁剪框必须和 CPU 合成真正写过的像素范围一致:
-    // 合成按屏幕像素的"左上角"映射画布坐标(cx=(sx-inL)/zoom+panX), 所以画布覆盖的屏幕像素是
-    // ceil(left)..ceil(right)-1 / ceil(top)..ceil(bottom)-1。之前用 floor/ceil 外扩,
-    // 画布上边/左边会多出一像素: 该像素合成是透明的(0), 着色器却判 inside 画出棋盘格 → "棋盘格的缝"。
-    // 棋盘格/网格/画布边界使用"已上传屏幕帧"的变换; 未上传过帧时才用实时变换。
-    // GPU 分层路径不经过屏幕缓冲上传, 直接用实时变换。
-    const float dz = layers25_ ? zoom_ : (haveDrawFrame_ ? drawZoom_ : zoom_);
-    const float dpx = layers25_ ? panX_ : (haveDrawFrame_ ? drawPanX_ : panX_);
-    const float dpy = layers25_ ? panY_ : (haveDrawFrame_ ? drawPanY_ : panY_);
-    const float drot = layers25_ ? rot25Deg_ : (haveDrawFrame_ ? drawRot25_ : rot25Deg_);
+    const float dz = live ? zoom_ : (layers25_ ? zoom_ : (haveDrawFrame_ ? drawZoom_ : zoom_));
+    const float dpx = live ? panX_ : (layers25_ ? panX_ : (haveDrawFrame_ ? drawPanX_ : panX_));
+    const float dpy = live ? panY_ : (layers25_ ? panY_ : (haveDrawFrame_ ? drawPanY_ : panY_));
+    const float drot = live ? rot25Deg_ : (layers25_ ? rot25Deg_ : (haveDrawFrame_ ? drawRot25_ : rot25Deg_));
     const float cl = (0.0f - dpx) * dz + (float)inL_;
     const float ct = (0.0f - dpy) * dz + (float)inT_;
     const float cr = ((float)cw_ - dpx) * dz + (float)inL_;
@@ -817,19 +807,17 @@ void GlDisplay::draw() {
     const int iy0 = (int)std::ceil(ct);
     const int ix1 = (int)std::ceil(cr) - 1;
     const int iy1 = (int)std::ceil(cb) - 1;
-    // 传给着色器的界用像素中心坐标(+0.5), 与 gl_FragCoord 一致
     glUniform4f(uCanvasRect_, (float)ix0 + 0.5f, (float)vh_ - (float)iy1 - 0.5f,
                 (float)ix1 + 0.5f, (float)vh_ - (float)iy0 - 0.5f);
     const float orgX = (0.0f - dpx) * dz + (float)inL_;
     const float orgY = (0.0f - dpy) * dz + (float)inT_;
     glUniform2f(uOrigin_, orgX, (float)vh_ - orgY);
     glUniform1f(uZoom_, dz);
-    // 2.5D 视角旋转: 棋盘格/网格/画布边界跟着内容一起转
     glUniform1f(uRot_, drot * 3.14159265358979f / 180.0f);
     glUniform2f(uCenter_, orgX + cw_ * 0.5f * dz, (float)vh_ - orgY - ch_ * 0.5f * dz);
     glUniform2f(uCanvasSize_, (float)cw_, (float)ch_);
-    glUniform1f(uChkOn_, (chkOn_ && (!drawBaked_ || layers25_)) ? 1.0f : 0.0f);
-    glUniform1f(uGridOn_, (gridOn_ && (!drawBaked_ || layers25_)) ? 1.0f : 0.0f);
+    glUniform1f(uChkOn_, (chkOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
+    glUniform1f(uGridOn_, (gridOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
     glUniform1f(uGridW_, gridW_);
     glUniform1f(uGridH_, gridH_);
     glUniform3f(uGridColor_, gridR_, gridG_, gridB_);
@@ -841,17 +829,22 @@ void GlDisplay::draw() {
     glUniform3f(uBgColor_, bgR_, bgG_, bgB_);
     glUniform1f(uGray_, grayView_ ? 1.0f : 0.0f);
     glUniform1f(uLoupeOn_, loupeOn_ ? 1.0f : 0.0f);
-    // 屏幕坐标(y 向下) → frag 坐标(y 向上)
     glUniform4f(uLoupeRect_, (float)loupeX0_, (float)(vh_ - loupeY1_),
                 (float)loupeX1_, (float)(vh_ - loupeY0_));
     glUniform1i(uTex_, 0);
-    glUniform1f(uSkipContent_, layers25_ ? 1.0f : 0.0f);
+    glUniform1f(uSkipContent_, (skipContent || layers25_) ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, screenTex());
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void GlDisplay::draw() {
+    if (surf_ == EGL_NO_SURFACE) return;
+    drawBackdrop(false, false);
+
 
     // 2.5D GPU 分层: 每层纹理按浮点错位和当前视角画 quad(最近邻), 挤出位置连续不吸附画布像素
     if (layers25_ && layer25Prog_) {
@@ -939,6 +932,8 @@ void GlDisplay::draw() {
         glDisable(GL_BLEND);
     }
 
+    float sx, ox, sy, oy;
+    computeFit(&sx, &ox, &sy, &oy);
     if (selActive_ && antsProg_ && antsVbo_) {
         phase_ += 0.035f;
         glUseProgram(antsProg_);
@@ -950,7 +945,11 @@ void GlDisplay::draw() {
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
         glDrawArrays(GL_LINES, 0, antsVertCount_);
     }
-    eglSwapBuffers(dpy_, surf_);
+    present();
+}
+
+void GlDisplay::present() {
+    if (surf_ != EGL_NO_SURFACE) eglSwapBuffers(dpy_, surf_);
 }
 
 void GlDisplay::canvasRectToScreen(int x0, int y0, int x1, int y1,

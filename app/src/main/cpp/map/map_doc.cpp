@@ -1,0 +1,465 @@
+#include "map_doc.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <zlib.h>
+
+namespace endpix {
+
+static constexpr uint32_t EPM_MAGIC = 0x314D5045u; // 'EPM1' little-endian bytes 45 50 4D 31
+static constexpr uint32_t EPM_VERSION = 1u;
+static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
+
+static inline void putU32(std::vector<uint8_t>& b, uint32_t v) {
+    b.push_back((uint8_t)(v & 255u));
+    b.push_back((uint8_t)((v >> 8) & 255u));
+    b.push_back((uint8_t)((v >> 16) & 255u));
+    b.push_back((uint8_t)((v >> 24) & 255u));
+}
+static inline uint32_t getU32(const uint8_t* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+static inline void putI32(std::vector<uint8_t>& b, int32_t v) { putU32(b, (uint32_t)v); }
+static inline int32_t getI32(const uint8_t* p) { return (int32_t)getU32(p); }
+
+void MapDoc::clear() {
+    wTiles = hTiles = 0;
+    layerCount = 0;
+    activeLayer = 0;
+    layers.clear();
+    tsW = tsH = tsCols = tsRows = 0;
+    tsMargin = tsSpacing = 0;
+    atlas.clear();
+    atlasPng.clear();
+    atlasRev++;
+    dirtyChunks.clear();
+    rev++;
+    clearHistory();
+}
+
+void MapDoc::create(int w, int h, int tw, int th, int layersN) {
+    clear();
+    wTiles = std::max(1, std::min(w, 16384));
+    hTiles = std::max(1, std::min(h, 16384));
+    tileW = std::max(1, std::min(tw, 256));
+    tileH = std::max(1, std::min(th, 256));
+    layerCount = std::max(1, std::min(layersN, 32));
+    layers.resize((size_t)layerCount);
+    for (auto& l : layers) {
+        l.visible = true;
+        l.locked = false;
+        l.opacity = 1.f;
+    }
+    activeLayer = 0;
+}
+
+const std::vector<uint32_t>* MapDoc::chunk(int layer, int cx, int cy) const {
+    if (layer < 0 || layer >= layerCount) return nullptr;
+    const auto& m = layers[(size_t)layer].chunks;
+    auto it = m.find(chunkKey(cx, cy));
+    return it == m.end() ? nullptr : &it->second;
+}
+
+std::vector<uint32_t>* MapDoc::chunkForWrite(int layer, int cx, int cy, bool createIfMissing) {
+    if (layer < 0 || layer >= layerCount) return nullptr;
+    auto& m = layers[(size_t)layer].chunks;
+    const uint64_t k = chunkKey(cx, cy);
+    auto it = m.find(k);
+    if (it != m.end()) return &it->second;
+    if (!createIfMissing) return nullptr;
+    auto& v = m[k];
+    v.assign(CHUNK_TILES, 0u);
+    return &v;
+}
+
+uint32_t MapDoc::get(int layer, int x, int y) const {
+    if (layer < 0 || layer >= layerCount) return 0;
+    if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return 0;
+    const std::vector<uint32_t>* c = chunk(layer, x / CHUNK, y / CHUNK);
+    if (!c) return 0;
+    return (*c)[(size_t)(y % CHUNK) * CHUNK + (x % CHUNK)];
+}
+
+bool MapDoc::set(int layer, int x, int y, uint32_t id) {
+    if (layer < 0 || layer >= layerCount) return false;
+    if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return false;
+    const int cx = x / CHUNK, cy = y / CHUNK;
+    std::vector<uint32_t>* c = chunkForWrite(layer, cx, cy, id != 0);
+    if (!c) {
+        if (id == 0) return false;
+        return false;
+    }
+    const size_t idx = (size_t)(y % CHUNK) * CHUNK + (x % CHUNK);
+    const uint32_t old = (*c)[idx];
+    if (old == id) return false;
+    if (recording_ && layer == recordLayer_) {
+        stroke_.push_back({(uint32_t)((uint32_t)y * (uint32_t)wTiles + (uint32_t)x), old, id});
+    }
+    (*c)[idx] = id;
+    dirtyChunks.insert(layerChunkKey(layer, cx, cy));
+    rev++;
+    return true;
+}
+
+void MapDoc::fillRect(int layer, int x0, int y0, int x1, int y1, uint32_t id) {
+    if (layer < 0 || layer >= layerCount) return;
+    if (x0 > x1) std::swap(x0, x1);
+    if (y0 > y1) std::swap(y0, y1);
+    x0 = std::max(0, x0); y0 = std::max(0, y0);
+    x1 = std::min(wTiles - 1, x1); y1 = std::min(hTiles - 1, y1);
+    if (x0 > x1 || y0 > y1) return;
+    const bool own = !recording_;
+    if (own) beginStroke();
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) set(layer, x, y, id);
+    if (own) endStroke();
+}
+
+int MapDoc::floodFill(int layer, int x, int y, uint32_t id) {
+    if (layer < 0 || layer >= layerCount) return 0;
+    if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return 0;
+    const uint32_t from = get(layer, x, y);
+    if (from == id) return 0;
+    const bool own = !recording_;
+    if (own) beginStroke();
+    std::vector<uint32_t> stack;
+    stack.reserve(1024);
+    const size_t maxCells = (size_t)wTiles * (size_t)hTiles;
+    std::vector<uint64_t> seen((maxCells + 63) / 64, 0ull);
+    auto mark = [&](uint32_t q) { seen[q >> 6] |= (1ull << (q & 63)); };
+    auto was = [&](uint32_t q) { return ((seen[q >> 6] >> (q & 63)) & 1ull) != 0; };
+    uint32_t seed = (uint32_t)y * (uint32_t)wTiles + (uint32_t)x;
+    stack.push_back(seed);
+    mark(seed);
+    int changed = 0;
+    while (!stack.empty()) {
+        const uint32_t p = stack.back();
+        stack.pop_back();
+        const int px = (int)(p % (uint32_t)wTiles);
+        const int py = (int)(p / (uint32_t)wTiles);
+        if (px < 0 || py < 0 || px >= wTiles || py >= hTiles) continue;
+        if (get(layer, px, py) != from) continue;
+        if (!set(layer, px, py, id)) continue;
+        changed++;
+        if ((size_t)changed > maxCells) break;
+        const uint32_t nb[4] = { p - 1u, p + 1u, p - (uint32_t)wTiles, p + (uint32_t)wTiles };
+        const bool ok[4] = { px > 0, px + 1 < wTiles, py > 0, py + 1 < hTiles };
+        for (int k = 0; k < 4; k++) {
+            if (!ok[k] || was(nb[k])) continue;
+            mark(nb[k]);
+            stack.push_back(nb[k]);
+        }
+    }
+    if (own) endStroke();
+    return changed;
+}
+
+void MapDoc::beginStroke() {
+    if (recording_) return;
+    recording_ = true;
+    recordLayer_ = activeLayer;
+    stroke_.clear();
+}
+
+void MapDoc::endStroke() {
+    if (!recording_) return;
+    recording_ = false;
+    if (stroke_.empty()) return;
+    UndoStep st;
+    st.layer = recordLayer_;
+    st.changes.swap(stroke_);
+    st.bytes = st.changes.size() * sizeof(Change) + 24;
+    pushUndo(std::move(st));
+}
+
+void MapDoc::cancelStroke() {
+    if (!recording_) return;
+    recording_ = false;
+    if (stroke_.empty()) return;
+    UndoStep st;
+    st.layer = recordLayer_;
+    st.changes.swap(stroke_);
+    applyChange(st, true);
+}
+
+void MapDoc::pushUndo(UndoStep&& st) {
+    redo_.clear();
+    undoBytes_ += st.bytes;
+    undo_.push_back(std::move(st));
+    while (undoBytes_ > UNDO_MAX_BYTES && undo_.size() > 1) {
+        undoBytes_ -= undo_.front().bytes;
+        undo_.erase(undo_.begin());
+    }
+}
+
+void MapDoc::applyChange(const UndoStep& st, bool useOld) {
+    if (st.layer < 0 || st.layer >= layerCount) return;
+    for (const Change& ch : st.changes) {
+        const int x = (int)(ch.index % (uint32_t)wTiles);
+        const int y = (int)(ch.index / (uint32_t)wTiles);
+        if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) continue;
+        const int cx = x / CHUNK, cy = y / CHUNK;
+        std::vector<uint32_t>* c = chunkForWrite(st.layer, cx, cy, true);
+        if (!c) continue;
+        (*c)[(size_t)(y % CHUNK) * CHUNK + (x % CHUNK)] = useOld ? ch.oldId : ch.newId;
+        dirtyChunks.insert(layerChunkKey(st.layer, cx, cy));
+    }
+    rev++;
+}
+
+void MapDoc::undo() {
+    if (undo_.empty()) return;
+    UndoStep st = std::move(undo_.back());
+    undo_.pop_back();
+    undoBytes_ -= std::min(undoBytes_, st.bytes);
+    applyChange(st, true);
+    redo_.push_back(std::move(st));
+}
+
+void MapDoc::redo() {
+    if (redo_.empty()) return;
+    UndoStep st = std::move(redo_.back());
+    redo_.pop_back();
+    applyChange(st, false);
+    undoBytes_ += st.bytes;
+    undo_.push_back(std::move(st));
+}
+
+void MapDoc::clearHistory() {
+    recording_ = false;
+    stroke_.clear();
+    undo_.clear();
+    redo_.clear();
+    undoBytes_ = 0;
+}
+
+void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacing,
+                        const uint32_t* argb, size_t argbLen,
+                        const uint8_t* png, size_t pngLen) {
+    tsW = std::max(0, std::min(w, 16384));
+    tsH = std::max(0, std::min(h, 16384));
+    tsCols = std::max(0, std::min(cols, 4096));
+    tsRows = std::max(0, std::min(rows, 4096));
+    tsMargin = std::max(0, std::min(margin, 4096));
+    tsSpacing = std::max(0, std::min(spacing, 4096));
+    atlas.clear();
+    if (argb && argbLen > 0) atlas.assign(argb, argb + argbLen);
+    atlasPng.clear();
+    if (png && pngLen > 0) atlasPng.assign(png, png + pngLen);
+    atlasRev++;
+}
+
+size_t MapDoc::tileCount() const {
+    size_t n = 0;
+    for (const auto& l : layers)
+        for (const auto& kv : l.chunks)
+            for (uint32_t v : kv.second)
+                if (v) n++;
+    return n;
+}
+
+static bool writeAll(int fd, const void* data, size_t n) {
+    const uint8_t* p = (const uint8_t*)data;
+    while (n > 0) {
+        const ssize_t w = ::write(fd, p, n);
+        if (w <= 0) return false;
+        p += (size_t)w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+static void fsyncPath(const std::string& path) {
+    int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd >= 0) {
+        ::fsync(fd);
+        ::close(fd);
+    }
+}
+
+bool MapDoc::save(const std::string& path) const {
+    if (path.empty()) return false;
+    // payload
+    std::vector<uint8_t> b;
+    b.reserve(64 + atlasPng.size() + 1024);
+    putU32(b, (uint32_t)wTiles);
+    putU32(b, (uint32_t)hTiles);
+    putU32(b, (uint32_t)tileW);
+    putU32(b, (uint32_t)tileH);
+    putU32(b, (uint32_t)layerCount);
+    putU32(b, (uint32_t)activeLayer);
+    putU32(b, (uint32_t)tsW);
+    putU32(b, (uint32_t)tsH);
+    putU32(b, (uint32_t)tsCols);
+    putU32(b, (uint32_t)tsRows);
+    putU32(b, (uint32_t)tsMargin);
+    putU32(b, (uint32_t)tsSpacing);
+    putU32(b, (uint32_t)atlasPng.size());
+    b.insert(b.end(), atlasPng.begin(), atlasPng.end());
+    for (int l = 0; l < layerCount; l++) {
+        const Layer& lay = layers[(size_t)l];
+        b.push_back(lay.visible ? 1 : 0);
+        b.push_back(lay.locked ? 1 : 0);
+        b.push_back(0);
+        b.push_back(0);
+        putU32(b, (uint32_t)std::lround(std::max(0.f, std::min(1.f, lay.opacity)) * 1000.f));
+        putU32(b, (uint32_t)lay.chunks.size());
+        for (const auto& kv : lay.chunks) {
+            putI32(b, (int32_t)(uint32_t)(kv.first & 0xFFFFFFFFu));          // cx
+            putI32(b, (int32_t)(uint32_t)((kv.first >> 32) & 0xFFFFFFFFu)); // cy
+            const std::vector<uint32_t>& tiles = kv.second;
+            for (int i = 0; i < CHUNK_TILES; i++)
+                putU32(b, i < (int)tiles.size() ? tiles[(size_t)i] : 0u);
+        }
+    }
+    uLongf csz = compressBound((uLong)b.size());
+    std::vector<uint8_t> comp((size_t)csz);
+    if (compress2(comp.data(), &csz, b.data(), (uLong)b.size(), 1) != Z_OK) return false;
+    comp.resize((size_t)csz);
+
+    const std::string tmp = path + ".tmp";
+    const std::string bak = path + ".bak";
+    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    uint8_t hdr[16];
+    const uint32_t rawLen = (uint32_t)b.size();
+    const uint32_t clen = (uint32_t)comp.size();
+    hdr[0] = (uint8_t)(EPM_MAGIC & 255); hdr[1] = (uint8_t)((EPM_MAGIC >> 8) & 255);
+    hdr[2] = (uint8_t)((EPM_MAGIC >> 16) & 255); hdr[3] = (uint8_t)((EPM_MAGIC >> 24) & 255);
+    for (int i = 0; i < 4; i++) {
+        hdr[4 + i] = (uint8_t)((EPM_VERSION >> (8 * i)) & 255);
+        hdr[8 + i] = (uint8_t)((rawLen >> (8 * i)) & 255);
+        hdr[12 + i] = (uint8_t)((clen >> (8 * i)) & 255);
+    }
+    bool ok = writeAll(fd, hdr, sizeof(hdr));
+    if (ok && clen > 0) ok = writeAll(fd, comp.data(), (size_t)clen);
+    if (ok) ok = ::fsync(fd) == 0;
+    ::close(fd);
+    if (!ok) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    // 旧文件留 .bak
+    ::rename(path.c_str(), bak.c_str());
+    if (::rename(tmp.c_str(), path.c_str()) != 0) return false;
+    fsyncPath(path);
+    // 目录 fsync
+    const size_t slash = path.find_last_of('/');
+    if (slash != std::string::npos) fsyncPath(path.substr(0, slash));
+    return true;
+}
+
+static bool readWhole(const std::string& path, std::vector<uint8_t>& out) {
+    int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) return false;
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || st.st_size <= 0 || st.st_size > 512ll * 1024ll * 1024ll) {
+        ::close(fd);
+        return false;
+    }
+    out.resize((size_t)st.st_size);
+    size_t off = 0;
+    while (off < out.size()) {
+        ssize_t n = ::read(fd, out.data() + off, out.size() - off);
+        if (n <= 0) break;
+        off += (size_t)n;
+    }
+    ::close(fd);
+    return off == out.size();
+}
+
+bool MapDoc::load(const std::string& path) {
+    if (path.empty()) return false;
+    std::vector<uint8_t> file;
+    if (!readWhole(path, file)) {
+        if (!readWhole(path + ".bak", file)) return false;
+    }
+    if (file.size() < 16) return false;
+    if (getU32(file.data()) != EPM_MAGIC) {
+        // primary 坏了再试 .bak
+        if (readWhole(path + ".bak", file) && file.size() >= 16 &&
+            getU32(file.data()) == EPM_MAGIC) {
+            // ok
+        } else {
+            return false;
+        }
+    }
+    if (getU32(file.data() + 4) != EPM_VERSION) return false;
+    const uint32_t rawLen = getU32(file.data() + 8);
+    const uint32_t clen = getU32(file.data() + 12);
+    if (rawLen == 0 || rawLen > 512u * 1024u * 1024u) return false;
+    if (clen == 0 || (size_t)clen + 16u > file.size()) return false;
+    std::vector<uint8_t> raw(rawLen);
+    uLongf dn = rawLen;
+    if (uncompress(raw.data(), &dn, file.data() + 16, clen) != Z_OK || dn != rawLen)
+        return false;
+
+    MapDoc t;
+    size_t p = 0;
+    auto need = [&](size_t n) { return p + n <= raw.size(); };
+    if (!need(7 * 4)) return false;
+    t.wTiles = (int)getU32(raw.data() + p); p += 4;
+    t.hTiles = (int)getU32(raw.data() + p); p += 4;
+    t.tileW = (int)getU32(raw.data() + p); p += 4;
+    t.tileH = (int)getU32(raw.data() + p); p += 4;
+    t.layerCount = (int)getU32(raw.data() + p); p += 4;
+    t.activeLayer = (int)getU32(raw.data() + p); p += 4;
+    if (t.wTiles <= 0 || t.hTiles <= 0 || t.wTiles > 16384 || t.hTiles > 16384) return false;
+    if (t.tileW <= 0 || t.tileH <= 0 || t.tileW > 256 || t.tileH > 256) return false;
+    if (t.layerCount <= 0 || t.layerCount > 32) return false;
+    if (!need(6 * 4)) return false;
+    t.tsW = (int)getU32(raw.data() + p); p += 4;
+    t.tsH = (int)getU32(raw.data() + p); p += 4;
+    t.tsCols = (int)getU32(raw.data() + p); p += 4;
+    t.tsRows = (int)getU32(raw.data() + p); p += 4;
+    t.tsMargin = (int)getU32(raw.data() + p); p += 4;
+    t.tsSpacing = (int)getU32(raw.data() + p); p += 4;
+    if (!need(4)) return false;
+    const uint32_t pngLen = getU32(raw.data() + p); p += 4;
+    if (!need(pngLen)) return false;
+    t.atlasPng.assign(raw.begin() + (long)p, raw.begin() + (long)(p + pngLen));
+    p += pngLen;
+    t.layers.resize((size_t)t.layerCount);
+    for (int l = 0; l < t.layerCount; l++) {
+        if (!need(8)) return false;
+        Layer& lay = t.layers[(size_t)l];
+        lay.visible = raw[p] != 0;
+        lay.locked = raw[p + 1] != 0;
+        p += 4;
+        const uint32_t op = getU32(raw.data() + p); p += 4;
+        lay.opacity = std::max(0.f, std::min(1.f, (float)op / 1000.f));
+        if (!need(4)) return false;
+        const uint32_t nch = getU32(raw.data() + p); p += 4;
+        if (nch > (uint32_t)((t.wTiles + CHUNK - 1) / CHUNK) *
+                      (uint32_t)((t.hTiles + CHUNK - 1) / CHUNK)) return false;
+        for (uint32_t ci = 0; ci < nch; ci++) {
+            if (!need(8 + CHUNK_TILES * 4)) return false;
+            const int cx = getI32(raw.data() + p); p += 4;
+            const int cy = getI32(raw.data() + p); p += 4;
+            std::vector<uint32_t> tiles(CHUNK_TILES);
+            for (int i = 0; i < CHUNK_TILES; i++) {
+                tiles[(size_t)i] = getU32(raw.data() + p); p += 4;
+            }
+            lay.chunks[chunkKey(cx, cy)] = std::move(tiles);
+        }
+    }
+    t.atlasRev = atlasRev + 1;
+    t.rev = rev + 1;
+    t.activeLayer = std::max(0, std::min(t.activeLayer, t.layerCount - 1));
+    t.dirtyChunks.clear();
+    for (int l = 0; l < t.layerCount; l++)
+        for (const auto& kv : t.layers[(size_t)l].chunks) {
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)((kv.first >> 32) & 0xFFFFFFFFu);
+            t.dirtyChunks.insert(layerChunkKey(l, cx, cy));
+        }
+    *this = std::move(t);
+    return true;
+}
+
+} // namespace endpix

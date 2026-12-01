@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var exportPsdLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var loadProjectLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
     private var loadFileLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
+    private var mapTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var projectFolderLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private val snapshotPath by lazy { java.io.File(filesDir, "canvas.snap").absolutePath }
     // ---- 标签栏(多画布) ----
@@ -277,7 +278,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val durableSaveRunnable = object : Runnable {
         override fun run() {
             try {
-                if (started && !autoSaveSavingState.value) {
+                if (started && com.endpix.nativeapp.ui.MapHub.visible) {
+                    if (com.endpix.nativeapp.ui.MapHub.dirty && !mapSaveBusy) mapSaveAsync()
+                } else if (started && !autoSaveSavingState.value) {
                     val (cw, ch) = currentCanvasDims()
                     val area = cw.toLong() * ch
                     val interval = when {
@@ -303,6 +306,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val durableAfterInput = object : Runnable {
         override fun run() {
             try {
+                if (started && com.endpix.nativeapp.ui.MapHub.visible) {
+                    if (com.endpix.nativeapp.ui.MapHub.dirty) mapSaveAsync()
+                    return
+                }
                 if (started && !nativeIsStrokeDown() && !nativePreviewActive() &&
                     nativeSnapshotDirty()
                 ) {
@@ -371,6 +378,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { null }
     }
     private fun rememberActiveView() {
+        if (started) {
+            try { if (nativeMapScene() != 0) return } catch (_: Throwable) { }
+        }
         val v = currentView() ?: return
         writeTabView(activeTabState.intValue, v)
     }
@@ -596,6 +606,314 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 记住这个标签正在录, 切回来时自动续录(不重新开始, 不清帧)
         recordTabs[activeTabState.intValue] = true
         nativeSetRecord(0, recordDir().absolutePath)
+    }
+
+    // ---- 地图编辑器: 标签/持久化/场景 ----
+    private var mapModeActive = false
+    private var mapSaveBusy = false
+    private var canvasLoadedInEngine = false
+
+    private fun mapDir() = java.io.File(filesDir, "maps").apply { mkdirs() }
+    private fun mapFile(id: Int) = java.io.File(mapDir(), "map_$id.emap")
+    private fun mapActiveFile(): java.io.File? {
+        val id = com.endpix.nativeapp.ui.MapHub.activeId
+        return if (id > 0) mapFile(id) else null
+    }
+    private fun toastMap(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadMapPrefs() {
+        com.endpix.nativeapp.ui.MapHub.restore(prefs?.getString("mapTabs", null))
+        val act = prefs?.getInt("mapActive", 0) ?: 0
+        if (com.endpix.nativeapp.ui.MapHub.tabs.any { it.id == act })
+            com.endpix.nativeapp.ui.MapHub.activeId = act
+        mapModeActive = (prefs?.getBoolean("mapModeActive", false) ?: false) &&
+            com.endpix.nativeapp.ui.MapHub.tabs.isNotEmpty()
+        com.endpix.nativeapp.ui.MapHub.visible = mapModeActive
+        com.endpix.nativeapp.ui.MapHub.persist = { json ->
+            prefs?.edit()?.putString("mapTabs", json)?.apply()
+        }
+    }
+
+    private fun saveMapPrefs() {
+        prefs?.edit()
+            ?.putString("mapTabs", com.endpix.nativeapp.ui.MapHub.toJson())
+            ?.putInt("mapActive", com.endpix.nativeapp.ui.MapHub.activeId)
+            ?.putBoolean("mapModeActive", mapModeActive)
+            ?.commit()
+    }
+
+    private fun mapSaveActive() {
+        if (!started) return
+        val f = mapActiveFile() ?: return
+        try {
+            nativeMapSave(f.absolutePath)
+            com.endpix.nativeapp.ui.MapHub.dirty = false
+        } catch (_: Throwable) { }
+    }
+
+    private fun mapSaveAsync() {
+        if (!started || mapSaveBusy) return
+        val f = mapActiveFile() ?: return
+        mapSaveBusy = true
+        Thread {
+            var ok = false
+            try { ok = nativeMapSave(f.absolutePath) } catch (_: Throwable) { }
+            runOnUiThread {
+                mapSaveBusy = false
+                if (ok) com.endpix.nativeapp.ui.MapHub.dirty = false
+            }
+        }.start()
+    }
+
+    private fun refreshMapInfo() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!started || !hub.visible) return
+        try {
+            val li = nativeMapLayerInfo() ?: IntArray(0)
+            if (li.size >= 4 && li[0] > 0) {
+                hub.layerCount = li[0]
+                hub.activeLayer = li[1]
+                hub.visMask = li[2]
+                hub.lockMask = li[3]
+            }
+            hub.undoCount = nativeMapUndoCount()
+            hub.redoCount = nativeMapRedoCount()
+            hub.dirty = nativeMapDirty()
+            val pk = nativeMapPicked()
+            hub.pickedTile = pk
+            if (hub.tool == 3 && pk > 0 && pk != hub.selectedTile) hub.chooseTile(pk)
+            val sz = nativeMapSize() ?: IntArray(0)
+            if (sz.size >= 4 && sz[0] > 0) {
+                hub.activeTab()?.let {
+                    it.wTiles = sz[0]; it.hTiles = sz[1]
+                    it.tileW = sz[2]; it.tileH = sz[3]
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun reloadMapAtlas() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        try {
+            val png = nativeMapAtlasPng() ?: ByteArray(0)
+            if (png.isEmpty()) {
+                hub.tileset = null
+                hub.tsCols = 0; hub.tsRows = 0
+                return
+            }
+            val info = nativeMapTilesetInfo() ?: IntArray(0)
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
+            if (bmp == null) {
+                hub.tileset = null
+                return
+            }
+            if (info.size >= 6 && info[2] > 0 && info[3] > 0 && bmp.width > 0 && bmp.height > 0) {
+                val w = bmp.width; val h = bmp.height
+                val argb = IntArray(w * h)
+                bmp.getPixels(argb, 0, w, 0, 0, w, h)
+                nativeMapSetTileset(w, h, info[2], info[3], info[4], info[5], argb, png, false)
+                hub.tileset = bmp
+                hub.tsTileW = hub.activeTab()?.tileW ?: 16
+                hub.tsTileH = hub.activeTab()?.tileH ?: 16
+                hub.tsCols = info[2]; hub.tsRows = info[3]
+                hub.tsMargin = info[4]; hub.tsSpacing = info[5]
+                if (hub.selectedTile <= 0) hub.chooseTile(1)
+            } else {
+                hub.tileset = bmp
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun importMapTileset(bmp: android.graphics.Bitmap, tw: Int, th: Int,
+                                 margin: Int, spacing: Int, cols: Int) {
+        Thread {
+            try {
+                val w = bmp.width; val h = bmp.height
+                val argb = IntArray(w * h)
+                bmp.getPixels(argb, 0, w, 0, 0, w, h)
+                val bos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                val png = bos.toByteArray()
+                val rows = ((h - 2 * margin + spacing) / (th + spacing)).coerceAtLeast(1)
+                runOnUiThread {
+                    try {
+                        nativeMapSetTileset(w, h, cols, rows, margin, spacing, argb, png, true)
+                        val hub = com.endpix.nativeapp.ui.MapHub
+                        hub.tileset = bmp
+                        hub.tsTileW = tw; hub.tsTileH = th
+                        hub.tsCols = cols; hub.tsRows = rows
+                        hub.tsMargin = margin; hub.tsSpacing = spacing
+                        hub.chooseTile(1)
+                        mapSaveActive()
+                    } catch (_: Throwable) { }
+                }
+            } catch (_: Throwable) { }
+        }.start()
+    }
+
+    private fun loadCanvasIntoEngine() {
+        val f = tabFile(activeTabState.intValue)
+        if (f.exists()) nativeLoadSnapshot(f.absolutePath) else nativeNewDocument(0, 0)
+        nativeSetTabHistory(activeTabState.intValue)
+        applyTabView(activeTabState.intValue)
+        canvasLoadedInEngine = true
+    }
+
+    private fun mapLoadIntoScene(id: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val t = hub.tab(id) ?: return
+        val f = mapFile(id)
+        var ok = false
+        if (f.exists()) {
+            ok = try { nativeMapLoad(f.absolutePath) } catch (_: Throwable) { false }
+        }
+        if (!ok) {
+            try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+        }
+        try { nativeMapSetScene(1) } catch (_: Throwable) { }
+        refreshMapInfo()
+        reloadMapAtlas()
+        hub.chooseTool(hub.tool)
+        hub.chooseTile(hub.selectedTile)
+        if (!ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
+    }
+
+    private fun mapEnter(id: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (hub.tab(id) == null) return
+        if (hub.visible && hub.activeId == id) return
+        if (!hub.visible) {
+            if (started) {
+                try { nativeConfirmSel() } catch (_: Throwable) { }
+                try { nativeCancelShapePreview() } catch (_: Throwable) { }
+                rememberActiveView()
+                saveActiveTab()
+            }
+        } else {
+            mapSaveActive()
+        }
+        hub.visible = true
+        hub.activeId = id
+        mapModeActive = true
+        saveMapPrefs()
+        if (!started) return
+        mapLoadIntoScene(id)
+    }
+
+    private fun mapExit() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!hub.visible) return
+        mapSaveActive()
+        hub.visible = false
+        mapModeActive = false
+        saveMapPrefs()
+        if (!started) return
+        try { nativeMapSetScene(0) } catch (_: Throwable) { }
+        if (!canvasLoadedInEngine) loadCanvasIntoEngine()
+        refitTimelineViewSoon()
+    }
+
+    private fun mapSelectTab(id: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!hub.visible) { mapEnter(id); return }
+        if (hub.activeId == id) return
+        mapSaveActive()
+        hub.activeId = id
+        saveMapPrefs()
+        if (!started) return
+        mapLoadIntoScene(id)
+    }
+
+    private fun mapNewTab(w0: Int, h0: Int, tw0: Int, th0: Int, layers0: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (hub.tabs.size >= 8) { toastMap("地图标签最多 8 个"); return }
+        val w = w0.coerceIn(1, 8192)
+        val h = h0.coerceIn(1, 8192)
+        val tw = tw0.coerceIn(4, 256)
+        val th = th0.coerceIn(4, 256)
+        val layers = layers0.coerceIn(1, 8)
+        if (hub.visible) mapSaveActive() else {
+            if (started) rememberActiveView()
+            saveActiveTab()
+        }
+        val id = (hub.tabs.maxOfOrNull { it.id } ?: 0) + 1
+        val t = com.endpix.nativeapp.ui.MapTabInfo(
+            id, "地图$id", w, h, tw, th, System.currentTimeMillis()
+        )
+        hub.tabs.add(t)
+        hub.activeId = id
+        hub.visible = true
+        mapModeActive = true
+        hub.tileset = null
+        hub.tsCols = 0; hub.tsRows = 0
+        hub.layerCount = layers; hub.activeLayer = 0
+        hub.visMask = (1 shl layers) - 1; hub.lockMask = 0
+        hub.undoCount = 0; hub.redoCount = 0; hub.dirty = false
+        hub.chooseTool(0)
+        hub.chooseTile(0)
+        saveMapPrefs()
+        if (!started) return
+        try {
+            nativeMapNew(w, h, tw, th, layers)
+            nativeMapSetScene(1)
+            refreshMapInfo()
+            nativeMapSave(mapFile(id).absolutePath)
+            hub.dirty = false
+        } catch (_: Throwable) { }
+    }
+
+    private fun mapCloseTab(id: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val wasActive = hub.activeId == id && hub.visible
+        if (wasActive) mapSaveActive()
+        val idx = hub.tabs.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        hub.tabs.removeAll { it.id == id }
+        if (hub.tabs.isEmpty()) {
+            hub.activeId = 0
+            if (wasActive) mapExit() else saveMapPrefs()
+        } else if (wasActive) {
+            val next = hub.tabs[idx.coerceIn(0, hub.tabs.size - 1)]
+            hub.activeId = next.id
+            saveMapPrefs()
+            if (started) mapLoadIntoScene(next.id)
+        } else {
+            saveMapPrefs()
+        }
+        try { mapFile(id).delete() } catch (_: Throwable) { }
+        try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
+    }
+
+    private fun installMapHooks() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        hub.onCreate = { w, h, tw, th, layers -> mapNewTab(w, h, tw, th, layers) }
+        hub.onSelect = { id -> mapSelectTab(id) }
+        hub.onClose = { id -> mapCloseTab(id) }
+        hub.onExit = { mapExit() }
+        hub.onSave = { mapSaveActive(); toastMap("地图已保存") }
+        hub.onUndo = { if (started) nativeMapUndo() }
+        hub.onRedo = { if (started) nativeMapRedo() }
+        hub.onLayerOp = { op, l, v -> if (started) nativeMapLayerOp(op, l, v) }
+        hub.onPickTileset = { mapTilesetLauncher?.launch(arrayOf("image/*")) }
+        hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
+            importMapTileset(bmp, tw, th, margin, spacing, cols)
+        }
+        hub.onToolChanged = { t -> if (started) nativeMapSetTool(t) }
+        hub.onTileChanged = { tid -> if (started) nativeMapSetTile(tid) }
+        hub.onRefresh = { refreshMapInfo() }
+        com.endpix.nativeapp.ui.MapInput.down = { x, y ->
+            if (started) nativeTouch(0, x, y, android.os.SystemClock.uptimeMillis())
+        }
+        com.endpix.nativeapp.ui.MapInput.move = { x, y -> if (started) nativeTouch(1, x, y, android.os.SystemClock.uptimeMillis()) }
+        com.endpix.nativeapp.ui.MapInput.up = { x, y ->
+            if (started) nativeTouch(2, x, y, android.os.SystemClock.uptimeMillis())
+        }
+        com.endpix.nativeapp.ui.MapInput.cancel = { x, y -> if (started) nativeTouch(3, x, y, android.os.SystemClock.uptimeMillis()) }
+        com.endpix.nativeapp.ui.MapInput.pan = { dx, dy -> if (started) nativePan(dx, dy) }
+        com.endpix.nativeapp.ui.MapInput.zoomBegin = { x, y -> if (started) nativeBeginZoom(x, y) }
+        com.endpix.nativeapp.ui.MapInput.zoomTo = { f, x, y -> if (started) nativeZoomGesture(f, x, y) }
+        com.endpix.nativeapp.ui.MapInput.zoomEnd = { if (started) nativeEndZoom() }
     }
 
     private fun addTab(w: Int = 0, h: Int = 0): Boolean {
@@ -3161,8 +3479,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         override fun onReceive(c: Context?, i: Intent?) {
             if (i?.action != Intent.ACTION_SCREEN_OFF) return
             try {
-                if (started) saveActiveTab()
+                if (started) {
+                    if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
+                }
                 saveTabPrefs()
+                saveMapPrefs()
                 lastDurableSaveMs = android.os.SystemClock.elapsedRealtime()
             } catch (_: Throwable) { }
         }
@@ -3323,8 +3644,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         seedDefaultSettingsIfEmpty(prefs!!)
         recordedFramesState.intValue = countRecordedFrames()
         loadTabPrefs()
+        loadMapPrefs()
         refreshTabSizesAsync()
         com.endpix.nativeapp.ui.TabInfoHub.provider = { id -> buildTabInfo(id) }
+        installMapHooks()
         // 缓存列表跨卸载保留: 内部目录为空时从公共 Download/Endpix/cache_projects 恢回复制;
         // 老版本已有缓存没有公共备份的, 启动时补一份
         Thread {
@@ -3597,6 +3920,93 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                         if (txt.trim() == "statdump") {
                             logFile.appendText("statdump " + statsState.value + "\n")
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "mapdump") {
+                            try {
+                                val src = mapActiveFile()
+                                if (src != null && src.exists()) {
+                                    val dst = java.io.File(getExternalFilesDir(null), "map_dump.emap")
+                                    src.copyTo(dst, overwrite = true)
+                                    logFile.appendText("mapdump " + src.length() + " -> " + dst.length() + "\n")
+                                } else {
+                                    logFile.appendText("mapdump: no active map\n")
+                                }
+                            } catch (e: Throwable) {
+                                logFile.appendText("mapdump err " + e + "\n")
+                            }
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "mapbig") {
+                            logFile.appendText("mapbig start\n")
+                            try {
+                                val bmp = com.endpix.nativeapp.ui.MapHub.tileset
+                                if (bmp == null) {
+                                    logFile.appendText("mapbig abort: no tileset loaded\n")
+                                } else {
+                                    mapNewTab(512, 512, 16, 16, 2)
+                                    importMapTileset(bmp, 16, 16, 0, 0, 8)
+                                    handler.postDelayed({
+                                        try {
+                                            nativeMapFillRect(0, 0, 0, 511, 511, 1)
+                                            nativeMapFillRect(1, 200, 200, 311, 311, 17)
+                                            mapSaveActive()
+                                            logFile.appendText("mapbig paint ok\n")
+                                        } catch (e: Throwable) {
+                                            logFile.appendText("mapbig paint err " + e + "\n")
+                                        }
+                                    }, 2500L)
+                                    logFile.appendText("mapbig created\n")
+                                }
+                            } catch (e: Throwable) {
+                                logFile.appendText("mapbig err " + e + "\n")
+                            }
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "maptest") {
+                            logFile.appendText("maptest start\n")
+                            try {
+                                if (com.endpix.nativeapp.ui.MapHub.tabs.isNotEmpty()) {
+                                    logFile.appendText("maptest abort: maps exist\n")
+                                } else {
+                                    mapNewTab(64, 64, 16, 16, 2)
+                                    val bmp = android.graphics.Bitmap.createBitmap(
+                                        128, 128, android.graphics.Bitmap.Config.ARGB_8888
+                                    )
+                                    val cvs = android.graphics.Canvas(bmp)
+                                    val p = android.graphics.Paint()
+                                    for (row in 0 until 8) for (col in 0 until 8) {
+                                        p.style = android.graphics.Paint.Style.FILL
+                                        p.color = 0xFF000000.toInt() or ((40 + row * 24) shl 16) or
+                                            ((60 + col * 24) shl 8) or 0x90
+                                        cvs.drawRect(col * 16f, row * 16f, (col + 1) * 16f, (row + 1) * 16f, p)
+                                        p.style = android.graphics.Paint.Style.STROKE
+                                        p.strokeWidth = 1f
+                                        p.color = 0xFFFFFFFF.toInt()
+                                        cvs.drawRect(col * 16f + 0.5f, row * 16f + 0.5f,
+                                            (col + 1) * 16f - 0.5f, (row + 1) * 16f - 0.5f, p)
+                                    }
+                                    importMapTileset(bmp, 16, 16, 0, 0, 8)
+                                    handler.postDelayed({
+                                        try {
+                                            nativeMapFillRect(0, 0, 0, 63, 31, 1)
+                                            nativeMapFillRect(0, 0, 32, 63, 63, 9)
+                                            nativeMapFillRect(1, 20, 20, 43, 43, 17)
+                                            refreshMapInfo()
+                                            mapSaveActive()
+                                            logFile.appendText("maptest paint ok\n")
+                                        } catch (e: Throwable) {
+                                            logFile.appendText("maptest paint err " + e + "\n")
+                                        }
+                                    }, 2000L)
+                                    logFile.appendText("maptest created\n")
+                                }
+                            } catch (e: Throwable) {
+                                logFile.appendText("maptest err " + e + "\n")
+                            }
                             f.writeText("")
                             return
                         }
@@ -3883,6 +4293,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         if (bmp != null) showImageInsertPreview(bmp, displayName(uri))
                     }
                 } catch (_: Exception) { }
+            }
+        }
+        mapTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.openInputStream(uri).use { ins ->
+                        val bmp = BitmapFactory.decodeStream(ins)
+                        if (bmp != null) {
+                            com.endpix.nativeapp.ui.MapHub.pendingTileset = bmp
+                            com.endpix.nativeapp.ui.MapHub.showTileset = true
+                        } else {
+                            android.widget.Toast.makeText(
+                                this@MainActivity, "瓦片集解码失败", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } catch (_: Throwable) { }
             }
         }
         // 旧项目右侧色板是持久化的; 60 格后备, 可见 6–60 色(19 色起右侧滚动)
@@ -4819,6 +5246,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
 
         surfaceView.setOnTouchListener { _, ev ->
+            if (com.endpix.nativeapp.ui.MapHub.visible) return@setOnTouchListener true  // 地图层自行转发
             if (com.endpix.nativeapp.ui.BrowserHub.visible) return@setOnTouchListener true  // 浏览器标签独占触摸
             if (com.endpix.nativeapp.ui.ReplayHub.visible) return@setOnTouchListener true  // 回放层自行处理缩放/平移
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) surfaceGestureActive = true
@@ -5028,6 +5456,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 地图编辑器: 触摸交给 Compose 地图层(由它转发给原生地图场景)
+        if (com.endpix.nativeapp.ui.MapHub.visible) {
+            composeViewRef?.dispatchTouchEvent(ev)
+            return true
+        }
         // 浏览器标签: 触摸全部交给 Compose/WebView, 不送画布引擎
         if (com.endpix.nativeapp.ui.BrowserHub.visible) {
             composeViewRef?.dispatchTouchEvent(ev)
@@ -5234,7 +5667,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
-        try { if (started) saveActiveTab() } catch (_: Throwable) { }   // 退场前最后落盘
+        try { if (started) { if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab() } } catch (_: Throwable) { }   // 退场前最后落盘
+        try { saveMapPrefs() } catch (_: Throwable) { }
         try { unregisterReceiver(batteryRc) } catch (_: Throwable) { }
         try { unregisterReceiver(screenOffRc) } catch (_: Throwable) { }
         if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -5256,8 +5690,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 后台内存吃紧随时可能被杀: 先落盘
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             try {
-                if (started) saveActiveTab()
+                if (started) {
+                    if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
+                }
                 saveTabPrefs()
+                saveMapPrefs()
             } catch (_: Throwable) { }
         }
     }
@@ -5266,7 +5703,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onWindowFocusChanged(hasFocus)
         // 快速切到别的应用时, onPause 可能晚到; 失焦先存一次
         if (!hasFocus && started) {
-            try { saveActiveTab(); saveTabPrefs() } catch (_: Throwable) { }
+            try {
+                if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
+                saveTabPrefs(); saveMapPrefs()
+            } catch (_: Throwable) { }
             lastDurableSaveMs = android.os.SystemClock.elapsedRealtime()
         }
     }
@@ -5295,6 +5735,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         // HSV 打开时旋转到横屏: 保持 MainScreen, 用紧凑横屏布局显示调色盘
         if (com.endpix.nativeapp.ui.HsvHub.open) {
+            landscapeModeState.value = false
+            return
+        }
+        // 地图编辑器固定竖屏: 横屏分支不组成 MainScreen, 会丢掉地图层
+        if (com.endpix.nativeapp.ui.MapHub.visible) {
             landscapeModeState.value = false
             return
         }
@@ -5388,6 +5833,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
+            if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                val t = hub.activeTab()
+                val mf = mapActiveFile()
+                var mok = false
+                if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
+                if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+                try { nativeMapSetScene(1) } catch (_: Throwable) { }
+                refreshMapInfo()
+                reloadMapAtlas()
+                hub.chooseTool(hub.tool)
+                hub.chooseTile(hub.selectedTile)
+                if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
+                canvasLoadedInEngine = false
+            } else {
             nativeLoadSnapshot(activeTabFile().absolutePath)   // 新引擎: 恢复当前标签的画布
             nativeSetTabHistory(activeTabState.intValue)       // 撤销栈按标签归位
             noteActiveTabSizeLater(600)                        // 冷启动活动标签的尺寸(快照解析失败也能显示)
@@ -5435,6 +5895,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     f.delete()
                 }
             } catch (_: Throwable) { }
+            canvasLoadedInEngine = true
+            }
         }
         try {
             if (started && java.io.File(getExternalFilesDir(null), "stress").exists()) nativeSetStress(true)
@@ -5464,11 +5926,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
-            nativeLoadSnapshot(activeTabFile().absolutePath)
-            nativeSetTabHistory(activeTabState.intValue)
-            nativeRequestRedraw()
-            flushPendingImport()
-            refitTimelineViewSoon()
+            if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                val t = hub.activeTab()
+                val mf = mapActiveFile()
+                var mok = false
+                if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
+                if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+                try { nativeMapSetScene(1) } catch (_: Throwable) { }
+                refreshMapInfo(); reloadMapAtlas()
+                hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
+                if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
+                canvasLoadedInEngine = false
+            } else {
+                nativeLoadSnapshot(activeTabFile().absolutePath)
+                nativeSetTabHistory(activeTabState.intValue)
+                nativeRequestRedraw()
+                flushPendingImport()
+                refitTimelineViewSoon()
+                canvasLoadedInEngine = true
+            }
         }
     }
 
@@ -5560,7 +6037,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.UpdatePromptHub.hide()
         handler.removeCallbacks(durableSaveRunnable)
         com.endpix.nativeapp.ui.NatureNoise.suspendEngine()   // 白噪音只在前台响(淡出)
-        val v = currentView()
+        val v = if (com.endpix.nativeapp.ui.MapHub.visible) null else currentView()
         if (v != null) {
             savedViewZoom = v[0]; savedViewPanX = v[1]; savedViewPanY = v[2]
             savedViewTabId = activeTabState.intValue
@@ -5570,7 +6047,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 不再落定选区: 快照 v3 会把裁剪浮层/变换/选区一起存盘, 回前台继续操作
         // 未完成的形状/渐变预览不能存进快照(渐变会改图层像素), 存盘前先还原
         if (started) nativeCancelShapePreview()
-        if (started) saveActiveTab()   // 离开应用立即缓存(同步等待写盘)
+        if (started) {
+            if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
+        }   // 离开应用立即缓存(同步等待写盘)
+        try { saveMapPrefs() } catch (_: Throwable) { }
         lastDurableSaveMs = android.os.SystemClock.elapsedRealtime()
         recordedFramesState.intValue = countRecordedFrames()
         saveUiSessionPrefs()
@@ -5579,10 +6059,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onStop() {
         super.onStop()
         if (started) {
-            rememberActiveView()
-            saveActiveTab()
+            if (com.endpix.nativeapp.ui.MapHub.visible) {
+                mapSaveActive()
+            } else {
+                rememberActiveView()
+                saveActiveTab()
+            }
         }
         saveUiSessionPrefs()
+        try { saveMapPrefs() } catch (_: Throwable) { }
     }
 
     private external fun nativeStart(surface: Surface, vw: Int, vh: Int, cw: Int, ch: Int, layers: Int): Boolean
@@ -5790,6 +6275,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeZoomGesture(factor: Float, fx: Float, fy: Float)
     private external fun nativeEndZoom()
     private external fun nativePan(dx: Float, dy: Float)
+    private external fun nativeMapSetScene(on: Int)
+    private external fun nativeMapScene(): Int
+    private external fun nativeMapNew(w: Int, h: Int, tw: Int, th: Int, layers: Int)
+    private external fun nativeMapSetTileset(w: Int, h: Int, cols: Int, rows: Int, margin: Int, spacing: Int,
+                                            argb: IntArray, png: ByteArray, markDirty: Boolean)
+    private external fun nativeMapTilesetInfo(): IntArray?
+    private external fun nativeMapAtlasPng(): ByteArray?
+    private external fun nativeMapSetTool(tool: Int)
+    private external fun nativeMapSetTile(id: Int)
+    private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
+    private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
+    private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
+    private external fun nativeMapUndo()
+    private external fun nativeMapRedo()
+    private external fun nativeMapSave(path: String): Boolean
+    private external fun nativeMapLoad(path: String): Boolean
+    private external fun nativeMapDirty(): Boolean
+    private external fun nativeMapPicked(): Int
+    private external fun nativeMapUndoCount(): Int
+    private external fun nativeMapRedoCount(): Int
+    private external fun nativeMapLayerInfo(): IntArray?
+    private external fun nativeMapSize(): IntArray?
     private external fun nativeStats(): String
     private external fun nativeCanvasBench(): String
     private external fun nativeSetStress(on: Boolean)

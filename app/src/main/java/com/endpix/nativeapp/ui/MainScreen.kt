@@ -360,8 +360,9 @@ fun MainScreen(
     // 回放模式: 画布区域变成播放器; 编辑 UI 都退到回放层之下, 只保留标签栏
     val replayOn = ReplayHub.visible && ReplayHub.session != null
     val browserOn = BrowserHub.visible
-    LaunchedEffect(replayOn, browserOn) {
-        if (replayOn || browserOn) {
+    val mapOn = MapHub.visible
+    LaunchedEffect(replayOn, browserOn, mapOn) {
+        if (replayOn || browserOn || mapOn) {
             setTimelineOpen(false)
             showSettings = false
             showSettingsMenu = false
@@ -469,16 +470,18 @@ fun MainScreen(
         val perfTop = with(perfDensity) {
             (camCenterY - EpLayout.infoH.toPx() * 0.5f).coerceAtLeast(0f).toDp()
         }
-        InfoPanel(
-            ui, left = true, batteryPct = batteryPct, charging = charging, panelW = perfPanelW,
-            modifier = Modifier.align(Alignment.TopStart)
-                .padding(start = perfStart, top = perfTop)
-        )
-        InfoPanel(
-            ui, left = false, panelW = perfPanelW,
-            modifier = Modifier.align(Alignment.TopEnd)
-                .padding(end = perfStart, top = perfTop)
-        )
+        if (!mapOn) {
+            InfoPanel(
+                ui, left = true, batteryPct = batteryPct, charging = charging, panelW = perfPanelW,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .padding(start = perfStart, top = perfTop)
+            )
+            InfoPanel(
+                ui, left = false, panelW = perfPanelW,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(end = perfStart, top = perfTop)
+            )
+        }
         // 前摄挖孔电量环(旧 BatteryRing): 20 段, 弧长=电量, 红→绿, 充电白段呼吸
         // 环径按旧项目: 控件=挖孔高(90), 可见外径=0.936*90≈84, 内径≈64 (刚好套住 62 的前摄)
         val ringSizePx = (maxOf(48f, cutHpx) * 0.936f)
@@ -520,7 +523,7 @@ fun MainScreen(
         }
 
         // 左侧工具栏(6 钮 52u, 垂直居中, 左缘 -6u); 时间轴专注模式/回放时隐藏
-        if (!showTimeline) ToolColumn(
+        if (!showTimeline && !mapOn) ToolColumn(
             tool = tool,
             brushPx = brushPx,
             eraserPx = eraserPx,
@@ -557,7 +560,7 @@ fun MainScreen(
         )
 
         // 右侧色板(6–18 色, 垂直居中, 右缘 4u); 图层/设置面板打开/回放时让位
-        if (!showTimeline && !showSettings) {
+        if (!showTimeline && !showSettings && !mapOn) {
             ColorColumn(
                 colors = visPalette, brushColor = brushColor, selectedIdx = paletteSelIdx,
                 onColor = { i, c ->
@@ -826,7 +829,7 @@ fun MainScreen(
         MotionPanel(GradHub.active, Modifier.align(Alignment.BottomCenter), side = 0) {
             GradientPanel(Modifier)
         }
-        MotionPanel(minimapOn && !showTimeline, side = 0) {
+        MotionPanel(minimapOn && !showTimeline && !mapOn, side = 0) {
             MinimapPanel(
                 frameIdx = frameIdx, activeLayer = activeLayer, version = thumbRev,
                 frameThumb = frameThumb, minimapThumb = minimapThumb, compositeThumb = compositeThumb,
@@ -839,7 +842,7 @@ fun MainScreen(
                 viewportProvider = minimapViewport
             )
         }
-        MotionPanel(refOn && !showTimeline, side = 0) {
+        MotionPanel(refOn && !showTimeline && !mapOn, side = 0) {
             ReferencePanel(
                 bitmap = refBitmap, scale = refScale, xDp = refX, yDp = refY,
                 onScale = onRefScale, onPos = onRefPos, onPickImage = onPickRefImage,
@@ -847,7 +850,7 @@ fun MainScreen(
             )
         }
         // 底部按钮组(预设: 左=设置(含标签)/快捷键/抽屉, 中=单指移动/放大/缩小, 右=时间轴/撤销/重做)
-        if (!showTimeline) BottomButtons(
+        if (!showTimeline && !mapOn) BottomButtons(
             onTimeline = {
                 ReplayHub.log(if (showTimeline) "关闭时间轴" else "打开时间轴")
                 setTimelineOpen(!showTimeline); showSettings = false; showSettingsMenu = false
@@ -1068,6 +1071,10 @@ fun MainScreen(
             )
         }
 
+        // 地图编辑器层: 全屏地图 UI + 原生地图视口; 标签栏保持在最上面
+        if (mapOn) {
+            MapEditorScreen()
+        }
         // 回放层: 盖住画布区域(编辑 UI 都在它下面), 标签栏再盖在最上面
         if (replayOn) {
             ReplayLayer(ui.canvas)
@@ -1079,7 +1086,7 @@ fun MainScreen(
         if (!showSettings && !showTimeline && !showHsv && tabs.isNotEmpty() && TabBarPrefs.visible) {
             CanvasTabBar(
                 tabs = tabs.map { UiTab(it.first, it.second) },
-                activeId = if (replayOn || browserOn) -1 else activeTab,
+                activeId = if (replayOn || browserOn || mapOn) -1 else activeTab,
                 defaultW = ui.canvas.substringBefore("×").toIntOrNull() ?: 512,
                 defaultH = ui.canvas.substringAfter("×").toIntOrNull() ?: 512,
                 // 当前标签用引擎实时合成缩略图(不靠磁盘 sidecar, 画完 2.5s 内就更新);
@@ -1093,6 +1100,7 @@ fun MainScreen(
                     ReplayHub.log("切换标签 $id")
                     ReplayHub.visible = false
                     BrowserHub.close()
+                    if (MapHub.visible) MapHub.onExit?.invoke()
                     onTabSelect(id)
                 },
                 onAdd = { w, h ->
@@ -1107,20 +1115,28 @@ fun MainScreen(
                 },
                 replayAvailable = ReplayHub.session != null,
                 replaySelected = replayOn,
-                onReplaySelect = { BrowserHub.close(); ReplayHub.visible = true },
+                onReplaySelect = {
+                    if (MapHub.visible) MapHub.onExit?.invoke()
+                    BrowserHub.close(); ReplayHub.visible = true
+                },
                 onReplayClose = { ReplayHub.close() },
                 browserSelected = browserOn,
-                onBrowserSelect = { BrowserHub.open() },
+                onBrowserSelect = {
+                    if (MapHub.visible) MapHub.onExit?.invoke()
+                    BrowserHub.open()
+                },
                 onRename = { id, n -> ReplayHub.log("重命名标签 $n"); onTabRename(id, n) },
-                onLoadProject = onLoadProject,
-                onLoadFile = onLoadFile,
+                onLoadProject = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadProject() },
+                onLoadFile = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadFile() },
                 onNewCanvas = {
+                    if (MapHub.visible) MapHub.onExit?.invoke()
                     ReplayHub.log("新建画布")
                     ReplayHub.visible = false
                     BrowserHub.close()
                     StudioHub.mode = 0
                 },
                 onTemplate = {
+                    if (MapHub.visible) MapHub.onExit?.invoke()
                     ReplayHub.log("模板库")
                     ReplayHub.visible = false
                     BrowserHub.close()
@@ -1131,6 +1147,8 @@ fun MainScreen(
         }
         // 关闭画布标签: 关闭提示 + 导出 / 保留缓存(完整快照)
         CloseTabDialogHost()
+        // 地图新建/导入瓦片集对话框(不依赖地图层是否可见)
+        MapDialogs()
         // 自动检查更新提示(GitHub Releases, 不走 endpix.com)
         UpdatePromptHost()
         // 电量环放在最上层: 模板/参考图等浮层拖到顶部时不能把它盖成半个"C"

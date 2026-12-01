@@ -150,6 +150,51 @@ fun CanvasTabBar(
                     .background(Ep.Line)
             )
         }
+        // 地图标签组(独立于画布): 多开/切换/关闭; 点地图标签进入地图场景
+        if (MapHub.tabs.isNotEmpty()) {
+            Row(
+                Modifier.widthIn(max = 132.dp).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MapHub.tabs.forEach { mt ->
+                    val on = MapHub.visible && MapHub.activeId == mt.id
+                    Row(
+                        Modifier.padding(horizontal = 1.dp)
+                            .background(if (on) Ep.HighlightSel else Color.Transparent,
+                                RoundedCornerShape(3.dp))
+                            .pointerInput(mt.id) {
+                                detectTapGestures(onTap = {
+                                    BrowserHub.close()
+                                    ReplayHub.visible = false
+                                    MapHub.onSelect?.invoke(mt.id)
+                                })
+                            }
+                            .padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("▦", color = if (on) Color.Black else Ep.Accent, fontSize = 10.sp)
+                        Spacer(Modifier.width(3.dp))
+                        Column(verticalArrangement = Arrangement.Center) {
+                            Text(mt.name, color = if (on) Color.Black else Ep.Text,
+                                fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)
+                            Text("${mt.wTiles}×${mt.hTiles}",
+                                color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
+                                fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1)
+                        }
+                        Text("✕", color = if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                            fontSize = 8.sp,
+                            modifier = Modifier.padding(start = 4.dp)
+                                .pointerInput(mt.id) {
+                                    detectTapGestures(onTap = { MapHub.onClose?.invoke(mt.id) })
+                                })
+                    }
+                }
+            }
+            Box(
+                Modifier.padding(horizontal = 4.dp).width(1.dp).height(18.dp)
+                    .background(Ep.Line)
+            )
+        }
         // 画布标签组: 独立滚动区; fill=false 让整条标签栏随内容自适应长度,
         // 只有内容超出屏幕时才吃掉剩余宽度并滚动。
         Row(
@@ -287,6 +332,12 @@ fun CanvasTabBar(
                         }
                         TabMenuRow(48, "加载模板库", "从预置模板快速开始") {
                             addMenu = false; onTemplate()
+                        }
+                        TabMenuRow(73, "新建地图", "瓦片地图标签（多开）") {
+                            addMenu = false
+                            BrowserHub.close()
+                            ReplayHub.visible = false
+                            MapHub.showNew = true
                         }
                         TabMenuRow(42, "缓存列表", "已保留的完整画布与步骤") {
                             addMenu = false; StudioHub.mode = 3

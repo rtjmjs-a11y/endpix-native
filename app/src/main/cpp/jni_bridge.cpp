@@ -1293,3 +1293,167 @@ Java_com_endpix_nativeapp_MainActivity_nativeCanvasBench(JNIEnv* env, jobject) {
     std::string s = endpix::runCanvasBench();
     return env->NewStringUTF(s.c_str());
 }
+
+// ================= 地图编辑器 =================
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetScene(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->requestMapScene(on != 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapNew(JNIEnv*, jobject, jint w, jint h,
+                                                     jint tw, jint th, jint layers) {
+    if (gEngine) gEngine->requestMapNew(w, h, tw, th, layers);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTileset(JNIEnv* env, jobject,
+                                                           jint w, jint h, jint cols, jint rows,
+                                                           jint margin, jint spacing,
+                                                           jintArray argb, jbyteArray png, jboolean markDirty) {
+    if (!gEngine) return;
+    std::vector<uint32_t> px;
+    if (argb) {
+        const jsize n = env->GetArrayLength(argb);
+        if (n > 0) {
+            jint* p = env->GetIntArrayElements(argb, nullptr);
+            if (p) {
+                px.assign((uint32_t*)p, (uint32_t*)p + (size_t)n);
+                env->ReleaseIntArrayElements(argb, p, JNI_ABORT);
+            }
+        }
+    }
+    std::vector<uint8_t> pb;
+    if (png) {
+        const jsize n = env->GetArrayLength(png);
+        if (n > 0) {
+            pb.resize((size_t)n);
+            env->GetByteArrayRegion(png, 0, n, (jbyte*)pb.data());
+        }
+    }
+    gEngine->requestMapSetTileset(w, h, cols, rows, margin, spacing,
+                                  px.empty() ? nullptr : px.data(), px.size(),
+                                  pb.empty() ? nullptr : pb.data(), pb.size(),
+                                  markDirty == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTool(JNIEnv*, jobject, jint tool) {
+    if (gEngine) gEngine->mapSetTool((int)tool);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTile(JNIEnv*, jobject, jint id) {
+    if (gEngine) gEngine->mapSetTileId((uint32_t)(id < 0 ? 0 : id));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOp(JNIEnv*, jobject, jint op, jint layer, jint value) {
+    if (gEngine) gEngine->requestMapLayer((int)op, (int)layer, (int)value);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFillRect(JNIEnv*, jobject, jint layer,
+                                                         jint x0, jint y0, jint x1, jint y1, jint id) {
+    if (gEngine) gEngine->requestMapFillRect((int)layer, (int)x0, (int)y0, (int)x1, (int)y1, (uint32_t)id);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFloodFill(JNIEnv*, jobject, jint layer,
+                                                          jint x, jint y, jint id) {
+    if (gEngine) gEngine->requestMapFloodFill((int)layer, (int)x, (int)y, (uint32_t)id);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUndo(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapUndo();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapRedo(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapRedo();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSave(JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine || !jpath) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    return gEngine->mapSaveSync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLoad(JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine || !jpath) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    return gEngine->mapLoadSync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapAtlasPng(JNIEnv* env, jobject) {
+    if (!gEngine) return env->NewByteArray(0);
+    std::vector<uint8_t> png = gEngine->mapAtlasPngSync();
+    jbyteArray out = env->NewByteArray((jsize)png.size());
+    if (out && !png.empty()) env->SetByteArrayRegion(out, 0, (jsize)png.size(), (jbyte*)png.data());
+    return out;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapDirty(JNIEnv*, jobject) {
+    return (gEngine && gEngine->mapUnsaved()) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapPicked(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapPickedTile() : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUndoCount(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapUndoCount() : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapRedoCount(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapRedoCount() : 0;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerInfo(JNIEnv* env, jobject) {
+    jint v[4] = {0, 0, 0, 0};
+    if (gEngine) gEngine->mapLayerInfo(v);
+    jintArray out = env->NewIntArray(4);
+    if (out) env->SetIntArrayRegion(out, 0, 4, v);
+    return out;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSize(JNIEnv* env, jobject) {
+    jint v[6] = {0, 0, 0, 0, 0, 0};
+    if (gEngine) {
+        v[0] = gEngine->mapW(); v[1] = gEngine->mapH();
+        v[2] = gEngine->mapTileW(); v[3] = gEngine->mapTileH();
+        int li[4] = {0, 0, 0, 0}; gEngine->mapLayerInfo(li);
+        v[4] = li[0]; v[5] = li[1];
+    }
+    jintArray out = env->NewIntArray(6);
+    if (out) env->SetIntArrayRegion(out, 0, 6, v);
+    return out;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilesetInfo(JNIEnv* env, jobject) {
+    jint v[6] = {0, 0, 0, 0, 0, 0};
+    if (gEngine) gEngine->mapTsInfo(v);
+    jintArray out = env->NewIntArray(6);
+    if (out) env->SetIntArrayRegion(out, 0, 6, v);
+    return out;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScene(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapSceneOn() : 0;
+}
