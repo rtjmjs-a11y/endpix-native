@@ -692,6 +692,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeFrameOp(JNIEnv*, jobject, jint op, 
     if (gEngine) gEngine->requestFrameOp((int)op, (int)arg);
 }
 
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeTimelineTick(JNIEnv*, jobject) {
+    return gEngine ? gEngine->timelineTick() : -1LL;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetStretch(JNIEnv*, jobject, jint on) {
     if (gEngine) gEngine->requestSetStretch(on != 0);

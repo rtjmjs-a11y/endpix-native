@@ -1220,8 +1220,13 @@ private fun InfoPanel(
     }
     // 右栏这三个值每 1~2 秒就变: 在这里读 StatsHub, 重组只限于这块小面板,
     // 不再通过 MainScreen 参数把整屏拖进重组(空闲 UI 线程 CPU 从 ~20% 降下来)。
+    // 顶部帧号也跟引擎 tick 走: 播放时 500ms 一轮的 stats 会落后画布/时间轴
+    val liveFr = TimelineHub.curFrame
+    val liveCnt = TimelineHub.curFrameCount
+    val frIdxNow = if (TimelineHub.tickSeen && liveFr in 0 until liveCnt.coerceAtLeast(1)) liveFr + 1 else ui.frIdx
+    val frCntNow = if (TimelineHub.tickSeen && liveCnt > 0) liveCnt else ui.frCount
     val lines = if (left)
-        listOf(ui.canvas, "帧${ui.frIdx}/${ui.frCount} ${ui.layers} ${ui.zoom}", time.value)
+        listOf(ui.canvas, "帧${frIdxNow}/${frCntNow} ${ui.layers} ${ui.zoom}", time.value)
     else {
         val memPct = StatsHub.memPct
         val autoSaveMin = StatsHub.autoSaveMin

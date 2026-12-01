@@ -247,6 +247,18 @@ public:
     // 横竖屏/Surface 变化后强制整屏重绘(不依赖脏矩形)
     void requestRedraw() { redrawReq_.store(true); }
     int frameCountNow() const { return frameCount_.load(); }
+    // 时间轴快速刷新: 一个 long 打包当前帧/总帧/播放/切帧忙/当前层/层数。
+    // UI 只读原子量, 不解析 stats 字符串, 也不触发整屏重组。
+    // 位: 0-15 帧 | 16-31 总帧 | 32 播放 | 33 切帧忙(异步切帧期间忽略帧号, 保留点击的乐观高亮)
+    //     40-47 当前层 | 48-55 层数
+    long long timelineTick() const {
+        return (long long)(frameIdx_.load() & 0xFFFF)
+             | ((long long)(frameCount_.load() & 0xFFFF) << 16)
+             | ((long long)(playing_.load() ? 1 : 0) << 32)
+             | ((long long)((frameBusy_.load() || canvasBusy_.load()) ? 1 : 0) << 33)
+             | ((long long)(activeLayer_.load() & 0xFF) << 40)
+             | ((long long)(layerCount_.load() & 0xFF) << 48);
+    }
     std::vector<uint32_t> readRegion(int x, int y, int w, int h);   // 合成像素读取(调色板画布)
     // 上次裁剪目标像素(ABGR, 活动层); 供「裁剪导出」「新标签打开」使用
     bool lastCutPixels(std::vector<uint32_t>& out, int& w, int& h);

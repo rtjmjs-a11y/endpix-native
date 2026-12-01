@@ -55,6 +55,14 @@ object TimelineHub {
     // 当前画布尺寸(由 stats 轮询同步): 画布任一边 >500 时 2.5D 入口隐藏/禁用
     var canvasW by mutableIntStateOf(0)
     var canvasH by mutableIntStateOf(0)
+    // 引擎轻量 tick(由 MainActivity 注入): 面板打开时 ~25Hz 读一次, 播放高亮跟着画布帧走,
+    // 不再等 500ms 一轮的 stats。cur* 是面板自己读的活状态; 点击时先乐观写入, 立刻高亮。
+    var tickProvider: (() -> Long)? = null
+    var tickSeen by mutableStateOf(false)
+    var curFrame by mutableIntStateOf(-1)
+    var curFrameCount by mutableIntStateOf(0)
+    var curLayer by mutableIntStateOf(-1)
+    var curMapPlaying by mutableStateOf(false)
     fun setFit(v: Boolean) {
         fitOnOpen = v
         persistFit?.invoke(v)
@@ -115,6 +123,12 @@ fun TimelinePanel2(
     val uiPrefs = remember(uiCtx) {
         uiCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
     }
+    // 引擎 tick 由 MainActivity 顶层 40ms 循环统一刷新(时间轴/顶栏共用), 这里只读
+    val liveFrame = TimelineHub.curFrame
+    val liveLayer = TimelineHub.curLayer
+    val frameNow = if (TimelineHub.tickSeen && liveFrame in 0 until frameCount) liveFrame else frameIdx
+    val layerNow = if (TimelineHub.tickSeen && liveLayer in 0 until layers) liveLayer else active
+    val playingNow = if (TimelineHub.tickSeen) TimelineHub.curMapPlaying else playing
     // 时间轴"可活动": 拖顶部把手上下拉伸, 面板高度/可见层数随拖动变化并记住。
     // 固定 440dp 时 7 行; 拉高最多 12 行, 拉低最少 3 行。
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
@@ -133,13 +147,13 @@ fun TimelinePanel2(
     var winL by remember { mutableIntStateOf(0) }
 
     // 当前帧/活动层离开窗口时最小平移(旧 RefreshTimeline970)
-    LaunchedEffect(frameIdx, frameCount) {
+    LaunchedEffect(frameNow, frameCount) {
         if (frameCount <= TL_COLS) winF = 0
-        else if (frameIdx < winF) winF = frameIdx.coerceIn(0, maxWinF)
-        else if (frameIdx >= winF + TL_COLS) winF = (frameIdx - TL_COLS + 1).coerceIn(0, maxWinF)
+        else if (frameNow < winF) winF = frameNow.coerceIn(0, maxWinF)
+        else if (frameNow >= winF + TL_COLS) winF = (frameNow - TL_COLS + 1).coerceIn(0, maxWinF)
     }
-    LaunchedEffect(active, layers, rowsWin) {
-        val actRow = layers - 1 - active
+    LaunchedEffect(layerNow, layers, rowsWin) {
+        val actRow = layers - 1 - layerNow
         if (layers <= rowsWin) winL = 0
         else if (actRow < winL) winL = actRow.coerceIn(0, maxWinL)
         else if (actRow >= winL + rowsWin) winL = (actRow - rowsWin + 1).coerceIn(0, maxWinL)
@@ -217,11 +231,11 @@ fun TimelinePanel2(
     val maxLLatest = rememberUpdatedState(maxWinL)
     val layersLatest = rememberUpdatedState(layers)
     val rowsWinLatest = rememberUpdatedState(rowsWin)
-    val playingLatest = rememberUpdatedState(playing)
+    val playingLatest = rememberUpdatedState(playingNow)
     val dragKindLatest = rememberUpdatedState(dragKind)
 
     fun beginDrag(kind: Int, from: Int, label: String, key: String, local: Offset) {
-        if (playing) return
+        if (playingNow) return
         dragKind = kind
         dragFrom = from
         dragTo = from
@@ -286,10 +300,10 @@ fun TimelinePanel2(
             Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("时间轴", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
-                Text("帧 ${frameIdx + 1}/$frameCount · 层 ${active + 1}/$layers",
+                Text("帧 ${frameNow + 1}/$frameCount · 层 ${layerNow + 1}/$layers",
                     color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f),
                     maxLines = 1, softWrap = false)
-                if (playing) Text("播放中", color = Ep.Accent, fontSize = 9.sp)
+                if (playingNow) Text("播放中", color = Ep.Accent, fontSize = 9.sp)
                 Spacer(Modifier.width(6.dp))
                 Text("◀", color = Ep.Sub, fontSize = 10.sp,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -333,19 +347,22 @@ fun TimelinePanel2(
 
             // 工具行1: 播放/帧/层/洋葱
             Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
-                TlBtn(if (playing) "■" else "▶", 34.dp, true) { onFrameOp(4, 0) }
+                TlBtn(if (playingNow) "■" else "▶", 34.dp, true) {
+                    TimelineHub.curMapPlaying = !playingNow
+                    onFrameOp(4, 0)
+                }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("+帧", 40.dp, !playing) { onFrameOp(0, 0) }
+                TlBtn("+帧", 40.dp, !playingNow) { onFrameOp(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("复制", 40.dp, !playing) { onFrameOp(1, 0) }
+                TlBtn("复制", 40.dp, !playingNow) { onFrameOp(1, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("删帧", 40.dp, !playing) { onFrameOp(2, 0) }
+                TlBtn("删帧", 40.dp, !playingNow) { onFrameOp(2, 0) }
                 Spacer(Modifier.width(3.dp))
                 TlBtn(if (onion) "洋葱开" else "洋葱", 48.dp, true, selected = onion) { onOnion(!onion) }
                 Spacer(Modifier.weight(1f))
-                TlBtn("+层", 38.dp, !playing) { onLayerOp(0, 0) }
+                TlBtn("+层", 38.dp, !playingNow) { onLayerOp(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("−层", 38.dp, !playing && layers > 1) { if (layers > 1) onLayerOp(1, 0) }
+                TlBtn("−层", 38.dp, !playingNow && layers > 1) { if (layers > 1) onLayerOp(1, 0) }
             }
             Spacer(Modifier.height(3.dp))
 
@@ -370,7 +387,7 @@ fun TimelinePanel2(
                     onPlayBrush(!playBrush)
                 }
                 Spacer(Modifier.width(3.dp))
-                TlBtn(if (swapMode) "交换" else "重排", 40.dp, !playing, selected = swapMode) {
+                TlBtn(if (swapMode) "交换" else "重排", 40.dp, !playingNow, selected = swapMode) {
                     swapMode = !swapMode
                     uiPrefs.edit().putBoolean("uiSwapMode", swapMode).apply()
                 }
@@ -423,7 +440,7 @@ fun TimelinePanel2(
                                     Box(Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
                                         .background(Color(0xFF14181E), RoundedCornerShape(2.dp)))
                                 } else {
-                                    val on = l == active
+                                    val on = l == layerNow
                                     val vis = (visBits and (1L shl l)) != 0L
                                     val lck = (lckBits and (1L shl l)) != 0L
                                     Column(
@@ -434,6 +451,7 @@ fun TimelinePanel2(
                                             .border(if (on) 1.dp else 0.dp,
                                                 if (on) Ep.Accent else Color.Transparent, RoundedCornerShape(2.dp))
                                             .clickable(interactionSource = null, indication = null) {
+                                                TimelineHub.curLayer = l
                                                 onLayerOp(2, l)
                                             }
                                             // 长按拖拽: 手势键固定 Unit(不是 l), 自动滚动改 winL 时这一槽位的
@@ -498,7 +516,7 @@ fun TimelinePanel2(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             TlCellThumb(
-                                                frameIdx, l, if (l == active) thumbRev else structRev, frameThumb,
+                                                frameNow, l, if (l == layerNow) thumbRev else structRev, frameThumb,
                                                 Modifier.size(20.dp).padding(start = 2.dp)
                                             )
                                             Spacer(Modifier.width(3.dp))
@@ -583,16 +601,17 @@ fun TimelinePanel2(
                                     Box(Modifier.width(cell).height(headH).padding(1.dp)
                                         .background(Color(0xFF14181E), RoundedCornerShape(2.dp)))
                                 } else {
-                                    val on = f == frameIdx
+                                    val on = f == frameNow
                                     Box(
                                         Modifier.width(cell).height(headH).padding(1.dp)
                                             .background(if (on) Ep.Accent else Ep.Panel2,
                                                 RoundedCornerShape(2.dp))
                                             .onGloballyPositioned { origins["head:$f"] = it.positionInRoot() }
                                             .clickable(interactionSource = null, indication = null) {
+                                                TimelineHub.curFrame = f
                                                 onFrameOp(3, f)
                                             }
-                                            .pointerInput(f, playing) {
+                                            .pointerInput(f, playingNow) {
                                                 var total = Offset.Zero
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { p ->
@@ -635,13 +654,17 @@ fun TimelinePanel2(
                                                 .background(Color(0xFF14181E), RoundedCornerShape(2.dp))
                                         )
                                     } else {
-                                        val sel = f == frameIdx && l == active
-                                        val fCur = f == frameIdx
+                                        val sel = f == frameNow && l == layerNow
+                                        val fCur = f == frameNow
                                         TlCell(
                                             frame = f, layer = l, selected = sel, currentFrame = fCur,
                                             thumbRev = if (sel) thumbRev else structRev,
                                             frameThumb = frameThumb,
-                                            onSelect = { onFrameOp(3, f); onLayerOp(2, l) },
+                                            onSelect = {
+                                                TimelineHub.curFrame = f
+                                                TimelineHub.curLayer = l
+                                                onFrameOp(3, f); onLayerOp(2, l)
+                                            },
                                             onDragStart = { p ->
                                                 beginDrag(1, f, "帧 ${f + 1}", "cell:$f:$l", p)
                                             },
@@ -655,7 +678,7 @@ fun TimelinePanel2(
                                             },
                                             onDragEnd = { if (dragKind == 1) endDrag() },
                                             onDragCancel = { dragKind = 0 },
-                                            playing = playing,
+                                            playing = playingNow,
                                             modifier = Modifier.offset(x = cell * c, y = cell * r)
                                                 .onGloballyPositioned {
                                                     origins["cell:${f}:$l"] = it.positionInRoot()

@@ -3812,6 +3812,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             com.endpix.nativeapp.ui.TimelineHub.persistFit = { v ->
                 prefs?.edit()?.putBoolean("tlFitView", v)?.apply()
             }
+            // 时间轴快速刷新: 面板打开时 40ms 读一次引擎 tick, 播放/切帧高亮不再等 500ms stats
+            com.endpix.nativeapp.ui.TimelineHub.tickProvider = { nativeTimelineTick() }
             minimapOnState.value = p.getBoolean("uiMinimapOn", false)
             minimapBgState.intValue = p.getInt("uiMinimapBg", 3).let { if (it in 1..3) it else 3 }
             refOnState.value = p.getBoolean("uiRefOn", false)
@@ -4470,6 +4472,38 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         composeViewRef = composeView
         composeView.setContent {
             EndpixTheme {
+                // 引擎轻量 tick: ~40ms 同步当前帧/层/播放(时间轴高亮、顶栏帧号共用)。
+                // 放在最外层: 时间轴关闭时顶栏帧号也不会停在旧值; 异步切帧忙时不覆盖帧号。
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    while (true) {
+                        try {
+                            val p = com.endpix.nativeapp.ui.TimelineHub.tickProvider
+                            if (p != null) {
+                                val v = p()
+                                if (v >= 0) {
+                                    val busy = ((v ushr 33) and 1L) != 0L
+                                    val pl = ((v ushr 32) and 1L) != 0L
+                                    val f = (v and 0xFFFF).toInt()
+                                    val n = ((v ushr 16) and 0xFFFF).toInt()
+                                    val al = ((v ushr 40) and 0xFF).toInt()
+                                    if (!com.endpix.nativeapp.ui.TimelineHub.tickSeen)
+                                        com.endpix.nativeapp.ui.TimelineHub.tickSeen = true
+                                    if (com.endpix.nativeapp.ui.TimelineHub.curMapPlaying != pl)
+                                        com.endpix.nativeapp.ui.TimelineHub.curMapPlaying = pl
+                                    if (com.endpix.nativeapp.ui.TimelineHub.curFrameCount != n)
+                                        com.endpix.nativeapp.ui.TimelineHub.curFrameCount = n
+                                    if (!busy) {
+                                        if (com.endpix.nativeapp.ui.TimelineHub.curFrame != f)
+                                            com.endpix.nativeapp.ui.TimelineHub.curFrame = f
+                                        if (com.endpix.nativeapp.ui.TimelineHub.curLayer != al)
+                                            com.endpix.nativeapp.ui.TimelineHub.curLayer = al
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) { }
+                        kotlinx.coroutines.delay(40)
+                    }
+                }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 if (landscapeModeState.value) {
                     com.endpix.nativeapp.ui.LandscapeScreen(
@@ -4875,7 +4909,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         onFrameOp = { op, arg ->
                             // 加帧/复制帧: 先按本机内存与画布尺寸检查上限
                             if ((op == 0 || op == 1) && !checkAddFrame()) { }
-                            else nativeFrameOp(op, arg)
+                            else {
+                                // 帧结构变化(加/复制/删)后 80ms 快轮询一小段: 帧数/缩略图立刻出现在时间轴
+                                if (op == 0 || op == 1 || op == 2)
+                                    com.endpix.nativeapp.ui.StatsHub.fastUntilMs =
+                                        android.os.SystemClock.elapsedRealtime() + 1200L
+                                nativeFrameOp(op, arg)
+                            }
                         },
                         onOnion = { on ->
                             nativeSetOnion(if (on) 1 else 0)
@@ -6358,6 +6398,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetStretch(on: Int)
     private external fun nativeSetPerspective(on: Int)
     private external fun nativeFrameOp(op: Int, arg: Int)
+    private external fun nativeTimelineTick(): Long
     private external fun nativeSetRecord(on: Int, path: String)
     private external fun nativeResumeRecord(path: String, count: Int, elapsedMs: Int)
     private external fun nativeIsAlive(): Boolean
