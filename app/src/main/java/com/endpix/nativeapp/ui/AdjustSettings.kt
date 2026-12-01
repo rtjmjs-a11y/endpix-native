@@ -152,8 +152,19 @@ fun CanvasTabBar(
         }
         // 地图标签组(独立于画布): 多开/切换/关闭; 点地图标签进入地图场景
         if (MapHub.tabs.isNotEmpty()) {
+            val mapScroll = rememberScrollState()
+            // 新建/切换地图标签时把当前标签滚进可视区(组宽只显示约 2 个)
+            androidx.compose.runtime.LaunchedEffect(MapHub.activeId, MapHub.tabs.size,
+                mapScroll.maxValue) {
+                val idx = MapHub.tabs.indexOfFirst { it.id == MapHub.activeId }
+                if (idx >= 0 && mapScroll.maxValue > 0) {
+                    val target = if (MapHub.tabs.size <= 1) 0
+                        else (mapScroll.maxValue.toFloat() * idx / (MapHub.tabs.size - 1)).toInt()
+                    mapScroll.animateScrollTo(target.coerceIn(0, mapScroll.maxValue))
+                }
+            }
             Row(
-                Modifier.widthIn(max = 132.dp).horizontalScroll(rememberScrollState()),
+                Modifier.widthIn(max = 132.dp).horizontalScroll(mapScroll),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MapHub.tabs.forEach { mt ->
@@ -338,6 +349,12 @@ fun CanvasTabBar(
                             BrowserHub.close()
                             ReplayHub.visible = false
                             MapHub.showNew = true
+                        }
+                        TabMenuRow(46, "导入 LDtk", "读取 .ldtk 项目并新建地图") {
+                            addMenu = false
+                            BrowserHub.close()
+                            ReplayHub.visible = false
+                            MapHub.onImportLdtk?.invoke()
                         }
                         TabMenuRow(42, "缓存列表", "已保留的完整画布与步骤") {
                             addMenu = false; StudioHub.mode = 3

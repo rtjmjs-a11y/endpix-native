@@ -126,6 +126,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var audioWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var audioSrcUri: android.net.Uri? = null
     private var mapBase64Launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var ldtkTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private var samPendingWav: ByteArray? = null
     private var samLastPcm: ByteArray? = null
     private var samTrack: android.media.AudioTrack? = null
@@ -759,6 +762,216 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // ---- LDtk 导入(按公开 JSON 规范自行解析) ----
+    private data class LdtkDocEntry(val name: String, val docId: String, val isDir: Boolean)
+
+    private fun ldtkChildDocs(tree: android.net.Uri, parentId: String): List<LdtkDocEntry> {
+        val out = ArrayList<LdtkDocEntry>()
+        try {
+            val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+            contentResolver.query(childrenUri, arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID
+            ), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(0) ?: continue
+                    val mime = c.getString(1) ?: ""
+                    val id = c.getString(2) ?: continue
+                    out.add(LdtkDocEntry(name, id,
+                        mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR))
+                }
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+
+    private fun ldtkDocUri(tree: android.net.Uri, docId: String): android.net.Uri =
+        android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+
+    private fun ldtkFindPath(tree: android.net.Uri, rootId: String, rel: String): String? {
+        val parts = rel.replace('\\', '/').split('/').filter { it.isNotBlank() && it != "." }
+        if (parts.isEmpty()) return null
+        var cur = rootId
+        for ((i, p) in parts.withIndex()) {
+            val child = ldtkChildDocs(tree, cur).firstOrNull { it.name.equals(p, true) } ?: return null
+            if (i == parts.size - 1) return if (child.isDir) null else child.docId
+            if (!child.isDir) return null
+            cur = child.docId
+        }
+        return null
+    }
+
+    private fun ldtkFindByName(tree: android.net.Uri, parentId: String, name: String, depth: Int): String? {
+        for (e in ldtkChildDocs(tree, parentId)) {
+            if (!e.isDir && e.name.equals(name, true)) return e.docId
+            if (e.isDir && depth > 0) {
+                val r = ldtkFindByName(tree, e.docId, name, depth - 1)
+                if (r != null) return r
+            }
+        }
+        return null
+    }
+
+    private fun loadLdtkFolder(uri: android.net.Uri) {
+        Thread {
+            try {
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                val ldtks = ldtkChildDocs(uri, rootId).filter {
+                    !it.isDir && it.name.endsWith(".ldtk", true)
+                }
+                if (ldtks.isEmpty()) throw IllegalStateException("所选文件夹里没有 .ldtk")
+                val projects = ArrayList<com.endpix.nativeapp.ui.LdtkProjectData>()
+                for (f in ldtks) {
+                    val text = contentResolver.openInputStream(ldtkDocUri(uri, f.docId))
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: continue
+                    if (text.length > 64 * 1024 * 1024) throw IllegalStateException("ldtk 文件过大")
+                    var p = com.endpix.nativeapp.ui.LdtkImport.parseText(text, f.name)
+                    val levels = p.levels.map { lv ->
+                        val ts = lv.tileset
+                        if (lv.unsupported != null || ts == null) lv
+                        else {
+                            val docId = ldtkFindPath(uri, rootId, ts.relPath)
+                                ?: ldtkFindByName(uri, rootId, ts.imageName, 2)
+                            val bmp = try {
+                                if (docId == null) null
+                                else contentResolver.openInputStream(ldtkDocUri(uri, docId))?.use {
+                                    android.graphics.BitmapFactory.decodeStream(it)
+                                }
+                            } catch (_: Throwable) { null }
+                            if (bmp != null) lv.copy(image = bmp)
+                            else lv.copy(unsupported = "找不到瓦片集图片 ${ts.imageName}")
+                        }
+                    }
+                    p = p.copy(levels = levels)
+                    projects.add(p)
+                }
+                val choices = projects.flatMap { pr ->
+                    pr.levels.map { com.endpix.nativeapp.ui.LdtkChoice(pr.fileName, it) }
+                }
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.LdtkImport.choices = choices
+                    val ok = choices.filter { it.level.unsupported == null && it.level.image != null }
+                    if (ok.size == 1) {
+                        com.endpix.nativeapp.ui.LdtkImport.selected = ok[0].level
+                        com.endpix.nativeapp.ui.LdtkImport.onStartImport?.invoke()
+                    } else {
+                        com.endpix.nativeapp.ui.MapHub.showLdtkLevels = true
+                    }
+                    val warn = projects.flatMap { it.warnings }.firstOrNull()
+                    if (warn != null) android.widget.Toast.makeText(this, warn,
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "LDtk 导入失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun loadLdtkProject(uri: android.net.Uri) {
+        val name = displayName(uri)
+        Thread {
+            try {
+                val p = com.endpix.nativeapp.ui.LdtkImport.parse(this, uri, name)
+                runOnUiThread {
+                    val hub = com.endpix.nativeapp.ui.MapHub
+                    com.endpix.nativeapp.ui.LdtkImport.pending = p
+                    com.endpix.nativeapp.ui.LdtkImport.selected = null
+                    val supported = p.levels.filter { it.unsupported == null }
+                    if (supported.size == 1) {
+                        com.endpix.nativeapp.ui.LdtkImport.selected = supported[0]
+                        com.endpix.nativeapp.ui.LdtkImport.onPickTileset?.invoke()
+                    } else {
+                        hub.showLdtkLevels = true
+                    }
+                    if (p.warnings.isNotEmpty()) {
+                        android.widget.Toast.makeText(this, p.warnings.first(),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "LDtk 解析失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun importLdtkLevel(bmp: android.graphics.Bitmap) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val lv = com.endpix.nativeapp.ui.LdtkImport.selected ?: return
+        val ts = lv.tileset ?: return
+        android.util.Log.i("EndpixLdtk", "enter ${lv.identifier} ${lv.wTiles}x${lv.hTiles} " +
+            "layers=${lv.layers.size} tabs=${hub.tabs.size} started=$started visible=${hub.visible}")
+        if (!started) return
+        val layerN = lv.layers.size.coerceIn(1, 8)
+        val before = hub.tabs.size
+        try {
+            mapNewTab(lv.wTiles, lv.hTiles, lv.tileW, lv.tileH, layerN)
+        } catch (e: Throwable) {
+            android.util.Log.i("EndpixLdtk", "mapNewTab err $e")
+        }
+        android.util.Log.i("EndpixLdtk", "after new tabs=${hub.tabs.size} active=${hub.activeId} before=$before")
+        if (hub.tabs.size <= before) {
+            android.widget.Toast.makeText(this, "地图标签已达上限或新建失败，未导入",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val id = hub.activeId
+        val idx = hub.tabs.indexOfFirst { it.id == id }
+        if (idx >= 0) hub.tabs[idx] = hub.tabs[idx].copy(name = lv.identifier.take(12))
+        hub.tileset = bmp
+        hub.tsTileW = lv.tileW
+        hub.tsTileH = lv.tileH
+        hub.tsCols = ts.cols
+        hub.tsRows = ts.rows
+        hub.tsMargin = ts.padding
+        hub.tsSpacing = ts.spacing
+        hub.chooseTile(1)
+        saveMapPrefs()
+        val layerData = lv.layers
+        Thread {
+            try {
+                val w = bmp.width
+                val h = bmp.height
+                val argb = IntArray(w * h)
+                bmp.getPixels(argb, 0, w, 0, 0, w, h)
+                val bos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                nativeMapSetTileset(w, h, ts.cols, ts.rows, ts.padding, ts.spacing,
+                    argb, bos.toByteArray(), true)
+                for (i in layerData.indices) {
+                    val lay = layerData[i]
+                    nativeMapLayerOp(0, i, if (lay.visible) 1 else 0)
+                    nativeMapSetGrid(i, lay.ids)
+                }
+                val saved = try {
+                    nativeMapSave(mapFile(id).absolutePath)
+                } catch (_: Throwable) { false }
+                runOnUiThread {
+                    hub.dirty = false
+                    refreshMapInfo()
+                    saveMapPrefs()
+                    android.widget.Toast.makeText(
+                        this,
+                        if (saved) "已导入 LDtk 关卡 ${lv.identifier}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）"
+                        else "LDtk 关卡已载入，但保存失败",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "LDtk 导入失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun loadCanvasIntoEngine() {
         val f = tabFile(activeTabState.intValue)
         if (f.exists()) nativeLoadSnapshot(f.absolutePath) else nativeNewDocument(0, 0)
@@ -907,6 +1120,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onPickBase64File = {
             mapBase64Launcher?.launch(arrayOf("text/plain", "application/octet-stream"))
+        }
+        hub.onImportLdtk = {
+            // .ldtk 是自定义扩展名, 单文件选择器在部分文件管理器里会隐藏它;
+            // 改为选项目文件夹: 自动找 .ldtk 和同目录/子目录的瓦片集 PNG。
+            ldtkTreeLauncher?.launch(null)
+        }
+        com.endpix.nativeapp.ui.LdtkImport.onStartImport = {
+            com.endpix.nativeapp.ui.LdtkImport.selected?.image?.let { importLdtkLevel(it) }
+        }
+        com.endpix.nativeapp.ui.LdtkImport.onPickTileset = {
+            ldtkTilesetLauncher?.launch(arrayOf("image/*"))
         }
         hub.onToolChanged = { t -> if (started) nativeMapSetTool(t) }
         hub.onTileChanged = { tid -> if (started) nativeMapSetTile(tid) }
@@ -4214,6 +4438,59 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             f.writeText("")
                             return
                         }
+                        if (txt.trim() == "ldtk" || txt.trim() == "ldtk dlg") {
+                            try {
+                                val lf = java.io.File(getExternalFilesDir(null), "test.ldtk")
+                                val pf = java.io.File(getExternalFilesDir(null), "test_tileset.png")
+                                val p = com.endpix.nativeapp.ui.LdtkImport.parseText(lf.readText(), lf.name)
+                                val lv = p.levels.firstOrNull { it.unsupported == null }
+                                if (lv == null) {
+                                    logFile.appendText("ldtk no supported level" + (10.toChar()).toString())
+                                } else {
+                                    val bmp = android.graphics.BitmapFactory.decodeFile(pf.absolutePath)
+                                    if (bmp == null) {
+                                        logFile.appendText("ldtk tileset decode fail" + (10.toChar()).toString())
+                                    } else {
+                                        com.endpix.nativeapp.ui.LdtkImport.pending = p
+                                        if (txt.trim() == "ldtk dlg") {
+                                            com.endpix.nativeapp.ui.LdtkImport.selected = null
+                                            com.endpix.nativeapp.ui.MapHub.showLdtkLevels = true
+                                            logFile.appendText("ldtk dialog levels=" + p.levels.size +
+                                                (10.toChar()).toString())
+                                        } else {
+                                            com.endpix.nativeapp.ui.LdtkImport.selected = lv
+                                            logFile.appendText("ldtk import " + lv.identifier + " " +
+                                                lv.wTiles + "x" + lv.hTiles + " layers=" + lv.layers.size +
+                                                (10.toChar()).toString())
+                                            runOnUiThread { importLdtkLevel(bmp) }
+                                        }
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                                logFile.appendText("ldtk err " + e + (10.toChar()).toString())
+                            }
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "mapclear") {
+                            val ids = com.endpix.nativeapp.ui.MapHub.tabs.map { it.id }
+                            logFile.appendText("mapclear n=" + ids.size + (10.toChar()).toString())
+                            runOnUiThread { for (id in ids) mapCloseTab(id) }
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim() == "maptabs") {
+                            val sb = StringBuilder()
+                            for (t in com.endpix.nativeapp.ui.MapHub.tabs)
+                                sb.append("maptab id=").append(t.id).append(" name=").append(t.name)
+                                    .append(" ").append(t.wTiles).append("x").append(t.hTiles)
+                                    .append(" vis=").append(com.endpix.nativeapp.ui.MapHub.visible)
+                                    .append(" active=").append(com.endpix.nativeapp.ui.MapHub.activeId)
+                                    .append("\n")
+                            logFile.appendText(sb.toString())
+                            f.writeText("")
+                            return
+                        }
                         if (txt.trim() == "mapb64") {
                             try {
                                 val bf = java.io.File(getExternalFilesDir(null), "b64.txt")
@@ -4442,6 +4719,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         mapBase64Launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadMapBase64File(uri)
+        }
+        ldtkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) loadLdtkProject(uri)
+        }
+        ldtkTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) loadLdtkFolder(uri)
+        }
+        ldtkTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                Thread {
+                    val bmp = com.endpix.nativeapp.ui.LdtkImport.loadBitmap(this, uri)
+                    runOnUiThread {
+                        if (bmp != null) importLdtkLevel(bmp)
+                        else android.widget.Toast.makeText(this, "无法读取瓦片集图片",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            }
         }
         audioOggLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/ogg")) { uri ->
             if (uri != null) doAudioConvert(uri, "OGG")
@@ -5505,6 +5800,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.SamDialog()
                 // 音效转换器(OGG/WAV)
                 com.endpix.nativeapp.ui.AudioDialog()
+                // LDtk 项目关卡选择
+                com.endpix.nativeapp.ui.LdtkLevelsDialog()
                 }
             }
         }
@@ -6552,6 +6849,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTool(tool: Int)
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
+    private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()

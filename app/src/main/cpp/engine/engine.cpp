@@ -797,6 +797,22 @@ void Engine::handleMapAction(const Ev& e) {
         mapRedoN_.store(mapDoc_.redoCount());
         return;
     }
+    if (e.action == 122) {
+        MapGridReq r;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapGridQ_.empty()) return;
+            r = std::move(mapGridQ_.front());
+            mapGridQ_.pop_front();
+        }
+        mapDoc_.setGrid(r.layer, r.ids.data(), mapDoc_.wTiles, mapDoc_.hTiles);
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        return;
+    }
     if (e.action == 116) {
         const int op = (int)e.x, l = (int)e.y, v = (int)e.z;
         if (l < 0 || l >= mapDoc_.layerCount) return;
@@ -4612,7 +4628,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 121) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 122) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {

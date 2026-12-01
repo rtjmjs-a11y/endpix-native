@@ -238,6 +238,44 @@ void MapDoc::clearHistory() {
     undoBytes_ = 0;
 }
 
+void MapDoc::setGrid(int layer, const uint32_t* ids, int w, int h) {
+    if (layer < 0 || layer >= layerCount || !ids || w <= 0 || h <= 0) return;
+    const int useW = std::min(w, wTiles), useH = std::min(h, hTiles);
+    const int cw = (useW + CHUNK - 1) / CHUNK;
+    const int ch = (useH + CHUNK - 1) / CHUNK;
+    Layer& lay = layers[(size_t)layer];
+    for (auto& kv : lay.chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        dirtyChunks.insert(layerChunkKey(layer, cx, cy));
+    }
+    lay.chunks.clear();
+    std::vector<uint32_t> v(CHUNK_TILES, 0u);
+    for (int cy = 0; cy < ch; cy++) {
+        for (int cx = 0; cx < cw; cx++) {
+            std::fill(v.begin(), v.end(), 0u);
+            bool any = false;
+            for (int ty = 0; ty < CHUNK; ty++) {
+                const int gy = cy * CHUNK + ty;
+                if (gy >= useH) break;
+                const uint32_t* row = ids + (size_t)gy * (size_t)w;
+                for (int tx = 0; tx < CHUNK; tx++) {
+                    const int gx = cx * CHUNK + tx;
+                    if (gx >= useW) break;
+                    const uint32_t id = row[gx];
+                    v[(size_t)ty * CHUNK + tx] = id;
+                    if (id) any = true;
+                }
+            }
+            if (any) {
+                lay.chunks[chunkKey(cx, cy)] = v;
+                dirtyChunks.insert(layerChunkKey(layer, cx, cy));
+            }
+        }
+    }
+    rev++;
+}
+
 void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacing,
                         const uint32_t* argb, size_t argbLen,
                         const uint8_t* png, size_t pngLen) {

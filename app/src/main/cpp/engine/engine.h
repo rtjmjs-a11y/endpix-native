@@ -139,6 +139,14 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({114, 0.0f, 0.0f, 0.0f});
     }
+    void requestMapSetGrid(int layer, std::vector<uint32_t> ids) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapGridQ_.push_back({layer, std::move(ids)});
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({122, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapFloodFill(int layer, int x, int y, uint32_t id) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -602,8 +610,10 @@ private:
     bool mapTsDirty_ = true;
     struct MapRectReq { int layer, x0, y0, x1, y1; uint32_t id; };
     struct MapFloodReq { int layer, x, y; uint32_t id; };
+    struct MapGridReq { int layer; std::vector<uint32_t> ids; };
     std::deque<MapRectReq> mapRectQ_;
     std::deque<MapFloodReq> mapFloodQ_;
+    std::deque<MapGridReq> mapGridQ_;
     std::mutex mapSyncMu_;
     std::condition_variable mapSyncCv_;
     bool mapSyncDone_ = false, mapSyncOk_ = false, mapSyncWait_ = false, mapSyncPng_ = false;
