@@ -51,3 +51,6 @@ keystore.properties
 /app/src/main/assets/fonts/DingMao9.ttf
 /app/src/main/assets/fonts/Tianwang19.ttf
 /app/src/main/assets/fonts/Vonwaon12.ttf
+
+# Signing material (never commit)
+/keystore/
