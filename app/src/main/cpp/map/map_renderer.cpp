@@ -40,6 +40,22 @@ static const char* MAP_FS =
     "out vec4 o;\n"
     "void main(){ o = texture(uTex, vUv); }\n";
 
+static const char* SOLID_VS =
+    "#version 300 es\n"
+    "layout(location=0) in vec2 aPos;\n"
+    "uniform float uZoom;\n"
+    "uniform vec2 uPan, uInset, uScreen;\n"
+    "void main(){\n"
+    "  vec2 s = (aPos - uPan) * uZoom + uInset;\n"
+    "  gl_Position = vec4(s.x * 2.0 / uScreen.x - 1.0, 1.0 - s.y * 2.0 / uScreen.y, 0.0, 1.0);\n"
+    "}\n";
+static const char* SOLID_FS =
+    "#version 300 es\n"
+    "precision mediump float;\n"
+    "uniform vec4 uColor;\n"
+    "out vec4 o;\n"
+    "void main(){ o = uColor; }\n";
+
 static GLuint compileMap(GLenum t, const char* src) {
     GLuint s = glCreateShader(t);
     glShaderSource(s, 1, &src, nullptr);
@@ -88,6 +104,28 @@ void MapRenderer::init() {
     const float quad[8] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
     glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
     glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+
+    GLuint svs = compileMap(GL_VERTEX_SHADER, SOLID_VS);
+    GLuint sfs = compileMap(GL_FRAGMENT_SHADER, SOLID_FS);
+    solidProg_ = glCreateProgram();
+    glAttachShader(solidProg_, svs);
+    glAttachShader(solidProg_, sfs);
+    glLinkProgram(solidProg_);
+    glGetProgramiv(solidProg_, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetProgramInfoLog(solidProg_, 512, nullptr, log);
+        MAP_LOGE("solid link: %s", log);
+    }
+    glDeleteShader(svs);
+    glDeleteShader(sfs);
+    saPos_ = 0;
+    suZoom_ = glGetUniformLocation(solidProg_, "uZoom");
+    suPan_ = glGetUniformLocation(solidProg_, "uPan");
+    suInset_ = glGetUniformLocation(solidProg_, "uInset");
+    suScreen_ = glGetUniformLocation(solidProg_, "uScreen");
+    suColor_ = glGetUniformLocation(solidProg_, "uColor");
+    glGenBuffers(1, &objVbo_);
     ready_ = true;
     MAP_LOGI("map renderer init");
 }
@@ -97,6 +135,8 @@ void MapRenderer::shutdown() {
         if (kv.second.vbo) glDeleteBuffers(1, &kv.second.vbo);
     chunkBufs_.clear();
     if (quadVbo_) { glDeleteBuffers(1, &quadVbo_); quadVbo_ = 0; }
+    if (objVbo_) { glDeleteBuffers(1, &objVbo_); objVbo_ = 0; }
+    if (solidProg_) { glDeleteProgram(solidProg_); solidProg_ = 0; }
     if (atlasTex_) { glDeleteTextures(1, &atlasTex_); atlasTex_ = 0; }
     if (prog_) { glDeleteProgram(prog_); prog_ = 0; }
     ready_ = false;
@@ -263,6 +303,46 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     glDisableVertexAttribArray((GLuint)aId_);
     glVertexAttribDivisor((GLuint)aXY_, 0);
     glVertexAttribDivisor((GLuint)aId_, 0);
+
+    // 触发器/对象层: 半透明矩形 + 描边(按层不透明度)
+    std::vector<float> fill, line;
+    bool solidReady = false;
+    for (int l = 0; l < doc.layerCount; l++) {
+        const MapDoc::Layer& lay = doc.layers[(size_t)l];
+        if (lay.type != 1 || !lay.visible || lay.opacity <= 0.001f) continue;
+        fill.clear();
+        line.clear();
+        for (const auto& o : lay.objects) {
+            const float x0 = (float)o.x / 1000.f * (float)doc.tileW;
+            const float y0 = (float)o.y / 1000.f * (float)doc.tileH;
+            const float x1 = (float)(o.x + o.w) / 1000.f * (float)doc.tileW;
+            const float y1 = (float)(o.y + o.h) / 1000.f * (float)doc.tileH;
+            fill.insert(fill.end(), {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1});
+            line.insert(line.end(), {x0,y0, x1,y0, x1,y0, x1,y1, x1,y1, x0,y1, x0,y1, x0,y0});
+        }
+        if (fill.empty()) continue;
+        if (!solidReady) {
+            glUseProgram(solidProg_);
+            glUniform1f(suZoom_, v.zoom);
+            glUniform2f(suPan_, v.panX, v.panY);
+            glUniform2f(suInset_, v.inL, v.inT);
+            glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+            glEnableVertexAttribArray((GLuint)saPos_);
+            glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+            solidReady = true;
+        }
+        const float a = std::max(0.f, std::min(1.f, lay.opacity));
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(fill.size() * sizeof(float)), fill.data(), GL_DYNAMIC_DRAW);
+        glUniform4f(suColor_, 1.f, 0.62f, 0.12f, 0.20f * a);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(fill.size() / 2));
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(line.size() * sizeof(float)), line.data(), GL_DYNAMIC_DRAW);
+        glUniform4f(suColor_, 1.f, 0.72f, 0.25f, 0.95f * a);
+        glDrawArrays(GL_LINES, 0, (GLsizei)(line.size() / 2));
+    }
+    if (solidReady) glDisableVertexAttribArray((GLuint)saPos_);
     glDisable(GL_BLEND);
     glBindTexture(GL_TEXTURE_2D, 0);
     return moreDirty;

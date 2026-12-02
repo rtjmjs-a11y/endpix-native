@@ -172,6 +172,27 @@ public:
         out[3] = mapVW_.load(); out[4] = mapVH_.load();
         out[5] = mapVInL_.load(); out[6] = mapVInT_.load();
     }
+    // 图层/触发器/瓦片属性编辑(排队到渲染线程)
+    void requestMapLayerAdd(int type);
+    void requestMapLayerRemove(int layer);
+    void requestMapLayerMove(int from, int to);
+    void requestMapLayerName(int layer, const std::string& name);
+    void requestMapLayerOpacity(int layer, float opacity);
+    void requestMapObjectAdd(int layer, int x, int y, int w, int h,
+                             const std::string& name, const std::string& type,
+                             const std::string& props);
+    void requestMapObjectUpdate(int layer, int id, int x, int y, int w, int h,
+                                const std::string& name, const std::string& type,
+                                const std::string& props);
+    void requestMapObjectRemove(int layer, int id);
+    void requestMapObjectSelect(int layer, int id);
+    void requestMapTilePropSet(uint32_t id, int flags, const std::string& name,
+                               const std::string& tags);
+    void requestMapTilePropRemove(uint32_t id);
+    std::string mapLayerProps();
+    std::string mapSelectedObject();
+    std::string mapTilePropSync(uint32_t id);
+    int mapSelectedObjId() const { return mapSelObjId_.load(); }
     void requestMapCenterOn(float wx, float wy) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({124, wx, wy, 0.0f});
@@ -606,10 +627,16 @@ private:
     std::atomic<float> mapVZoom_{1.f}, mapVPanX_{0.f}, mapVPanY_{0.f};
     std::atomic<int> mapVW_{0}, mapVH_{0};
     std::atomic<float> mapVInL_{0.f}, mapVInT_{0.f};
+    std::atomic<int> mapSelObjId_{0}, mapSelObjLayer_{-1};
     std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
     bool mapBucket_ = false;
+    bool mapTriggerDrag_ = false, mapTriggerMove_ = false;
+    int mapTrigLayer_ = -1, mapTrigId_ = 0;
+    int mapTrigOrigX_ = 0, mapTrigOrigY_ = 0;
+    float mapTrigDownFx_ = 0.f, mapTrigDownFy_ = 0.f;
+    int mapTrigStartTx_ = 0, mapTrigStartTy_ = 0;
     int mapBucketX_ = 0, mapBucketY_ = 0;
     bool mapSavedCanvasView_ = false;
     float savedCanvasZoom_ = 1.f, savedCanvasPanX_ = 0.f, savedCanvasPanY_ = 0.f;
@@ -626,18 +653,29 @@ private:
     struct MapRectReq { int layer, x0, y0, x1, y1; uint32_t id; };
     struct MapFloodReq { int layer, x, y; uint32_t id; };
     struct MapGridReq { int layer; std::vector<uint32_t> ids; };
+    struct MapEditReq {
+        int op = 0, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
+        float val = 0.f;
+        std::string s1, s2, s3;
+    };
     std::deque<MapRectReq> mapRectQ_;
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
+    std::deque<MapEditReq> mapEditQ_;
+    std::string mapLayerPropsCache_, mapSelObjCache_;
+    std::mutex mapStrMu_;
     std::mutex mapSyncMu_;
     std::condition_variable mapSyncCv_;
     bool mapSyncDone_ = false, mapSyncOk_ = false, mapSyncWait_ = false, mapSyncPng_ = false;
     bool mapSyncThumb_ = false;
     int mapThumbMax_ = 220, mapThumbW_ = 0, mapThumbH_ = 0;
     std::vector<uint32_t> mapThumbOut_;
+    uint32_t mapSyncTileId_ = 0;
+    std::string mapSyncTilePropOut_;
     std::string mapSyncPath_;
     std::vector<uint8_t> mapSyncPngOut_;
     void handleMapAction(const Ev& e);
+    void queueMapEdit(MapEditReq&& r);
     void mapApplyScene(int on);
     void mapTouch(int action, float sx, float sy);
     void mapPaintTile(int tx, int ty);

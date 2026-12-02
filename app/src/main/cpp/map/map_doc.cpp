@@ -13,6 +13,7 @@ namespace endpix {
 static constexpr uint32_t EPM_MAGIC = 0x314D5045u; // 'EPM1' little-endian bytes 45 50 4D 31
 static constexpr uint32_t EPM_VERSION = 1u;
 static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
+static constexpr uint32_t EPM_EXT_MAGIC = 0x31584545u;   // 图层名/触发器/瓦片属性扩展块
 
 static inline void putU32(std::vector<uint8_t>& b, uint32_t v) {
     b.push_back((uint8_t)(v & 255u));
@@ -26,6 +27,19 @@ static inline uint32_t getU32(const uint8_t* p) {
 }
 static inline void putI32(std::vector<uint8_t>& b, int32_t v) { putU32(b, (uint32_t)v); }
 static inline int32_t getI32(const uint8_t* p) { return (int32_t)getU32(p); }
+static inline void putStr(std::vector<uint8_t>& b, const std::string& s) {
+    putU32(b, (uint32_t)s.size());
+    b.insert(b.end(), s.begin(), s.end());
+}
+static inline std::string getStr(const uint8_t* p, size_t avail, size_t& off) {
+    if (off + 4 > avail) return {};
+    const uint32_t n = getU32(p + off);
+    off += 4;
+    if (n > 4096 || off + n > avail) return {};
+    std::string s((const char*)p + off, n);
+    off += n;
+    return s;
+}
 
 void MapDoc::clear() {
     wTiles = hTiles = 0;
@@ -39,6 +53,8 @@ void MapDoc::clear() {
     atlasRev++;
     dirtyChunks.clear();
     rev++;
+    tileProps.clear();
+    nextObjectId = 1;
     clearHistory();
 }
 
@@ -50,11 +66,17 @@ void MapDoc::create(int w, int h, int tw, int th, int layersN) {
     tileH = std::max(1, std::min(th, 256));
     layerCount = std::max(1, std::min(layersN, 32));
     layers.resize((size_t)layerCount);
-    for (auto& l : layers) {
+    for (int i = 0; i < layerCount; i++) {
+        Layer& l = layers[(size_t)i];
+        l.type = 0;
+        l.name = "图层 " + std::to_string(i + 1);
+        l.objects.clear();
         l.visible = true;
         l.locked = false;
         l.opacity = 1.f;
     }
+    tileProps.clear();
+    nextObjectId = 1;
     activeLayer = 0;
 }
 
@@ -333,6 +355,150 @@ void MapDoc::thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh
     }
 }
 
+void MapDoc::addLayer(int type, const std::string& name) {
+    if (layerCount >= 32) return;
+    Layer l;
+    l.type = type;
+    l.name = name.empty() ? ("图层 " + std::to_string(layerCount + 1)) : name;
+    const int at = std::max(0, std::min(activeLayer + 1, layerCount));
+    layers.insert(layers.begin() + at, std::move(l));
+    layerCount = (int)layers.size();
+    activeLayer = std::min(layerCount - 1, at);
+    rev++;
+}
+
+bool MapDoc::removeLayer(int idx) {
+    if (layerCount <= 1 || idx < 0 || idx >= layerCount) return false;
+    // 删层时把该层所有 chunk 从脏集合里去掉
+    for (const auto& kv : layers[(size_t)idx].chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        dirtyChunks.erase(layerChunkKey(idx, cx, cy));
+    }
+    layers.erase(layers.begin() + idx);
+    layerCount = (int)layers.size();
+    // 重排脏集合里的层号
+    std::unordered_set<uint64_t> nd;
+    for (uint64_t k : dirtyChunks) {
+        const int l = (int)(k >> 48);
+        if (l == idx) continue;
+        const int nl = l > idx ? l - 1 : l;
+        nd.insert(layerChunkKey(nl, (int)(uint32_t)(k & 0xFFFFFFu),
+                                (int)(uint32_t)((k >> 24) & 0xFFFFu)));
+    }
+    dirtyChunks.swap(nd);
+    activeLayer = std::max(0, std::min(activeLayer, layerCount - 1));
+    rev++;
+    return true;
+}
+
+bool MapDoc::moveLayer(int from, int to) {
+    if (layerCount < 2 || from < 0 || from >= layerCount || to < 0 || to >= layerCount)
+        return false;
+    if (from == to) return false;
+    Layer l = std::move(layers[(size_t)from]);
+    layers.erase(layers.begin() + from);
+    layers.insert(layers.begin() + to, std::move(l));
+    dirtyChunks.clear();   // 层号整体变化, 让渲染器全量重建
+    for (int i = 0; i < layerCount; i++)
+        for (const auto& kv : layers[(size_t)i].chunks) {
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)(kv.first >> 32);
+            dirtyChunks.insert(layerChunkKey(i, cx, cy));
+        }
+    if (activeLayer == from) activeLayer = to;
+    else if (from < activeLayer && to >= activeLayer) activeLayer--;
+    else if (from > activeLayer && to <= activeLayer) activeLayer++;
+    rev++;
+    return true;
+}
+
+void MapDoc::setLayerName(int idx, const std::string& name) {
+    if (idx < 0 || idx >= layerCount) return;
+    layers[(size_t)idx].name = name.substr(0, 64);
+    rev++;
+}
+
+void MapDoc::setLayerOpacity(int idx, float opacity) {
+    if (idx < 0 || idx >= layerCount) return;
+    layers[(size_t)idx].opacity = std::max(0.f, std::min(1.f, opacity));
+    rev++;
+}
+
+int MapDoc::addObject(int layer, int x, int y, int w, int h,
+                      const std::string& name, const std::string& type,
+                      const std::string& props) {
+    if (layer < 0 || layer >= layerCount) return 0;
+    if (layers[(size_t)layer].type != 1) return 0;
+    MapObject o;
+    o.id = nextObjectId++;
+    o.x = x; o.y = y;
+    o.w = std::max(100, w); o.h = std::max(100, h);
+    o.name = name.substr(0, 64);
+    o.type = type.substr(0, 64);
+    o.props = props.substr(0, 4096);
+    layers[(size_t)layer].objects.push_back(std::move(o));
+    rev++;
+    return layers[(size_t)layer].objects.back().id;
+}
+
+bool MapDoc::updateObject(int layer, const MapObject& obj) {
+    MapObject* p = findObjectForWrite(layer, obj.id);
+    if (!p) return false;
+    p->x = obj.x; p->y = obj.y;
+    p->w = std::max(100, obj.w); p->h = std::max(100, obj.h);
+    p->name = obj.name.substr(0, 64);
+    p->type = obj.type.substr(0, 64);
+    p->props = obj.props.substr(0, 4096);
+    rev++;
+    return true;
+}
+
+bool MapDoc::removeObject(int layer, int id) {
+    if (layer < 0 || layer >= layerCount) return false;
+    auto& v = layers[(size_t)layer].objects;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].id == id) {
+            v.erase(v.begin() + (long)i);
+            rev++;
+            return true;
+        }
+    }
+    return false;
+}
+
+const MapDoc::MapObject* MapDoc::findObject(int layer, int id) const {
+    if (layer < 0 || layer >= layerCount) return nullptr;
+    for (const auto& o : layers[(size_t)layer].objects)
+        if (o.id == id) return &o;
+    return nullptr;
+}
+
+MapDoc::MapObject* MapDoc::findObjectForWrite(int layer, int id) {
+    if (layer < 0 || layer >= layerCount) return nullptr;
+    for (auto& o : layers[(size_t)layer].objects)
+        if (o.id == id) return &o;
+    return nullptr;
+}
+
+const MapDoc::TileProp* MapDoc::tileProp(uint32_t id) const {
+    auto it = tileProps.find(id);
+    return it == tileProps.end() ? nullptr : &it->second;
+}
+
+void MapDoc::setTileProp(uint32_t id, const TileProp& prop) {
+    if (!id) return;
+    TileProp p = prop;
+    p.name = p.name.substr(0, 64);
+    p.tags = p.tags.substr(0, 256);
+    tileProps[id] = std::move(p);
+    rev++;
+}
+
+void MapDoc::removeTileProp(uint32_t id) {
+    if (tileProps.erase(id)) rev++;
+}
+
 void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacing,
                         const uint32_t* argb, size_t argbLen,
                         const uint8_t* png, size_t pngLen) {
@@ -412,6 +578,28 @@ bool MapDoc::save(const std::string& path) const {
                 putU32(b, i < (int)tiles.size() ? tiles[(size_t)i] : 0u);
         }
     }
+    // 扩展块: 图层名/类型/触发器对象 + 瓦片属性
+    putU32(b, EPM_EXT_MAGIC);
+    putU32(b, (uint32_t)layerCount);
+    for (int l = 0; l < layerCount; l++) {
+        const Layer& lay = layers[(size_t)l];
+        putStr(b, lay.name);
+        putU32(b, (uint32_t)lay.type);
+        putU32(b, (uint32_t)lay.objects.size());
+        for (const auto& o : lay.objects) {
+            putI32(b, o.id);
+            putI32(b, o.x); putI32(b, o.y); putI32(b, o.w); putI32(b, o.h);
+            putStr(b, o.name); putStr(b, o.type); putStr(b, o.props);
+        }
+    }
+    putU32(b, (uint32_t)tileProps.size());
+    for (const auto& kv : tileProps) {
+        putU32(b, kv.first);
+        putI32(b, kv.second.flags);
+        putStr(b, kv.second.name);
+        putStr(b, kv.second.tags);
+    }
+
     uLongf csz = compressBound((uLong)b.size());
     std::vector<uint8_t> comp((size_t)csz);
     if (compress2(comp.data(), &csz, b.data(), (uLong)b.size(), 1) != Z_OK) return false;
@@ -542,6 +730,55 @@ bool MapDoc::load(const std::string& path) {
             }
             lay.chunks[chunkKey(cx, cy)] = std::move(tiles);
         }
+    }
+    // 扩展块(可缺省: 旧 EPM1 没有)
+    if (need(8) && getU32(raw.data() + p) == EPM_EXT_MAGIC) {
+        p += 4;
+        const uint32_t lc = getU32(raw.data() + p); p += 4;
+        if (lc == (uint32_t)t.layerCount) {
+            for (uint32_t l = 0; l < lc; l++) {
+                Layer& lay = t.layers[(size_t)l];
+                const std::string nm = getStr(raw.data(), raw.size(), p);
+                if (!need(8)) break;
+                if (!nm.empty()) lay.name = nm;
+                lay.type = (int)getU32(raw.data() + p); p += 4;
+                const uint32_t oc = getU32(raw.data() + p); p += 4;
+                if (oc > 100000) break;
+                for (uint32_t oi = 0; oi < oc; oi++) {
+                    if (!need(24)) break;
+                    MapObject o;
+                    o.id = getI32(raw.data() + p); p += 4;
+                    o.x = getI32(raw.data() + p); p += 4;
+                    o.y = getI32(raw.data() + p); p += 4;
+                    o.w = getI32(raw.data() + p); p += 4;
+                    o.h = getI32(raw.data() + p); p += 4;
+                    o.name = getStr(raw.data(), raw.size(), p);
+                    o.type = getStr(raw.data(), raw.size(), p);
+                    o.props = getStr(raw.data(), raw.size(), p);
+                    lay.objects.push_back(std::move(o));
+                }
+            }
+            if (need(4)) {
+                const uint32_t tp = getU32(raw.data() + p); p += 4;
+                if (tp <= 100000) {
+                    for (uint32_t i = 0; i < tp && need(12); i++) {
+                        const uint32_t id = getU32(raw.data() + p); p += 4;
+                        TileProp prop;
+                        prop.flags = getI32(raw.data() + p); p += 4;
+                        prop.name = getStr(raw.data(), raw.size(), p);
+                        prop.tags = getStr(raw.data(), raw.size(), p);
+                        if (id) t.tileProps[id] = std::move(prop);
+                    }
+                }
+            }
+        }
+    }
+    for (int l = 0; l < t.layerCount; l++) {
+        Layer& lay = t.layers[(size_t)l];
+        if (lay.name.empty()) lay.name = "图层 " + std::to_string(l + 1);
+        int mx = 1;
+        for (const auto& o : lay.objects) mx = std::max(mx, o.id + 1);
+        t.nextObjectId = std::max(t.nextObjectId, mx);
     }
     t.atlasRev = atlasRev + 1;
     t.rev = rev + 1;

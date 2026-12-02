@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var mapBase64Launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var mapAppendTilesLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private var rwApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var rwTreeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
@@ -696,6 +697,31 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             hub.undoCount = nativeMapUndoCount()
             hub.redoCount = nativeMapRedoCount()
             hub.dirty = nativeMapDirty()
+            // 图层名/类型/透明度/对象数 + 当前触发器对象
+            try {
+                val lp = nativeMapLayerProps() ?: ""
+                if (lp.isNotEmpty()) {
+                    val metas = lp.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+                        val p = line.split('	')
+                        if (p.size >= 4) com.endpix.nativeapp.ui.MapLayerMeta(
+                            p[0], p[1].toIntOrNull() ?: 0,
+                            p[2].toIntOrNull() ?: 1000, p[3].toIntOrNull() ?: 0
+                        ) else null
+                    }.toList()
+                    if (metas != hub.layerMeta) hub.layerMeta = metas
+                }
+                val so = nativeMapSelectedObject() ?: ""
+                val obj = if (so.isNotBlank()) {
+                    val p = so.split('	')
+                    if (p.size >= 9) com.endpix.nativeapp.ui.MapObjMeta(
+                        p[0].toIntOrNull() ?: -1, p[1].toIntOrNull() ?: 0,
+                        p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0,
+                        p[4].toIntOrNull() ?: 1000, p[5].toIntOrNull() ?: 1000,
+                        p[6], p[7], p[8]
+                    ) else null
+                } else null
+                if (obj != hub.selectedObject) hub.selectedObject = obj
+            } catch (_: Throwable) { }
             val pk = nativeMapPicked()
             hub.pickedTile = pk
             if (hub.tool == 3 && pk > 0 && pk != hub.selectedTile) hub.chooseTile(pk)
@@ -1179,6 +1205,74 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // 追加瓦片: 把选中的 PNG 按当前瓦片尺寸切块, 追加到现有图集下方
+    private fun appendMapTiles(uri: android.net.Uri) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val old = hub.tileset
+        if (old == null || hub.tsCols <= 0) {
+            android.widget.Toast.makeText(this, "先导入瓦片集", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val tw = hub.tsTileW
+        val th = hub.tsTileH
+        val cols = hub.tsCols
+        val oldRows = hub.tsRows
+        val margin = hub.tsMargin
+        val spacing = hub.tsSpacing
+        Thread {
+            try {
+                val add = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                } ?: throw IllegalStateException("图片解码失败")
+                val addCols = (add.width / tw).coerceAtMost(cols)
+                val addRows = add.height / th
+                if (addCols <= 0 || addRows <= 0) throw IllegalStateException("图片小于一个瓦片")
+                val newCols = cols
+                val newRows = oldRows + addRows
+                val newW = maxOf(old.width,
+                    margin * 2 + newCols * (tw + spacing) - spacing).coerceAtLeast(1)
+                val newH = (margin * 2 + newRows * (th + spacing) - spacing).coerceAtLeast(1)
+                val out = android.graphics.Bitmap.createBitmap(newW, newH,
+                    android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(out)
+                c.drawBitmap(old, 0f, 0f, null)
+                val paint = android.graphics.Paint().apply { isFilterBitmap = false }
+                val src = android.graphics.Rect()
+                val dst = android.graphics.Rect()
+                for (r in 0 until addRows) {
+                    for (col in 0 until addCols) {
+                        src.set(col * tw, r * th, col * tw + tw, r * th + th)
+                        val dx = margin + col * (tw + spacing)
+                        val dy = margin + (oldRows + r) * (th + spacing)
+                        dst.set(dx, dy, dx + tw, dy + th)
+                        c.drawBitmap(add, src, dst, paint)
+                    }
+                }
+                add.recycle()
+                val w = out.width; val h = out.height
+                val argb = IntArray(w * h)
+                out.getPixels(argb, 0, w, 0, 0, w, h)
+                val bos = java.io.ByteArrayOutputStream()
+                out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                val png = bos.toByteArray()
+                runOnUiThread {
+                    nativeMapSetTileset(w, h, cols, newRows, margin, spacing, argb, png, true)
+                    hub.tileset = out
+                    hub.tsRows = newRows
+                    hub.chooseTile(oldRows * cols + 1)
+                    mapSaveActive()
+                    android.widget.Toast.makeText(this, "已追加 ${addRows} 行瓦片",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, "追加瓦片失败: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun loadCanvasIntoEngine() {
         val f = tabFile(activeTabState.intValue)
         if (f.exists()) nativeLoadSnapshot(f.absolutePath) else nativeNewDocument(0, 0)
@@ -1387,6 +1481,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y -> if (started) nativeMapCenterOn(x, y) }
+        com.endpix.nativeapp.ui.MapInput.layerAdd = { t -> if (started) nativeMapLayerAdd(t) }
+        com.endpix.nativeapp.ui.MapInput.layerRemove = { l -> if (started) nativeMapLayerRemove(l) }
+        com.endpix.nativeapp.ui.MapInput.layerMove = { a, b -> if (started) nativeMapLayerMove(a, b) }
+        com.endpix.nativeapp.ui.MapInput.layerRename = { l, n -> if (started) nativeMapLayerName(l, n) }
+        com.endpix.nativeapp.ui.MapInput.layerOpacity = { l, o -> if (started) nativeMapLayerOpacity(l, o) }
+        com.endpix.nativeapp.ui.MapInput.objUpdate = { l, id, x, y, w, h, n, t, p ->
+            if (started) nativeMapObjectUpdate(l, id, x, y, w, h, n, t, p)
+        }
+        com.endpix.nativeapp.ui.MapInput.objRemove = { l, id -> if (started) nativeMapObjectRemove(l, id) }
+        com.endpix.nativeapp.ui.MapInput.tilePropSet = { id, flags, n, t ->
+            if (started) nativeMapTilePropSet(id, flags, n, t)
+        }
+        com.endpix.nativeapp.ui.MapInput.tilePropGet = { id -> nativeMapTileProp(id) }
+        com.endpix.nativeapp.ui.MapInput.appendTiles = { mapAppendTilesLauncher?.launch(arrayOf("image/*")) }
     }
 
     private fun addTab(w: Int = 0, h: Int = 0): Boolean {
@@ -4963,6 +5071,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mapBase64Launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadMapBase64File(uri)
         }
+        mapAppendTilesLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) appendMapTiles(uri)
+        }
         ldtkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadLdtkProject(uri)
         }
@@ -7108,6 +7219,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
+    private external fun nativeMapLayerAdd(type: Int)
+    private external fun nativeMapLayerRemove(layer: Int)
+    private external fun nativeMapLayerMove(from: Int, to: Int)
+    private external fun nativeMapLayerName(layer: Int, name: String)
+    private external fun nativeMapLayerOpacity(layer: Int, opacity: Float)
+    private external fun nativeMapObjectUpdate(layer: Int, id: Int, x: Int, y: Int, w: Int, h: Int,
+                                             name: String, type: String, props: String)
+    private external fun nativeMapObjectRemove(layer: Int, id: Int)
+    private external fun nativeMapTilePropSet(id: Int, flags: Int, name: String, tags: String)
+    private external fun nativeMapTileProp(id: Int): String?
+    private external fun nativeMapLayerProps(): String?
+    private external fun nativeMapSelectedObject(): String?
+    private external fun nativeMapSelectedObjId(): Int
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float)

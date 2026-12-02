@@ -20,6 +20,15 @@ data class MapTabInfo(
     val createdAt: Long
 )
 
+/** 图层属性(名称/类型/透明度‰/对象数). */
+data class MapLayerMeta(val name: String, val type: Int, val opacity: Int, val objects: Int)
+
+/** 当前选中的触发器对象(千分之一 tile 坐标). */
+data class MapObjMeta(
+    val layer: Int, val id: Int, val x: Int, val y: Int,
+    val w: Int, val h: Int, val name: String, val type: String, val props: String,
+)
+
 /** 导入地图前的属性摘要(用于确认加载项目属性). */
 data class MapImportInfo(
     val name: String,
@@ -79,6 +88,9 @@ object MapHub {
     var onLoadFilePick: (() -> Unit)? = null
     var onLoadFilePickFolder: (() -> Unit)? = null
     // 地图导入前的属性确认
+    var layerMeta by mutableStateOf<List<MapLayerMeta>>(emptyList())
+    var selectedObject by mutableStateOf<MapObjMeta?>(null)
+    var showTileProp by mutableStateOf(false)
     var importInfo by mutableStateOf<MapImportInfo?>(null)
     var showImportInfo by mutableStateOf(false)
     var onConfirmImport: (() -> Unit)? = null
@@ -114,7 +126,7 @@ object MapHub {
     fun layerLocked(i: Int): Boolean = ((lockMask shr i) and 1) == 1
 
     fun chooseTool(t: Int) {
-        tool = t.coerceIn(0, 4)
+        tool = t.coerceIn(0, 5)
         onToolChanged?.invoke(tool)
     }
 

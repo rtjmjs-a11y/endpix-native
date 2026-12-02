@@ -67,6 +67,17 @@ object MapInput {
     var zoomTo: ((Float, Float, Float) -> Unit)? = null
     var zoomEnd: (() -> Unit)? = null
     // 小地图: 缩略图 [w,h,...ARGB] / 视口 [zoom,panX,panY,vw,vh,inL,inT] / 点按定位
+    // 图层 / 触发器 / 瓦片属性编辑
+    var layerAdd: ((Int) -> Unit)? = null
+    var layerRemove: ((Int) -> Unit)? = null
+    var layerMove: ((Int, Int) -> Unit)? = null
+    var layerRename: ((Int, String) -> Unit)? = null
+    var layerOpacity: ((Int, Float) -> Unit)? = null
+    var objUpdate: ((Int, Int, Int, Int, Int, Int, String, String, String) -> Unit)? = null
+    var objRemove: ((Int, Int) -> Unit)? = null
+    var tilePropSet: ((Int, Int, String, String) -> Unit)? = null
+    var tilePropGet: ((Int) -> String?)? = null
+    var appendTiles: (() -> Unit)? = null
     var thumb: ((Int) -> IntArray?)? = null
     var view: (() -> FloatArray?)? = null
     var centerOn: ((Float, Float) -> Unit)? = null
@@ -251,6 +262,7 @@ fun MapEditorScreen() {
             SquareBtn(0, "油漆桶", { MapHub.chooseTool(2) }, selected = MapHub.tool == 2)
             SquareBtn(0, "取色", { MapHub.chooseTool(3) }, selected = MapHub.tool == 3)
             SquareBtn(0, "移动", { MapHub.chooseTool(4) }, selected = MapHub.tool == 4)
+            SquareBtn(92, "触发器", { MapHub.chooseTool(5) }, selected = MapHub.tool == 5)
             SquareBtn(71, "小地图", {
                 MapHub.showMinimap = !MapHub.showMinimap
                 if (MapHub.showMinimap) MapHub.showLayers = false
@@ -316,17 +328,25 @@ fun MapEditorScreen() {
                         }
                     }
                     Spacer(Modifier.width(6.dp))
+                    MapTextBtn("属性", true) { MapHub.showTileProp = true }
+                    Spacer(Modifier.width(3.dp))
+                    MapTextBtn("＋瓦片", true) { MapInput.appendTiles?.invoke() }
+                    Spacer(Modifier.width(3.dp))
                     MapTextBtn("Base64", true) { MapHub.showBase64 = true }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(3.dp))
                     MapTextBtn("换图", true) { MapHub.onPickTileset?.invoke() }
                 }
             }
         }
 
-        // 图层面板
+        // 图层面板: 名称/类型/透明度/对象数 + 增删/上下移
+        var renameLayer by remember { mutableStateOf<Int?>(null) }
+        var editObj by remember { mutableStateOf(false) }
         if (MapHub.showLayers) {
+            val active = MapHub.activeLayer
+            val activeMeta = MapHub.layerMeta.getOrNull(active)
             Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 6.dp).width(150.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 6.dp).width(205.dp)
                     .background(Ep.Panel, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { }
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
@@ -340,33 +360,270 @@ fun MapEditorScreen() {
                             MapHub.showLayers = false
                         }.padding(horizontal = 4.dp))
                 }
+                Spacer(Modifier.height(3.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    LayerMiniBtn("+瓦片") { MapInput.layerAdd?.invoke(0) }
+                    LayerMiniBtn("+触发器") { MapInput.layerAdd?.invoke(1) }
+                    LayerMiniBtn("删") { MapInput.layerRemove?.invoke(active) }
+                    LayerMiniBtn("↑") { MapInput.layerMove?.invoke(active, active + 1) }
+                    LayerMiniBtn("↓") { MapInput.layerMove?.invoke(active, active - 1) }
+                }
                 Spacer(Modifier.height(4.dp))
                 for (i in MapHub.layerCount - 1 downTo 0) {
-                    val active = i == MapHub.activeLayer
+                    val meta = MapHub.layerMeta.getOrNull(i)
+                    val name = meta?.name?.ifBlank { "图层${i + 1}" } ?: "图层${i + 1}"
+                    val isObj = (meta?.type ?: 0) == 1
+                    val on = i == active
                     Row(
                         Modifier.fillMaxWidth().height(26.dp)
-                            .background(if (active) Ep.HighlightSel else Color.Transparent,
+                            .background(if (on) Ep.HighlightSel else Color.Transparent,
                                 RoundedCornerShape(3.dp))
-                            .clickable(interactionSource = null, indication = null) {
-                                MapHub.chooseLayer(i)
+                            .pointerInput(i) {
+                                detectTapGestures(
+                                    onTap = { MapHub.chooseLayer(i) },
+                                    onLongPress = { renameLayer = i }
+                                )
                             }
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("图层${i + 1}", color = if (active) Color.Black else Ep.Text,
-                            fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text((if (isObj) "▣ " else "") + name,
+                            color = if (on) Color.Black else Ep.Text,
+                            fontSize = 8.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f))
                         Text(if (MapHub.layerVisible(i)) "显" else "隐",
-                            color = if (active) Color.Black else Ep.Sub, fontSize = 10.sp,
+                            color = if (on) Color.Black else Ep.Sub, fontSize = 9.sp,
                             modifier = Modifier.clickable(interactionSource = null, indication = null) {
                                 MapHub.toggleLayerVisible(i)
                             }.padding(horizontal = 3.dp))
                         Text(if (MapHub.layerLocked(i)) "锁" else "开",
-                            color = if (active) Color.Black else Ep.Sub, fontSize = 9.sp,
+                            color = if (on) Color.Black else Ep.Sub, fontSize = 8.5.sp,
                             modifier = Modifier.clickable(interactionSource = null, indication = null) {
                                 MapHub.toggleLayerLocked(i)
                             }.padding(horizontal = 2.dp))
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                val op0 = (activeMeta?.opacity ?: 1000) / 1000f
+                var opDrag by remember(active, activeMeta?.opacity) { mutableFloatStateOf(op0) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("不透明", color = Ep.Sub, fontSize = 8.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("${(opDrag * 100).toInt()}%", color = Ep.Text, fontSize = 8.sp)
+                }
+                EpSlider(
+                    value = opDrag,
+                    onChange = {
+                        opDrag = it
+                        MapInput.layerOpacity?.invoke(active, it)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(18.dp),
+                    height = 18.dp, trackHeight = 4.dp, knobRadius = 6.dp
+                )
+            }
+        }
+        if (renameLayer != null) {
+            RenameLayerDialog(renameLayer!!) { renameLayer = null }
+        }
+        // 触发器选中: 顶部小浮条(编辑/删除)
+        if (MapHub.tool == 5) {
+            val o = MapHub.selectedObject
+            if (o != null) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).padding(top = 112.dp)
+                        .background(Ep.Panel, RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("触发器 ${o.name}", color = Ep.Text, fontSize = 9.sp, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    MapTextBtn("编辑", true) { editObj = true }
+                    MapTextBtn("删除", true) { MapInput.objRemove?.invoke(o.layer, o.id) }
+                }
+            }
+        }
+        if (editObj && MapHub.selectedObject != null) {
+            TriggerEditDialog(MapHub.selectedObject!!) { editObj = false }
+        }
+        if (MapHub.showTileProp) {
+            TilePropDialog()
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.LayerMiniBtn(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.weight(1f).height(21.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
+    val meta = MapHub.layerMeta.getOrNull(layer)
+    var text by remember(layer) { mutableStateOf(meta?.name ?: "图层${layer + 1}") }
+    MapDialogFrame("重命名图层", onClose) {
+        Box(
+            Modifier.fillMaxWidth().height(34.dp)
+                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(8.dp)
+        ) {
+            BasicTextField(
+                value = text, onValueChange = { text = it },
+                textStyle = TextStyle(color = Ep.Text, fontSize = 11.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ep.Accent),
+                modifier = Modifier.fillMaxSize(), singleLine = true
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        MapInput.layerRename?.invoke(layer, text.ifBlank { "图层${layer + 1}" })
+                        onClose()
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("确定", color = Ep.Bg, fontSize = 11.sp) }
+            Box(
+                Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) { onClose() },
+                contentAlignment = Alignment.Center
+            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+        }
+    }
+}
+
+@Composable
+private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: () -> Unit) {
+    var name by remember(o.layer, o.id) { mutableStateOf(o.name) }
+    var type by remember(o.layer, o.id) { mutableStateOf(o.type) }
+    var props by remember(o.layer, o.id) { mutableStateOf(o.props) }
+    MapDialogFrame("触发器属性", onClose) {
+        DialogField("名称", name) { name = it }
+        Spacer(Modifier.height(4.dp))
+        DialogField("类型", type) { type = it }
+        Spacer(Modifier.height(4.dp))
+        Text("属性（key=value，每行一条）", color = Ep.Sub, fontSize = 8.sp)
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier.fillMaxWidth().height(74.dp)
+                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(8.dp)
+        ) {
+            BasicTextField(
+                value = props, onValueChange = { props = it },
+                textStyle = TextStyle(color = Ep.Text, fontSize = 9.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ep.Accent),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        MapInput.objUpdate?.invoke(o.layer, o.id, o.x, o.y, o.w, o.h,
+                            name, type, props)
+                        onClose()
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("保存", color = Ep.Bg, fontSize = 11.sp) }
+            Box(
+                Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) { onClose() },
+                contentAlignment = Alignment.Center
+            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+        }
+    }
+}
+
+@Composable
+private fun DialogField(label: String, value: String, onChange: (String) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Ep.Sub, fontSize = 8.5.sp, modifier = Modifier.width(46.dp))
+        Box(
+            Modifier.weight(1f).height(30.dp)
+                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(7.dp)
+        ) {
+            BasicTextField(
+                value = value, onValueChange = onChange,
+                textStyle = TextStyle(color = Ep.Text, fontSize = 10.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ep.Accent),
+                modifier = Modifier.fillMaxSize(), singleLine = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun TilePropDialog() {
+    val id = MapHub.selectedTile
+    var flags by remember(id) { mutableIntStateOf(0) }
+    var name by remember(id) { mutableStateOf("") }
+    var tags by remember(id) { mutableStateOf("") }
+    var loaded by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        val s = withContext(Dispatchers.Default) { MapInput.tilePropGet?.invoke(id) } ?: ""
+        val p = s.split('\t')
+        if (p.size >= 3 && s.isNotBlank()) {
+            flags = p[0].toIntOrNull() ?: 0
+            name = p[1]
+            tags = p[2]
+        }
+        loaded = true
+    }
+    MapDialogFrame("瓦片属性 #$id", { MapHub.showTileProp = false }) {
+        if (!loaded) {
+            Text("读取中…", color = Ep.Sub, fontSize = 9.sp)
+        } else {
+            DialogField("名称", name) { name = it }
+            Spacer(Modifier.height(4.dp))
+            DialogField("标签", tags) { tags = it }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                listOf(1 to "实心", 2 to "水", 4 to "危险").forEach { (bit, label) ->
+                    val on = (flags and bit) != 0
+                    Box(
+                        Modifier.height(22.dp)
+                            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+                            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                            .clickable(interactionSource = null, indication = null) {
+                                flags = if (on) flags and bit.inv() else flags or bit
+                            }.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, color = if (on) Ep.Bg else Ep.Text, fontSize = 9.sp) }
+                    Spacer(Modifier.width(5.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
+                        .clickable(interactionSource = null, indication = null) {
+                            MapInput.tilePropSet?.invoke(id, flags, name, tags)
+                            MapHub.showTileProp = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Text("保存", color = Ep.Bg, fontSize = 11.sp) }
+                Box(
+                    Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                        .clickable(interactionSource = null, indication = null) {
+                            MapHub.showTileProp = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
             }
         }
     }

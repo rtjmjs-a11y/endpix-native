@@ -284,6 +284,14 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 line(19.5f, 6.5f, 19.5f, 16f)
                 path({ moveTo(17f * k, 13.5f * k); lineTo(19.5f * k, 16f * k); lineTo(22f * k, 13.5f * k) })
             }
+            92 -> { // 触发器: 旗子 + 触发火花
+                line(6f, 4f, 6f, 20f)
+                path({
+                    moveTo(6f * k, 5f * k); lineTo(19f * k, 8f * k); lineTo(6f * k, 12f * k)
+                }, close = true)
+                line(15f, 15f, 15f, 19f)
+                line(18f, 15f, 18f, 19f)
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)

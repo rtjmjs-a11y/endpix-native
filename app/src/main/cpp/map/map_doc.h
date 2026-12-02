@@ -14,7 +14,21 @@ public:
     static constexpr int CHUNK = 32;
     static constexpr int CHUNK_TILES = CHUNK * CHUNK;
 
+    struct MapObject {
+        int id = 0;
+        int x = 0, y = 0, w = 1000, h = 1000;   // 千分之一 tile 单位
+        std::string name, type, props;
+    };
+
+    struct TileProp {
+        std::string name, tags;
+        int flags = 0;   // bit0 实心 / bit1 水 / bit2 危险
+    };
+
     struct Layer {
+        int type = 0;    // 0=瓦片层 1=触发器/对象层
+        std::string name;
+        std::vector<MapObject> objects;
         bool visible = true;
         bool locked = false;
         float opacity = 1.f;
@@ -26,6 +40,8 @@ public:
     int tileW = 16, tileH = 16;
     int layerCount = 0, activeLayer = 0;
     std::vector<Layer> layers;
+    std::unordered_map<uint32_t, TileProp> tileProps;
+    int nextObjectId = 1;
 
     // 瓦片集: 图集像素(ARGB) + 原始 PNG(持久化用)
     int tsW = 0, tsH = 0, tsCols = 0, tsRows = 0, tsMargin = 0, tsSpacing = 0;
@@ -54,6 +70,22 @@ public:
     int floodFill(int layer, int x, int y, uint32_t id);
     // 批量替换整层网格(导入 LDtk 等); ids 长度 = w*h, 0=空
     void setGrid(int layer, const uint32_t* ids, int w, int h);
+
+    // ---- 图层 / 触发器对象 / 瓦片属性 ----
+    void addLayer(int type, const std::string& name);
+    bool removeLayer(int idx);
+    bool moveLayer(int from, int to);
+    void setLayerName(int idx, const std::string& name);
+    void setLayerOpacity(int idx, float opacity);
+    int addObject(int layer, int x, int y, int w, int h,
+                  const std::string& name, const std::string& type, const std::string& props);
+    bool updateObject(int layer, const MapObject& obj);
+    bool removeObject(int layer, int id);
+    const MapObject* findObject(int layer, int id) const;
+    MapObject* findObjectForWrite(int layer, int id);
+    const TileProp* tileProp(uint32_t id) const;
+    void setTileProp(uint32_t id, const TileProp& prop);
+    void removeTileProp(uint32_t id);
     // 小地图缩略图: 每 tile 采样图集中心像素, 自下而上合成; ARGB, 透明=空
     void thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) const;
 

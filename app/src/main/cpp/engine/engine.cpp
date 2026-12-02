@@ -449,6 +449,93 @@ void Engine::ppFeedSegment(int x0, int y0, int x1, int y1, uint32_t color) {
 }
 
 // ---------------- 地图场景 ----------------
+void Engine::queueMapEdit(MapEditReq&& r) {
+    {
+        std::lock_guard<std::mutex> lk(mapPendMu_);
+        mapEditQ_.push_back(std::move(r));
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({125, 0.0f, 0.0f, 0.0f});
+}
+
+void Engine::requestMapLayerAdd(int type) {
+    MapEditReq r; r.op = 1; r.a = type;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapLayerRemove(int layer) {
+    MapEditReq r; r.op = 2; r.a = layer;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapLayerMove(int from, int to) {
+    MapEditReq r; r.op = 3; r.a = from; r.b = to;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapLayerName(int layer, const std::string& name) {
+    MapEditReq r; r.op = 4; r.a = layer; r.s1 = name;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapLayerOpacity(int layer, float opacity) {
+    MapEditReq r; r.op = 5; r.a = layer; r.val = opacity;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapObjectAdd(int layer, int x, int y, int w, int h,
+                                 const std::string& name, const std::string& type,
+                                 const std::string& props) {
+    MapEditReq r; r.op = 6; r.a = layer; r.b = x; r.c = y; r.d = w; r.e = h;
+    r.s1 = name; r.s2 = type; r.s3 = props;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapObjectUpdate(int layer, int id, int x, int y, int w, int h,
+                                    const std::string& name, const std::string& type,
+                                    const std::string& props) {
+    MapEditReq r; r.op = 7; r.a = layer; r.b = id; r.c = x; r.d = y; r.e = w; r.f = h;
+    r.s1 = name; r.s2 = type; r.s3 = props;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapObjectRemove(int layer, int id) {
+    MapEditReq r; r.op = 8; r.a = layer; r.b = id;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapObjectSelect(int layer, int id) {
+    MapEditReq r; r.op = 11; r.a = layer; r.b = id;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapTilePropSet(uint32_t id, int flags, const std::string& name,
+                                   const std::string& tags) {
+    MapEditReq r; r.op = 9; r.a = (int)id; r.b = flags; r.s1 = name; r.s2 = tags;
+    queueMapEdit(std::move(r));
+}
+void Engine::requestMapTilePropRemove(uint32_t id) {
+    MapEditReq r; r.op = 10; r.a = (int)id;
+    queueMapEdit(std::move(r));
+}
+std::string Engine::mapLayerProps() {
+    std::lock_guard<std::mutex> lk(mapStrMu_);
+    return mapLayerPropsCache_;
+}
+std::string Engine::mapSelectedObject() {
+    std::lock_guard<std::mutex> lk(mapStrMu_);
+    return mapSelObjCache_;
+}
+std::string Engine::mapTilePropSync(uint32_t id) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncTileId_ = id;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncTilePropOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return {};
+        queue_.push_back({135, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    std::string out = std::move(mapSyncTilePropOut_);
+    mapSyncWait_ = false;
+    return out;
+}
+
 void Engine::requestMapSetTileset(int w, int h, int cols, int rows, int margin, int spacing,
                                   const uint32_t* argb, size_t argbN, const uint8_t* png, size_t pngN,
                                   bool markDirty) {
@@ -580,6 +667,34 @@ void Engine::mapRefreshLayerAtomics() {
     mapTsRowsA_.store(mapDoc_.tsRows);
     mapTsMarginA_.store(mapDoc_.tsMargin);
     mapTsSpacingA_.store(mapDoc_.tsSpacing);
+    auto clean = [](std::string v) {
+        for (char& c : v) if (c == 9 || c == 10 || c == 13) c = ' ';
+        if (v.size() > 64) v.resize(64);
+        return v;
+    };
+    std::string lp;
+    for (int l = 0; l < mapDoc_.layerCount; l++) {
+        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+        lp += clean(lay.name);
+        lp += '	'; lp += std::to_string(lay.type);
+        lp += '	'; lp += std::to_string((int)std::lround(lay.opacity * 1000.f));
+        lp += '	'; lp += std::to_string(lay.objects.size());
+        lp += (char)10;
+    }
+    std::string so;
+    const int sl = mapSelObjLayer_.load(), sid = mapSelObjId_.load();
+    const MapDoc::MapObject* sel = mapDoc_.findObject(sl, sid);
+    if (sel) {
+        so = std::to_string(sl) + "	" + std::to_string(sel->id) + "	" +
+             std::to_string(sel->x) + "	" + std::to_string(sel->y) + "	" +
+             std::to_string(sel->w) + "	" + std::to_string(sel->h) + "	" +
+             clean(sel->name) + "	" + clean(sel->type) + "	" + clean(sel->props);
+    }
+    {
+        std::lock_guard<std::mutex> lk(mapStrMu_);
+        mapLayerPropsCache_ = lp;
+        mapSelObjCache_ = so;
+    }
 }
 
 void Engine::mapApplyScene(int on) {
@@ -674,6 +789,60 @@ void Engine::mapTouch(int action, float sx, float sy) {
     const int tool = mapTool_.load();
     if (action == 0) {
         if (!inside) return;
+        if (tool == 5) {
+            // 触发器对象: 优先当前触发器层, 否则最上面的触发器层
+            int l = mapDoc_.activeLayer;
+            if (l < 0 || l >= mapDoc_.layerCount || mapDoc_.layers[(size_t)l].type != 1) {
+                l = -1;
+                for (int i = mapDoc_.layerCount - 1; i >= 0; i--)
+                    if (mapDoc_.layers[(size_t)i].type == 1) { l = i; break; }
+            }
+            if (l < 0) return;
+            const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+            if (!lay.visible || lay.locked) return;
+            const float fx = fcx / (float)std::max(1, mapDoc_.tileW);
+            const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
+            const MapDoc::MapObject* hit = nullptr;
+            for (int i = (int)lay.objects.size() - 1; i >= 0; i--) {
+                const auto& o = lay.objects[(size_t)i];
+                if (fx * 1000.f >= o.x && fy * 1000.f >= o.y &&
+                    fx * 1000.f <= o.x + o.w && fy * 1000.f <= o.y + o.h) {
+                    hit = &o; break;
+                }
+            }
+            mapDoc_.activeLayer = l;
+            mapTrigLayer_ = l;
+            mapTrigDownFx_ = fx;
+            mapTrigDownFy_ = fy;
+            if (hit) {
+                mapTrigId_ = hit->id;
+                mapTrigOrigX_ = hit->x;
+                mapTrigOrigY_ = hit->y;
+                mapTriggerMove_ = true;
+                mapTriggerDrag_ = true;
+                mapSelObjLayer_.store(l);
+                mapSelObjId_.store(hit->id);
+                mapRefreshLayerAtomics();
+            } else {
+                const int tx0 = (int)std::floor(fx);
+                const int ty0 = (int)std::floor(fy);
+                mapTrigStartTx_ = tx0; mapTrigStartTy_ = ty0;
+                const int id = mapDoc_.addObject(l, tx0 * 1000, ty0 * 1000, 1000, 1000,
+                                                 "触发器", "trigger", "");
+                if (id > 0) {
+                    mapTrigId_ = id;
+                    mapTrigOrigX_ = tx0 * 1000;
+                    mapTrigOrigY_ = ty0 * 1000;
+                    mapTriggerMove_ = false;
+                    mapTriggerDrag_ = true;
+                    mapSelObjLayer_.store(l);
+                    mapSelObjId_.store(id);
+                    mapRefreshLayerAtomics();
+                }
+            }
+            mapViewDirty_ = true;
+            return;
+        }
         if (tool == 2) {
             mapBucket_ = true;
             mapBucketX_ = tx; mapBucketY_ = ty;
@@ -693,6 +862,31 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 1) {
+        if (tool == 5 && mapTriggerDrag_) {
+            const float fx = fcx / (float)std::max(1, mapDoc_.tileW);
+            const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
+            MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
+            if (o) {
+                if (mapTriggerMove_) {
+                    o->x = mapTrigOrigX_ + (int)std::lround((fx - mapTrigDownFx_) * 1000.f);
+                    o->y = mapTrigOrigY_ + (int)std::lround((fy - mapTrigDownFy_) * 1000.f);
+                } else {
+                    const int tx1 = (int)std::floor(fx);
+                    const int ty1 = (int)std::floor(fy);
+                    const int x0 = std::min(mapTrigStartTx_, tx1);
+                    const int y0 = std::min(mapTrigStartTy_, ty1);
+                    const int x1 = std::max(mapTrigStartTx_, tx1);
+                    const int y1 = std::max(mapTrigStartTy_, ty1);
+                    o->x = x0 * 1000; o->y = y0 * 1000;
+                    o->w = (x1 - x0 + 1) * 1000; o->h = (y1 - y0 + 1) * 1000;
+                }
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+                mapViewDirty_ = true;
+                mapRefreshLayerAtomics();
+            }
+            return;
+        }
         if (mapStroke_ && (tool == 0 || tool == 1) && inside) {
             mapStrokeTo(tx, ty);
             mapLastTx_ = tx; mapLastTy_ = ty;
@@ -700,6 +894,15 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 2) {
+        if (mapTriggerDrag_) {
+            mapTriggerDrag_ = false;
+            mapTriggerMove_ = false;
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+            mapRefreshLayerAtomics();
+            return;
+        }
         if (mapBucket_ && tool == 2) {
             mapBucket_ = false;
             const int l = mapDoc_.activeLayer;
@@ -727,6 +930,21 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 3) {
+        if (mapTriggerDrag_) {
+            if (mapTriggerMove_) {
+                MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
+                if (o) { o->x = mapTrigOrigX_; o->y = mapTrigOrigY_; }
+            } else {
+                mapDoc_.removeObject(mapTrigLayer_, mapTrigId_);
+                mapSelObjLayer_.store(-1);
+                mapSelObjId_.store(0);
+            }
+            mapTriggerDrag_ = false;
+            mapTriggerMove_ = false;
+            mapViewDirty_ = true;
+            mapRefreshLayerAtomics();
+            return;
+        }
         if (mapStroke_) {
             mapDoc_.cancelStroke();
             mapStroke_ = false;
@@ -837,6 +1055,98 @@ void Engine::handleMapAction(const Ev& e) {
         mapViewDirty_ = true;
         mapUndoN_.store(mapDoc_.undoCount());
         mapRedoN_.store(mapDoc_.redoCount());
+        return;
+    }
+    if (e.action == 125) {
+        MapEditReq r;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapEditQ_.empty()) return;
+            r = std::move(mapEditQ_.front());
+            mapEditQ_.pop_front();
+        }
+        bool layerStruct = false;
+        switch (r.op) {
+            case 1:
+                mapDoc_.addLayer(r.a, "");
+                layerStruct = true;
+                break;
+            case 2:
+                if (mapDoc_.removeLayer(r.a)) layerStruct = true;
+                break;
+            case 3:
+                if (mapDoc_.moveLayer(r.a, r.b)) layerStruct = true;
+                break;
+            case 4:
+                mapDoc_.setLayerName(r.a, r.s1);
+                break;
+            case 5:
+                mapDoc_.setLayerOpacity(r.a, r.val);
+                break;
+            case 6: {
+                const int id = mapDoc_.addObject(r.a, r.b, r.c, r.d, r.e,
+                                                 r.s1, r.s2, r.s3);
+                if (id > 0) {
+                    mapSelObjLayer_.store(r.a);
+                    mapSelObjId_.store(id);
+                }
+                break;
+            }
+            case 7: {
+                MapDoc::MapObject o;
+                o.id = r.b; o.x = r.c; o.y = r.d; o.w = r.e; o.h = r.f;
+                o.name = r.s1; o.type = r.s2; o.props = r.s3;
+                mapDoc_.updateObject(r.a, o);
+                break;
+            }
+            case 8:
+                mapDoc_.removeObject(r.a, r.b);
+                if (mapSelObjLayer_.load() == r.a && mapSelObjId_.load() == r.b) {
+                    mapSelObjLayer_.store(-1);
+                    mapSelObjId_.store(0);
+                }
+                break;
+            case 9:
+                {
+                    MapDoc::TileProp p;
+                    p.flags = r.b; p.name = r.s1; p.tags = r.s2;
+                    mapDoc_.setTileProp((uint32_t)r.a, p);
+                }
+                break;
+            case 10:
+                mapDoc_.removeTileProp((uint32_t)r.a);
+                break;
+            case 11:
+                mapSelObjLayer_.store(r.a);
+                mapSelObjId_.store(r.b);
+                break;
+            default: break;
+        }
+        if (layerStruct) mapR_.invalidateAll();
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+        mapRefreshLayerAtomics();
+        return;
+    }
+    if (e.action == 135) {
+        uint32_t id = 0;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            id = mapSyncTileId_;
+        }
+        std::string s;
+        const MapDoc::TileProp* p = mapDoc_.tileProp(id);
+        if (p) {
+            s = std::to_string(p->flags) + "	" + p->name + "	" + p->tags;
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncTilePropOut_ = std::move(s);
+            mapSyncOk_ = p != nullptr;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
         return;
     }
     if (e.action == 116) {
@@ -4687,7 +4997,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 124) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 135) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {

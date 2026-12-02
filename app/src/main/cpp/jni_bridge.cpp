@@ -1389,6 +1389,87 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapRedo(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapRedo();
 }
 
+static std::string jstr(JNIEnv* env, jstring js) {
+    if (!js) return {};
+    const char* p = env->GetStringUTFChars(js, nullptr);
+    std::string s = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(js, p);
+    return s;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerAdd(JNIEnv*, jobject, jint type) {
+    if (gEngine) gEngine->requestMapLayerAdd((int)type);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerRemove(JNIEnv*, jobject, jint layer) {
+    if (gEngine) gEngine->requestMapLayerRemove((int)layer);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerMove(JNIEnv*, jobject, jint from, jint to) {
+    if (gEngine) gEngine->requestMapLayerMove((int)from, (int)to);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerName(JNIEnv* env, jobject, jint layer, jstring name) {
+    if (gEngine) gEngine->requestMapLayerName((int)layer, jstr(env, name));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOpacity(JNIEnv*, jobject, jint layer, jfloat op) {
+    if (gEngine) gEngine->requestMapLayerOpacity((int)layer, (float)op);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapObjectAdd(JNIEnv* env, jobject, jint layer,
+        jint x, jint y, jint w, jint h, jstring name, jstring type, jstring props) {
+    if (gEngine) gEngine->requestMapObjectAdd((int)layer, (int)x, (int)y, (int)w, (int)h,
+        jstr(env, name), jstr(env, type), jstr(env, props));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapObjectUpdate(JNIEnv* env, jobject, jint layer,
+        jint id, jint x, jint y, jint w, jint h, jstring name, jstring type, jstring props) {
+    if (gEngine) gEngine->requestMapObjectUpdate((int)layer, (int)id, (int)x, (int)y, (int)w, (int)h,
+        jstr(env, name), jstr(env, type), jstr(env, props));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapObjectRemove(JNIEnv*, jobject, jint layer, jint id) {
+    if (gEngine) gEngine->requestMapObjectRemove((int)layer, (int)id);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapObjectSelect(JNIEnv*, jobject, jint layer, jint id) {
+    if (gEngine) gEngine->requestMapObjectSelect((int)layer, (int)id);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilePropSet(JNIEnv* env, jobject, jint id,
+        jint flags, jstring name, jstring tags) {
+    if (gEngine) gEngine->requestMapTilePropSet((uint32_t)id, (int)flags,
+        jstr(env, name), jstr(env, tags));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilePropRemove(JNIEnv*, jobject, jint id) {
+    if (gEngine) gEngine->requestMapTilePropRemove((uint32_t)id);
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerProps(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::string s = gEngine->mapLayerProps();
+    return env->NewStringUTF(s.c_str());
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSelectedObject(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::string s = gEngine->mapSelectedObject();
+    return env->NewStringUTF(s.c_str());
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTileProp(JNIEnv* env, jobject, jint id) {
+    if (!gEngine) return nullptr;
+    std::string s = gEngine->mapTilePropSync((uint32_t)id);
+    return env->NewStringUTF(s.c_str());
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSelectedObjId(JNIEnv*, jobject) {
+    return gEngine ? gEngine->mapSelectedObjId() : 0;
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapThumbnail(JNIEnv* env, jobject, jint maxSide) {
     if (!gEngine) return nullptr;
