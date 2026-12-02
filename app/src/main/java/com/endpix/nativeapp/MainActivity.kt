@@ -1481,6 +1481,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y -> if (started) nativeMapCenterOn(x, y) }
+        com.endpix.nativeapp.ui.MapInput.thumbRev = {
+            try { if (started) nativeMapThumbRev() else 0 } catch (_: Throwable) { 0 }
+        }
         com.endpix.nativeapp.ui.MapInput.layerAdd = { t -> if (started) nativeMapLayerAdd(t) }
         com.endpix.nativeapp.ui.MapInput.layerRemove = { l -> if (started) nativeMapLayerRemove(l) }
         com.endpix.nativeapp.ui.MapInput.layerMove = { a, b -> if (started) nativeMapLayerMove(a, b) }
@@ -7260,6 +7263,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float)
     private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int)
+    private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()

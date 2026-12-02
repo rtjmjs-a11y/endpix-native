@@ -208,6 +208,7 @@ public:
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     int mapPickedTile() const { return mapPicked_.load(); }
     bool mapUnsaved() const { return mapUnsaved_.load(); }
+    int mapThumbRev() const { return (int)mapThumbRev_.load(); }
     int mapUndoCount() const { return mapUndoN_.load(); }
     int mapRedoCount() const { return mapRedoN_.load(); }
     int mapSceneOn() const { return scene_.load(); }
@@ -636,6 +637,7 @@ private:
     std::atomic<float> mapVInL_{0.f}, mapVInT_{0.f};
     std::atomic<int> mapSelObjId_{0}, mapSelObjLayer_{-1};
     std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
+    std::atomic<uint32_t> mapThumbRev_{0};
     std::atomic<uint32_t> mapBgColor_{0xFF14181Eu};
     std::atomic<uint32_t> mapBorderColor_{0xFFFF8A3Du};
     std::atomic<bool> mapBorderOn_{true};

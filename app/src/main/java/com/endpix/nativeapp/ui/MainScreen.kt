@@ -477,18 +477,17 @@ fun MainScreen(
         val perfTop = with(perfDensity) {
             (camCenterY - EpLayout.infoH.toPx() * 0.5f).coerceAtLeast(0f).toDp()
         }
-        if (!mapOn) {
-            InfoPanel(
-                ui, left = true, batteryPct = batteryPct, charging = charging, panelW = perfPanelW,
-                modifier = Modifier.align(Alignment.TopStart)
-                    .padding(start = perfStart, top = perfTop)
-            )
-            InfoPanel(
-                ui, left = false, panelW = perfPanelW,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(end = perfStart, top = perfTop)
-            )
-        }
+        InfoPanel(
+            ui, left = true, mapOn = mapOn, batteryPct = batteryPct, charging = charging,
+            panelW = perfPanelW,
+            modifier = Modifier.align(Alignment.TopStart)
+                .padding(start = perfStart, top = perfTop)
+        )
+        InfoPanel(
+            ui, left = false, mapOn = mapOn, panelW = perfPanelW,
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(end = perfStart, top = perfTop)
+        )
         // 前摄挖孔电量环(旧 BatteryRing): 20 段, 弧长=电量, 红→绿, 充电白段呼吸
         // 环径按旧项目: 控件=挖孔高(90), 可见外径=0.936*90≈84, 内径≈64 (刚好套住 62 的前摄)
         val ringSizePx = (maxOf(48f, cutHpx) * 0.936f)
@@ -1207,7 +1206,7 @@ private fun parseStats(s: String): UiStats {
 
 @Composable
 private fun InfoPanel(
-    ui: UiStats, left: Boolean, modifier: Modifier = Modifier,
+    ui: UiStats, left: Boolean, mapOn: Boolean = false, modifier: Modifier = Modifier,
     batteryPct: Int = -1, charging: Boolean = false,
     panelW: androidx.compose.ui.unit.Dp = EpLayout.infoW,
 ) {
@@ -1239,7 +1238,15 @@ private fun InfoPanel(
     val frIdxNow = if (TimelineHub.tickSeen && liveFr in 0 until liveCnt.coerceAtLeast(1)) liveFr + 1 else ui.frIdx
     val frCntNow = if (TimelineHub.tickSeen && liveCnt > 0) liveCnt else ui.frCount
     val lines = if (left)
-        listOf(ui.canvas, "帧${frIdxNow}/${frCntNow} ${ui.layers} ${ui.zoom}", time.value)
+        if (mapOn) {
+            val t = MapHub.activeTab()
+            val dims = t?.let { "${it.wTiles}×${it.hTiles}·${it.tileW}px" } ?: ui.canvas
+            val ln = MapHub.layerCount.coerceAtLeast(1)
+            val la = (MapHub.activeLayer + 1).coerceIn(1, ln)
+            listOf(dims, "层${la}/${ln} ${MapHub.viewZoomPct}%", time.value)
+        } else {
+            listOf(ui.canvas, "帧${frIdxNow}/${frCntNow} ${ui.layers} ${ui.zoom}", time.value)
+        }
     else {
         val memPct = StatsHub.memPct
         val autoSaveMin = StatsHub.autoSaveMin

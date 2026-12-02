@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +80,7 @@ object MapInput {
     var tilePropGet: ((Int) -> String?)? = null
     var appendTiles: (() -> Unit)? = null
     var thumb: ((Int) -> IntArray?)? = null
+    var thumbRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
     var centerOn: ((Float, Float) -> Unit)? = null
 }
@@ -214,9 +216,18 @@ fun MapEditorScreen() {
     val mmCtx = LocalContext.current
     BackHandler { MapHub.onExit?.invoke() }
     LaunchedEffect(Unit) {
+        var tick = 0
         while (true) {
-            MapHub.onRefresh?.invoke()
-            delay(300)
+            if (tick % 3 == 0) MapHub.onRefresh?.invoke()
+            try {
+                val v = MapInput.view?.invoke()
+                if (v != null && v.size >= 7 && v[0] > 0.001f) {
+                    val pct = (v[0] * 100f).toInt().coerceIn(1, 100000)
+                    if (pct != MapHub.viewZoomPct) MapHub.viewZoomPct = pct
+                }
+            } catch (_: Throwable) { }
+            tick++
+            delay(100)
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -675,23 +686,15 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
     var thumb by remember { mutableStateOf<ImageBitmap?>(null) }
     // 视口在世界像素坐标: x0,y0,x1,y1
     var vp by remember { mutableStateOf(FloatArray(4)) }
+    val mmScope = rememberCoroutineScope()
+    var fetching by remember { mutableStateOf(false) }
     LaunchedEffect(tab?.id) {
         thumb = null
-        var tick = 0
+        var lastRev = Int.MIN_VALUE
+        var lastFetch = 0L
         while (true) {
-            if (tick % 5 == 0) {
-                try {
-                    val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(260) }
-                    if (t != null && t.size >= 3) {
-                        val w = t[0]
-                        val h = t[1]
-                        if (w > 0 && h > 0 && t.size >= 2 + w * h) {
-                            val px = t.copyOfRange(2, 2 + w * h)
-                            thumb = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-                        }
-                    }
-                } catch (_: Throwable) { }
-            }
+            // 红框逐帧跟随(与画布小地图同款), 不再 100ms 走一步
+            withFrameNanos { }
             try {
                 val v = MapInput.view?.invoke()
                 if (v != null && v.size >= 7) {
@@ -707,8 +710,32 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
                     }
                 }
             } catch (_: Throwable) { }
-            tick++
-            delay(100)
+            // 缩略图只在内容版本变化时重建; 50ms 节流(同画布原生小地图),
+            // 连续绘制/擦除时约 20Hz 刷新, 不再固定 500ms 才动一次
+            val rev = try { MapInput.thumbRev?.invoke() ?: 0 } catch (_: Throwable) { 0 }
+            val now = SystemClock.uptimeMillis()
+            if (!fetching && rev != lastRev && (lastFetch == 0L || now - lastFetch >= 50L)) {
+                fetching = true
+                lastRev = rev
+                lastFetch = now
+                mmScope.launch {
+                    try {
+                        val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(260) }
+                        if (t != null && t.size >= 3) {
+                            val w = t[0]
+                            val h = t[1]
+                            if (w > 0 && h > 0 && t.size >= 2 + w * h) {
+                                val px = t.copyOfRange(2, 2 + w * h)
+                                thumb = Bitmap.createBitmap(px, w, h,
+                                    Bitmap.Config.ARGB_8888).asImageBitmap()
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        fetching = false
+                    }
+                }
+            }
         }
     }
 
@@ -724,7 +751,10 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.offset(x = posX.dp, y = posY.dp)
+        modifier.graphicsLayer {
+            translationX = posX.dp.toPx()
+            translationY = posY.dp.toPx()
+        }
             .width(panelW).height(panelH)
             .background(if (bgMode == 3) Color.Transparent else Ep.Panel, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))

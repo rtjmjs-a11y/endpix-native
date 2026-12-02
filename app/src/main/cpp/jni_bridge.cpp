@@ -1501,6 +1501,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapCenterOn(JNIEnv*, jobject, jfloa
     if (gEngine) gEngine->requestMapCenterOn((float)x, (float)y);
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapThumbRev(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapThumbRev() : 0;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapStyle(JNIEnv*, jobject,
                                                       jint bg, jboolean borderOn, jint bc) {

@@ -980,6 +980,7 @@ void Engine::handleMapAction(const Ev& e) {
         mapRefreshLayerAtomics();
         mapUnsaved_.store(false);
         mapDocDirty_ = false;
+        mapThumbRev_.fetch_add(1);
         mapViewDirty_ = true;
         if (scene_.load() == (int)SceneMode::Map) {
             display_.resizeCanvas(std::max(1, w * tw), std::max(1, h * th));
@@ -1160,7 +1161,7 @@ void Engine::handleMapAction(const Ev& e) {
         const int op = (int)e.x, l = (int)e.y, v = (int)e.z;
         if (l < 0 || l >= mapDoc_.layerCount) return;
         MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-        if (op == 0) lay.visible = v != 0;
+        if (op == 0) { lay.visible = v != 0; mapDocDirty_ = true; }
         else if (op == 1) lay.locked = v != 0;
         else if (op == 2) mapDoc_.activeLayer = l;
         mapRefreshLayerAtomics();
@@ -1207,6 +1208,7 @@ void Engine::handleMapAction(const Ev& e) {
             mapRefreshLayerAtomics();
             mapUnsaved_.store(false);
             mapDocDirty_ = false;
+            mapThumbRev_.fetch_add(1);
             mapViewDirty_ = true;
             if (scene_.load() == (int)SceneMode::Map) {
                 display_.resizeCanvas(std::max(1, mapDoc_.wTiles * mapDoc_.tileW),
@@ -5202,11 +5204,11 @@ void Engine::drainInput() {
             continue;
         }
         if (e.action == 11) {
-            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.undo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapViewDirty_ = true; continue; }
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.undo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1); mapViewDirty_ = true; continue; }
             if (gradActive_) gradCancel(); undo(); continue;
         }
         if (e.action == 12) {
-            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.redo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapViewDirty_ = true; continue; }
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.redo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1); mapViewDirty_ = true; continue; }
             if (gradActive_) gradCancel(); redo(); continue;
         }
         if (e.action == 13) { display_.setOverlay(e.x > 0.5f, e.y > 0.5f); continue; }
@@ -6827,6 +6829,7 @@ void Engine::loop() {
                 const bool more = mapR_.draw(mapDoc_, mv);
                 display_.present();
                 mapViewDirty_ = more;
+                if (mapDocDirty_) mapThumbRev_.fetch_add(1);
                 mapDocDirty_ = false;
                 screenFull_ = false;
                 sdX0_ = 0; sdY0_ = 0; sdX1_ = -1; sdY1_ = -1;

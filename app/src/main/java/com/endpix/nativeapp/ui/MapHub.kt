@@ -101,6 +101,8 @@ object MapHub {
     var showInfo by mutableStateOf(false)
     // 地图编辑器内点「设置」→ 由 MainScreen 打开调整设置并定位到地图分类
     var settingsRequest by mutableIntStateOf(0)
+    // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
+    var viewZoomPct by mutableIntStateOf(100)
 
     // ---- 由 MainActivity 注入 ----
     var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers
