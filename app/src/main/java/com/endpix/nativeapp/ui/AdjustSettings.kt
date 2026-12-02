@@ -646,6 +646,8 @@ data class CanvasStyleSettings(
 @Composable
 fun AdjustSettingsDialog(
     versionName: String,
+    initialCat: Int = 0,
+    showMapCategory: Boolean = false,
     canvasLabel: String,
     chkOn: Boolean,
     gridOn: Boolean,
@@ -694,7 +696,9 @@ fun AdjustSettingsDialog(
     modifier: Modifier = Modifier,
 ) {
     val settingsCtx = androidx.compose.ui.platform.LocalContext.current
-    var cat by remember { mutableIntStateOf(0) }
+    var cat by remember(initialCat, showMapCategory) {
+        mutableIntStateOf(if (initialCat == 6 && showMapCategory) 6 else 0)
+    }
     var editWmText by remember { mutableStateOf(false) }
     var editSigText by remember { mutableStateOf(false) }
     var colorTarget by remember { mutableIntStateOf(0) }   // 1水印 2签名 3网格 4棋盘A 5棋盘B 6画布外
@@ -703,7 +707,13 @@ fun AdjustSettingsDialog(
     // 颜色改动实时预览; 未点“保存”关闭时恢复打开前的颜色
     val origCs = remember { canvasStyle }
     val origWm = remember { watermark }
+    val origMapBg = remember { MapViewPrefs.bgColor }
+    val origMapBorderOn = remember { MapViewPrefs.borderOn }
+    val origMapBorderCol = remember { MapViewPrefs.borderColor }
     fun restoreColors() {
+        MapViewPrefs.setBg(origMapBg)
+        MapViewPrefs.setBorder(origMapBorderOn)
+        MapViewPrefs.applyBorderColor(origMapBorderCol)
         onCanvasStyle(canvasStyle.copy(
             gridColor = origCs.gridColor, chkA = origCs.chkA,
             chkB = origCs.chkB, outsideBg = origCs.outsideBg
@@ -713,8 +723,10 @@ fun AdjustSettingsDialog(
         ))
     }
     fun cancelColors() { restoreColors(); onClose() }
-    val cats = listOf("导出与保存", "绘画与操作", "文件与抽屉", "画布外观", "水印与横屏", "软件声明")
-    val catIcons = listOf(41, 0, 31, 13, 37, 44)
+    val cats = listOf("导出与保存", "绘画与操作", "文件与抽屉", "画布外观", "水印与横屏", "软件声明") +
+        if (showMapCategory) listOf("地图") else emptyList()
+    val catIcons = listOf(41, 0, 31, 13, 37, 44) +
+        if (showMapCategory) listOf(71) else emptyList()
     val catDescs = listOf(
         "自动保存、导出与项目文件",
         "界面操作、画笔与输入反馈",
@@ -722,8 +734,10 @@ fun AdjustSettingsDialog(
         "网格线、棋盘格与画布背景",
         "横屏水印、方向与画布签名",
         "版本、权限与免责声明"
-    )
-    val catOrder = listOf(1, 3, 0, 2, 4, 5)   // 旧项目分类显示顺序
+    ) + if (showMapCategory) listOf("地图背景与地图边界") else emptyList()
+    // 画布保留原五个功能大纲; 地图模式作为额外大纲出现
+    val catOrder = listOf(1, 3, 0, 2, 4, 5) +
+        if (showMapCategory) listOf(6) else emptyList()
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
             // 点面板外不关闭: 只能点 ✕ / 关闭 / 保存更改; 这里只吃点击防止误触画布
@@ -1215,6 +1229,10 @@ fun AdjustSettingsDialog(
                                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
                                 modifier = Modifier.padding(top = 5.dp))
                         }
+                        6 -> MapSettingsCategory(
+                            onPickBg = { colorTarget = 7 },
+                            onPickBorder = { colorTarget = 8 }
+                        )
                     }
                 }
             }
@@ -1241,6 +1259,8 @@ fun AdjustSettingsDialog(
                 3 -> canvasStyle.gridColor
                 4 -> canvasStyle.chkA
                 5 -> canvasStyle.chkB
+                7 -> MapViewPrefs.bgColor
+                8 -> MapViewPrefs.borderColor
                 else -> canvasStyle.outsideBg
             }
             HsvDialog(
@@ -1253,6 +1273,8 @@ fun AdjustSettingsDialog(
                         3 -> onCanvasStyle(canvasStyle.copy(gridColor = (c and 0xFFFFFF) or 0xFF000000.toInt()))
                         4 -> onCanvasStyle(canvasStyle.copy(chkA = (c and 0xFFFFFF) or 0xFF000000.toInt()))
                         5 -> onCanvasStyle(canvasStyle.copy(chkB = (c and 0xFFFFFF) or 0xFF000000.toInt()))
+                        7 -> MapViewPrefs.setBg((c and 0xFFFFFF) or 0xFF000000.toInt())
+                        8 -> MapViewPrefs.applyBorderColor((c and 0xFFFFFF) or 0xFF000000.toInt())
                         else -> onCanvasStyle(canvasStyle.copy(outsideBg = (c and 0xFFFFFF) or 0xFF000000.toInt()))
                     }
                 },
@@ -1617,6 +1639,65 @@ private fun autoSaveLabel(min: Int): String = when (min) {
     10 -> "10分钟"
     30 -> "30分钟"
     else -> "${min}分钟"
+}
+
+// 地图场景设置: 背景纯色(无棋盘格) + 地图边界; 只影响地图编辑器
+@Composable
+private fun MapSettingsCategory(onPickBg: () -> Unit, onPickBorder: () -> Unit) {
+    Text("地图场景", color = Color(0xFF8CA6D9), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+    Text("以下设置只作用于地图编辑器，不改变画布的棋盘格、网格与背景。",
+        color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
+        modifier = Modifier.padding(top = 4.dp))
+    Spacer(Modifier.height(4.dp))
+    SetRow("背景颜色", "地图外区域使用纯色背景（不显示棋盘格）") {
+        ColorAction(MapViewPrefs.bgColor, wmColorName(MapViewPrefs.bgColor)) { onPickBg() }
+    }
+    Text("常用背景", color = Ep.Sub, fontSize = 8.5.sp)
+    MapSwatches(
+        listOf(
+            0xFF14181E.toInt(), 0xFF000000.toInt(), 0xFF2A2F38.toInt(),
+            0xFF3A4250.toInt(), 0xFF1B2A4A.toInt(), 0xFF16251A.toInt(),
+            0xFFF2F2F0.toInt()
+        ),
+        MapViewPrefs.bgColor
+    ) { MapViewPrefs.setBg(it) }
+    Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+    Spacer(Modifier.height(8.dp))
+    SetRow("显示地图边界", "在可绘制瓦片区域四周画一圈边界") {
+        SetToggle(MapViewPrefs.borderOn) { MapViewPrefs.setBorder(!MapViewPrefs.borderOn) }
+    }
+    SetRow("边界颜色", "屏幕固定 2px 宽，缩放时保持清晰") {
+        ColorAction(MapViewPrefs.borderColor, wmColorName(MapViewPrefs.borderColor)) { onPickBorder() }
+    }
+    Text("常用边界", color = Ep.Sub, fontSize = 8.5.sp)
+    MapSwatches(
+        listOf(
+            0xFFFF8A3D.toInt(), 0xFFFFFFFF.toInt(), 0xFF4FC3F7.toInt(),
+            0xFFE05A5A.toInt(), 0xFFFFD54F.toInt(), 0xFF111111.toInt()
+        ),
+        MapViewPrefs.borderColor
+    ) { MapViewPrefs.applyBorderColor(it) }
+    Spacer(Modifier.height(12.dp))
+    SetAction("恢复地图默认") {
+        MapViewPrefs.setBg(0xFF14181E.toInt())
+        MapViewPrefs.setBorder(true)
+        MapViewPrefs.applyBorderColor(0xFFFF8A3D.toInt())
+    }
+}
+
+@Composable
+private fun MapSwatches(colors: List<Int>, cur: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        colors.forEach { c ->
+            val on = (c and 0xFFFFFF) == (cur and 0xFFFFFF)
+            Box(Modifier.size(24.dp)
+                .background(Color(c), RoundedCornerShape(3.dp))
+                .border(if (on) 2.dp else 1.dp,
+                    if (on) Ep.Accent else Color(0x66FFFFFF), RoundedCornerShape(3.dp))
+                .clickable(interactionSource = null, indication = null) { onPick(c) })
+        }
+    }
 }
 
 @Composable

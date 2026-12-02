@@ -1501,6 +1501,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapCenterOn(JNIEnv*, jobject, jfloa
     if (gEngine) gEngine->requestMapCenterOn((float)x, (float)y);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapStyle(JNIEnv*, jobject,
+                                                      jint bg, jboolean borderOn, jint bc) {
+    if (gEngine) gEngine->requestMapStyle((uint32_t)bg, borderOn != JNI_FALSE, (uint32_t)bc);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSave(JNIEnv* env, jobject, jstring jpath) {
     if (!gEngine || !jpath) return JNI_FALSE;

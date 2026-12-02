@@ -642,6 +642,9 @@ MapViewParams Engine::mapViewParams() const {
     v.inT = display_.insetT();
     v.vw = display_.viewW();
     v.vh = display_.viewH();
+    v.bgColor = mapBgColor_.load();
+    v.borderColor = mapBorderColor_.load();
+    v.borderOn = mapBorderOn_.load();
     return v;
 }
 
@@ -955,6 +958,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
 }
 
 void Engine::handleMapAction(const Ev& e) {
+    if (e.action == 136) {
+        mapViewDirty_ = true;
+        return;
+    }
     if (e.action == 110) {
         mapApplyScene((int)e.x);
         return;
@@ -4997,7 +5004,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 135) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 136) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {

@@ -197,6 +197,13 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({124, wx, wy, 0.0f});
     }
+    void requestMapStyle(uint32_t bg, bool border, uint32_t bc) {
+        mapBgColor_.store(bg);
+        mapBorderOn_.store(border);
+        mapBorderColor_.store(bc);
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
+    }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     int mapPickedTile() const { return mapPicked_.load(); }
@@ -629,6 +636,9 @@ private:
     std::atomic<float> mapVInL_{0.f}, mapVInT_{0.f};
     std::atomic<int> mapSelObjId_{0}, mapSelObjLayer_{-1};
     std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
+    std::atomic<uint32_t> mapBgColor_{0xFF14181Eu};
+    std::atomic<uint32_t> mapBorderColor_{0xFFFF8A3Du};
+    std::atomic<bool> mapBorderOn_{true};
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
     bool mapBucket_ = false;

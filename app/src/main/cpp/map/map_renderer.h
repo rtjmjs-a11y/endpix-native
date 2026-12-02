@@ -11,6 +11,9 @@ struct MapViewParams {
     float panX = 0.f, panY = 0.f;
     float inL = 0.f, inT = 0.f;
     int vw = 0, vh = 0;
+    unsigned bgColor = 0xFF14181Eu;
+    unsigned borderColor = 0xFFFF8A3Du;
+    bool borderOn = true;
 };
 
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.

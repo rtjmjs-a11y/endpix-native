@@ -328,6 +328,7 @@ fun MainScreen(
         onTimelineOpen(open)
     }
     var showSettings by remember { mutableStateOf(false) }
+    var settingsStartCat by remember { mutableIntStateOf(0) }
     var colorMenu by remember { mutableStateOf(false) }
     var showPaletteDialog by remember { mutableStateOf(false) }
     var showHsv by remember { mutableStateOf(false) }
@@ -361,6 +362,12 @@ fun MainScreen(
     val replayOn = ReplayHub.visible && ReplayHub.session != null
     val browserOn = BrowserHub.visible
     val mapOn = MapHub.visible
+    LaunchedEffect(MapHub.settingsRequest) {
+        if (MapHub.settingsRequest > 0) {
+            settingsStartCat = 6
+            showSettings = true
+        }
+    }
     LaunchedEffect(replayOn, browserOn, mapOn) {
         if (replayOn || browserOn || mapOn) {
             setTimelineOpen(false)
@@ -930,7 +937,11 @@ fun MainScreen(
                 onLoadFile = { showSettingsMenu = false; onLoadFile() },
                 onCreateCanvas = { showSettingsMenu = false; StudioHub.mode = 0 },
                 onResizeCanvas = { showSettingsMenu = false; StudioHub.mode = 1 },
-                onAdjustSettings = { showSettingsMenu = false; showSettings = true },
+                onAdjustSettings = {
+                    showSettingsMenu = false
+                    settingsStartCat = 0
+                    showSettings = true
+                },
                 modifier = Modifier
             )
         }
@@ -957,9 +968,15 @@ fun MainScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        // 地图编辑器层: 全屏地图 UI + 原生地图视口; 设置浮层要盖在它上面
+        if (mapOn) {
+            MapEditorScreen()
+        }
         if (showSettings) {
             AdjustSettingsDialog(
                 versionName = versionName,
+                initialCat = settingsStartCat,
+                showMapCategory = mapOn,
                 canvasLabel = ui.canvas,
                 chkOn = overlayChk, gridOn = overlayGrid, portraitLock = portraitLock,
                 projectFolder = projectFolder,
@@ -1071,10 +1088,6 @@ fun MainScreen(
             )
         }
 
-        // 地图编辑器层: 全屏地图 UI + 原生地图视口; 标签栏保持在最上面
-        if (mapOn) {
-            MapEditorScreen()
-        }
         // 回放层: 盖住画布区域(编辑 UI 都在它下面), 标签栏再盖在最上面
         if (replayOn) {
             ReplayLayer(ui.canvas)

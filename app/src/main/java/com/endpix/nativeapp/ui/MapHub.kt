@@ -99,6 +99,8 @@ object MapHub {
     var showLayers by mutableStateOf(false)
     var showMinimap by mutableStateOf(true)
     var showInfo by mutableStateOf(false)
+    // 地图编辑器内点「设置」→ 由 MainScreen 打开调整设置并定位到地图分类
+    var settingsRequest by mutableIntStateOf(0)
 
     // ---- 由 MainActivity 注入 ----
     var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers

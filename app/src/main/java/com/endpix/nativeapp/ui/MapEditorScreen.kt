@@ -248,6 +248,7 @@ fun MapEditorScreen() {
                 MapHub.showLayers = !MapHub.showLayers
                 if (MapHub.showLayers) MapHub.showMinimap = false
             }
+            MapTextBtn("设置", true) { MapHub.settingsRequest++ }
             MapTextBtn("保存", true) { MapHub.onSave?.invoke() }
             MapTextBtn("✕", true) { MapHub.onExit?.invoke() }
         }

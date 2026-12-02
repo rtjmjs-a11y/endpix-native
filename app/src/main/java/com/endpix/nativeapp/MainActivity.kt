@@ -4394,6 +4394,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             prefs?.edit()?.putBoolean("grayViewOn", v)?.apply()
             try { if (started) nativeSetGrayView(if (v) 1 else 0) } catch (_: Throwable) { }
         }
+        // 地图场景背景/边界: 独立于画布设置, 读档并下发原生渲染
+        val mbg = prefs?.getInt("mapBgColor", 0xFF14181E.toInt()) ?: 0xFF14181E.toInt()
+        val mbo = prefs?.getBoolean("mapBorderOn", true) ?: true
+        val mbc = prefs?.getInt("mapBorderColor", 0xFFFF8A3D.toInt()) ?: 0xFFFF8A3D.toInt()
+        com.endpix.nativeapp.ui.MapViewPrefs.bgColor = mbg
+        com.endpix.nativeapp.ui.MapViewPrefs.borderOn = mbo
+        com.endpix.nativeapp.ui.MapViewPrefs.borderColor = mbc
+        com.endpix.nativeapp.ui.MapViewPrefs.applyToEngine = { bg, on, bc ->
+            try { if (started) nativeMapStyle(bg, on, bc) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapViewPrefs.persist = { bg, on, bc ->
+            prefs?.edit()?.putInt("mapBgColor", bg)?.putBoolean("mapBorderOn", on)
+                ?.putInt("mapBorderColor", bc)?.apply()
+        }
         // 标签栏显示开关(默认打开): 更多工具「标签栏」直接改全局状态, 这里负责读档+落盘
         com.endpix.nativeapp.ui.TabBarPrefs.visible = prefs?.getBoolean("tabBarVisible", true) ?: true
         com.endpix.nativeapp.ui.TabBarPrefs.persist = { v ->
@@ -6766,6 +6780,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
+            try {
+                nativeMapStyle(com.endpix.nativeapp.ui.MapViewPrefs.bgColor,
+                    com.endpix.nativeapp.ui.MapViewPrefs.borderOn,
+                    com.endpix.nativeapp.ui.MapViewPrefs.borderColor)
+            } catch (_: Throwable) { }
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val t = hub.activeTab()
@@ -6859,6 +6878,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
+            try {
+                nativeMapStyle(com.endpix.nativeapp.ui.MapViewPrefs.bgColor,
+                    com.endpix.nativeapp.ui.MapViewPrefs.borderOn,
+                    com.endpix.nativeapp.ui.MapViewPrefs.borderColor)
+            } catch (_: Throwable) { }
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val t = hub.activeTab()
@@ -7235,6 +7259,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float)
+    private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int)
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()

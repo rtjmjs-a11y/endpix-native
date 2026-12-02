@@ -185,8 +185,6 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
 bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     if (!ready_) init();
     if (!doc.wTiles || !doc.hTiles || doc.layerCount <= 0) return false;
-    if (doc.atlasRev != atlasRev_ || !atlasTex_) uploadAtlas(doc, &atlasTex_, &atlasW_, &atlasH_, &atlasRev_);
-    if (!atlasTex_ || atlasW_ <= 0 || atlasH_ <= 0) return false;
     if (v.zoom <= 0.f || v.vw <= 0 || v.vh <= 0) return false;
 
     const float cx0 = (0.f - v.inL) / v.zoom + v.panX;
@@ -204,10 +202,49 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     tx1 = std::max(0, std::min(tx1, doc.wTiles - 1));
     ty0 = std::max(0, std::min(ty0, doc.hTiles - 1));
     ty1 = std::max(0, std::min(ty1, doc.hTiles - 1));
-    if (tx0 > tx1 || ty0 > ty1) return false;
 
     const int chx0 = tx0 / MapDoc::CHUNK, chx1 = tx1 / MapDoc::CHUNK;
     const int chy0 = ty0 / MapDoc::CHUNK, chy1 = ty1 / MapDoc::CHUNK;
+
+    // 地图场景: 纯色背景(无棋盘格) + 地图边界, 与画布背景相互独立
+    auto solidBegin = [&]() {
+        glUseProgram(solidProg_);
+        glUniform1f(suZoom_, v.zoom);
+        glUniform2f(suPan_, v.panX, v.panY);
+        glUniform2f(suInset_, v.inL, v.inT);
+        glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+        glEnableVertexAttribArray((GLuint)saPos_);
+        glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+    };
+    auto solidQuad = [&](float x0, float y0, float x1, float y1, uint32_t c) {
+        const float q[12] = {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1};
+        glBufferData(GL_ARRAY_BUFFER, sizeof(q), q, GL_DYNAMIC_DRAW);
+        glUniform4f(suColor_,
+                    (float)((c >> 16) & 0xFF) / 255.f,
+                    (float)((c >> 8) & 0xFF) / 255.f,
+                    (float)(c & 0xFF) / 255.f,
+                    (float)((c >> 24) & 0xFF) / 255.f);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+    };
+    solidBegin();
+    solidQuad(minX - 2.f, minY - 2.f, maxX + 2.f, maxY + 2.f, v.bgColor | 0xFF000000u);
+    if (v.borderOn) {
+        const float mw = (float)doc.wTiles * (float)doc.tileW;
+        const float mh = (float)doc.hTiles * (float)doc.tileH;
+        const float t = 2.0f / v.zoom;   // 屏幕上 2px 的地图边界
+        solidQuad(0.f, -t, mw, 0.f, v.borderColor);
+        solidQuad(0.f, mh, mw, mh + t, v.borderColor);
+        solidQuad(-t, 0.f, 0.f, mh, v.borderColor);
+        solidQuad(mw, 0.f, mw + t, mh, v.borderColor);
+    }
+    glDisableVertexAttribArray((GLuint)saPos_);
+
+    if (doc.atlasRev != atlasRev_ || !atlasTex_) uploadAtlas(doc, &atlasTex_, &atlasW_, &atlasH_, &atlasRev_);
+    if (!atlasTex_ || atlasW_ <= 0 || atlasH_ <= 0) return false;
+    if (tx0 > tx1 || ty0 > ty1) return false;
 
     glUseProgram(prog_);
     glUniform1f(uZoom_, v.zoom);
