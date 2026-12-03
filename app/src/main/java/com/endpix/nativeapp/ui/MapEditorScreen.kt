@@ -75,6 +75,7 @@ object MapInput {
     var layerRename: ((Int, String) -> Unit)? = null
     var layerOpacity: ((Int, Float) -> Unit)? = null
     var layerOpacityCommit: ((Int, Float, Float) -> Unit)? = null
+    var zoomBy: ((Float) -> Unit)? = null
     var objUpdate: ((Int, Int, Int, Int, Int, Int, String, String, String) -> Unit)? = null
     var objRemove: ((Int, Int) -> Unit)? = null
     var tilePropSet: ((Int, Int, String, String) -> Unit)? = null
@@ -214,7 +215,7 @@ private suspend fun PointerInputScope.mapGestures() {
 @Composable
 fun MapEditorScreen() {
     if (!MapHub.visible) return
-    val mmCtx = LocalContext.current
+    val chromeCtx = LocalContext.current
     BackHandler { MapHub.onExit?.invoke() }
     LaunchedEffect(Unit) {
         var tick = 0
@@ -235,121 +236,20 @@ fun MapEditorScreen() {
         // 视口手势层(最底): 面板在它上面, 点面板不会落笔
         Box(Modifier.fillMaxSize().pointerInput(Unit) { mapGestures() })
 
-        // 顶部状态条(标签栏下方)
-        Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 78.dp)
-                .height(30.dp)
-                .background(Color(0xE6161B22), RoundedCornerShape(4.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                .clickable(interactionSource = null, indication = null) { }
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val tab = MapHub.activeTab()
-            Text(tab?.name ?: "地图", color = Ep.Text, fontSize = 10.sp, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                tab?.let { "${it.wTiles}×${it.hTiles} · ${it.tileW}px" } ?: "",
-                color = Ep.Sub, fontSize = 8.sp, maxLines = 1
-            )
-            Spacer(Modifier.weight(1f))
-            MapTextBtn("撤销", MapHub.undoCount > 0) { MapHub.onUndo?.invoke() }
-            MapTextBtn("重做", MapHub.redoCount > 0) { MapHub.onRedo?.invoke() }
-            MapTextBtn("图层", true) {
-                MapHub.showLayers = !MapHub.showLayers
-                if (MapHub.showLayers) MapHub.showMinimap = false
-            }
-            MapTextBtn("设置", true) { MapHub.settingsRequest++ }
-            MapTextBtn("保存", true) { MapHub.onSave?.invoke() }
-            MapTextBtn("✕", true) { MapHub.onExit?.invoke() }
-        }
-
-        // 左侧工具列
-        Column(
-            Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            SquareBtn(0, "画笔", { MapHub.chooseTool(0) }, selected = MapHub.tool == 0)
-            SquareBtn(0, "橡皮", { MapHub.chooseTool(1) }, selected = MapHub.tool == 1)
-            SquareBtn(0, "油漆桶", { MapHub.chooseTool(2) }, selected = MapHub.tool == 2)
-            SquareBtn(0, "取色", { MapHub.chooseTool(3) }, selected = MapHub.tool == 3)
-            SquareBtn(0, "移动", { MapHub.chooseTool(4) }, selected = MapHub.tool == 4)
-            SquareBtn(92, "触发器", { MapHub.chooseTool(5) }, selected = MapHub.tool == 5)
-            SquareBtn(71, "小地图", {
+        // 画布同款外框: 左工具栏 / 右瓦片列 / 底部按钮
+        MapEditorChrome(
+            onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
+            onZoomOut = { MapInput.zoomBy?.invoke(0.8f) },
+            onToggleMinimap = {
                 MapHub.showMinimap = !MapHub.showMinimap
                 if (MapHub.showMinimap) MapHub.showLayers = false
-                mmCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
+                chromeCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
                     .edit().putBoolean("mapMmOn", MapHub.showMinimap).apply()
-            }, selected = MapHub.showMinimap)
-        }
+            }
+        )
 
         if (MapHub.showMinimap) {
             MapMinimapPanel(Modifier.align(Alignment.TopStart))
-        }
-
-        // 底部瓦片选择条
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp)
-                .background(Color(0xE6161B22), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                .padding(6.dp)
-        ) {
-            val bmp = MapHub.tileset
-            if (bmp == null || MapHub.tsCols <= 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("还没有瓦片集", color = Ep.Sub, fontSize = 9.sp)
-                    Spacer(Modifier.weight(1f))
-                    MapTextBtn("Base64", true) { MapHub.showBase64 = true }
-                    Spacer(Modifier.width(4.dp))
-                    MapTextBtn("导入瓦片集", true) { MapHub.onPickTileset?.invoke() }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("瓦片", color = Ep.Sub, fontSize = 8.sp)
-                    Spacer(Modifier.width(6.dp))
-                    val img = remember(bmp) { bmp.asImageBitmap() }
-                    LazyRow(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        items(count = MapHub.tsCols * MapHub.tsRows) { i ->
-                            val col = i % MapHub.tsCols
-                            val row = i / MapHub.tsCols
-                            val sx = MapHub.tsMargin + col * (MapHub.tsTileW + MapHub.tsSpacing)
-                            val sy = MapHub.tsMargin + row * (MapHub.tsTileH + MapHub.tsSpacing)
-                            if (sx + MapHub.tsTileW > img.width || sy + MapHub.tsTileH > img.height) return@items
-                            val sel = MapHub.selectedTile == i + 1
-                            Canvas(
-                                Modifier.size(40.dp)
-                                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                                    .border(if (sel) 2.dp else 1.dp,
-                                        if (sel) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
-                                    .clickable(interactionSource = null, indication = null) {
-                                        MapHub.chooseTile(i + 1)
-                                    }
-                            ) {
-                                drawImage(
-                                    img,
-                                    srcOffset = IntOffset(sx, sy),
-                                    srcSize = IntSize(MapHub.tsTileW, MapHub.tsTileH),
-                                    dstOffset = IntOffset(3, 3),
-                                    dstSize = IntSize((size.width - 6).toInt(), (size.height - 6).toInt()),
-                                    filterQuality = FilterQuality.None
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    MapTextBtn("属性", true) { MapHub.showTileProp = true }
-                    Spacer(Modifier.width(3.dp))
-                    MapTextBtn("＋瓦片", true) { MapInput.appendTiles?.invoke() }
-                    Spacer(Modifier.width(3.dp))
-                    MapTextBtn("Base64", true) { MapHub.showBase64 = true }
-                    Spacer(Modifier.width(3.dp))
-                    MapTextBtn("换图", true) { MapHub.onPickTileset?.invoke() }
-                }
-            }
         }
 
         // 图层面板: 名称/类型/透明度/对象数 + 增删/上下移
@@ -359,7 +259,7 @@ fun MapEditorScreen() {
             val active = MapHub.activeLayer
             val activeMeta = MapHub.layerMeta.getOrNull(active)
             Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 6.dp).width(205.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 60.dp).width(205.dp)
                     .background(Ep.Panel, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { }
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))

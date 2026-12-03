@@ -1478,6 +1478,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.zoomBegin = { x, y -> if (started) nativeBeginZoom(x, y) }
         com.endpix.nativeapp.ui.MapInput.zoomTo = { f, x, y -> if (started) nativeZoomGesture(f, x, y) }
         com.endpix.nativeapp.ui.MapInput.zoomEnd = { if (started) nativeEndZoom() }
+        com.endpix.nativeapp.ui.MapInput.zoomBy = { f ->
+            if (started) {
+                val dm = resources.displayMetrics
+                nativeZoom(f, dm.widthPixels * 0.5f, dm.heightPixels * 0.5f)
+            }
+        }
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y -> if (started) nativeMapCenterOn(x, y) }
