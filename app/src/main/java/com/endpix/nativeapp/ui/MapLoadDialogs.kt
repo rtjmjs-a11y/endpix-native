@@ -40,10 +40,10 @@ fun LoadFileDialog() {
                             MapHub.showLoadFile = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("图像 / PSD / ASE / 项目 / 缓存 / 回放 / ZIP 压缩包",
+                Text("图像 / PSD / ASE / 项目 / 缓存 / 回放 / APK / ZIP",
                     color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
-                LoadRow("选择文件", "图像、PSD/ASE、项目快照、缓存、回放、ZIP 压缩包") {
+                LoadRow("选择文件", "图像、PSD/ASE、项目快照、缓存、回放、APK / ZIP") {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePick?.invoke()
                 }
