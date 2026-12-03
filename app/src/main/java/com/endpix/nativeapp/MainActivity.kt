@@ -146,6 +146,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var exportPsdLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var loadProjectLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
     private var loadFileLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
+    private var zipLayerAddLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private val zipExtLayers = HashMap<String, android.net.Uri>()
     private var mapTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var projectFolderLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>? = null
     private val snapshotPath by lazy { java.io.File(filesDir, "canvas.snap").absolutePath }
@@ -3658,11 +3660,250 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             android.widget.Toast.LENGTH_LONG).show()
     }
 
+    // ---- ZIP 内容识别: 地图(TMX+_map.png 预览) / 图像 / 叠层图像 ----
+    private fun zipEntryBytes(zf: java.util.zip.ZipFile, name: String): ByteArray? {
+        val e = zf.getEntry(name) ?: zf.entries().asSequence()
+            .firstOrNull { !it.isDirectory && it.name.equals(name, true) } ?: return null
+        if (e.isDirectory || e.size > 40L * 1024 * 1024) return null
+        return try { zf.getInputStream(e).use { it.readBytes() } } catch (_: Throwable) { null }
+    }
+
+    private fun zipDecodeThumb(zf: java.util.zip.ZipFile, name: String, maxSide: Int): android.graphics.Bitmap? {
+        val bytes = zipEntryBytes(zf, name) ?: return null
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        var sample = 1
+        while (o.outWidth / sample > maxSide || o.outHeight / sample > maxSide) sample *= 2
+        val o2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        return try {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2)
+        } catch (_: Throwable) { null }
+    }
+
+    private fun tmxAttr(head: String, key: String): String? =
+        Regex("\\b" + key + "\\s*=\\s*\"([^\"]*)\"").find(head)?.groupValues?.get(1)
+
+    private fun prepareZipImport(f: java.io.File, displayName: String) {
+        Thread {
+            val maps = ArrayList<com.endpix.nativeapp.ui.ZipMapItem>()
+            val images = ArrayList<com.endpix.nativeapp.ui.ZipImageItem>()
+            try {
+                java.util.zip.ZipFile(f).use { zf ->
+                    val names = zf.entries().asSequence()
+                        .filter { !it.isDirectory && it.size <= 32L * 1024 * 1024 }
+                        .map { it.name }.toList()
+                    val lowerNames = names.associateBy { it.lowercase(java.util.Locale.ROOT) }
+                    for (nm in names) {
+                        val low = nm.lowercase(java.util.Locale.ROOT)
+                        if (low.endsWith(".tmx")) {
+                            val headBytes = try {
+                                val e = zf.getEntry(nm) ?: continue
+                                zf.getInputStream(e).use { ins ->
+                                    val buf = ByteArray(4096)
+                                    val n = ins.read(buf)
+                                    if (n <= 0) ByteArray(0) else buf.copyOf(n)
+                                }
+                            } catch (_: Throwable) { ByteArray(0) }
+                            val head = String(headBytes, Charsets.UTF_8)
+                            val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
+                            val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
+                            val tw = tmxAttr(head, "tilewidth")?.toIntOrNull() ?: 20
+                            val th = tmxAttr(head, "tileheight")?.toIntOrNull() ?: tw
+                            if (w <= 0 || h <= 0) continue
+                            val rel = nm.removePrefix("assets/maps/").removeSuffix(".tmx")
+                            val category = if (rel.contains('/')) rel.substringBeforeLast('/') else ""
+                            val base = rel.substringAfterLast('/')
+                            val previewName = nm.substring(0, nm.length - 4) + "_map.png"
+                            val preview = zipDecodeThumb(zf, lowerNames[previewName.lowercase(java.util.Locale.ROOT)] ?: previewName, 112)
+                            maps.add(com.endpix.nativeapp.ui.ZipMapItem(
+                                base, category, nm, w, h, tw, th, preview
+                            ))
+                        }
+                        if (low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
+                            low.endsWith(".webp") || low.endsWith(".bmp")) {
+                            if (images.size >= 512) continue
+                            val bytes = zipEntryBytes(zf, nm) ?: continue
+                            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                            if (o.outWidth <= 0 || o.outHeight <= 0) continue
+                            if (o.outWidth > 16834 || o.outHeight > 16834) continue
+                            val thumb = zipDecodeThumb(zf, nm, 96)
+                            val base = nm.substringAfterLast('/')
+                            images.add(com.endpix.nativeapp.ui.ZipImageItem(
+                                base, nm, o.outWidth, o.outHeight, thumb
+                            ))
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+            maps.sortWith(compareBy({ it.category }, { it.name }))
+            images.sortWith(compareBy({ it.name }, { it.path }))
+            runOnUiThread {
+                if (maps.isEmpty() && images.isEmpty()) {
+                    android.widget.Toast.makeText(this, "压缩包里没有可识别的地图或图像",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                com.endpix.nativeapp.ui.ZipImportHub.show(
+                    f.absolutePath, displayName, maps, images,
+                    onMap = { item -> importZipMap(f, item) },
+                    onImage = { item -> importZipImage(f, item) },
+                    onLayers = { list -> prepareZipLayers(f, list) },
+                    onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) }
+                )
+            }
+        }.start()
+    }
+
+    private fun importZipMap(zip: java.io.File, item: com.endpix.nativeapp.ui.ZipMapItem) {
+        com.endpix.nativeapp.ui.ZipImportHub.close()
+        try {
+            com.endpix.nativeapp.ui.RwImport.apk = zip
+            val e = com.endpix.nativeapp.ui.RwMapEntry(
+                item.path, item.name, item.category, item.wTiles, item.hTiles, item.tileW
+            )
+            loadRwMap(e)
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(this, "地图读取失败: ${t.message}",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importZipImage(zip: java.io.File, item: com.endpix.nativeapp.ui.ZipImageItem) {
+        Thread {
+            val bmp = try {
+                java.util.zip.ZipFile(zip).use { zf ->
+                    val bytes = zipEntryBytes(zf, item.path)
+                    if (bytes == null) null
+                    else android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (bmp == null) {
+                    android.widget.Toast.makeText(this, "图像读取失败",
+                        android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    com.endpix.nativeapp.ui.ZipImportHub.close()
+                    showImageImport(bmp, item.name)
+                }
+            }
+        }.start()
+    }
+
+    private fun addExternalZipLayer(uri: android.net.Uri) {
+        Thread {
+            try {
+                val name = displayName(uri)
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, o)
+                }
+                if (o.outWidth <= 0 || o.outHeight <= 0) return@Thread
+                var sample = 1
+                while (o.outWidth / sample > 96 || o.outHeight / sample > 96) sample *= 2
+                val o2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                val thumb = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, o2)
+                }
+                val path = "ext:" + System.currentTimeMillis()
+                zipExtLayers[path] = uri
+                runOnUiThread {
+                    if (com.endpix.nativeapp.ui.ZipImportHub.layerOrder.size >= 32) {
+                        android.widget.Toast.makeText(this, "最多 32 层", android.widget.Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    val item = com.endpix.nativeapp.ui.ZipImageItem(
+                        name, path, o.outWidth, o.outHeight, thumb
+                    )
+                    com.endpix.nativeapp.ui.ZipImportHub.images =
+                        com.endpix.nativeapp.ui.ZipImportHub.images + item
+                    com.endpix.nativeapp.ui.ZipImportHub.layerOrder.add(path)
+                    com.endpix.nativeapp.ui.ZipImportHub.mode = 2
+                }
+            } catch (_: Throwable) { }
+        }.start()
+    }
+
+    private fun prepareZipLayers(zip: java.io.File, items: List<com.endpix.nativeapp.ui.ZipImageItem>) {
+        if (items.isEmpty()) return
+        com.endpix.nativeapp.ui.ZipImportHub.busy = true
+        Thread {
+            val layers = ArrayList<SliceLayer>()
+            var total = 0L
+            try {
+                items.forEach { item ->
+                    val bmp = if (item.path.startsWith("ext:")) {
+                        zipExtLayers[item.path]?.let { u ->
+                            contentResolver.openInputStream(u)?.use {
+                                android.graphics.BitmapFactory.decodeStream(it)
+                            }
+                        }
+                    } else {
+                        java.util.zip.ZipFile(zip).use { zf ->
+                            val bytes = zipEntryBytes(zf, item.path)
+                            if (bytes == null) null
+                            else android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
+                    }
+                    if (bmp == null) return@forEach
+                    val w = bmp.width; val h = bmp.height
+                    if (w <= 0 || h <= 0 || w > 16834 || h > 16834) { bmp.recycle(); return@forEach }
+                    if (total + w.toLong() * h > 16_000_000L) { bmp.recycle(); return@forEach }
+                    val argb = IntArray(w * h)
+                    bmp.getPixels(argb, 0, w, 0, 0, w, h)
+                    bmp.recycle()
+                    for (i in argb.indices) {
+                        val c = argb[i]
+                        argb[i] = (c and 0xFF00FF00.toInt()) or ((c and 0xFF) shl 16) or ((c ushr 16) and 0xFF)
+                    }
+                    var base = item.name.trimStart('.')
+                    val dot = base.lastIndexOf('.')
+                    if (dot > 0) base = base.substring(0, dot)
+                    if (base.isBlank()) base = "层${layers.size}"
+                    layers.add(SliceLayer(base, w, h, argb))
+                    total += w.toLong() * h
+                    if (layers.size >= 32) return@forEach
+                }
+            } catch (_: Throwable) { }
+            if (layers.isEmpty()) {
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.ZipImportHub.busy = false
+                    android.widget.Toast.makeText(this, "叠层图像解码失败",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+            val maxW = layers.maxOf { it.w }
+            val minH = layers.minOf { it.h }
+            var g = layers[0].h
+            for (l in layers) g = gcdInt(g, l.h)
+            val defH = if (g in 1..minH) g else minH
+            val flat = IntArray(total.toInt())
+            var off = 0
+            for (l in layers) { l.px.copyInto(flat, off); off += l.px.size }
+            val names = layers.map { it.name }
+            val ws = IntArray(layers.size) { layers[it].w }
+            val hs = IntArray(layers.size) { layers[it].h }
+            runOnUiThread {
+                com.endpix.nativeapp.ui.ZipImportHub.busy = false
+                com.endpix.nativeapp.ui.ZipImportHub.close()
+                if (!canAddTab()) return@runOnUiThread
+                com.endpix.nativeapp.ui.SliceImportHub.show(names, ws, hs, flat, defH) { fh ->
+                    importSliceProject(maxW, fh, names, ws, hs, flat)
+                }
+            }
+        }.start()
+    }
+
     private fun doLoadFile(uri: android.net.Uri) {
         val name = displayName(uri)
         val lower = name.lowercase()
-        if (lower.endsWith(".apk")) { loadRwApk(uri); return }
-        if (lower.endsWith(".ldtk")) { loadLdtkProject(uri); return }
+        if (lower.endsWith(".apk") || lower.endsWith(".ldtk")) {
+            android.widget.Toast.makeText(this, "请用「加载文件夹」读取地图项目",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         Thread {
             try {
                 val tmp = java.io.File(cacheDir, "endpix_load_new.snap")
@@ -3686,7 +3927,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 } else if (copied && isSnapFile(tmp)) {
                     runOnUiThread { openProjectAsNewTab(tmp, name) }
                 } else if (copied && looksLikeZip(tmp, name)) {
-                    prepareSliceImport(tmp)
+                    prepareZipImport(tmp, name)
                 } else {
                     val b = imageBounds(uri)
                     if (b != null) {
@@ -5202,6 +5443,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 res.data?.data?.let { doLoadFile(it) }
             }
         }
+        zipLayerAddLauncher = registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri -> if (uri != null) addExternalZipLayer(uri) }
         projectFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
                 try {
@@ -6217,6 +6461,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     )
                     }
                 }
+                // ZIP 内容选择(地图/图像/叠层图像 + 层排序)
+                com.endpix.nativeapp.ui.ZipImportDialog()
                 // 叠层切片导入对话框(加载文件选中 zip 后弹出)
                 com.endpix.nativeapp.ui.SliceImportDialog()
                 // 通用图像导入预览(单图像/裁剪帧/并列帧/叠层)

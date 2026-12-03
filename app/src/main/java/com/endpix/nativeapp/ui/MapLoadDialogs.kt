@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/** “加载文件”入口: 文件(图像/PSD/ASE/项目/缓存/回放/APK) 或 项目文件夹(LDtk/RW). */
+/** “加载文件”入口: 文件(图像/PSD/ASE/项目/缓存/回放/ZIP) 或 文件夹(自动识别项目/地图/图像/图层). */
 @Composable
 fun LoadFileDialog() {
     if (!MapHub.showLoadFile) return
@@ -40,15 +40,15 @@ fun LoadFileDialog() {
                             MapHub.showLoadFile = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("图像 / PSD / ASE / 项目 / 缓存 / 回放 / LDtk / 游戏地图",
+                Text("图像 / PSD / ASE / 项目 / 缓存 / 回放 / ZIP 压缩包",
                     color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
-                LoadRow("选择文件", "图像、PSD/ASE、项目快照、缓存、回放、APK") {
+                LoadRow("选择文件", "图像、PSD/ASE、项目快照、缓存、回放、ZIP 压缩包") {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePick?.invoke()
                 }
                 Spacer(Modifier.height(4.dp))
-                LoadRow("选择项目文件夹", "LDtk 项目文件夹 / Rusted Warfare 素材目录") {
+                LoadRow("加载文件夹", "自动识别项目 / 地图 / 图像 / 图层") {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePickFolder?.invoke()
                 }

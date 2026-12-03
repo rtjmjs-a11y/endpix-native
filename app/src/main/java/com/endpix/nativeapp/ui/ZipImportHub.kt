@@ -1,0 +1,95 @@
+package com.endpix.nativeapp.ui
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** ZIP 里的一张地图(含 _map.png 预览缩略图). */
+data class ZipMapItem(
+    val name: String,
+    val category: String,
+    val path: String,
+    val wTiles: Int,
+    val hTiles: Int,
+    val tileW: Int,
+    val tileH: Int,
+    val preview: Bitmap?,
+)
+
+/** ZIP 里的一张图像(缩略图用于列表; 导入时按 path 重新解全图). */
+data class ZipImageItem(
+    val name: String,
+    val path: String,
+    val w: Int,
+    val h: Int,
+    val thumb: Bitmap?,
+)
+
+/**
+ * 加载 ZIP 后的内容选择/叠层排序状态.
+ * 原生/主线程只在这里存元数据与缩略图, 不持有整包像素.
+ */
+object ZipImportHub {
+    var open by mutableStateOf(false)
+    var fileName by mutableStateOf("")
+    var zipPath by mutableStateOf("")
+    var mode by mutableIntStateOf(0)   // 0=地图 1=图像 2=叠层图像
+    var maps by mutableStateOf<List<ZipMapItem>>(emptyList())
+    var images by mutableStateOf<List<ZipImageItem>>(emptyList())
+    val layerOrder = mutableStateListOf<String>()   // image path, 顺序=叠层次序
+    var busy by mutableStateOf(false)
+
+    var onImportMap: ((ZipMapItem) -> Unit)? = null
+    var onImportImage: ((ZipImageItem) -> Unit)? = null
+    var onImportLayers: ((List<ZipImageItem>) -> Unit)? = null
+    var onAddExternal: (() -> Unit)? = null
+
+    fun show(
+        file: String, name: String,
+        mapItems: List<ZipMapItem>, imageItems: List<ZipImageItem>,
+        onMap: (ZipMapItem) -> Unit,
+        onImage: (ZipImageItem) -> Unit,
+        onLayers: (List<ZipImageItem>) -> Unit,
+        onAdd: (() -> Unit)?,
+    ) {
+        fileName = name
+        zipPath = file
+        maps = mapItems
+        images = imageItems
+        layerOrder.clear()
+        imageItems.take(32).forEach { layerOrder.add(it.path) }
+        mode = when {
+            mapItems.isNotEmpty() -> 0
+            imageItems.isNotEmpty() -> 2
+            else -> 2
+        }
+        onImportMap = onMap
+        onImportImage = onImage
+        onImportLayers = onLayers
+        onAddExternal = onAdd
+        busy = false
+        open = true
+    }
+
+    fun close(clear: Boolean = true) {
+        open = false
+        if (clear) {
+            maps = emptyList()
+            images = emptyList()
+            layerOrder.clear()
+            onImportMap = null
+            onImportImage = null
+            onImportLayers = null
+            onAddExternal = null
+            busy = false
+        }
+    }
+
+    fun itemsInOrder(): List<ZipImageItem> {
+        val byPath = images.associateBy { it.path }
+        return layerOrder.mapNotNull { byPath[it] }
+    }
+}
