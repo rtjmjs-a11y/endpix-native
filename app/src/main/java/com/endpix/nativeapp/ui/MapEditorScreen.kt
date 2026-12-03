@@ -366,6 +366,8 @@ fun MapEditorScreen() {
         if (MapHub.showTileProp) {
             TilePropDialog()
         }
+        // 瓦片集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
+        TilesetOverviewDialog()
     }
 }
 

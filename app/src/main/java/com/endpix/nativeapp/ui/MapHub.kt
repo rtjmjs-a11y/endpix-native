@@ -17,7 +17,22 @@ data class MapTabInfo(
     var hTiles: Int,
     var tileW: Int,
     var tileH: Int,
-    val createdAt: Long
+    val createdAt: Long,
+    // 当前地图图集的源瓦片集分块(JSON; 手工导入时为空 → 单块覆盖整张 atlas)
+    var blocksJson: String = "",
+)
+
+/** 当前地图图集里的一张源瓦片集块(像素矩形 + 网格信息). */
+data class MapTilesetBlock(
+    val name: String = "",
+    val x: Int = 0,
+    val y: Int = 0,
+    val w: Int = 0,
+    val h: Int = 0,
+    val cols: Int = 0,
+    val rows: Int = 0,
+    val atlasCols: Int = 0,
+    val atlasRow: Int = 0,
 )
 
 /** 图层属性(名称/类型/透明度‰/对象数). */
@@ -65,6 +80,8 @@ object MapHub {
     var tsRows by mutableIntStateOf(0)
     var tsMargin by mutableIntStateOf(0)
     var tsSpacing by mutableIntStateOf(0)
+    // 源瓦片集分块(总览按块整图显示; 空时由 reloadMapAtlas 补默认整图块)
+    var tilesetBlocks by mutableStateOf<List<MapTilesetBlock>>(emptyList())
 
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
@@ -98,6 +115,10 @@ object MapHub {
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
     var showMinimap by mutableStateOf(true)
+    // 源瓦片集分块总览(整块 fit 显示, 块内只叠地块格线)
+    var showTilesetOverview by mutableStateOf(false)
+    // 最近使用的瓦片 id(最多 3 片; 右侧快捷列与总览面板共用)
+    val recentTiles = mutableStateListOf<Int>()
     var showInfo by mutableStateOf(false)
     // 地图编辑器内点「设置」→ 由 MainScreen 打开调整设置并定位到地图分类
     var settingsRequest by mutableIntStateOf(0)
@@ -136,7 +157,89 @@ object MapHub {
 
     fun chooseTile(id: Int) {
         selectedTile = id.coerceAtLeast(0)
+        // 记录最近使用(去重, 最新在前, 最多 3 片)
+        if (selectedTile > 0) {
+            recentTiles.remove(selectedTile)
+            recentTiles.add(0, selectedTile)
+            while (recentTiles.size > 3) recentTiles.removeAt(recentTiles.lastIndex)
+        }
         onTileChanged?.invoke(selectedTile)
+    }
+
+    /** 手工 PNG/base64/LDtk/追加瓦片没有分块时, 用一块覆盖整张 atlas. */
+    fun defaultTilesetBlock(atlasW: Int, atlasH: Int, cols: Int, rows: Int): MapTilesetBlock {
+        val c = cols.coerceAtLeast(1)
+        val r = rows.coerceAtLeast(1)
+        return MapTilesetBlock(
+            name = "",
+            x = 0, y = 0,
+            w = atlasW.coerceAtLeast(1), h = atlasH.coerceAtLeast(1),
+            cols = c, rows = r, atlasCols = c, atlasRow = 0,
+        )
+    }
+
+    /** 设置当前图集分块, 并写入当前地图标签的持久化 JSON. */
+    fun updateTilesetBlocks(blocks: List<MapTilesetBlock>) {
+        tilesetBlocks = blocks
+        activeTab()?.blocksJson = tilesetBlocksToJson(blocks)
+    }
+
+    /** 切地图/冷启动 reload 时从当前标签恢复分块; 空或越界则回退整图默认块. */
+    fun restoreTilesetBlocks(atlasW: Int, atlasH: Int, cols: Int, rows: Int) {
+        if (atlasW <= 0 || atlasH <= 0) {
+            tilesetBlocks = emptyList()
+            return
+        }
+        val parsed = tilesetBlocksFromJson(activeTab()?.blocksJson)
+        val valid = parsed.isNotEmpty() && parsed.all { b ->
+            b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 &&
+                b.x + b.w <= atlasW && b.y + b.h <= atlasH &&
+                b.cols > 0 && b.rows > 0 && b.atlasCols > 0 && b.atlasRow >= 0
+        }
+        tilesetBlocks = if (valid) parsed else listOf(
+            defaultTilesetBlock(atlasW, atlasH, cols, rows)
+        )
+        if (!valid) activeTab()?.blocksJson = tilesetBlocksToJson(tilesetBlocks)
+    }
+
+    private fun tilesetBlocksToJson(blocks: List<MapTilesetBlock>): String {
+        if (blocks.isEmpty()) return ""
+        val arr = JSONArray()
+        for (b in blocks) {
+            arr.put(JSONObject().apply {
+                put("name", b.name)
+                put("x", b.x); put("y", b.y); put("w", b.w); put("h", b.h)
+                put("cols", b.cols); put("rows", b.rows)
+                put("atlasCols", b.atlasCols); put("atlasRow", b.atlasRow)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun tilesetBlocksFromJson(raw: String?): List<MapTilesetBlock> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<MapTilesetBlock>(arr.length())
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val w = j.optInt("w", 0)
+                val h = j.optInt("h", 0)
+                val cols = j.optInt("cols", 0)
+                val rows = j.optInt("rows", 0)
+                val atlasCols = j.optInt("atlasCols", 0)
+                if (w <= 0 || h <= 0 || cols <= 0 || rows <= 0 || atlasCols <= 0) continue
+                out.add(MapTilesetBlock(
+                    name = j.optString("name", ""),
+                    x = j.optInt("x", 0), y = j.optInt("y", 0),
+                    w = w, h = h, cols = cols, rows = rows,
+                    atlasCols = atlasCols, atlasRow = j.optInt("atlasRow", 0),
+                ))
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     fun chooseLayer(i: Int) {
@@ -167,6 +270,7 @@ object MapHub {
                 put("w", t.wTiles); put("h", t.hTiles)
                 put("tw", t.tileW); put("th", t.tileH)
                 put("created", t.createdAt)
+                put("blocks", t.blocksJson)
             })
         }
         return JSONObject().apply {
@@ -178,6 +282,7 @@ object MapHub {
     fun restore(raw: String?) {
         tabs.clear()
         activeId = 0
+        tilesetBlocks = emptyList()
         if (raw.isNullOrBlank()) return
         try {
             val o = JSONObject(raw)
@@ -193,7 +298,8 @@ object MapHub {
                     hTiles = j.optInt("h", 64),
                     tileW = j.optInt("tw", 16),
                     tileH = j.optInt("th", 16),
-                    createdAt = j.optLong("created", System.currentTimeMillis())
+                    createdAt = j.optLong("created", System.currentTimeMillis()),
+                    blocksJson = j.optString("blocks", ""),
                 ))
             }
             val act = o.optInt("active", 0)

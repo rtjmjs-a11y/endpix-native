@@ -1,0 +1,397 @@
+package com.endpix.nativeapp.ui
+
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * 瓦片集总览(近全屏): 按 MapHub.tilesetBlocks 把每张源瓦片集整块 fit 显示.
+ *
+ * - 多块用左右+上下网格: gridCols = min(ceil(sqrt(n)), n); 每格尽量 1:1 正方形;
+ *   网格整体居中, 最后一行不足列数时该行单独水平居中.
+ * - 每块只裁源矩形(block.x/y/w/h), 不拆 tile、不做单片预览.
+ * - 块外框用 Ep.Accent 1.5dp; 块内按 tileW/H/margin/spacing 画地块格线(含最后行/列).
+ * - 点击按 local col/row 换算全局 id = (atlasRow + localRow)*atlasCols + localCol + 1.
+ */
+@Composable
+fun TilesetOverviewDialog() {
+    if (!MapHub.showTilesetOverview) return
+    Dialog(
+        onDismissRequest = { MapHub.showTilesetOverview = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        val bmp = MapHub.tileset
+        val img = remember(bmp) { bmp?.asImageBitmap() }
+        val cols = MapHub.tsCols
+        val rows = MapHub.tsRows
+        val tileW = MapHub.tsTileW
+        val tileH = MapHub.tsTileH
+        val margin = MapHub.tsMargin.coerceAtLeast(0)
+        val spacing = MapHub.tsSpacing.coerceAtLeast(0)
+
+        // 读取当前地图的源瓦片集分块; 空/越界时回退一块覆盖整张 atlas.
+        val storedBlocks = MapHub.tilesetBlocks
+        val blocks = remember(img, storedBlocks, cols, rows, tileW, tileH, margin, spacing) {
+            if (img == null) {
+                emptyList()
+            } else {
+                val fallback = MapHub.defaultTilesetBlock(img.width, img.height, cols, rows)
+                val valid = storedBlocks.isNotEmpty() && storedBlocks.all { b ->
+                    b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 &&
+                        b.x + b.w <= img.width && b.y + b.h <= img.height &&
+                        b.cols > 0 && b.rows > 0 && b.atlasCols > 0 && b.atlasRow >= 0
+                }
+                if (valid) storedBlocks else listOf(fallback)
+            }
+        }
+        val close = { MapHub.showTilesetOverview = false }
+
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))
+                .clickable(interactionSource = null, indication = null) { close() },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier.fillMaxSize().padding(8.dp)
+                    .background(Ep.Panel, RoundedCornerShape(5.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
+                    // 面板吃点击, 避免点面板内部误触遮罩关闭
+                    .clickable(interactionSource = null, indication = null) { }
+                    .padding(8.dp)
+            ) {
+                // 标题 + 图集信息 + 右上关闭
+                Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("瓦片集总览", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(6.dp))
+                    if (bmp != null) {
+                        Text(
+                            "${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
+                            color = Ep.Sub, fontSize = 8.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier.size(24.dp)
+                            .clickable(interactionSource = null, indication = null) { close() },
+                        contentAlignment = Alignment.Center
+                    ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                }
+
+                // 瓦片集操作条(从右侧快捷列移入)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OverviewToolBtn("导入") { MapHub.onPickTileset?.invoke() }
+                    OverviewToolBtn("Base64") { MapHub.showBase64 = true }
+                    OverviewToolBtn("＋瓦片") { MapInput.appendTiles?.invoke() }
+                    OverviewToolBtn("属性") { MapHub.showTileProp = true }
+                    OverviewToolBtn("换图") { MapHub.onPickTileset?.invoke() }
+                }
+
+                if (img == null || blocks.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("无瓦片集", color = Ep.Sub, fontSize = 12.sp)
+                    }
+                } else {
+                    // 多块显示区: 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
+                    BoxWithConstraints(
+                        Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)
+                            .background(Ep.Bg, RoundedCornerShape(3.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                            .padding(6.dp)
+                    ) {
+                        val gap = 6.dp
+                        val blockCount = blocks.size
+                        // 2 块=2 列, 3 块=2 列 2 行, 4 块=2×2; 不排成一竖条
+                        val gridCols = minOf(ceil(sqrt(blockCount.toFloat())).toInt(), blockCount)
+                            .coerceAtLeast(1)
+                        val gridRows = (blockCount + gridCols - 1) / gridCols
+                        // cell 取宽/高约束下的较小值, 保证近似 1:1 且整体放得下
+                        val cell = minOf(
+                            (maxWidth - gap * (gridCols - 1)) / gridCols,
+                            (maxHeight - gap * (gridRows - 1)) / gridRows
+                        ).coerceAtLeast(1.dp)
+                        val gridH = cell * gridRows + gap * (gridRows - 1)
+                        val startY = (maxHeight - gridH) / 2
+                        for (r in 0 until gridRows) {
+                            val rowStart = r * gridCols
+                            val rowCount = minOf(gridCols, blockCount - rowStart)
+                            val rowW = cell * rowCount + gap * (rowCount - 1)
+                            val startX = (maxWidth - rowW) / 2
+                            for (c in 0 until rowCount) {
+                                val block = blocks[rowStart + c]
+                                Box(
+                                    Modifier
+                                        .offset(
+                                            x = startX + (cell + gap) * c,
+                                            y = startY + (cell + gap) * r
+                                        )
+                                        .size(cell)
+                                ) {
+                                    TilesetBlockView(
+                                        atlas = img,
+                                        block = block,
+                                        tileW = tileW,
+                                        tileH = tileH,
+                                        margin = margin,
+                                        spacing = spacing,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 块图 fit 到 cell 内的几何: 等比缩放后居中, letterbox 不裁边. */
+private data class BlockFit(
+    val scale: Float,
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+)
+
+private fun fitBlock(areaW: Float, areaH: Float, srcW: Int, srcH: Int): BlockFit {
+    if (areaW <= 0f || areaH <= 0f || srcW <= 0 || srcH <= 0) {
+        return BlockFit(1f, 0f, 0f, 0f, 0f)
+    }
+    val scale = minOf(areaW / srcW.toFloat(), areaH / srcH.toFloat())
+    val w = srcW * scale
+    val h = srcH * scale
+    return BlockFit(scale, (areaW - w) * 0.5f, (areaH - h) * 0.5f, w, h)
+}
+
+@Composable
+private fun TilesetBlockView(
+    atlas: ImageBitmap,
+    block: MapTilesetBlock,
+    tileW: Int,
+    tileH: Int,
+    margin: Int,
+    spacing: Int,
+    modifier: Modifier = Modifier,
+) {
+    // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    }
+    val stepX = (tileW + spacing).coerceAtLeast(1)
+    val stepY = (tileH + spacing).coerceAtLeast(1)
+
+    Box(modifier) {
+        Canvas(
+            Modifier.fillMaxSize().padding(2.dp)
+                .pointerInput(block, atlas, tileW, tileH, margin, spacing) {
+                detectTapGestures { p ->
+                    val fit = fitBlock(size.width.toFloat(), size.height.toFloat(), block.w, block.h)
+                    if (fit.width <= 0f || fit.height <= 0f) return@detectTapGestures
+                    // 点击位置 → 块内源像素坐标
+                    val lx = (p.x - fit.left) / fit.scale
+                    val ly = (p.y - fit.top) / fit.scale
+                    if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) {
+                        return@detectTapGestures
+                    }
+                    if (lx < margin || ly < margin) return@detectTapGestures
+                    val c = ((lx - margin) / stepX).toInt()
+                    val r = ((ly - margin) / stepY).toInt()
+                    if (c !in 0 until block.cols || r !in 0 until block.rows) {
+                        return@detectTapGestures
+                    }
+                    val x0 = margin + c * stepX
+                    val y0 = margin + r * stepY
+                    // 点在 tile 之间的 margin/spacing 空隙里不选片
+                    if (lx >= x0 + tileW || ly >= y0 + tileH) return@detectTapGestures
+                    val globalId = (block.atlasRow + r) * block.atlasCols + c + 1
+                    MapHub.chooseTile(globalId)
+                }
+            }
+        ) {
+            val fit = fitBlock(size.width, size.height, block.w, block.h)
+            if (fit.width <= 0f || fit.height <= 0f) return@Canvas
+            // 只裁源块矩形, 整块 fit, 不拆 tile
+            drawImage(
+                atlas,
+                srcOffset = IntOffset(block.x, block.y),
+                srcSize = IntSize(block.w, block.h),
+                dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
+                dstSize = IntSize(
+                    fit.width.roundToInt().coerceAtLeast(1),
+                    fit.height.roundToInt().coerceAtLeast(1)
+                ),
+                filterQuality = FilterQuality.None
+            )
+
+            // 块内地块格线: 每格左右/上下边都画, 包含最后一行/列
+            val gridColor = Color.White.copy(alpha = 0.28f)
+            val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
+            for (c in 0 until block.cols) {
+                val sx0 = margin + c * stepX
+                val sx1 = sx0 + tileW
+                if (sx0 in 0..block.w) {
+                    val dx = fit.left + sx0 * fit.scale
+                    drawLine(
+                        gridColor, Offset(dx, fit.top),
+                        Offset(dx, fit.top + fit.height), gridStroke
+                    )
+                }
+                if (sx1 in 0..block.w) {
+                    val dx = fit.left + sx1 * fit.scale
+                    drawLine(
+                        gridColor, Offset(dx, fit.top),
+                        Offset(dx, fit.top + fit.height), gridStroke
+                    )
+                }
+            }
+            for (r in 0 until block.rows) {
+                val sy0 = margin + r * stepY
+                val sy1 = sy0 + tileH
+                if (sy0 in 0..block.h) {
+                    val dy = fit.top + sy0 * fit.scale
+                    drawLine(
+                        gridColor, Offset(fit.left, dy),
+                        Offset(fit.left + fit.width, dy), gridStroke
+                    )
+                }
+                if (sy1 in 0..block.h) {
+                    val dy = fit.top + sy1 * fit.scale
+                    drawLine(
+                        gridColor, Offset(fit.left, dy),
+                        Offset(fit.left + fit.width, dy), gridStroke
+                    )
+                }
+            }
+
+            // 块外框: 比地块格线更粗更亮, 多块时边界清楚
+            drawRect(
+                Ep.Accent,
+                topLeft = Offset(fit.left, fit.top),
+                size = Size(fit.width, fit.height),
+                style = Stroke(1.5.dp.toPx())
+            )
+
+            // 选中片只画在所属块内: 黑底描边 + 2dp 白框
+            val selZero = MapHub.selectedTile - 1
+            if (selZero >= 0 && block.atlasCols > 0) {
+                val globalRow = selZero / block.atlasCols
+                val globalCol = selZero % block.atlasCols
+                if (globalRow >= block.atlasRow &&
+                    globalRow < block.atlasRow + block.rows &&
+                    globalCol < block.cols
+                ) {
+                    val localRow = globalRow - block.atlasRow
+                    val localCol = globalCol
+                    val sx0 = margin + localCol * stepX
+                    val sy0 = margin + localRow * stepY
+                    val left = fit.left + sx0 * fit.scale
+                    val top = fit.top + sy0 * fit.scale
+                    val w = tileW * fit.scale
+                    val h = tileH * fit.scale
+                    drawRect(
+                        Color.Black.copy(alpha = 0.85f),
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        style = Stroke(3.5.dp.toPx())
+                    )
+                    drawRect(
+                        Color.White,
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        style = Stroke(2.dp.toPx())
+                    )
+
+                    // 选中片号紧跟白框, 越界时翻到另一侧/夹在块显示区内
+                    val text = "#${MapHub.selectedTile}"
+                    labelPaint.textSize = 9.sp.toPx()
+                    val fm = labelPaint.fontMetrics
+                    val padH = 3.dp.toPx()
+                    val padV = 1.5.dp.toPx()
+                    val labelW = labelPaint.measureText(text) + padH * 2f
+                    val labelH = (fm.descent - fm.ascent) + padV * 2f
+                    val edge = 4.dp.toPx()
+                    var lx = left + w + edge
+                    var ly = top + h - labelH
+                    if (lx + labelW > fit.left + fit.width) lx = left - labelW - edge
+                    if (lx < fit.left) lx = fit.left
+                    if (ly < fit.top) ly = fit.top
+                    if (ly + labelH > fit.top + fit.height) {
+                        ly = (fit.top + fit.height - labelH).coerceAtLeast(fit.top)
+                    }
+                    drawRect(
+                        Color.Black.copy(alpha = 0.78f),
+                        topLeft = Offset(lx, ly),
+                        size = Size(labelW, labelH)
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        text, lx + padH, ly + padV - fm.ascent, labelPaint
+                    )
+                }
+            }
+        }
+
+        // 块角标显示源瓦片集名(terrain/ridges/units...)
+        if (block.name.isNotBlank()) {
+            Text(
+                block.name,
+                color = Color.White,
+                fontSize = 7.sp,
+                lineHeight = 8.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                    .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewToolBtn(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(24.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)
+    }
+}

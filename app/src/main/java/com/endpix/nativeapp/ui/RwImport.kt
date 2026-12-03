@@ -31,6 +31,19 @@ data class RwApkChoice(val name: String, val size: Long, val uri: Uri)
 
 data class RwLayerData(val name: String, val visible: Boolean, val opacity: Float, val ids: IntArray)
 
+/** 拼进大地图图集的一张源瓦片集块(像素矩形 + 网格信息). */
+data class RwTilesetBlock(
+    val name: String,
+    val x: Int,
+    val y: Int,
+    val w: Int,
+    val h: Int,
+    val cols: Int,
+    val rows: Int,
+    val atlasCols: Int,
+    val atlasRow: Int,
+)
+
 data class RwLevelData(
     val name: String,
     val wTiles: Int,
@@ -42,6 +55,7 @@ data class RwLevelData(
     val cols: Int,
     val rows: Int,
     val warnings: List<String>,
+    val blocks: List<RwTilesetBlock> = emptyList(),
 )
 
 /**
@@ -227,6 +241,20 @@ object RwImport {
             blocks.forEach { it.bmp.recycle() }
             throw IllegalStateException("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限")
         }
+        // 每张源瓦片集在拼好的 atlas 里保留一整块像素矩形(含最后一行/列, 不裁剪)
+        val rwBlocks = blocks.mapIndexed { i, b ->
+            RwTilesetBlock(
+                name = b.ts.name.ifBlank { "tileset${i + 1}" },
+                x = 0,
+                y = b.blockRow * tileH,
+                w = b.cols * tileW,
+                h = b.rows * tileH,
+                cols = b.cols,
+                rows = b.rows,
+                atlasCols = atlasCols,
+                atlasRow = b.blockRow,
+            )
+        }
         val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(atlas)
         val paint = Paint().apply { isFilterBitmap = false }
@@ -272,7 +300,7 @@ object RwImport {
         }
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings,
+            atlasCols, totalRows, warnings, rwBlocks,
         )
     }
 

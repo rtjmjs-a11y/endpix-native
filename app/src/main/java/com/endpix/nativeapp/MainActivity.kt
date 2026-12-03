@@ -742,6 +742,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (png.isEmpty()) {
                 hub.tileset = null
                 hub.tsCols = 0; hub.tsRows = 0
+                hub.tilesetBlocks = emptyList()
                 return
             }
             val info = nativeMapTilesetInfo() ?: IntArray(0)
@@ -760,9 +761,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.tsTileH = hub.activeTab()?.tileH ?: 16
                 hub.tsCols = info[2]; hub.tsRows = info[3]
                 hub.tsMargin = info[4]; hub.tsSpacing = info[5]
+                // 切地图/冷启动: 恢复该地图标签保存的源瓦片集分块; 空则整图默认块
+                hub.restoreTilesetBlocks(bmp.width, bmp.height, info[2], info[3])
                 if (hub.selectedTile <= 0) hub.chooseTile(1)
             } else {
                 hub.tileset = bmp
+                val c = if (hub.tsCols > 0) hub.tsCols
+                        else (bmp.width / hub.tsTileW.coerceAtLeast(1)).coerceAtLeast(1)
+                val r = if (hub.tsRows > 0) hub.tsRows
+                        else (bmp.height / hub.tsTileH.coerceAtLeast(1)).coerceAtLeast(1)
+                hub.restoreTilesetBlocks(bmp.width, bmp.height, c, r)
             }
         } catch (_: Throwable) { }
     }
@@ -786,7 +794,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         hub.tsTileW = tw; hub.tsTileH = th
                         hub.tsCols = cols; hub.tsRows = rows
                         hub.tsMargin = margin; hub.tsSpacing = spacing
+                        // 手工 PNG/base64: 没有源块信息, 用一块覆盖整张 atlas
+                        hub.updateTilesetBlocks(listOf(
+                            hub.defaultTilesetBlock(bmp.width, bmp.height, cols, rows)
+                        ))
                         hub.chooseTile(1)
+                        saveMapPrefs()
                         mapSaveActive()
                     } catch (_: Throwable) { }
                 }
@@ -952,6 +965,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.tsRows = lv.rows
         hub.tsMargin = 0
         hub.tsSpacing = 0
+        // RW 多源瓦片集: 每张源图保留独立块(terrain/ridges/units...)
+        hub.updateTilesetBlocks(
+            lv.blocks.map {
+                com.endpix.nativeapp.ui.MapTilesetBlock(
+                    name = it.name,
+                    x = it.x, y = it.y, w = it.w, h = it.h,
+                    cols = it.cols, rows = it.rows,
+                    atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+                )
+            }.ifEmpty {
+                listOf(hub.defaultTilesetBlock(lv.atlas.width, lv.atlas.height, lv.cols, lv.rows))
+            }
+        )
         hub.chooseTile(1)
         saveMapPrefs()
         val layerData = lv.layers
@@ -1164,6 +1190,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.tsRows = ts.rows
         hub.tsMargin = ts.padding
         hub.tsSpacing = ts.spacing
+        // LDtk 没有多源块信息: 默认整图一块
+        hub.updateTilesetBlocks(listOf(
+            hub.defaultTilesetBlock(bmp.width, bmp.height, ts.cols, ts.rows)
+        ))
         hub.chooseTile(1)
         saveMapPrefs()
         val layerData = lv.layers
@@ -1259,7 +1289,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     nativeMapSetTileset(w, h, cols, newRows, margin, spacing, argb, png, true)
                     hub.tileset = out
                     hub.tsRows = newRows
+                    // 追加瓦片后整张 atlas 变化: 回到一块覆盖整图
+                    hub.updateTilesetBlocks(listOf(
+                        hub.defaultTilesetBlock(out.width, out.height, cols, newRows)
+                    ))
                     hub.chooseTile(oldRows * cols + 1)
+                    saveMapPrefs()
                     mapSaveActive()
                     android.widget.Toast.makeText(this, "已追加 ${addRows} 行瓦片",
                         android.widget.Toast.LENGTH_SHORT).show()
@@ -1368,6 +1403,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mapModeActive = true
         hub.tileset = null
         hub.tsCols = 0; hub.tsRows = 0
+        hub.tilesetBlocks = emptyList()
         hub.layerCount = layers; hub.activeLayer = 0
         hub.visMask = (1 shl layers) - 1; hub.lockMask = 0
         hub.undoCount = 0; hub.redoCount = 0; hub.dirty = false
