@@ -1489,6 +1489,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.layerMove = { a, b -> if (started) nativeMapLayerMove(a, b) }
         com.endpix.nativeapp.ui.MapInput.layerRename = { l, n -> if (started) nativeMapLayerName(l, n) }
         com.endpix.nativeapp.ui.MapInput.layerOpacity = { l, o -> if (started) nativeMapLayerOpacity(l, o) }
+        com.endpix.nativeapp.ui.MapInput.layerOpacityCommit = { l, old, new ->
+            if (started) nativeMapLayerOpacityCommit(l, old, new)
+        }
         com.endpix.nativeapp.ui.MapInput.objUpdate = { l, id, x, y, w, h, n, t, p ->
             if (started) nativeMapObjectUpdate(l, id, x, y, w, h, n, t, p)
         }
@@ -7251,6 +7254,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapLayerMove(from: Int, to: Int)
     private external fun nativeMapLayerName(layer: Int, name: String)
     private external fun nativeMapLayerOpacity(layer: Int, opacity: Float)
+    private external fun nativeMapLayerOpacityCommit(layer: Int, oldOpacity: Float, newOpacity: Float)
     private external fun nativeMapObjectUpdate(layer: Int, id: Int, x: Int, y: Int, w: Int, h: Int,
                                              name: String, type: String, props: String)
     private external fun nativeMapObjectRemove(layer: Int, id: Int)

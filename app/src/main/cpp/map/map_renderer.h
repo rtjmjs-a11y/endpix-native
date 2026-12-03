@@ -40,6 +40,7 @@ private:
     GLint aPos_ = -1, aXY_ = -1, aId_ = -1;
     GLint uZoom_ = -1, uPan_ = -1, uInset_ = -1, uScreen_ = -1, uTex_ = -1;
     GLint uTileWH_ = -1, uCols_ = -1, uAtlas_ = -1, uMargin_ = -1, uSpacing_ = -1;
+    GLint uAlpha_ = -1;
     GLint saPos_ = -1, suZoom_ = -1, suPan_ = -1, suInset_ = -1, suScreen_ = -1, suColor_ = -1;
     std::unordered_map<uint64_t, ChunkBuf> chunkBufs_;
     std::vector<TileInst> inst_;

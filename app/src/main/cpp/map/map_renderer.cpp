@@ -36,9 +36,10 @@ static const char* MAP_FS =
     "#version 300 es\n"
     "precision highp float;\n"
     "uniform sampler2D uTex;\n"
+    "uniform float uAlpha;\n"
     "in vec2 vUv;\n"
     "out vec4 o;\n"
-    "void main(){ o = texture(uTex, vUv); }\n";
+    "void main(){ vec4 c = texture(uTex, vUv); o = vec4(c.rgb, c.a * uAlpha); }\n";
 
 static const char* SOLID_VS =
     "#version 300 es\n"
@@ -100,6 +101,7 @@ void MapRenderer::init() {
     uAtlas_ = glGetUniformLocation(prog_, "uAtlas");
     uMargin_ = glGetUniformLocation(prog_, "uMargin");
     uSpacing_ = glGetUniformLocation(prog_, "uSpacing");
+    uAlpha_ = glGetUniformLocation(prog_, "uAlpha");
     glGenBuffers(1, &quadVbo_);
     const float quad[8] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
     glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
@@ -276,6 +278,7 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     for (int l = 0; l < doc.layerCount; l++) {
         MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (!lay.visible || lay.opacity <= 0.001f) continue;
+        glUniform1f(uAlpha_, std::max(0.f, std::min(1.f, lay.opacity)));
         for (int cy = chy0; cy <= chy1; cy++) {
             for (int cx = chx0; cx <= chx1; cx++) {
                 const uint64_t ck = MapDoc::chunkKey(cx, cy);

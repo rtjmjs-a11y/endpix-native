@@ -1414,6 +1414,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapLayerName(JNIEnv* env, jobject, 
     if (gEngine) gEngine->requestMapLayerName((int)layer, jstr(env, name));
 }
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOpacityCommit(JNIEnv*, jobject, jint layer, jfloat oldOp, jfloat newOp) {
+    if (gEngine) gEngine->requestMapLayerOpacityCommit((int)layer, (float)oldOp, (float)newOp);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOpacity(JNIEnv*, jobject, jint layer, jfloat op) {
     if (gEngine) gEngine->requestMapLayerOpacity((int)layer, (float)op);
 }

@@ -204,6 +204,10 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
     }
+    void requestMapLayerOpacityCommit(int layer, float oldOp, float newOp) {
+        MapEditReq r; r.op = 13; r.a = layer; r.val = oldOp; r.val2 = newOp;
+        queueMapEdit(std::move(r));
+    }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     int mapPickedTile() const { return mapPicked_.load(); }
@@ -645,6 +649,8 @@ private:
     int mapLastTx_ = -1, mapLastTy_ = -1;
     bool mapBucket_ = false;
     bool mapTriggerDrag_ = false, mapTriggerMove_ = false;
+    MapDoc::MapObject mapTrigOrigObj_{};
+    bool mapTrigHasOrigObj_ = false;
     int mapTrigLayer_ = -1, mapTrigId_ = 0;
     int mapTrigOrigX_ = 0, mapTrigOrigY_ = 0;
     float mapTrigDownFx_ = 0.f, mapTrigDownFy_ = 0.f;
@@ -667,7 +673,7 @@ private:
     struct MapGridReq { int layer; std::vector<uint32_t> ids; };
     struct MapEditReq {
         int op = 0, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
-        float val = 0.f;
+        float val = 0.f, val2 = 0.f;
         std::string s1, s2, s3;
     };
     std::deque<MapRectReq> mapRectQ_;
@@ -693,6 +699,7 @@ private:
     void mapPaintTile(int tx, int ty);
     void mapStrokeTo(int tx, int ty);
     void mapRefreshLayerAtomics();
+    void mapMarkAllDirty();
     MapViewParams mapViewParams() const;
     bool screenFull_ = true;
     int fullBurst_ = 0;   // 尺寸/旋转后的强制整屏重绘帧数(防首帧上传失败留下空白缓冲)

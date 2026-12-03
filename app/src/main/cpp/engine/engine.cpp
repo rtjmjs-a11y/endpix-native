@@ -648,6 +648,18 @@ MapViewParams Engine::mapViewParams() const {
     return v;
 }
 
+void Engine::mapMarkAllDirty() {
+    mapDoc_.dirtyChunks.clear();
+    for (int l = 0; l < mapDoc_.layerCount; l++) {
+        const auto& chunks = mapDoc_.layers[(size_t)l].chunks;
+        for (const auto& kv : chunks) {
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)(kv.first >> 32);
+            mapDoc_.dirtyChunks.insert(MapDoc::layerChunkKey(l, cx, cy));
+        }
+    }
+}
+
 void Engine::mapRefreshLayerAtomics() {
     mapLayerCountA_.store(mapDoc_.layerCount);
     mapActiveLayerA_.store(mapDoc_.activeLayer);
@@ -821,6 +833,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 mapTrigId_ = hit->id;
                 mapTrigOrigX_ = hit->x;
                 mapTrigOrigY_ = hit->y;
+                mapTrigOrigObj_ = *hit;
+                mapTrigHasOrigObj_ = true;
                 mapTriggerMove_ = true;
                 mapTriggerDrag_ = true;
                 mapSelObjLayer_.store(l);
@@ -836,6 +850,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
                     mapTrigId_ = id;
                     mapTrigOrigX_ = tx0 * 1000;
                     mapTrigOrigY_ = ty0 * 1000;
+                    mapTrigHasOrigObj_ = false;
                     mapTriggerMove_ = false;
                     mapTriggerDrag_ = true;
                     mapSelObjLayer_.store(l);
@@ -898,8 +913,16 @@ void Engine::mapTouch(int action, float sx, float sy) {
     }
     if (action == 2) {
         if (mapTriggerDrag_) {
+            if (mapTriggerMove_) {
+                const MapDoc::MapObject* o = mapDoc_.findObject(mapTrigLayer_, mapTrigId_);
+                if (o && mapTrigHasOrigObj_)
+                    mapDoc_.recordObjectUpdate(mapTrigLayer_, mapTrigOrigObj_, *o);
+            } else {
+                mapDoc_.recordObjectAdd(mapTrigLayer_, mapTrigId_);
+            }
             mapTriggerDrag_ = false;
             mapTriggerMove_ = false;
+            mapTrigHasOrigObj_ = false;
             mapDocDirty_ = true;
             mapUnsaved_.store(true);
             mapViewDirty_ = true;
@@ -936,14 +959,15 @@ void Engine::mapTouch(int action, float sx, float sy) {
         if (mapTriggerDrag_) {
             if (mapTriggerMove_) {
                 MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
-                if (o) { o->x = mapTrigOrigX_; o->y = mapTrigOrigY_; }
+                if (o && mapTrigHasOrigObj_) *o = mapTrigOrigObj_;
             } else {
-                mapDoc_.removeObject(mapTrigLayer_, mapTrigId_);
+                mapDoc_.removeObjectSilent(mapTrigLayer_, mapTrigId_);
                 mapSelObjLayer_.store(-1);
                 mapSelObjId_.store(0);
             }
             mapTriggerDrag_ = false;
             mapTriggerMove_ = false;
+            mapTrigHasOrigObj_ = false;
             mapViewDirty_ = true;
             mapRefreshLayerAtomics();
             return;
@@ -1091,6 +1115,10 @@ void Engine::handleMapAction(const Ev& e) {
             case 5:
                 mapDoc_.setLayerOpacity(r.a, r.val);
                 break;
+            case 13:
+                mapDoc_.setLayerOpacity(r.a, r.val2);
+                mapDoc_.recordLayerOpacity(r.a, r.val, r.val2);
+                break;
             case 6: {
                 const int id = mapDoc_.addObject(r.a, r.b, r.c, r.d, r.e,
                                                  r.s1, r.s2, r.s3);
@@ -1130,7 +1158,7 @@ void Engine::handleMapAction(const Ev& e) {
                 break;
             default: break;
         }
-        if (layerStruct) mapR_.invalidateAll();
+        if (layerStruct) { mapR_.invalidateAll(); mapMarkAllDirty(); }
         mapDocDirty_ = true;
         mapUnsaved_.store(true);
         mapViewDirty_ = true;
@@ -1161,8 +1189,8 @@ void Engine::handleMapAction(const Ev& e) {
         const int op = (int)e.x, l = (int)e.y, v = (int)e.z;
         if (l < 0 || l >= mapDoc_.layerCount) return;
         MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-        if (op == 0) { lay.visible = v != 0; mapDocDirty_ = true; }
-        else if (op == 1) lay.locked = v != 0;
+        if (op == 0) { mapDoc_.setLayerVisible(l, v != 0); mapDocDirty_ = true; }
+        else if (op == 1) mapDoc_.setLayerLocked(l, v != 0);
         else if (op == 2) mapDoc_.activeLayer = l;
         mapRefreshLayerAtomics();
         mapUnsaved_.store(true);
@@ -1170,12 +1198,14 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 117 || e.action == 118) {
-        if (e.action == 117) mapDoc_.undo(); else mapDoc_.redo();
+        const bool structural = e.action == 117 ? mapDoc_.undo() : mapDoc_.redo();
+        if (structural) { mapR_.invalidateAll(); mapMarkAllDirty(); }
         mapUndoN_.store(mapDoc_.undoCount());
         mapRedoN_.store(mapDoc_.redoCount());
         mapUnsaved_.store(true);
         mapDocDirty_ = true;
         mapViewDirty_ = true;
+        mapRefreshLayerAtomics();
         return;
     }
     if (e.action == 119) {
@@ -5204,11 +5234,23 @@ void Engine::drainInput() {
             continue;
         }
         if (e.action == 11) {
-            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.undo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1); mapViewDirty_ = true; continue; }
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+                const bool structural = mapDoc_.undo();
+                if (structural) { mapR_.invalidateAll(); mapMarkAllDirty(); }
+                mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount());
+                mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1);
+                mapViewDirty_ = true; mapRefreshLayerAtomics(); continue;
+            }
             if (gradActive_) gradCancel(); undo(); continue;
         }
         if (e.action == 12) {
-            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) { mapDoc_.redo(); mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount()); mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1); mapViewDirty_ = true; continue; }
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+                const bool structural = mapDoc_.redo();
+                if (structural) { mapR_.invalidateAll(); mapMarkAllDirty(); }
+                mapUndoN_.store(mapDoc_.undoCount()); mapRedoN_.store(mapDoc_.redoCount());
+                mapUnsaved_.store(true); mapDocDirty_ = true; mapThumbRev_.fetch_add(1);
+                mapViewDirty_ = true; mapRefreshLayerAtomics(); continue;
+            }
             if (gradActive_) gradCancel(); redo(); continue;
         }
         if (e.action == 13) { display_.setOverlay(e.x > 0.5f, e.y > 0.5f); continue; }

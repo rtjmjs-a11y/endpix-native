@@ -15,6 +15,22 @@ static constexpr uint32_t EPM_VERSION = 1u;
 static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
 static constexpr uint32_t EPM_EXT_MAGIC = 0x31584545u;   // 图层名/触发器/瓦片属性扩展块
 
+enum : int {
+    UK_TILES = 0, UK_LAYER_ADD = 1, UK_LAYER_REMOVE = 2, UK_LAYER_MOVE = 3,
+    UK_LAYER_NAME = 4, UK_LAYER_OPACITY = 5, UK_LAYER_VISIBLE = 6, UK_LAYER_LOCKED = 7,
+    UK_OBJ_ADD = 8, UK_OBJ_UPDATE = 9, UK_OBJ_REMOVE = 10,
+    UK_PROP_SET = 11, UK_PROP_REMOVE = 12
+};
+
+static size_t layerBytes(const MapDoc::Layer& l) {
+    size_t n = sizeof(MapDoc::Layer) + l.name.capacity();
+    for (const auto& o : l.objects)
+        n += sizeof(MapDoc::MapObject) + o.name.capacity() + o.type.capacity() + o.props.capacity();
+    for (const auto& kv : l.chunks)
+        n += sizeof(uint64_t) + sizeof(std::vector<uint32_t>) + kv.second.capacity() * sizeof(uint32_t);
+    return n;
+}
+
 static inline void putU32(std::vector<uint8_t>& b, uint32_t v) {
     b.push_back((uint8_t)(v & 255u));
     b.push_back((uint8_t)((v >> 8) & 255u));
@@ -234,22 +250,159 @@ void MapDoc::applyChange(const UndoStep& st, bool useOld) {
     rev++;
 }
 
-void MapDoc::undo() {
-    if (undo_.empty()) return;
+bool MapDoc::undo() {
+    if (undo_.empty()) return false;
     UndoStep st = std::move(undo_.back());
     undo_.pop_back();
     undoBytes_ -= std::min(undoBytes_, st.bytes);
-    applyChange(st, true);
+    const bool structural = st.kind >= UK_LAYER_ADD && st.kind <= UK_LAYER_MOVE;
+    if (st.kind == UK_TILES) applyChange(st, true);
+    else applyMetaUndo(st, true);
     redo_.push_back(std::move(st));
+    return structural;
 }
 
-void MapDoc::redo() {
-    if (redo_.empty()) return;
+bool MapDoc::redo() {
+    if (redo_.empty()) return false;
     UndoStep st = std::move(redo_.back());
     redo_.pop_back();
-    applyChange(st, false);
+    const bool structural = st.kind >= UK_LAYER_ADD && st.kind <= UK_LAYER_MOVE;
+    if (st.kind == UK_TILES) applyChange(st, false);
+    else applyMetaUndo(st, false);
     undoBytes_ += st.bytes;
     undo_.push_back(std::move(st));
+    return structural;
+}
+
+void MapDoc::applyMetaUndo(UndoStep& st, bool useOld) {
+    if (st.kind == UK_LAYER_ADD || st.kind == UK_LAYER_REMOVE) {
+        if (useOld) {
+            if (st.kind == UK_LAYER_ADD) {
+                if (st.layer >= 0 && st.layer < layerCount) {
+                    layers.erase(layers.begin() + st.layer);
+                }
+            } else if (st.layerSnap && st.layer >= 0 && st.layer <= layerCount) {
+                layers.insert(layers.begin() + st.layer, *st.layerSnap);
+            }
+            activeLayer = st.activeOld;
+        } else {
+            if (st.kind == UK_LAYER_ADD) {
+                if (st.layerSnap && st.layer >= 0 && st.layer <= layerCount) {
+                    layers.insert(layers.begin() + st.layer, *st.layerSnap);
+                }
+            } else {
+                if (st.layer >= 0 && st.layer < layerCount) {
+                    layers.erase(layers.begin() + st.layer);
+                }
+            }
+            activeLayer = st.activeNew;
+        }
+        layerCount = (int)layers.size();
+        activeLayer = std::max(0, std::min(activeLayer, layerCount - 1));
+        rev++;
+        return;
+    }
+    if (st.kind == UK_LAYER_MOVE) {
+        const int from = useOld ? st.b : st.a;
+        const int to = useOld ? st.a : st.b;
+        if (from >= 0 && from < layerCount && to >= 0 && to < layerCount && from != to) {
+            Layer l = std::move(layers[(size_t)from]);
+            layers.erase(layers.begin() + from);
+            layers.insert(layers.begin() + to, std::move(l));
+        }
+        activeLayer = useOld ? st.activeOld : st.activeNew;
+        activeLayer = std::max(0, std::min(activeLayer, layerCount - 1));
+        rev++;
+        return;
+    }
+    if (st.kind == UK_LAYER_NAME) {
+        if (st.layer >= 0 && st.layer < layerCount)
+            layers[(size_t)st.layer].name = useOld ? st.sOld : st.sNew;
+        rev++;
+        return;
+    }
+    if (st.kind == UK_LAYER_OPACITY) {
+        if (st.layer >= 0 && st.layer < layerCount)
+            layers[(size_t)st.layer].opacity = useOld ? st.fOld : st.fNew;
+        rev++;
+        return;
+    }
+    if (st.kind == UK_LAYER_VISIBLE) {
+        if (st.layer >= 0 && st.layer < layerCount)
+            layers[(size_t)st.layer].visible = useOld ? st.oldFlag : st.newFlag;
+        rev++;
+        return;
+    }
+    if (st.kind == UK_LAYER_LOCKED) {
+        if (st.layer >= 0 && st.layer < layerCount)
+            layers[(size_t)st.layer].locked = useOld ? st.oldFlag : st.newFlag;
+        rev++;
+        return;
+    }
+    if (st.kind == UK_OBJ_ADD) {
+        if (st.layer < 0 || st.layer >= layerCount) return;
+        auto& v = layers[(size_t)st.layer].objects;
+        if (useOld) {
+            for (size_t i = 0; i < v.size(); i++) {
+                if (v[i].id == st.objNew.id) { v.erase(v.begin() + (long)i); break; }
+            }
+        } else if (st.hasNewObj) {
+            bool exists = false;
+            for (const auto& o : v) if (o.id == st.objNew.id) { exists = true; break; }
+            if (!exists) {
+                const int at = std::max(0, std::min(st.a, (int)v.size()));
+                v.insert(v.begin() + at, st.objNew);
+            }
+        }
+        rev++;
+        return;
+    }
+    if (st.kind == UK_OBJ_UPDATE) {
+        if (st.layer < 0 || st.layer >= layerCount) return;
+        for (auto& o : layers[(size_t)st.layer].objects) {
+            if (o.id == st.a) {
+                const MapObject& src = useOld ? st.objOld : st.objNew;
+                o.x = src.x; o.y = src.y; o.w = src.w; o.h = src.h;
+                o.name = src.name; o.type = src.type; o.props = src.props;
+                break;
+            }
+        }
+        rev++;
+        return;
+    }
+    if (st.kind == UK_OBJ_REMOVE) {
+        if (st.layer < 0 || st.layer >= layerCount) return;
+        auto& v = layers[(size_t)st.layer].objects;
+        if (useOld) {
+            bool exists = false;
+            for (const auto& o : v) if (o.id == st.objOld.id) { exists = true; break; }
+            if (!exists) {
+                const int at = std::max(0, std::min(st.a, (int)v.size()));
+                v.insert(v.begin() + at, st.objOld);
+            }
+        } else {
+            for (size_t i = 0; i < v.size(); i++) {
+                if (v[i].id == st.objOld.id) { v.erase(v.begin() + (long)i); break; }
+            }
+        }
+        rev++;
+        return;
+    }
+    if (st.kind == UK_PROP_SET) {
+        if (useOld) {
+            if (st.hasOldProp) tileProps[(uint32_t)st.a] = st.propOld;
+            else tileProps.erase((uint32_t)st.a);
+        } else {
+            tileProps[(uint32_t)st.a] = st.propNew;
+        }
+        rev++;
+        return;
+    }
+    if (st.kind == UK_PROP_REMOVE) {
+        if (useOld) tileProps[(uint32_t)st.a] = st.propOld;
+        else tileProps.erase((uint32_t)st.a);
+        rev++;
+    }
 }
 
 void MapDoc::clearHistory() {
@@ -357,6 +510,7 @@ void MapDoc::thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh
 
 void MapDoc::addLayer(int type, const std::string& name) {
     if (layerCount >= 32) return;
+    const int oldActive = activeLayer;
     Layer l;
     l.type = type;
     l.name = name.empty() ? ("图层 " + std::to_string(layerCount + 1)) : name;
@@ -365,10 +519,24 @@ void MapDoc::addLayer(int type, const std::string& name) {
     layerCount = (int)layers.size();
     activeLayer = std::min(layerCount - 1, at);
     rev++;
+    UndoStep st;
+    st.kind = UK_LAYER_ADD;
+    st.layer = at;
+    st.layerSnap = std::make_shared<Layer>(layers[(size_t)at]);
+    st.activeOld = oldActive;
+    st.activeNew = activeLayer;
+    st.bytes = sizeof(UndoStep) + layerBytes(*st.layerSnap) + 32;
+    pushUndo(std::move(st));
 }
 
 bool MapDoc::removeLayer(int idx) {
     if (layerCount <= 1 || idx < 0 || idx >= layerCount) return false;
+    const int oldActive = activeLayer;
+    UndoStep st;
+    st.kind = UK_LAYER_REMOVE;
+    st.layer = idx;
+    st.layerSnap = std::make_shared<Layer>(layers[(size_t)idx]);
+    st.activeOld = oldActive;
     // 删层时把该层所有 chunk 从脏集合里去掉
     for (const auto& kv : layers[(size_t)idx].chunks) {
         const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
@@ -388,6 +556,9 @@ bool MapDoc::removeLayer(int idx) {
     }
     dirtyChunks.swap(nd);
     activeLayer = std::max(0, std::min(activeLayer, layerCount - 1));
+    st.activeNew = activeLayer;
+    st.bytes = sizeof(UndoStep) + layerBytes(*st.layerSnap) + 32;
+    pushUndo(std::move(st));
     rev++;
     return true;
 }
@@ -396,6 +567,7 @@ bool MapDoc::moveLayer(int from, int to) {
     if (layerCount < 2 || from < 0 || from >= layerCount || to < 0 || to >= layerCount)
         return false;
     if (from == to) return false;
+    const int oldActive = activeLayer;
     Layer l = std::move(layers[(size_t)from]);
     layers.erase(layers.begin() + from);
     layers.insert(layers.begin() + to, std::move(l));
@@ -410,19 +582,72 @@ bool MapDoc::moveLayer(int from, int to) {
     else if (from < activeLayer && to >= activeLayer) activeLayer--;
     else if (from > activeLayer && to <= activeLayer) activeLayer++;
     rev++;
+    UndoStep st;
+    st.kind = UK_LAYER_MOVE;
+    st.layer = from;
+    st.a = from; st.b = to;
+    st.activeOld = oldActive; st.activeNew = activeLayer;
+    st.bytes = sizeof(UndoStep) + 32;
+    pushUndo(std::move(st));
     return true;
 }
 
 void MapDoc::setLayerName(int idx, const std::string& name) {
     if (idx < 0 || idx >= layerCount) return;
-    layers[(size_t)idx].name = name.substr(0, 64);
+    const std::string nv = name.substr(0, 64);
+    if (layers[(size_t)idx].name == nv) return;
+    UndoStep st;
+    st.kind = UK_LAYER_NAME; st.layer = idx;
+    st.sOld = layers[(size_t)idx].name; st.sNew = nv;
+    st.bytes = sizeof(UndoStep) + st.sOld.capacity() + st.sNew.capacity() + 16;
+    layers[(size_t)idx].name = nv;
     rev++;
+    pushUndo(std::move(st));
 }
 
-void MapDoc::setLayerOpacity(int idx, float opacity) {
+void MapDoc::setLayerOpacity(int idx, float opacity, bool record) {
     if (idx < 0 || idx >= layerCount) return;
-    layers[(size_t)idx].opacity = std::max(0.f, std::min(1.f, opacity));
+    const float nv = std::max(0.f, std::min(1.f, opacity));
+    const float ov = layers[(size_t)idx].opacity;
+    if (std::fabs(nv - ov) < 0.0005f) return;
+    layers[(size_t)idx].opacity = nv;
     rev++;
+    if (record) {
+        UndoStep st; st.kind = UK_LAYER_OPACITY; st.layer = idx;
+        st.fOld = ov; st.fNew = nv; st.bytes = sizeof(UndoStep) + 16;
+        pushUndo(std::move(st));
+    }
+}
+
+void MapDoc::recordLayerOpacity(int idx, float oldOp, float newOp) {
+    if (idx < 0 || idx >= layerCount) return;
+    UndoStep st; st.kind = UK_LAYER_OPACITY; st.layer = idx;
+    st.fOld = std::max(0.f, std::min(1.f, oldOp));
+    st.fNew = std::max(0.f, std::min(1.f, newOp));
+    st.bytes = sizeof(UndoStep) + 16;
+    pushUndo(std::move(st));
+}
+
+void MapDoc::setLayerVisible(int idx, bool visible) {
+    if (idx < 0 || idx >= layerCount) return;
+    if (layers[(size_t)idx].visible == visible) return;
+    UndoStep st; st.kind = UK_LAYER_VISIBLE; st.layer = idx;
+    st.oldFlag = layers[(size_t)idx].visible; st.newFlag = visible;
+    st.bytes = sizeof(UndoStep) + 16;
+    layers[(size_t)idx].visible = visible;
+    rev++;
+    pushUndo(std::move(st));
+}
+
+void MapDoc::setLayerLocked(int idx, bool locked) {
+    if (idx < 0 || idx >= layerCount) return;
+    if (layers[(size_t)idx].locked == locked) return;
+    UndoStep st; st.kind = UK_LAYER_LOCKED; st.layer = idx;
+    st.oldFlag = layers[(size_t)idx].locked; st.newFlag = locked;
+    st.bytes = sizeof(UndoStep) + 16;
+    layers[(size_t)idx].locked = locked;
+    rev++;
+    pushUndo(std::move(st));
 }
 
 int MapDoc::addObject(int layer, int x, int y, int w, int h,
@@ -445,16 +670,43 @@ int MapDoc::addObject(int layer, int x, int y, int w, int h,
 bool MapDoc::updateObject(int layer, const MapObject& obj) {
     MapObject* p = findObjectForWrite(layer, obj.id);
     if (!p) return false;
+    UndoStep st;
+    st.kind = UK_OBJ_UPDATE; st.layer = layer; st.a = obj.id;
+    st.objOld = *p; st.hasOldObj = true;
+    st.objNew = obj; st.hasNewObj = true;
+    st.bytes = sizeof(UndoStep) + st.objOld.name.capacity() + st.objOld.type.capacity() +
+               st.objOld.props.capacity() + st.objNew.name.capacity() +
+               st.objNew.type.capacity() + st.objNew.props.capacity() + 32;
     p->x = obj.x; p->y = obj.y;
     p->w = std::max(100, obj.w); p->h = std::max(100, obj.h);
     p->name = obj.name.substr(0, 64);
     p->type = obj.type.substr(0, 64);
     p->props = obj.props.substr(0, 4096);
     rev++;
+    pushUndo(std::move(st));
     return true;
 }
 
 bool MapDoc::removeObject(int layer, int id) {
+    if (layer < 0 || layer >= layerCount) return false;
+    auto& v = layers[(size_t)layer].objects;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].id == id) {
+            UndoStep st;
+            st.kind = UK_OBJ_REMOVE; st.layer = layer; st.a = (int)i;
+            st.objOld = v[i]; st.hasOldObj = true;
+            st.bytes = sizeof(UndoStep) + st.objOld.name.capacity() +
+                       st.objOld.type.capacity() + st.objOld.props.capacity() + 32;
+            v.erase(v.begin() + (long)i);
+            rev++;
+            pushUndo(std::move(st));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MapDoc::removeObjectSilent(int layer, int id) {
     if (layer < 0 || layer >= layerCount) return false;
     auto& v = layers[(size_t)layer].objects;
     for (size_t i = 0; i < v.size(); i++) {
@@ -465,6 +717,33 @@ bool MapDoc::removeObject(int layer, int id) {
         }
     }
     return false;
+}
+
+void MapDoc::recordObjectAdd(int layer, int id) {
+    if (layer < 0 || layer >= layerCount) return;
+    auto& v = layers[(size_t)layer].objects;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].id == id) {
+            UndoStep st;
+            st.kind = UK_OBJ_ADD; st.layer = layer; st.a = (int)i;
+            st.objNew = v[i]; st.hasNewObj = true;
+            st.bytes = sizeof(UndoStep) + st.objNew.name.capacity() +
+                       st.objNew.type.capacity() + st.objNew.props.capacity() + 32;
+            pushUndo(std::move(st));
+            return;
+        }
+    }
+}
+
+void MapDoc::recordObjectUpdate(int layer, const MapObject& oldObj, const MapObject& newObj) {
+    UndoStep st;
+    st.kind = UK_OBJ_UPDATE; st.layer = layer; st.a = oldObj.id;
+    st.objOld = oldObj; st.hasOldObj = true;
+    st.objNew = newObj; st.hasNewObj = true;
+    st.bytes = sizeof(UndoStep) + oldObj.name.capacity() + oldObj.type.capacity() +
+               oldObj.props.capacity() + newObj.name.capacity() + newObj.type.capacity() +
+               newObj.props.capacity() + 32;
+    pushUndo(std::move(st));
 }
 
 const MapDoc::MapObject* MapDoc::findObject(int layer, int id) const {
@@ -491,12 +770,29 @@ void MapDoc::setTileProp(uint32_t id, const TileProp& prop) {
     TileProp p = prop;
     p.name = p.name.substr(0, 64);
     p.tags = p.tags.substr(0, 256);
+    UndoStep st;
+    st.kind = UK_PROP_SET; st.a = (int)id;
+    auto it = tileProps.find(id);
+    st.hasOldProp = it != tileProps.end();
+    if (st.hasOldProp) st.propOld = it->second;
+    st.hasNewProp = true; st.propNew = p;
+    st.bytes = sizeof(UndoStep) + p.name.capacity() + p.tags.capacity() +
+               st.propOld.name.capacity() + st.propOld.tags.capacity() + 32;
     tileProps[id] = std::move(p);
     rev++;
+    pushUndo(std::move(st));
 }
 
 void MapDoc::removeTileProp(uint32_t id) {
-    if (tileProps.erase(id)) rev++;
+    auto it = tileProps.find(id);
+    if (it == tileProps.end()) return;
+    UndoStep st;
+    st.kind = UK_PROP_REMOVE; st.a = (int)id;
+    st.propOld = it->second; st.hasOldProp = true;
+    st.bytes = sizeof(UndoStep) + st.propOld.name.capacity() + st.propOld.tags.capacity() + 32;
+    tileProps.erase(it);
+    rev++;
+    pushUndo(std::move(st));
 }
 
 void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacing,

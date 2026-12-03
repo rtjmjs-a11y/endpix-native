@@ -4,6 +4,7 @@
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
+#include <memory>
 
 namespace endpix {
 
@@ -76,11 +77,17 @@ public:
     bool removeLayer(int idx);
     bool moveLayer(int from, int to);
     void setLayerName(int idx, const std::string& name);
-    void setLayerOpacity(int idx, float opacity);
+    void setLayerOpacity(int idx, float opacity, bool record = false);
+    void setLayerVisible(int idx, bool visible);
+    void setLayerLocked(int idx, bool locked);
+    void recordLayerOpacity(int idx, float oldOp, float newOp);
     int addObject(int layer, int x, int y, int w, int h,
                   const std::string& name, const std::string& type, const std::string& props);
     bool updateObject(int layer, const MapObject& obj);
     bool removeObject(int layer, int id);
+    bool removeObjectSilent(int layer, int id);
+    void recordObjectAdd(int layer, int id);
+    void recordObjectUpdate(int layer, const MapObject& oldObj, const MapObject& newObj);
     const MapObject* findObject(int layer, int id) const;
     MapObject* findObjectForWrite(int layer, int id);
     const TileProp* tileProp(uint32_t id) const;
@@ -100,8 +107,8 @@ public:
     void beginStroke();
     void endStroke();
     void cancelStroke();
-    void undo();
-    void redo();
+    bool undo();
+    bool redo();
     int undoCount() const { return (int)undo_.size(); }
     int redoCount() const { return (int)redo_.size(); }
     void clearHistory();
@@ -119,9 +126,20 @@ private:
         uint32_t newId;
     };
     struct UndoStep {
+        int kind = 0;                 // 0=瓦片, 1..=图层/对象/瓦片属性
         int layer = 0;
         std::vector<Change> changes;
         size_t bytes = 0;
+        int a = 0, b = 0;             // 索引/对象 id
+        float fOld = 0.f, fNew = 0.f;
+        bool oldFlag = false, newFlag = false;
+        bool hasOldObj = false, hasNewObj = false;
+        bool hasOldProp = false, hasNewProp = false;
+        std::string sOld, sNew;
+        MapObject objOld, objNew;
+        TileProp propOld, propNew;
+        std::shared_ptr<Layer> layerSnap;
+        int activeOld = 0, activeNew = 0;
     };
 
     bool recording_ = false;
@@ -131,6 +149,7 @@ private:
     size_t undoBytes_ = 0;
 
     void applyChange(const UndoStep& step, bool useOld);
+    void applyMetaUndo(UndoStep& step, bool useOld);
     void pushUndo(UndoStep&& step);
 };
 

@@ -74,6 +74,7 @@ object MapInput {
     var layerMove: ((Int, Int) -> Unit)? = null
     var layerRename: ((Int, String) -> Unit)? = null
     var layerOpacity: ((Int, Float) -> Unit)? = null
+    var layerOpacityCommit: ((Int, Float, Float) -> Unit)? = null
     var objUpdate: ((Int, Int, Int, Int, Int, Int, String, String, String) -> Unit)? = null
     var objRemove: ((Int, Int) -> Unit)? = null
     var tilePropSet: ((Int, Int, String, String) -> Unit)? = null
@@ -428,6 +429,10 @@ fun MapEditorScreen() {
                     onChange = {
                         opDrag = it
                         MapInput.layerOpacity?.invoke(active, it)
+                    },
+                    onChangeFinished = {
+                        if (kotlin.math.abs(opDrag - op0) > 0.001f)
+                            MapInput.layerOpacityCommit?.invoke(active, op0, opDrag)
                     },
                     modifier = Modifier.fillMaxWidth().height(18.dp),
                     height = 18.dp, trackHeight = 4.dp, knobRadius = 6.dp
