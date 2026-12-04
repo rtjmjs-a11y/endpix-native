@@ -29,12 +29,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
 import kotlin.math.roundToInt
 
 // 左侧工具栏子菜单（旧项目 ShowToolSubmenu 的画笔/橡皮部分）：大小 / 透明 / 移除像素
@@ -603,14 +601,9 @@ fun MoreToolsMenu(
     refOn: Boolean = false, onRefOn: (Boolean) -> Unit = {},
     chkOn: Boolean = true, onChk: (Boolean) -> Unit = {},
     gridOn: Boolean = true, onGrid: (Boolean) -> Unit = {},
-    noiseOn: Boolean = false, onNoisePanel: () -> Unit = {},
     onText: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
-    fun unavailable(name: String) {
-        Toast.makeText(ctx, "$name 暂不可用", Toast.LENGTH_SHORT).show()
-    }
     Column(
         modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
@@ -629,7 +622,6 @@ fun MoreToolsMenu(
             MenuBtn(72, "参考图", 8, selected = refOn),
             MenuBtn(74, "棋盘格", 9, selected = chkOn),
             MenuBtn(73, "网格", 10, selected = gridOn),
-            MenuBtn(75, "白噪音", 11, selected = FeatureGate.WHITE_NOISE && noiseOn, dim = !FeatureGate.WHITE_NOISE),
             MenuBtn(91, "音效转换", 12),
         )) { id ->
             when (id) {
@@ -643,7 +635,6 @@ fun MoreToolsMenu(
                 8 -> onRefOn(!refOn)
                 9 -> onChk(!chkOn)
                 10 -> onGrid(!gridOn)
-                11 -> if (FeatureGate.WHITE_NOISE) onNoisePanel() else unavailable("白噪音")
                 12 -> AudioHub.open = true
                 else -> onRecord(!recordOn)
             }
@@ -653,10 +644,6 @@ fun MoreToolsMenu(
             SquareBtn(66, "竖屏锁", { onPortraitLock(!portraitLock) }, selected = portraitLock)
             // 标签栏显示开关(默认打开), 直接改全局 TabBarPrefs, 由 MainActivity 持久化
             SquareBtn(79, "标签栏", { TabBarPrefs.toggle() }, selected = TabBarPrefs.visible)
-            // SAM 复古语音(本地合成); 暂不可用
-            SquareBtn(90, "SAM语音", {
-                if (FeatureGate.SAM_VOICE) SamHub.open = true else unavailable("SAM 语音")
-            }, dim = !FeatureGate.SAM_VOICE)
         }
     }
 }

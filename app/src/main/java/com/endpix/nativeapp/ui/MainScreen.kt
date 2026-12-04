@@ -348,6 +348,7 @@ fun MainScreen(
     var toolMenu by remember { mutableIntStateOf(-1) }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var showNoisePanel by remember { mutableStateOf(false) }
+    var showExtraTools by remember { mutableStateOf(false) }
     var showProcessDialog by remember { mutableStateOf(false) }
     var showExportPngDialog by remember { mutableStateOf(false) }   // 导出图像文件(PNG/WebP 合并)
     var showLevels by remember { mutableStateOf(false) }
@@ -379,6 +380,7 @@ fun MainScreen(
             showHsv = false
             showPaletteDialog = false
             showNoisePanel = false
+            showExtraTools = false
             showProcessDialog = false
             StudioHub.mode = -1
             showLevels = false
@@ -665,7 +667,6 @@ fun MainScreen(
             refOn = refOn, onRefOn = onRefOn,
             chkOn = overlayChk, onChk = onOverlayChk,
             gridOn = overlayGrid, onGrid = onOverlayGrid,
-            noiseOn = noiseMix.on, onNoisePanel = { showNoisePanel = true },
             onText = { SelDrawer.open = true; SelDrawer.tab = 2 },
             onClose = { showMore = false },
             toolYDp = toolYDp,
@@ -1025,6 +1026,15 @@ fun MainScreen(
                 onDeleteTemplate = onDeleteTemplate
             )
         }
+        if (showExtraTools) {
+            ExtraToolsDialog(
+                open = showExtraTools,
+                onSam = { showExtraTools = false; SamHub.open = true },
+                onNoise = { showExtraTools = false; showNoisePanel = true },
+                onAudio = { showExtraTools = false; AudioHub.open = true },
+                onClose = { showExtraTools = false }
+            )
+        }
         if (showNoisePanel) {
             NoisePanel(mix = noiseMix, onChange = onNoiseMix, onClose = { showNoisePanel = false })
         }
@@ -1136,6 +1146,11 @@ fun MainScreen(
                 onBrowserSelect = {
                     if (MapHub.visible) MapHub.onExit?.invoke()
                     BrowserHub.open()
+                },
+                extraToolsSelected = showExtraTools || SamHub.open || AudioHub.open || showNoisePanel,
+                onExtraToolsSelect = {
+                    ReplayHub.log("打开额外工具")
+                    showExtraTools = true
                 },
                 onRename = { id, n -> ReplayHub.log("重命名标签 $n"); onTabRename(id, n) },
                 onLoadProject = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadProject() },
@@ -3310,7 +3325,6 @@ private fun MoreToolsOverlay(
     refOn: Boolean, onRefOn: (Boolean) -> Unit,
     chkOn: Boolean, onChk: (Boolean) -> Unit,
     gridOn: Boolean, onGrid: (Boolean) -> Unit,
-    noiseOn: Boolean, onNoisePanel: () -> Unit,
     onText: () -> Unit, onClose: () -> Unit,
     toolYDp: Dp, modifier: Modifier = Modifier,
 ) {
@@ -3334,7 +3348,6 @@ private fun MoreToolsOverlay(
         refOn = refOn, onRefOn = { on -> onRefOn(on); onClose() },
         chkOn = chkOn, onChk = onChk,
         gridOn = gridOn, onGrid = onGrid,
-        noiseOn = noiseOn, onNoisePanel = { ReplayHub.log("打开白噪音"); onNoisePanel(); onClose() },
         onText = { ReplayHub.log("打开添加文字"); onText(); onClose() },
         modifier = Modifier
     )
