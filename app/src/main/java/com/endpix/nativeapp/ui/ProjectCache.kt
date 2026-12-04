@@ -20,10 +20,12 @@ data class CacheProject(
     val snap: File,          // 主文件: 画布=.snap, 回放=.replay
     val thumb: File?,
     val sizeBytes: Long,
-    val kind: Int = 0,       // 0=画布 1=回放
-    val extra: String = "",  // 回放: 帧数等信息
+    val kind: Int = 0,       // 0=画布 1=回放 2=地图
+    val extra: String = "",  // 回放: 帧数等信息; 地图: 层数
+    val tileW: Int = 0, val tileH: Int = 0,   // 地图: 单格像素
 ) {
     val isReplay: Boolean get() = kind == 1
+    val isMap: Boolean get() = kind == 2
 }
 
 object ToolHub {
@@ -37,6 +39,7 @@ object StudioHub {
 object ProjectCacheHub {
     var open: (String) -> Unit = {}
     var openReplay: (String) -> Unit = {}
+    var openMap: (String) -> Unit = {}
     var delete: (String) -> Unit = {}
     var saveActive: (onDone: (Boolean) -> Unit) -> Unit = { it(false) }
     var rev by mutableIntStateOf(0)
@@ -59,9 +62,60 @@ private fun primarySuffixOf(name: String): String? = when {
     else -> null
 }
 
+/** 地图标签的 .emap 也作为缓存列表的一类; 直接从 files/maps 读取. */
+private fun readMapMeta(f: File): IntArray? {
+    return try {
+        val b = f.readBytes()
+        if (b.size < 16) return null
+        fun u32(o: Int): Long = (b[o].toLong() and 255) or
+            ((b[o + 1].toLong() and 255) shl 8) or
+            ((b[o + 2].toLong() and 255) shl 16) or
+            ((b[o + 3].toLong() and 255) shl 24)
+        if (u32(0) != 0x314D5045L || u32(4) != 1L) {
+            return null
+        }
+        val rawLen = u32(8)
+        val clen = u32(12)
+        if (rawLen < 28 || rawLen > 64L * 1024 * 1024 || clen <= 0 || 16L + clen > b.size) {
+            return null
+        }
+        val raw = ByteArray(rawLen.toInt())
+        val inf = java.util.zip.Inflater()
+        inf.setInput(b, 16, clen.toInt())
+        val n = inf.inflate(raw, 0, raw.size)
+        try { inf.end() } catch (_: Throwable) { }
+        if (n < 28) return null
+        fun le(o: Int): Int = (raw[o].toInt() and 255) or
+            ((raw[o + 1].toInt() and 255) shl 8) or
+            ((raw[o + 2].toInt() and 255) shl 16) or
+            ((raw[o + 3].toInt() and 255) shl 24)
+        intArrayOf(le(0), le(4), le(8), le(12), le(16))
+    } catch (_: Throwable) { null }
+}
+
+private fun loadMapCaches(ctx: Context): List<CacheProject> {
+    val dir = File(ctx.filesDir, "maps")
+    val files = dir.listFiles()?.filter { it.isFile && it.name.startsWith("map_") &&
+        it.name.endsWith(".emap") } ?: return emptyList()
+    val out = ArrayList<CacheProject>()
+    for (f in files) {
+        val meta = readMapMeta(f)
+        if (meta == null) continue
+        val id = f.name.removeSuffix(".emap")
+        val num = id.removePrefix("map_").toIntOrNull() ?: 0
+        val tab = MapHub.tabs.firstOrNull { it.id == num }
+        val name = tab?.name ?: "地图 $num"
+        val w = meta[0]; val h = meta[1]; val layers = meta[4]
+        val thumb = File(dir, "$id.webp").takeIf { it.exists() }
+        out.add(CacheProject(id, name, w, h, f.lastModified(), f, thumb, f.length(), 2,
+            if (layers > 0) "$layers 层" else "", meta[2], meta[3]))
+    }
+    return out
+}
+
 fun loadCacheProjects(ctx: Context): List<CacheProject> {
     val dir = projectCacheDir(ctx)
-    return dir.listFiles()
+    val base = dir.listFiles()
         ?.filter { it.isFile && primarySuffixOf(it.name) != null }
         ?.mapNotNull { f ->
             val suf = primarySuffixOf(f.name) ?: return@mapNotNull null
@@ -92,6 +146,7 @@ fun loadCacheProjects(ctx: Context): List<CacheProject> {
         }
         ?.sortedByDescending { it.timeMs }
         ?: emptyList()
+    return (base + loadMapCaches(ctx)).sortedByDescending { it.timeMs }
 }
 
 fun formatCacheSize(bytes: Long): String = when {

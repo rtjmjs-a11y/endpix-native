@@ -393,7 +393,8 @@ private fun CacheGalleryPanel() {
     var localRev by remember { mutableIntStateOf(0) }
     val hubRev = ProjectCacheHub.rev
     val items = remember(localRev, hubRev) { loadCacheProjects(ctx) }
-    val canvasItems = remember(items) { items.filter { !it.isReplay } }
+    val canvasItems = remember(items) { items.filter { !it.isReplay && !it.isMap } }
+    val mapItems = remember(items) { items.filter { it.isMap } }
     val replayItems = remember(items) { items.filter { it.isReplay } }
     val scope = rememberCoroutineScope()
     // 打开缓存列表时再补一次公共备份恢复(启动时那次可能早于 MediaStore 就绪)
@@ -411,7 +412,7 @@ private fun CacheGalleryPanel() {
         ) {
             if (items.isEmpty()) {
                 Text(
-                    "还没有缓存项目\n关闭画布时选「保留缓存」、设置 → 导出 → 导出为缓存项目，\n或 过程 / 回放 → 导出到缓存",
+                    "还没有缓存项目\n关闭画布时选「保留缓存」、设置 → 导出 → 导出为缓存项目，\n或 过程 / 回放 → 导出到缓存；\n地图标签的 .emap 也会列在这里",
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     textAlign = TextAlign.Center
@@ -421,6 +422,13 @@ private fun CacheGalleryPanel() {
                     CacheSectionTitle("画布缓存", canvasItems.size)
                     CacheGrid(canvasItems,
                         onOpen = { c -> ProjectCacheHub.open(c.id) },
+                        onExport = { c -> pendingExport = c },
+                        onDelete = { c -> pendingDelete = c })
+                }
+                if (mapItems.isNotEmpty()) {
+                    CacheSectionTitle("地图缓存", mapItems.size)
+                    CacheGrid(mapItems,
+                        onOpen = { c -> ProjectCacheHub.openMap(c.id) },
                         onExport = { c -> pendingExport = c },
                         onDelete = { c -> pendingDelete = c })
                 }
@@ -480,7 +488,11 @@ private fun CacheGalleryPanel() {
                 Text("删除缓存项目", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "确定删除「${c.name}」？${if (c.isReplay) "回放文件" else "缓存快照"}和缩略图会一起删除。",
+                    when {
+                        c.isMap -> "确定删除「${c.name}」？地图文件；如果它仍在标签栏，会一并关闭该地图标签。"
+                        c.isReplay -> "确定删除「${c.name}」？回放文件和缩略图会一起删除。"
+                        else -> "确定删除「${c.name}」？缓存快照和缩略图会一起删除。"
+                    },
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
                 Spacer(Modifier.height(14.dp))
@@ -500,7 +512,11 @@ private fun CacheGalleryPanel() {
     pendingExport?.let { c ->
         ExportModeDialog(
             title = "导出「${c.name}」",
-            exportText = if (c.isReplay) "导出回放文件" else "导出缓存快照",
+            exportText = when {
+                c.isMap -> "导出地图文件"
+                c.isReplay -> "导出回放文件"
+                else -> "导出缓存快照"
+            },
             onExport = {
                 pendingExport = null
                 StudioShareHub.exportCache?.invoke(c.id)
@@ -656,6 +672,11 @@ private fun CacheCard(
         if (c.isReplay) {
             Text(
                 "回放 · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
+                color = Ep.Sub, fontSize = 8.sp, maxLines = 1
+            )
+        } else if (c.isMap) {
+            Text(
+                "地图 · ${c.w}×${c.h} · ${c.extra.ifBlank { "地图" }} · ${formatCacheSize(c.sizeBytes)}",
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
         } else {

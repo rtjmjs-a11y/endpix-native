@@ -635,6 +635,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun mapDir() = java.io.File(filesDir, "maps").apply { mkdirs() }
     private fun mapFile(id: Int) = java.io.File(mapDir(), "map_$id.emap")
+    private fun mapThumbFile(id: Int) = java.io.File(mapDir(), "map_$id.webp")
+
+    /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
+    private fun writeMapThumb(id: Int) {
+        try {
+            val t = nativeMapThumbnail(96) ?: return
+            if (t.size < 3) return
+            val w = t[0]; val h = t[1]
+            if (w <= 0 || h <= 0 || t.size < 2 + w * h) return
+            val px = t.copyOfRange(2, 2 + w * h)
+            val bmp = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            mapThumbFile(id).outputStream().use {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 80, it)
+            }
+            bmp.recycle()
+        } catch (_: Throwable) { }
+    }
     private fun mapActiveFile(): java.io.File? {
         val id = com.endpix.nativeapp.ui.MapHub.activeId
         return if (id > 0) mapFile(id) else null
@@ -673,6 +690,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try {
             nativeMapSave(f.absolutePath)
             com.endpix.nativeapp.ui.MapHub.dirty = false
+            writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId)
         } catch (_: Throwable) { }
     }
 
@@ -683,6 +701,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         Thread {
             var ok = false
             try { ok = nativeMapSave(f.absolutePath) } catch (_: Throwable) { }
+            if (ok) try { writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId) } catch (_: Throwable) { }
             runOnUiThread {
                 mapSaveBusy = false
                 if (ok) com.endpix.nativeapp.ui.MapHub.dirty = false
@@ -1450,6 +1469,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         try { mapFile(id).delete() } catch (_: Throwable) { }
         try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
+        try { mapThumbFile(id).delete() } catch (_: Throwable) { }
     }
 
     private fun installMapHooks() {
@@ -1815,7 +1835,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun launchCacheExport(id: String) {
         val c = com.endpix.nativeapp.ui.loadCacheProjects(this).firstOrNull { it.id == id } ?: return
         pendingCacheExportId = id
-        cacheExportLauncher?.launch(safeStem(c.name) + if (c.isReplay) ".replay" else ".snap")
+        val suffix = when { c.isMap -> ".emap"; c.isReplay -> ".replay"; else -> ".snap" }
+        cacheExportLauncher?.launch(safeStem(c.name) + suffix)
     }
 
     private fun exportCacheFile(id: String, uri: android.net.Uri) {
@@ -1839,7 +1860,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         Thread {
             try {
                 val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
-                val suffix = if (c.isReplay) ".replay" else ".snap"
+                val suffix = when { c.isMap -> ".emap"; c.isReplay -> ".replay"; else -> ".snap" }
                 val name = safeStem(c.name) + suffix
                 val dst = java.io.File(dir, name)
                 c.snap.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
@@ -2075,6 +2096,38 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 缓存列表 → 地图: 已有标签直接切; 孤立 .emap 重建一个地图标签. */
+    private fun openMapCache(cacheId: String) {
+        val id = cacheId.removePrefix("map_").toIntOrNull() ?: return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        com.endpix.nativeapp.ui.StudioHub.mode = -1
+        if (hub.tab(id) != null) {
+            if (hub.visible) mapSelectTab(id) else mapEnter(id)
+            return
+        }
+        if (hub.tabs.size >= 8) {
+            android.widget.Toast.makeText(this, "地图标签已达上限(8)",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val c = com.endpix.nativeapp.ui.loadCacheProjects(this)
+            .firstOrNull { it.id == cacheId && it.isMap } ?: run {
+            android.widget.Toast.makeText(this, "地图缓存文件不存在",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val t = com.endpix.nativeapp.ui.MapTabInfo(
+            id, c.name, c.w, c.h,
+            c.tileW.coerceIn(4, 256), c.tileH.coerceIn(4, 256),
+            System.currentTimeMillis()
+        )
+        hub.tabs.add(t)
+        hub.tileset = null
+        hub.tsCols = 0; hub.tsRows = 0
+        hub.tilesetBlocks = emptyList()
+        mapEnter(id)
+    }
+
     /** 打开缓存项目: 新建标签并载入完整快照(含撤销/重做步骤). */
     private fun openCachedProject(cacheId: String) {
         if (!started) return
@@ -2155,7 +2208,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         android.widget.Toast.makeText(this, "已打开缓存「$name」", android.widget.Toast.LENGTH_SHORT).show()
     }
 
+    private fun deleteMapCache(cacheId: String) {
+        val id = cacheId.removePrefix("map_").toIntOrNull() ?: return
+        if (com.endpix.nativeapp.ui.MapHub.tabs.any { it.id == id }) {
+            mapCloseTab(id)
+        } else {
+            try { mapFile(id).delete() } catch (_: Throwable) { }
+            try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
+            try { mapThumbFile(id).delete() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.ProjectCacheHub.bump()
+    }
+
     private fun deleteCacheProject(cacheId: String) {
+        if (cacheId.startsWith("map_")) { deleteMapCache(cacheId); return }
         val dir = java.io.File(filesDir, "cache_projects")
         val primary = if (cacheId.startsWith("r_")) ".replay" else ".snap"
         java.io.File(dir, "$cacheId$primary").delete()
@@ -5600,6 +5666,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ProjectCacheHub.saveActive = { cb -> saveActiveTabToCache(cb) }
         com.endpix.nativeapp.ui.ProjectCacheHub.open = { id -> openCachedProject(id) }
         com.endpix.nativeapp.ui.ProjectCacheHub.openReplay = { id -> openCachedReplay(id) }
+        com.endpix.nativeapp.ui.ProjectCacheHub.openMap = { id -> openMapCache(id) }
         com.endpix.nativeapp.ui.ProjectCacheHub.delete = { id -> deleteCacheProject(id) }
         // 模板库/缓存列表: 导出模式(保存文件 / 分享到微信QQ等应用)
         com.endpix.nativeapp.ui.StudioShareHub.shareTemplate = { id -> shareTemplate(id) }
