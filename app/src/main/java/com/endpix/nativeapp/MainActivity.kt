@@ -3729,7 +3729,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     @Volatile private var oldVisibleCachesCleaned = false
 
-    /** 旧版 pn271 把缓存图片按图片类型写进 MediaStore, 相册会显示; 清掉这些旧缓存目录. */
+    /** 旧版 pn271/273 把缓存图片写进 MediaStore, 相册会显示; 清掉这些旧缓存目录. */
     private fun cleanupOldVisibleCaches() {
         if (oldVisibleCachesCleaned || android.os.Build.VERSION.SDK_INT < 29) return
         oldVisibleCachesCleaned = true
@@ -3745,7 +3745,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             )?.use { c ->
                 while (c.moveToNext()) {
                     val rel = c.getString(0) ?: continue
-                    if (rel.startsWith("Download/Endpix/") && !rel.contains("/asset_cache/")) rels.add(rel)
+                    // cache_hidden 是 pn275 起直写 + 真 .nomedia 的目录, 不是 MediaStore 缓存
+                    if (rel.startsWith("Download/Endpix/") && !rel.contains("/cache_hidden/")) rels.add(rel)
                 }
             }
             for (rel in rels) {
@@ -3767,141 +3768,79 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
     }
 
-    /** 解出 APK/ZIP 里的地图/图集素材到 Download/Endpix/asset_cache/，保留相对目录。 */
+    /** API30+ 所有文件访问; API26-28 的旧写权限. */
+    private fun hasPublicCacheAccess(): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.os.Environment.isExternalStorageManager()
+        } else if (android.os.Build.VERSION.SDK_INT <= 28) {
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else false
+    }
+
+    /**
+     * 解出 APK/ZIP 里的地图/图集素材, 保留相对目录.
+     * 有所有文件访问: Download/Endpix/cache_hidden/<base>_v4 + 真 .nomedia, 相册不索引.
+     * 无权限: Android/data/.../files/asset_cache/<base>_v3, 相册永远扫不到.
+     */
     private fun cacheArchiveAssets(f: java.io.File, displayName: String): String? {
         val base = archiveCacheBase(displayName, f)
         if (!archiveCacheBusy.add(base)) return null
         try {
             cleanupOldVisibleCaches()
-            val relRoot = "Download/Endpix/asset_cache/${base}_v3/"
-            val version = android.os.Build.VERSION.SDK_INT
-            if (version >= 29) {
-                val resolver = contentResolver
-                val collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                // 已有完成标记则直接复用
-                try {
-                    resolver.query(
-                        collection, arrayOf(android.provider.MediaStore.MediaColumns._ID),
-                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " +
-                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
-                        arrayOf(relRoot, "endpix_cache.json"), null
-                    )?.use { c -> if (c.moveToFirst()) return relRoot }
-                } catch (_: Throwable) { }
-                var files = 0
-                var total = 0L
-                java.util.zip.ZipFile(f).use { zf ->
-                    val en = zf.entries()
-                    while (en.hasMoreElements()) {
-                        val e = en.nextElement()
-                        if (e.isDirectory) continue
-                        val entry = e.name.replace('\\', '/').trimStart('/')
-                        val mime = cacheMime(entry) ?: continue
-                        if (e.size > 24L * 1024 * 1024) continue
-                        if (files >= 320 || total > 200L * 1024 * 1024) break
-                        val slash = entry.lastIndexOf('/')
-                        val parent = if (slash > 0) entry.substring(0, slash) else ""
-                        if (parent.split('/').any { it == ".." }) continue
-                        val disp = entry.substringAfterLast('/')
-                        if (disp.isBlank()) continue
-                        val relPath = relRoot + if (parent.isNotEmpty()) parent + "/" else ""
-                        val values = android.content.ContentValues().apply {
-                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, disp)
-                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
-                            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath)
-                            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                        }
-                        val uri = try { resolver.insert(collection, values) } catch (_: Throwable) { null }
-                            ?: continue
-                        val ok = try {
-                            resolver.openOutputStream(uri)?.use { out ->
-                                zf.getInputStream(e).use { ins -> ins.copyTo(out, 1 shl 16) }
-                            } != null
-                        } catch (_: Throwable) { false }
-                        if (ok) {
-                            values.clear()
-                            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                            try { resolver.update(uri, values, null, null) } catch (_: Throwable) { }
-                            files++
-                            total += e.size.coerceAtLeast(0)
-                        } else {
-                            try { resolver.delete(uri, null, null) } catch (_: Throwable) { }
-                        }
-                    }
-                }
-                if (files <= 0) return null
-                // .nomedia: 相册/媒体扫描器不索引这个目录
-                fun writeMarker(relative: String, name: String, mime: String, data: ByteArray) {
-                    val vv = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
-                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative)
-                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                    }
-                    val u = try { resolver.insert(collection, vv) } catch (_: Throwable) { null } ?: return
-                    try {
-                        resolver.openOutputStream(u)?.use { out -> out.write(data) }
-                        vv.clear()
-                        vv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                        resolver.update(u, vv, null, null)
-                    } catch (_: Throwable) {
-                        try { resolver.delete(u, null, null) } catch (_: Throwable) { }
-                    }
-                }
-                writeMarker(relRoot, ".nomedia", "application/octet-stream", ByteArray(0))
-                writeMarker("Download/Endpix/asset_cache/", ".nomedia", "application/octet-stream", ByteArray(0))
-                // 完成标记(下次同包直接复用，不再重复写)
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "endpix_cache.json")
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relRoot)
-                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val uri = try { resolver.insert(collection, values) } catch (_: Throwable) { null }
-                if (uri != null) {
-                    try {
-                        resolver.openOutputStream(uri)?.use { out ->
-                            out.write(("{\"source\":\"" + displayName.replace("\\", "\\\\").replace("\"", "\\\"") +
-                                "\",\"files\":" + files + "}").toByteArray())
-                        }
-                        values.clear()
-                        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
-                    } catch (_: Throwable) { }
-                }
-                return relRoot
-            } else {
-                // Android 8/9: 旧版公共 Downloads 直接写(已声明 maxSdk=28 的写权限)
-                val root = java.io.File(
+            val public = hasPublicCacheAccess()
+            val root = if (public) {
+                java.io.File(
                     android.os.Environment.getExternalStoragePublicDirectory(
                         android.os.Environment.DIRECTORY_DOWNLOADS
-                    ), "Endpix/asset_cache/${base}_v3"
+                    ), "Endpix/cache_hidden/${base}_v4"
                 )
-                if (!root.exists() && !root.mkdirs()) return null
-                try { java.io.File(root, ".nomedia").writeBytes(ByteArray(0)) } catch (_: Throwable) { }
-                var files = 0
-                java.util.zip.ZipFile(f).use { zf ->
-                    val en = zf.entries()
-                    while (en.hasMoreElements()) {
-                        val e = en.nextElement()
-                        if (e.isDirectory) continue
-                        val entry = e.name.replace('\\', '/').trimStart('/')
-                        if (cacheMime(entry) == null) continue
-                        if (files >= 320 || e.size > 24L * 1024 * 1024) break
-                        if (entry.split('/').any { it == ".." }) continue
-                        val dst = java.io.File(root, entry)
-                        val cp = dst.canonicalPath
-                        if (!cp.startsWith(root.canonicalPath + java.io.File.separator)) continue
-                        dst.parentFile?.mkdirs()
-                        try {
-                            zf.getInputStream(e).use { ins ->
-                                dst.outputStream().use { out -> ins.copyTo(out, 1 shl 16) }
-                            }
-                            files++
-                        } catch (_: Throwable) { }
-                    }
-                }
-                return if (files > 0) "Download/Endpix/asset_cache/${base}_v3" else null
+            } else {
+                val ext = getExternalFilesDir("asset_cache")
+                java.io.File(ext ?: java.io.File(filesDir, "asset_cache"), "${base}_v3")
             }
+            if (!root.exists() && !root.mkdirs()) return null
+            val marker = if (public) "endpix_cache_direct.json" else "endpix_cache_private.json"
+            root.parentFile?.let { parent ->
+                try { java.io.File(parent, ".nomedia").writeBytes(ByteArray(0)) } catch (_: Throwable) { }
+            }
+            try { java.io.File(root, ".nomedia").writeBytes(ByteArray(0)) } catch (_: Throwable) { }
+            if (java.io.File(root, marker).isFile) {
+                return if (public) "Download/Endpix/cache_hidden/${base}_v4" else root.absolutePath
+            }
+            var files = 0
+            var total = 0L
+            java.util.zip.ZipFile(f).use { zf ->
+                val en = zf.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (e.isDirectory) continue
+                    val entry = e.name.replace('\\', '/').trimStart('/')
+                    if (cacheMime(entry) == null) continue
+                    if (e.size > 24L * 1024 * 1024) continue
+                    if (files >= 320 || total > 200L * 1024 * 1024) break
+                    if (entry.split('/').any { it == ".." }) continue
+                    val dst = java.io.File(root, entry)
+                    val rp = root.canonicalPath
+                    if (!dst.canonicalPath.startsWith(rp + java.io.File.separator)) continue
+                    dst.parentFile?.mkdirs()
+                    try {
+                        zf.getInputStream(e).use { ins ->
+                            dst.outputStream().use { out -> ins.copyTo(out, 1 shl 16) }
+                        }
+                        files++
+                        total += e.size.coerceAtLeast(0)
+                    } catch (_: Throwable) { }
+                }
+            }
+            if (files <= 0) return null
+            try {
+                java.io.File(root, marker).writeText(
+                    "{\"source\":\"" + displayName.replace("\\", "\\\\").replace("\"", "\\\"") +
+                        "\",\"files\":" + files + "}"
+                )
+            } catch (_: Throwable) { }
+            return if (public) "Download/Endpix/cache_hidden/${base}_v4" else root.absolutePath
         } catch (_: Throwable) {
             return null
         } finally {
@@ -3982,7 +3921,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (path != null) runOnUiThread {
                         android.widget.Toast.makeText(
                             this,
-                            "素材已缓存到 $path\n下次可直接从该文件夹引用瓦片",
+                            "素材已缓存到 $path\n已从相册隐藏；需要放 Download 请授权「所有文件访问」",
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
