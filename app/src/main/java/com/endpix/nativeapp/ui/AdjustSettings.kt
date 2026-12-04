@@ -76,9 +76,8 @@ fun CanvasTabBar(
     // 内置浏览器虚拟标签(常驻)
     browserSelected: Boolean = false,
     onBrowserSelect: () -> Unit = {},
-    // 额外工具虚拟标签(常驻): SAM / 白噪音 / 音效转换, 不进画布 tabs 列表
-    extraToolsSelected: Boolean = false,
-    onExtraToolsSelect: () -> Unit = {},
+    // 额外工具入口: 放在「+ → 添加标签」菜单里, 不是常驻虚拟标签
+    onExtraTools: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var renameTab by remember { mutableStateOf<UiTab?>(null) }
@@ -208,33 +207,6 @@ fun CanvasTabBar(
                 Modifier.padding(horizontal = 4.dp).width(1.dp).height(18.dp)
                     .background(Ep.Line)
             )
-        }
-        // 额外工具虚拟标签: 固定显示在地图组之后、画布组之前;
-        // 不放进横向滚动区, 不进入 tabs 列表, 也不参与 activeId 逻辑。
-        val extraToolsTap by rememberUpdatedState(onExtraToolsSelect)
-        Row(
-            Modifier.padding(horizontal = 1.dp)
-                .background(
-                    if (extraToolsSelected) Ep.HighlightSel else Color.Transparent,
-                    RoundedCornerShape(3.dp)
-                )
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { extraToolsTap() })
-                }
-                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("♫", color = if (extraToolsSelected) Color.Black else Ep.Accent,
-                fontSize = 10.sp, softWrap = false)
-            Spacer(Modifier.width(4.dp))
-            Column(verticalArrangement = Arrangement.Center) {
-                Text("额外工具",
-                    color = if (extraToolsSelected) Color.Black else Ep.Text,
-                    fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)
-                Text("SAM·噪音·音频",
-                    color = if (extraToolsSelected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
-                    fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
-            }
         }
         // 画布标签组: 独立滚动区; fill=false 让整条标签栏随内容自适应长度,
         // 只有内容超出屏幕时才吃掉剩余宽度并滚动。
@@ -370,6 +342,11 @@ fun CanvasTabBar(
                             // 打开浏览器: 有保存的标签就恢复, 不覆盖成一张新标签
                             BrowserHub.open(tabCtx)
                             onBrowserSelect()
+                        }
+                        // 额外工具(SAM / 白噪音 / 音效转换): 每项最多一个独立面板
+                        TabMenuRow(90, "额外工具", "SAM / 白噪音 / 音效转换") {
+                            addMenu = false
+                            onExtraTools()
                         }
                         TabMenuRow(48, "加载模板库", "从预置模板快速开始") {
                             addMenu = false; onTemplate()

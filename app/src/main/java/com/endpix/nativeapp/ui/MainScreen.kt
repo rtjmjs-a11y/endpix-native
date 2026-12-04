@@ -1147,8 +1147,7 @@ fun MainScreen(
                     if (MapHub.visible) MapHub.onExit?.invoke()
                     BrowserHub.open()
                 },
-                extraToolsSelected = showExtraTools || SamHub.open || AudioHub.open || showNoisePanel,
-                onExtraToolsSelect = {
+                onExtraTools = {
                     ReplayHub.log("打开额外工具")
                     showExtraTools = true
                 },
