@@ -3713,29 +3713,67 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         var base = displayName.substringBeforeLast('.').trim()
         base = base.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(40).ifBlank { "archive" }
         val tag = Integer.toHexString((f.length() * 31L + f.lastModified()).toInt())
-        // v2: TMX/TSX 用 octet-stream 保存, 避免 MediaStore 自动补 .xml
-        return base + "_" + tag + "_v2"
+        // 版本后缀由调用方拼 _v3; TMX/TSX 用 octet-stream 保存, 避免 MediaStore 自动补 .xml
+        return base + "_" + tag
     }
 
     private fun cacheMime(name: String): String? {
         val ext = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
         return when (ext) {
-            "png" -> "image/png"
-            "jpg", "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
-            "bmp" -> "image/bmp"
-            "tmx", "tsx" -> "application/octet-stream"
+            // 全部用非图片 MIME 写入 MediaStore: 文件仍可读, 但不会被相册当图片索引
+            "png", "jpg", "jpeg", "webp", "bmp", "tmx", "tsx" -> "application/octet-stream"
             "json" -> "application/json"
             else -> null
         }
     }
 
-    /** 解出 APK/ZIP 里的地图/图集素材到 Download/Endpix/<名_短哈希>/，保留相对目录。 */
+    @Volatile private var oldVisibleCachesCleaned = false
+
+    /** 旧版 pn271 把缓存图片按图片类型写进 MediaStore, 相册会显示; 清掉这些旧缓存目录. */
+    private fun cleanupOldVisibleCaches() {
+        if (oldVisibleCachesCleaned || android.os.Build.VERSION.SDK_INT < 29) return
+        oldVisibleCachesCleaned = true
+        try {
+            val resolver = contentResolver
+            val collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val rels = HashSet<String>()
+            resolver.query(
+                collection,
+                arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH),
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                arrayOf("endpix_cache.json"), null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val rel = c.getString(0) ?: continue
+                    if (rel.startsWith("Download/Endpix/") && !rel.contains("/asset_cache/")) rels.add(rel)
+                }
+            }
+            for (rel in rels) {
+                resolver.query(
+                    collection, arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                    android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=?", arrayOf(rel), null
+                )?.use { c ->
+                    val ids = ArrayList<Long>()
+                    while (c.moveToNext()) ids.add(c.getLong(0))
+                    for (id in ids) {
+                        try {
+                            resolver.delete(
+                                android.content.ContentUris.withAppendedId(collection, id), null, null
+                            )
+                        } catch (_: Throwable) { }
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    /** 解出 APK/ZIP 里的地图/图集素材到 Download/Endpix/asset_cache/，保留相对目录。 */
     private fun cacheArchiveAssets(f: java.io.File, displayName: String): String? {
         val base = archiveCacheBase(displayName, f)
         if (!archiveCacheBusy.add(base)) return null
         try {
-            val relRoot = "Download/Endpix/$base/"
+            cleanupOldVisibleCaches()
+            val relRoot = "Download/Endpix/asset_cache/${base}_v3/"
             val version = android.os.Build.VERSION.SDK_INT
             if (version >= 29) {
                 val resolver = contentResolver
@@ -3791,6 +3829,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 }
                 if (files <= 0) return null
+                // .nomedia: 相册/媒体扫描器不索引这个目录
+                fun writeMarker(relative: String, name: String, mime: String, data: ByteArray) {
+                    val vv = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val u = try { resolver.insert(collection, vv) } catch (_: Throwable) { null } ?: return
+                    try {
+                        resolver.openOutputStream(u)?.use { out -> out.write(data) }
+                        vv.clear()
+                        vv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                        resolver.update(u, vv, null, null)
+                    } catch (_: Throwable) {
+                        try { resolver.delete(u, null, null) } catch (_: Throwable) { }
+                    }
+                }
+                writeMarker(relRoot, ".nomedia", "application/octet-stream", ByteArray(0))
+                writeMarker("Download/Endpix/asset_cache/", ".nomedia", "application/octet-stream", ByteArray(0))
                 // 完成标记(下次同包直接复用，不再重复写)
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "endpix_cache.json")
@@ -3816,9 +3874,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val root = java.io.File(
                     android.os.Environment.getExternalStoragePublicDirectory(
                         android.os.Environment.DIRECTORY_DOWNLOADS
-                    ), "Endpix/$base"
+                    ), "Endpix/asset_cache/${base}_v3"
                 )
                 if (!root.exists() && !root.mkdirs()) return null
+                try { java.io.File(root, ".nomedia").writeBytes(ByteArray(0)) } catch (_: Throwable) { }
                 var files = 0
                 java.util.zip.ZipFile(f).use { zf ->
                     val en = zf.entries()
@@ -3841,7 +3900,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         } catch (_: Throwable) { }
                     }
                 }
-                return if (files > 0) "Download/Endpix/$base" else null
+                return if (files > 0) "Download/Endpix/asset_cache/${base}_v3" else null
             }
         } catch (_: Throwable) {
             return null
@@ -4828,6 +4887,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("endpix", MODE_PRIVATE)
+        // 升级后先清掉 pn271/272 留在相册里的可见素材缓存(仅删带 endpix_cache.json 的旧缓存目录)
+        Thread { cleanupOldVisibleCaches() }.start()
         // 最近加载的安装包/文件夹快捷路径(去重, 持久化)
         com.endpix.nativeapp.ui.MapHub.recentLoads =
             com.endpix.nativeapp.ui.MapHub.recentFromJson(prefs?.getString("recentLoads", ""))
