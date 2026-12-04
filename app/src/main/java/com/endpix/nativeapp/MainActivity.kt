@@ -121,6 +121,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var gestureHadPinch = false
     // SAM 复古语音
     private var samWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var samOggLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    // SAM 合成串行队列: 滑动条动态预览和手动播放/保存共用, 避免并发进 nativeSamRender
+    private val samExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val samReq = java.util.concurrent.atomic.AtomicInteger(0)
+    private var samPreviewPending = false
     private var audioPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var audioOggLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var audioWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -2736,11 +2741,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return pcm.copyOfRange(maxOf(0, a - pad), minOf(pcm.size, b + pad + 1))
     }
 
-    private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int): ByteArray {
+    private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int, female: Boolean): ByteArray {
         val segs = samSegments(raw)
         val out = java.io.ByteArrayOutputStream()
+        // 女声轨道: 不改 SAM 速度(改速度会连带改声门周期, 把升调抵消), 只做 1.18 倍重采样,
+        // 基频和共振峰一起上移; 代价是时长缩短约 15%.
+        val speed = s
         fun render(text: String, pitch: Int, phonetic: Boolean, tone: Boolean = false): ByteArray = try {
-            nativeSamRender(text, pitch.coerceIn(34, 250), s, m, t, phonetic, tone)
+            nativeSamRender(text, pitch.coerceIn(34, 250), speed, m, t, phonetic, tone)
         } catch (e: Throwable) { ByteArray(0) }
 
         var lastPhonetic = false
@@ -2760,12 +2768,76 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val pcm = trimSam(render(seg.text, p0, true, true))
             if (pcm.isNotEmpty()) { out.write(pcm); lastPhonetic = true }
         }
-        return out.toByteArray()
+        val pcm = out.toByteArray()
+        val res = if (female) resample8(pcm, 1.18f) else pcm
+        android.util.Log.i("EndpixSam", "synth female=$female speed=$speed raw=${pcm.size} out=${res.size}")
+        return res
+    }
+
+    /** 8bit 无符号 PCM 线性重采样; factor>1 = 变短/升调/共振峰上移. */
+    private fun resample8(src: ByteArray, factor: Float): ByteArray {
+        if (src.isEmpty() || factor <= 0f) return src
+        val n = (src.size / factor).toInt().coerceAtLeast(1)
+        val out = ByteArray(n)
+        for (i in 0 until n) {
+            val pos = i * factor
+            val i0 = pos.toInt().coerceIn(0, src.size - 1)
+            val i1 = (i0 + 1).coerceAtMost(src.size - 1)
+            val f = pos - i0
+            val a = u8(src[i0]); val b = u8(src[i1])
+            out[i] = (a + (b - a) * f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        }
+        return out
+    }
+
+    private val samPreviewRunnable = Runnable { startSamPreview() }
+
+    /** 滑动条/预设/音轨变化: 260ms 防抖后合成一小段试听, 不阻塞手动播放/保存. */
+    private fun scheduleSamPreview() {
+        if (!com.endpix.nativeapp.ui.SamHub.open) return
+        handler.removeCallbacks(samPreviewRunnable)
+        handler.postDelayed(samPreviewRunnable, 260)
+    }
+
+    private fun startSamPreview() {
+        val hub = com.endpix.nativeapp.ui.SamHub
+        if (!hub.open) return
+        if (hub.busy) {
+            handler.removeCallbacks(samPreviewRunnable)
+            handler.postDelayed(samPreviewRunnable, 180)
+            return
+        }
+        val raw = hub.text.trim()
+        if (raw.isEmpty()) return
+        val text = if (raw.length > 24) raw.take(24) else raw
+        val p = hub.pitch
+        val s = hub.speed
+        val m = hub.mouth
+        val t = hub.throat
+        val female = hub.voiceTrack == 1
+        val req = samReq.incrementAndGet()
+        samExecutor.execute {
+            val pcm = try {
+                samSynthesize(text, p, s, m, t, female)
+            } catch (e: Throwable) {
+                android.util.Log.i("EndpixSam", "preview failed: $e")
+                ByteArray(0)
+            }
+            if (req != samReq.get()) return@execute
+            runOnUiThread {
+                if (req != samReq.get() || !hub.open) return@runOnUiThread
+                if (pcm.isNotEmpty()) {
+                    samLastPcm = pcm
+                    playSamPcm(pcm)
+                }
+            }
+        }
     }
 
     private fun startSamPlay() {
         val hub = com.endpix.nativeapp.ui.SamHub
         if (hub.busy) return
+        handler.removeCallbacks(samPreviewRunnable)
         hub.busy = true
         hub.error = ""
         val text = hub.text
@@ -2773,14 +2845,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val s = hub.speed
         val m = hub.mouth
         val t = hub.throat
-        Thread {
+        val female = hub.voiceTrack == 1
+        val req = samReq.incrementAndGet()
+        samExecutor.execute {
             val pcm = try {
-                samSynthesize(text, p, s, m, t)
+                samSynthesize(text, p, s, m, t, female)
             } catch (e: Throwable) {
                 android.util.Log.i("EndpixSam", "synth failed: $e")
                 ByteArray(0)
             }
+            if (req != samReq.get()) return@execute
             runOnUiThread {
+                if (req != samReq.get()) return@runOnUiThread
                 hub.busy = false
                 if (pcm.isEmpty()) {
                     hub.error = "合成失败：文本无法转成发音"
@@ -2789,7 +2865,50 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     playSamPcm(pcm)
                 }
             }
-        }.start()
+        }
+    }
+
+    /** 保存时总是按当前文本/参数重新合成, 不依赖上次试听/播放结果. */
+    private fun startSamSave() {
+        val hub = com.endpix.nativeapp.ui.SamHub
+        if (hub.busy) return
+        if (hub.text.isBlank()) { hub.error = "文本为空"; return }
+        handler.removeCallbacks(samPreviewRunnable)
+        hub.busy = true
+        hub.error = ""
+        val text = hub.text
+        val p = hub.pitch
+        val s = hub.speed
+        val m = hub.mouth
+        val t = hub.throat
+        val female = hub.voiceTrack == 1
+        val format = hub.outFormat
+        val req = samReq.incrementAndGet()
+        samExecutor.execute {
+            val pcm = try {
+                samSynthesize(text, p, s, m, t, female)
+            } catch (e: Throwable) {
+                android.util.Log.i("EndpixSam", "save synth failed: $e")
+                ByteArray(0)
+            }
+            if (req != samReq.get()) return@execute
+            runOnUiThread {
+                if (req != samReq.get()) return@runOnUiThread
+                hub.busy = false
+                if (pcm.isEmpty()) {
+                    hub.error = "合成失败：文本无法转成发音"
+                    return@runOnUiThread
+                }
+                samLastPcm = pcm
+                try {
+                    java.io.File(cacheDir, "sam_voice_pending.wav").writeBytes(samWavBytes(pcm))
+                    if (format == "OGG") samOggLauncher?.launch("sam_voice.ogg")
+                    else samWavLauncher?.launch("sam_voice.wav")
+                } catch (e: Throwable) {
+                    hub.error = "保存失败: ${e.message}"
+                }
+            }
+        }
     }
 
     private fun stopSamPlay() {
@@ -5281,7 +5400,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             val dump = java.io.File(getExternalFilesDir(null), "sam_test.wav")
                             Thread {
                                 try {
-                                    val pcm = samSynthesize(sample, 64, 72, 128, 128)
+                                    val pcm = samSynthesize(sample, 64, 72, 128, 128, false)
                                     dump.writeBytes(samWavBytes(pcm))
                                     logFile.appendText("samdump ok bytes=" + pcm.size + "\n")
                                 } catch (e: Throwable) {
@@ -5538,6 +5657,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     android.widget.Toast.makeText(this, "保存失败: ${e.message}",
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+        // SAM 语音: 保存 OGG(Opus) — 先把 PCM 写 cache WAV, 回调里再转码
+        samOggLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/ogg")) { uri ->
+            val src = java.io.File(cacheDir, "sam_voice_pending.wav")
+            if (uri != null && src.exists()) {
+                val hub = com.endpix.nativeapp.ui.SamHub
+                hub.busy = true
+                hub.error = ""
+                Thread {
+                    try {
+                        com.endpix.nativeapp.audio.AudioConvert.toOgg(
+                            this, android.net.Uri.fromFile(src), uri, 128
+                        ) { }
+                        runOnUiThread {
+                            hub.busy = false
+                            src.delete()
+                            android.widget.Toast.makeText(this, "已保存 OGG", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Throwable) {
+                        runOnUiThread {
+                            hub.busy = false
+                            hub.error = "OGG 保存失败: ${e.message}"
+                            android.widget.Toast.makeText(this, "OGG 保存失败: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
         }
         presetImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -5801,23 +5948,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         // SAM 复古语音: 合成/播放/保存 WAV
         com.endpix.nativeapp.ui.SamHub.onPlay = { startSamPlay() }
-        com.endpix.nativeapp.ui.SamHub.onStop = { stopSamPlay() }
-        com.endpix.nativeapp.ui.SamHub.onSave = {
-            val pcm = samLastPcm
-            if (pcm == null || pcm.isEmpty()) {
-                android.widget.Toast.makeText(this, "先播放一次再保存",
-                    android.widget.Toast.LENGTH_SHORT).show()
-            } else {
-                // 先写 cache 文件: SAF 选择器可能重建 Activity, 内存字段会丢
-                try {
-                    java.io.File(cacheDir, "sam_voice_pending.wav").writeBytes(samWavBytes(pcm))
-                    samWavLauncher?.launch("sam_voice.wav")
-                } catch (e: Throwable) {
-                    android.widget.Toast.makeText(this, "保存失败: ${e.message}",
-                        android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
+        com.endpix.nativeapp.ui.SamHub.onStop = {
+            // 用户主动停止/关闭: 取消排队中的动态试听和全量合成
+            samReq.incrementAndGet()
+            handler.removeCallbacks(samPreviewRunnable)
+            com.endpix.nativeapp.ui.SamHub.busy = false
+            stopSamPlay()
         }
+        com.endpix.nativeapp.ui.SamHub.onSave = { startSamSave() }
+        com.endpix.nativeapp.ui.SamHub.onTune = { scheduleSamPreview() }
         // 音效转换器: 选文件 / 按输出格式启动另存
         com.endpix.nativeapp.ui.AudioHub.onPick = {
             audioPickLauncher?.launch(arrayOf("audio/*", "application/octet-stream", "application/ogg"))
@@ -7121,6 +7260,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.BrowserHub.destroy()
         com.endpix.nativeapp.ui.ProxyHub.stop(this)
         handler.removeCallbacksAndMessages(null)
+        try { samExecutor.shutdownNow() } catch (_: Throwable) { }
+        stopSamPlay()
         super.onDestroy()
     }
 

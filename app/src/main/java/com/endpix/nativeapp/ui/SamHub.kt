@@ -23,6 +23,13 @@ object SamHub {
     var busy by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var error by mutableStateOf("")
+    // 导出格式: "OGG"(Opus 高压缩) / "WAV"(无损 PCM16)
+    var outFormat by mutableStateOf("WAV")
+    // 合成音轨: 0=标准 SAM, 1=女声(基频/共振峰整体上移)
+    var voiceTrack by mutableIntStateOf(0)
+
+    /** 滑动条/预设/音轨变化时通知 MainActivity 做防抖动态合成. */
+    var onTune: (() -> Unit)? = null
 
     val presets = listOf(
         SamPreset("Microsoft Sam", 64, 72, 128, 128),

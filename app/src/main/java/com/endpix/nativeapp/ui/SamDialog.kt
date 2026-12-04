@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -31,7 +32,8 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 /**
- * SAM 复古语音对话框: 文本 + 预设 + 4 个参数(音高/速度/嘴型/喉音) + 播放/保存 WAV。
+ * SAM 复古语音对话框: 文本 + 预设 + 音轨(标准/女声) + 4 个参数(音高/速度/嘴型/喉音)
+ * + 导出格式(OGG/WAV) + 播放/保存。内容区可纵向滚动, 小屏也能滚到按钮。
  * 合成引擎是本地 SAM(Software Automatic Mouth, 22050Hz 8-bit), 离线可用;
  * 中文按拼音+声调近似, 数字按中文读法, 输入长度不限。
  */
@@ -49,6 +51,7 @@ fun SamDialog() {
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .clickable(interactionSource = null, indication = null) { }
                     .padding(12.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("SAM 语音", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -95,6 +98,7 @@ fun SamDialog() {
                                     .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
                                     .clickable(interactionSource = null, indication = null) {
                                         SamHub.applyPreset(i)
+                                        SamHub.onTune?.invoke()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -108,13 +112,56 @@ fun SamDialog() {
                     Spacer(Modifier.height(3.dp))
                 }
                 Spacer(Modifier.height(2.dp))
-                SamSlider("音高", SamHub.pitch, 0..255) { SamHub.pitch = it; SamHub.preset = -1 }
-                SamSlider("速度", SamHub.speed, 0..255) { SamHub.speed = it; SamHub.preset = -1 }
-                SamSlider("嘴型", SamHub.mouth, 0..255) { SamHub.mouth = it; SamHub.preset = -1 }
-                SamSlider("喉音", SamHub.throat, 0..255) { SamHub.throat = it; SamHub.preset = -1 }
+                // 音轨(女声 = 基频/共振峰整体上移)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("音轨", color = Ep.Sub, fontSize = 9.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("女声：基频/共振峰上移", color = Ep.Sub, fontSize = 7.sp,
+                        maxLines = 1, softWrap = false)
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SamChoice("标准", null, SamHub.voiceTrack == 0, 24.dp) {
+                        if (SamHub.voiceTrack != 0) {
+                            SamHub.voiceTrack = 0
+                            SamHub.onTune?.invoke()
+                        }
+                    }
+                    SamChoice("女声", null, SamHub.voiceTrack == 1, 24.dp) {
+                        if (SamHub.voiceTrack != 1) {
+                            SamHub.voiceTrack = 1
+                            SamHub.onTune?.invoke()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                SamSlider("音高", SamHub.pitch, 0..255) {
+                    SamHub.pitch = it; SamHub.preset = -1; SamHub.onTune?.invoke()
+                }
+                SamSlider("速度", SamHub.speed, 0..255) {
+                    SamHub.speed = it; SamHub.preset = -1; SamHub.onTune?.invoke()
+                }
+                SamSlider("嘴型", SamHub.mouth, 0..255) {
+                    SamHub.mouth = it; SamHub.preset = -1; SamHub.onTune?.invoke()
+                }
+                SamSlider("喉音", SamHub.throat, 0..255) {
+                    SamHub.throat = it; SamHub.preset = -1; SamHub.onTune?.invoke()
+                }
                 if (SamHub.error.isNotEmpty()) {
                     Text(SamHub.error, color = Color(0xFFE07070), fontSize = 9.sp,
                         modifier = Modifier.padding(top = 3.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                // 导出格式(只影响保存, 不触发动态合成)
+                Text("导出格式", color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SamChoice("OGG", "Opus 高压缩", SamHub.outFormat == "OGG", 34.dp) {
+                        SamHub.outFormat = "OGG"
+                    }
+                    SamChoice("WAV", "无损 PCM16", SamHub.outFormat == "WAV", 34.dp) {
+                        SamHub.outFormat = "WAV"
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,7 +189,7 @@ fun SamDialog() {
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(enabled = !SamHub.busy) { SamHub.onSave?.invoke() },
                         contentAlignment = Alignment.Center
-                    ) { Text("保存 WAV", color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text("保存 ${SamHub.outFormat}", color = Ep.Text, fontSize = 10.sp) }
                     Box(
                         Modifier.weight(0.8f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -205,5 +252,36 @@ private fun SamSlider(label: String, value: Int, range: IntRange, onChange: (Int
         Spacer(Modifier.width(6.dp))
         Text("$value", color = Ep.Accent, fontSize = 9.sp, textAlign = TextAlign.End,
             modifier = Modifier.width(28.dp))
+    }
+}
+
+/**
+ * 扁平等宽分段按钮(需在 Row 内调用): 主标签 + 可选第二行小字。
+ * 选中蓝底深字, 未选中 Panel2 底 + 1dp 描边, 与预设按钮同风格。
+ */
+@Composable
+private fun RowScope.SamChoice(
+    label: String,
+    sub: String?,
+    selected: Boolean,
+    height: Dp,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.weight(1f).height(height)
+            .background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Text(label, color = if (selected) Ep.Bg else Ep.Text, fontSize = 9.sp,
+                lineHeight = 11.sp, maxLines = 1, softWrap = false)
+            if (sub != null) {
+                Text(sub, color = if (selected) Ep.Bg.copy(alpha = 0.72f) else Ep.Sub,
+                    fontSize = 7.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
