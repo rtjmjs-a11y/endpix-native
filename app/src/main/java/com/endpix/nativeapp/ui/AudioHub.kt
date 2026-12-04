@@ -1,6 +1,7 @@
 package com.endpix.nativeapp.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -30,6 +31,30 @@ object AudioHub {
     // 输出设置
     var outFormat by mutableStateOf("OGG")     // "OGG" / "WAV"
     var oggKbps by mutableStateOf(192)         // Opus 目标码率
+
+    // Rusted Warfare 音效导出模式: Android 单条解码 PCM16 上限约 1,000,000 字节
+    var rwMode by mutableStateOf(false)
+    var rwSampleRate by mutableIntStateOf(44100) // WAV 目标采样率; OGG 固定 48k
+    var rwChannels by mutableIntStateOf(1)       // 1=单声道 2=立体声
+    val rwLimitBytes = 1_000_000L
+
+    /** 当前 RW 输出配置下每秒解码 PCM 字节数. */
+    fun rwBytesPerSecond(): Long {
+        val rate = if (outFormat == "OGG") 48000 else rwSampleRate
+        return rate.toLong() * rwChannels.coerceIn(1, 2) * 2L
+    }
+
+    fun rwPcmBytes(): Long {
+        if (durationMs <= 0) return 0
+        return durationMs * rwBytesPerSecond() / 1000L
+    }
+
+    fun rwMaxDurationMs(): Long {
+        val perSec = rwBytesPerSecond()
+        return if (perSec <= 0) 0 else rwLimitBytes * 1000L / perSec
+    }
+
+    fun rwOverLimit(): Boolean = durationMs > 0 && rwPcmBytes() > rwLimitBytes
 
     var onPick: (() -> Unit)? = null
     var onConvert: (() -> Unit)? = null

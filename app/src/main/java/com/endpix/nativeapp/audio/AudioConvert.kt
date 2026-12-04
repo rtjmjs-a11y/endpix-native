@@ -371,6 +371,58 @@ object AudioConvert {
         }
     }
 
+    /**
+     * RW 音效模式: 解码后按目标采样率/声道重采样, 再写 WAV(PCM16).
+     * 供 Rusted Warfare 单条音效 1MB 解码 PCM 上限使用; 调用方先检查时长.
+     */
+    fun toWavProfile(
+        ctx: Context,
+        uri: Uri,
+        outUri: Uri,
+        targetRate: Int,
+        targetChannels: Int,
+        onProgress: (Int) -> Unit,
+    ) {
+        val tmp = File.createTempFile("endpix_audio_rw_", ".pcm", ctx.cacheDir)
+        val outRate = targetRate.coerceIn(8000, 48000)
+        val outCh = targetChannels.coerceIn(1, 2)
+        try {
+            FileOutputStream(tmp).use { fos ->
+                val resampler = LinearResampler { shorts, n ->
+                    val bb = ByteBuffer.allocate(n * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    bb.asShortBuffer().put(shorts, 0, n)
+                    fos.write(bb.array(), 0, n * 2)
+                }
+                var inited = false
+                decode(ctx, uri, onProgress) { c ->
+                    val shorts = pcm16Shorts(c)
+                    if (shorts != null && shorts.isNotEmpty()) {
+                        if (!inited) {
+                            resampler.configure(c.sampleRate, c.channels, outCh, outRate)
+                            inited = true
+                        }
+                        resampler.push(shorts, shorts.size / c.channels)
+                    }
+                    true
+                }
+                resampler.flush()
+                fos.flush()
+                fos.fd.sync()
+            }
+            val dataBytes = tmp.length()
+            val os = ctx.contentResolver.openOutputStream(outUri)
+                ?: throw IllegalStateException("无法写入目标文件")
+            os.use { out ->
+                out.write(wavHeader(dataBytes, outRate, outCh))
+                FileInputStream(tmp).use { ins -> ins.copyTo(out, 1 shl 16) }
+                out.flush()
+            }
+            onProgress(100)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun wavHeader(dataBytes: Long, sampleRate: Int, channels: Int): ByteArray {
         val ch = channels.coerceIn(1, 8)
         val sr = sampleRate.coerceAtLeast(1)
@@ -398,7 +450,8 @@ object AudioConvert {
 
     // ---------- OGG / Opus ----------
 
-    fun toOgg(ctx: Context, uri: Uri, outUri: Uri, kbps: Int, onProgress: (Int) -> Unit) {
+    fun toOgg(ctx: Context, uri: Uri, outUri: Uri, kbps: Int,
+              forceChannels: Int = 0, onProgress: (Int) -> Unit) {
         val tmp = File.createTempFile("endpix_audio_", ".ogg", ctx.cacheDir)
         var muxer: MediaMuxer? = null
         var encoder: MediaCodec? = null
@@ -499,7 +552,7 @@ object AudioConvert {
                 val shorts = pcm16Shorts(c)
                 if (shorts != null && shorts.isNotEmpty()) {
                     val frames = shorts.size / c.channels
-                    dstCh = if (c.channels == 1) 1 else 2
+                    dstCh = if (forceChannels in 1..2) forceChannels else if (c.channels == 1) 1 else 2
                     if (!inited) {
                         val f = MediaFormat.createAudioFormat(
                             MediaFormat.MIMETYPE_AUDIO_OPUS, 48000, dstCh
@@ -600,17 +653,19 @@ object AudioConvert {
         private var srcRate = 48000
         private var srcCh = 2
         private var dstCh = 2
-        private val step get() = srcRate.toDouble() / 48000.0
+        private var dstRate = 48000
+        private val step get() = srcRate.toDouble() / dstRate.toDouble()
         private var phase = 0.0
         private var inited = false
         private var prev = DoubleArray(2)
         private var out = ShortArray(8192)
         private var outN = 0
 
-        fun configure(rate: Int, sch: Int, dch: Int) {
+        fun configure(rate: Int, sch: Int, dch: Int, drate: Int = 48000) {
             srcRate = rate.coerceIn(8000, 192000)
             srcCh = sch.coerceIn(1, 8)
             dstCh = dch.coerceIn(1, 2)
+            dstRate = drate.coerceIn(8000, 48000)
             prev = DoubleArray(srcCh)
             phase = 0.0
             inited = false

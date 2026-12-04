@@ -25,6 +25,8 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 fun AudioDialog() {
     if (!AudioHub.open) return
+    // RW 模式下超过 1MB 解码上限时禁止转换; 通用模式不受影响
+    val rwOver = AudioHub.rwMode && AudioHub.rwOverLimit()
     Dialog(
         onDismissRequest = { if (!AudioHub.busy) AudioHub.open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -97,6 +99,21 @@ fun AudioDialog() {
                 }
 
                 Spacer(Modifier.height(10.dp))
+                Text("导出模式", color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AudioFmtChip("通用", "OGG / WAV", !AudioHub.rwMode) {
+                        if (!AudioHub.busy) AudioHub.rwMode = false
+                    }
+                    AudioFmtChip("RW 音效", "≤ 1MB 解码 PCM", AudioHub.rwMode) {
+                        if (!AudioHub.busy) {
+                            AudioHub.rwMode = true
+                            AudioHub.outFormat = "WAV"
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
                 Text("导出格式", color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -128,10 +145,88 @@ fun AudioDialog() {
                         }
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text("OGG 会重采样到 48kHz；码率 320k 接近透明。", color = Ep.Sub, fontSize = 8.sp)
+                    Text(
+                        if (AudioHub.rwMode) "码率只影响 OGG 文件体积，不影响 1MB 解码 PCM 上限"
+                        else "OGG 会重采样到 48kHz；码率 320k 接近透明。",
+                        color = Ep.Sub, fontSize = 8.sp
+                    )
                 } else {
                     Spacer(Modifier.height(6.dp))
-                    Text("WAV 保留源采样率/声道，无压缩、体积最大。", color = Ep.Sub, fontSize = 8.sp)
+                    Text(
+                        if (AudioHub.rwMode) "WAV 按所选采样率/声道导出 16-bit PCM。"
+                        else "WAV 保留源采样率/声道，无压缩、体积最大。",
+                        color = Ep.Sub, fontSize = 8.sp
+                    )
+                }
+
+                if (AudioHub.rwMode) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .padding(8.dp)
+                    ) {
+                        Column {
+                            Text("Rusted Warfare 单条解码 PCM 上限 1,000,000 字节",
+                                color = Ep.Sub, fontSize = 8.5.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("采样率", color = Ep.Sub, fontSize = 9.sp)
+                            Spacer(Modifier.height(3.dp))
+                            if (AudioHub.outFormat == "OGG") {
+                                Box(
+                                    Modifier.fillMaxWidth().height(26.dp)
+                                        .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                                        .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("48kHz（OGG 固定）", color = Ep.Disabled, fontSize = 9.5.sp)
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    AudioOptChip("44.1kHz", AudioHub.rwSampleRate == 44100) {
+                                        if (!AudioHub.busy) AudioHub.rwSampleRate = 44100
+                                    }
+                                    AudioOptChip("48kHz", AudioHub.rwSampleRate == 48000) {
+                                        if (!AudioHub.busy) AudioHub.rwSampleRate = 48000
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text("声道", color = Ep.Sub, fontSize = 9.sp)
+                            Spacer(Modifier.height(3.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AudioOptChip("单声道", AudioHub.rwChannels == 1) {
+                                    if (!AudioHub.busy) AudioHub.rwChannels = 1
+                                }
+                                AudioOptChip("立体声", AudioHub.rwChannels == 2) {
+                                    if (!AudioHub.busy) AudioHub.rwChannels = 2
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (AudioHub.hasSrc && AudioHub.durationMs > 0) {
+                                val pcmKb = AudioHub.rwPcmBytes() / 1024
+                                val maxSec = "%.1f".format(AudioHub.rwMaxDurationMs() / 1000.0)
+                                Text(
+                                    "解码 PCM ${pcmKb}KB / 1000KB · 上限 ${maxSec}s",
+                                    color = if (rwOver) Color(0xFFE07070) else Ep.Sub,
+                                    fontSize = 8.5.sp
+                                )
+                            } else {
+                                Text("选择音频后计算", color = Ep.Sub, fontSize = 8.5.sp)
+                            }
+                            if (rwOver) {
+                                Spacer(Modifier.height(2.dp))
+                                Text("超过 1MB：请改单声道/44.1kHz 或裁剪音频",
+                                    color = Color(0xFFE07070), fontSize = 8.5.sp)
+                            }
+                            if (AudioHub.outFormat == "OGG") {
+                                Spacer(Modifier.height(3.dp))
+                                Text("RW 官方推荐 OGG Vorbis；本机 OGG 是 Opus，游戏可能不识别，优先用 WAV",
+                                    color = Color(0xFFE0A050), fontSize = 8.sp)
+                            }
+                        }
+                    }
                 }
 
                 if (AudioHub.busy) {
@@ -168,11 +263,11 @@ fun AudioDialog() {
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(
-                                if (!AudioHub.hasSrc || AudioHub.busy) Ep.Panel2 else Ep.Accent,
+                                if (!AudioHub.hasSrc || AudioHub.busy || rwOver) Ep.Panel2 else Ep.Accent,
                                 RoundedCornerShape(4.dp)
                             )
                             .clickable(interactionSource = null, indication = null) {
-                                if (AudioHub.hasSrc && !AudioHub.busy) {
+                                if (AudioHub.hasSrc && !AudioHub.busy && !rwOver) {
                                     AudioHub.error = ""
                                     AudioHub.progress = 0
                                     AudioHub.onConvert?.invoke()
@@ -182,7 +277,7 @@ fun AudioDialog() {
                     ) {
                         Text(
                             if (AudioHub.busy) "转换中…" else "开始转换",
-                            color = if (!AudioHub.hasSrc || AudioHub.busy) Ep.Sub else Ep.Bg,
+                            color = if (!AudioHub.hasSrc || AudioHub.busy || rwOver) Ep.Sub else Ep.Bg,
                             fontSize = 11.sp, fontWeight = FontWeight.Medium
                         )
                     }
@@ -204,5 +299,19 @@ private fun RowScope.AudioFmtChip(name: String, sub: String, on: Boolean, onClic
     ) {
         Text(name, color = if (on) Ep.Bg else Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Text(sub, color = if (on) Ep.Bg.copy(alpha = 0.75f) else Ep.Sub, fontSize = 7.5.sp)
+    }
+}
+
+/** RW 模式的小号等宽方钮(采样率/声道), 与码率按钮同款扁平样式. */
+@Composable
+private fun RowScope.AudioOptChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.weight(1f).height(26.dp)
+            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (on) Ep.Bg else Ep.Text, fontSize = 9.5.sp)
     }
 }
