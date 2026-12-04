@@ -5249,7 +5249,15 @@ void Engine::drainInput() {
             }
             if (gradActive_) gradCancel(); redo(); continue;
         }
-        if (e.action == 13) { display_.setOverlay(e.x > 0.5f, e.y > 0.5f); continue; }
+        if (e.action == 13) {
+            display_.setOverlay(e.x > 0.5f, e.y > 0.5f);
+            // 棋盘格/网格可能已被烘进上一帧屏幕缓冲; 不整屏重绘的话,
+            // 按钮状态会变但画面要等切标签/后台刷新才更新。
+            screenFull_ = true;
+            fullBurst_ = std::max(fullBurst_, 4);
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) mapViewDirty_ = true;
+            continue;
+        }
         if (e.action == 16) { sel_.deselect(); continue; }
         if (e.action == 17) { sel_.selectAll(); continue; }
         if (e.action == 18) {   // 回中心: 同时放弃非2.5D临时查看旋转
