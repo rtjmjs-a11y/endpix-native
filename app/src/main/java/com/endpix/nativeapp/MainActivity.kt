@@ -1423,7 +1423,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) rememberActiveView()
             saveActiveTab()
         }
-        val id = (hub.tabs.maxOfOrNull { it.id } ?: 0) + 1
+        // 关掉的地图会保留 .emap 作为缓存, 新标签 id 要避开这些文件, 不能覆盖缓存
+        val fileMax = mapDir().listFiles()?.mapNotNull {
+            if (it.name.startsWith("map_") && it.name.endsWith(".emap"))
+                it.name.removePrefix("map_").removeSuffix(".emap").toIntOrNull() else null
+        }?.maxOrNull() ?: 0
+        val id = maxOf(hub.tabs.maxOfOrNull { it.id } ?: 0, fileMax) + 1
         val t = com.endpix.nativeapp.ui.MapTabInfo(
             id, "地图$id", w, h, tw, th, System.currentTimeMillis()
         )
@@ -1467,9 +1472,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } else {
             saveMapPrefs()
         }
-        try { mapFile(id).delete() } catch (_: Throwable) { }
-        try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
-        try { mapThumbFile(id).delete() } catch (_: Throwable) { }
+        // 关闭地图标签不再删文件: .emap/.webp 留在 files/maps, 缓存列表里可重新打开;
+        // 真要删除走缓存列表的 ✕.
+        com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
     private fun installMapHooks() {
@@ -2212,11 +2217,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val id = cacheId.removePrefix("map_").toIntOrNull() ?: return
         if (com.endpix.nativeapp.ui.MapHub.tabs.any { it.id == id }) {
             mapCloseTab(id)
-        } else {
-            try { mapFile(id).delete() } catch (_: Throwable) { }
-            try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
-            try { mapThumbFile(id).delete() } catch (_: Throwable) { }
         }
+        try { mapFile(id).delete() } catch (_: Throwable) { }
+        try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
+        try { mapThumbFile(id).delete() } catch (_: Throwable) { }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
