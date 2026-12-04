@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 最近加载过的安装包/文件夹快捷路径. */
+data class RecentLoad(val name: String, val uri: String, val folder: Boolean)
+
 /** 一张地图标签(与画布标签完全隔离的 id/文件空间). */
 data class MapTabInfo(
     val id: Int,
@@ -104,6 +107,8 @@ object MapHub {
     var showLoadFile by mutableStateOf(false)
     var onLoadFilePick: (() -> Unit)? = null
     var onLoadFilePickFolder: (() -> Unit)? = null
+    var onRecentLoad: ((RecentLoad) -> Unit)? = null
+    var persistRecentLoads: ((List<RecentLoad>) -> Unit)? = null
     // 地图导入前的属性确认
     var layerMeta by mutableStateOf<List<MapLayerMeta>>(emptyList())
     var selectedObject by mutableStateOf<MapObjMeta?>(null)
@@ -117,6 +122,8 @@ object MapHub {
     var showMinimap by mutableStateOf(true)
     // 源瓦片集分块总览(整块 fit 显示, 块内只叠地块格线)
     var showTilesetOverview by mutableStateOf(false)
+    // 最近加载的安装包/文件夹(去重, 最新在前, 最多 10 条)
+    var recentLoads by mutableStateOf<List<RecentLoad>>(emptyList())
     // 最近使用的瓦片 id(最多 3 片; 右侧快捷列与总览面板共用)
     val recentTiles = mutableStateListOf<Int>()
     var showInfo by mutableStateOf(false)
@@ -153,6 +160,50 @@ object MapHub {
     fun chooseTool(t: Int) {
         tool = t.coerceIn(0, 5)
         onToolChanged?.invoke(tool)
+    }
+
+    fun addRecentLoad(name: String, uri: String, folder: Boolean) {
+        if (uri.isBlank()) return
+        val item = RecentLoad(name.ifBlank { if (folder) "文件夹" else "安装包" }, uri, folder)
+        val list = recentLoads.filterNot { it.uri == uri }.toMutableList()
+        list.add(0, item)
+        while (list.size > 10) list.removeAt(list.lastIndex)
+        recentLoads = list
+        persistRecentLoads?.invoke(list)
+    }
+
+    fun clearRecentLoads() {
+        recentLoads = emptyList()
+        persistRecentLoads?.invoke(emptyList())
+    }
+
+    fun recentToJson(list: List<RecentLoad> = recentLoads): String {
+        val arr = JSONArray()
+        for (r in list) {
+            arr.put(JSONObject().apply {
+                put("name", r.name); put("uri", r.uri); put("folder", r.folder)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun recentFromJson(raw: String?): List<RecentLoad> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<RecentLoad>()
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val uri = j.optString("uri", "")
+                if (uri.isBlank()) continue
+                out.add(RecentLoad(
+                    j.optString("name", "最近加载"),
+                    uri,
+                    j.optBoolean("folder", false)
+                ))
+            }
+            out.distinctBy { it.uri }.take(10)
+        } catch (_: Throwable) { emptyList() }
     }
 
     fun chooseTile(id: Int) {

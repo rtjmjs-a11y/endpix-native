@@ -822,6 +822,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun loadFolderAuto(uri: android.net.Uri) {
+        noteRecent(uri, true)
         Thread {
             try {
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -847,6 +848,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // ---- Rusted Warfare 地图导入(读用户提供的游戏 APK, 不内置素材) ----
     private fun loadRwFolder(uri: android.net.Uri) {
+        noteRecent(uri, true)
         Thread {
             try {
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -874,6 +876,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun copyAndListRwApk(uri: android.net.Uri) {
+        noteRecent(uri, false)
         android.widget.Toast.makeText(this, "正在读取游戏 APK…", android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             try {
@@ -1075,6 +1078,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun loadLdtkFolder(uri: android.net.Uri) {
+        noteRecent(uri, true)
         Thread {
             try {
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -3247,6 +3251,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    private fun noteRecent(uri: android.net.Uri, folder: Boolean, nameOverride: String = "") {
+        try {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) { }
+            val name = nameOverride.ifBlank {
+                if (folder) {
+                    try {
+                        android.provider.DocumentsContract.getTreeDocumentId(uri)
+                            .substringAfterLast(':').ifBlank { displayName(uri) }
+                    } catch (_: Throwable) { displayName(uri) }
+                } else displayName(uri)
+            }
+            com.endpix.nativeapp.ui.MapHub.addRecentLoad(name, uri.toString(), folder)
+        } catch (_: Throwable) { }
+    }
+
     private fun displayName(uri: android.net.Uri): String {
         var name = uri.lastPathSegment ?: "file"
         try {
@@ -4052,6 +4075,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun doLoadFile(uri: android.net.Uri) {
         val name = displayName(uri)
         val lower = name.lowercase()
+        if (lower.endsWith(".apk") || lower.endsWith(".zip")) noteRecent(uri, false, name)
         if (lower.endsWith(".ldtk")) {
             android.widget.Toast.makeText(this, "请用「加载文件夹」读取 LDtk 项目",
                 android.widget.Toast.LENGTH_LONG).show()
@@ -4804,6 +4828,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("endpix", MODE_PRIVATE)
+        // 最近加载的安装包/文件夹快捷路径(去重, 持久化)
+        com.endpix.nativeapp.ui.MapHub.recentLoads =
+            com.endpix.nativeapp.ui.MapHub.recentFromJson(prefs?.getString("recentLoads", ""))
+        com.endpix.nativeapp.ui.MapHub.persistRecentLoads = { list ->
+            prefs?.edit()?.putString(
+                "recentLoads", com.endpix.nativeapp.ui.MapHub.recentToJson(list)
+            )?.apply()
+        }
+        com.endpix.nativeapp.ui.MapHub.onRecentLoad = { item ->
+            try {
+                val u = android.net.Uri.parse(item.uri)
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Throwable) { }
+                if (item.folder) loadFolderAuto(u) else doLoadFile(u)
+            } catch (_: Throwable) {
+                android.widget.Toast.makeText(this, "快捷路径已失效",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         // 小地图点击: 2.5D 旋转时由原生按同一 bbox 做逆旋转
         com.endpix.nativeapp.ui.MinimapNavHub.convert = { nx, ny ->
             val o = FloatArray(2)

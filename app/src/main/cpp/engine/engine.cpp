@@ -720,14 +720,11 @@ void Engine::mapApplyScene(int on) {
             savedCanvasPanX_ = display_.panX();
             savedCanvasPanY_ = display_.panY();
             savedRot25_ = display_.rotation25Deg();
-            savedChk_ = display_.overlayChecker();
-            savedGrid_ = display_.overlayGrid();
             mapSavedCanvasView_ = true;
         }
         sel_.deselect();
         display_.set25DLayerMode(false);
         display_.setRotation25(0.f);
-        display_.setOverlay(false, false);
         const int mw = std::max(1, mapDoc_.wTiles * mapDoc_.tileW);
         const int mh = std::max(1, mapDoc_.hTiles * mapDoc_.tileH);
         display_.resizeCanvas(mw, mh);
@@ -747,7 +744,6 @@ void Engine::mapApplyScene(int on) {
     } else {
         if (scene_.load() == (int)SceneMode::Canvas) return;
         display_.setMinZoomOverride(0.f);
-        display_.setOverlay(savedChk_, savedGrid_);
         display_.setRotation25(savedRot25_);
         display_.resizeCanvas(canvas_.width(), canvas_.height());
         display_.setView(savedCanvasZoom_, savedCanvasPanX_, savedCanvasPanY_);
@@ -6858,8 +6854,9 @@ void Engine::loop() {
         if (presenting) {
             if (activeWork) lastPresentT_ = nowP;
             if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
-                display_.setOverlay(false, false);
-                display_.drawBackdrop(true, true);
+                // 地图自己的不透明背景会盖住画布底; 不能改画布的棋盘格/网格状态,
+                // 否则从后台刷新/切回画布后画布的棋盘格、网格会丢。
+                display_.drawBackdrop(true, true, true);
                 const MapViewParams mv = mapViewParams();
                 mapVZoom_.store(mv.zoom);
                 mapVPanX_.store(mv.panX);

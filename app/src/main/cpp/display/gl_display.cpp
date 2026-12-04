@@ -786,7 +786,7 @@ bool GlDisplay::setFloatScaled(const uint32_t* px, int w, int h, int logicalW, i
     return haveFloat_;
 }
 
-void GlDisplay::drawBackdrop(bool skipContent, bool live) {
+void GlDisplay::drawBackdrop(bool skipContent, bool live, bool noOverlay) {
     if (surf_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, vw_, vh_);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -816,8 +816,8 @@ void GlDisplay::drawBackdrop(bool skipContent, bool live) {
     glUniform1f(uRot_, drot * 3.14159265358979f / 180.0f);
     glUniform2f(uCenter_, orgX + cw_ * 0.5f * dz, (float)vh_ - orgY - ch_ * 0.5f * dz);
     glUniform2f(uCanvasSize_, (float)cw_, (float)ch_);
-    glUniform1f(uChkOn_, (chkOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
-    glUniform1f(uGridOn_, (gridOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
+    glUniform1f(uChkOn_, (!noOverlay && chkOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
+    glUniform1f(uGridOn_, (!noOverlay && gridOn_ && (!drawBaked_ || layers25_ || live)) ? 1.0f : 0.0f);
     glUniform1f(uGridW_, gridW_);
     glUniform1f(uGridH_, gridH_);
     glUniform3f(uGridColor_, gridR_, gridG_, gridB_);

@@ -659,7 +659,6 @@ private:
     bool mapSavedCanvasView_ = false;
     float savedCanvasZoom_ = 1.f, savedCanvasPanX_ = 0.f, savedCanvasPanY_ = 0.f;
     float savedRot25_ = 0.f;
-    bool savedChk_ = true, savedGrid_ = true;
     std::mutex mapPendMu_;
     int mapNewW_ = 0, mapNewH_ = 0, mapNewTW_ = 16, mapNewTH_ = 16, mapNewLayers_ = 1;
     bool mapNewValid_ = false;

@@ -1,9 +1,12 @@
 package com.endpix.nativeapp.ui
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -26,7 +30,7 @@ fun LoadFileDialog() {
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
-                Modifier.align(Alignment.Center).width(340.dp)
+                Modifier.align(Alignment.Center).width(340.dp).heightIn(max = 560.dp)
                     .background(Ep.Panel, RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .clickable(interactionSource = null, indication = null) { }
@@ -52,7 +56,40 @@ fun LoadFileDialog() {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePickFolder?.invoke()
                 }
-                Spacer(Modifier.height(10.dp))
+
+                val recent = MapHub.recentLoads
+                if (recent.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().height(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("最近加载", color = Ep.Text, fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.weight(1f))
+                        Text("清空", color = Ep.Sub, fontSize = 8.sp,
+                            modifier = Modifier
+                                .clickable(interactionSource = null, indication = null) {
+                                    MapHub.clearRecentLoads()
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        items(recent, key = { it.uri }) { item ->
+                            RecentLoadRow(item)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                }
+
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Box(
                         Modifier.width(90.dp).height(30.dp)
@@ -82,6 +119,45 @@ private fun LoadRow(title: String, sub: String, onClick: () -> Unit) {
         Text(title, color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Text(sub, color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
     }
+}
+
+@Composable
+private fun RecentLoadRow(item: RecentLoad) {
+    Row(
+        Modifier.fillMaxWidth().height(38.dp)
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(interactionSource = null, indication = null) {
+                MapHub.showLoadFile = false
+                MapHub.onRecentLoad?.invoke(item)
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        EpIcon(if (item.folder) 31 else 41, Ep.Sub, size = 17.dp)
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.name, color = Ep.Text, fontSize = 10.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                (if (item.folder) "文件夹" else "文件") + " · " + recentUriTail(item.uri),
+                color = Ep.Sub, fontSize = 8.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text("打开", color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
+    }
+}
+
+/** 最近路径只显示 uri 最后一段(解码后), 避免整条 content:// 撑破两行布局. */
+private fun recentUriTail(uri: String): String {
+    val seg = try { Uri.parse(uri).lastPathSegment } catch (_: Throwable) { null }
+    val raw = seg?.takeIf { it.isNotBlank() }
+        ?: uri.substringAfterLast('/').ifBlank { uri }
+    return try { Uri.decode(raw) } catch (_: Throwable) { raw }
 }
 
 /** 地图/项目加载前的属性确认(名称/尺寸/瓦片/图层/图集/来源). */

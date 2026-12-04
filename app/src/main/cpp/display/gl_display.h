@@ -29,7 +29,7 @@ public:
     void draw();
     // 只画背景/棋盘/网格/画布边界(不画 2.5D 层/浮起/蚂蚁线), 供地图场景复用;
     // skipContent=true 时忽略屏幕缓冲内容(地图 tiles 由 MapRenderer 画), live=true 用实时变换.
-    void drawBackdrop(bool skipContent, bool live);
+    void drawBackdrop(bool skipContent, bool live, bool noOverlay = false);
     void present();
     // 2.5D 旋转查看的 GPU 分层路径: 每层一张纹理, 按浮点错位绘制(最近邻),
     // 内容保持锐利、挤出位置按实际角度连续移动, 不吸附画布像素。
