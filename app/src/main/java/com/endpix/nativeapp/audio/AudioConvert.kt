@@ -372,8 +372,8 @@ object AudioConvert {
     }
 
     /**
-     * RW 音效模式: 解码后按目标采样率/声道重采样, 再写 WAV(PCM16).
-     * 供 Rusted Warfare 单条音效 1MB 解码 PCM 上限使用; 调用方先检查时长.
+     * 游戏音效模式: 解码后按目标采样率/声道重采样, 再写 WAV(PCM16).
+     * 供单条音效 1MB 解码 PCM 上限使用; 调用方先检查时长.
      */
     fun toWavProfile(
         ctx: Context,

@@ -3582,7 +3582,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.progress = 100
                     val rwRateTxt = if (fmt == "OGG") "48k" else "${rwRate / 1000}k"
                     val rwChTxt = if (rwCh == 1) "单声道" else "立体声"
-                    val rwInfo = if (rw) " · RW $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB" else ""
+                    val rwInfo = if (rw) " · 游戏音效 $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB" else ""
                     android.widget.Toast.makeText(
                         this,
                         if (fmt == "WAV") "已导出 WAV（无损 PCM16$rwInfo）"

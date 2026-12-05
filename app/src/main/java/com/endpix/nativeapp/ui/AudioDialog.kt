@@ -25,7 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 fun AudioDialog() {
     if (!AudioHub.open) return
-    // RW 模式下超过 1MB 解码上限时禁止转换; 通用模式不受影响
+    // 游戏音效模式下超过 1MB 解码上限时禁止转换; 通用模式不受影响
     val rwOver = AudioHub.rwMode && AudioHub.rwOverLimit()
     Dialog(
         onDismissRequest = { if (!AudioHub.busy) AudioHub.open = false },
@@ -105,7 +105,7 @@ fun AudioDialog() {
                     AudioFmtChip("通用", "OGG / WAV", !AudioHub.rwMode) {
                         if (!AudioHub.busy) AudioHub.rwMode = false
                     }
-                    AudioFmtChip("RW 音效", "≤ 1MB 解码 PCM", AudioHub.rwMode) {
+                    AudioFmtChip("游戏音效", "≤ 1MB 解码 PCM", AudioHub.rwMode) {
                         if (!AudioHub.busy) {
                             AudioHub.rwMode = true
                             AudioHub.outFormat = "WAV"
@@ -168,7 +168,7 @@ fun AudioDialog() {
                             .padding(8.dp)
                     ) {
                         Column {
-                            Text("Rusted Warfare 单条解码 PCM 上限 1,000,000 字节",
+                            Text("游戏单条解码 PCM 上限 1,000,000 字节",
                                 color = Ep.Sub, fontSize = 8.5.sp)
                             Spacer(Modifier.height(6.dp))
                             Text("采样率", color = Ep.Sub, fontSize = 9.sp)
@@ -222,7 +222,7 @@ fun AudioDialog() {
                             }
                             if (AudioHub.outFormat == "OGG") {
                                 Spacer(Modifier.height(3.dp))
-                                Text("RW 官方推荐 OGG Vorbis；本机 OGG 是 Opus，游戏可能不识别，优先用 WAV",
+                                Text("游戏通常使用 OGG Vorbis；本机 OGG 是 Opus，可能不识别，优先用 WAV",
                                     color = Color(0xFFE0A050), fontSize = 8.sp)
                             }
                         }
@@ -302,7 +302,7 @@ private fun RowScope.AudioFmtChip(name: String, sub: String, on: Boolean, onClic
     }
 }
 
-/** RW 模式的小号等宽方钮(采样率/声道), 与码率按钮同款扁平样式. */
+/** 游戏音效模式的小号等宽方钮(采样率/声道), 与码率按钮同款扁平样式. */
 @Composable
 private fun RowScope.AudioOptChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
