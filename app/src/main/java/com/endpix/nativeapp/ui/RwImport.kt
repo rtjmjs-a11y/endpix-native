@@ -25,6 +25,7 @@ data class RwMapEntry(
     val w: Int,
     val h: Int,
     val tile: Int,
+    val thumb: Bitmap? = null,   // 游戏 APK 内同名 _map.png 等预览
 )
 
 data class RwApkChoice(val name: String, val size: Long, val uri: Uri)
@@ -84,9 +85,31 @@ object RwImport {
         return dst
     }
 
+    private fun decodeZipThumb(zip: ZipFile, e: java.util.zip.ZipEntry?, maxSide: Int = 96): Bitmap? {
+        if (e == null || e.isDirectory || e.size > 24L * 1024 * 1024) return null
+        return try {
+            val bytes = zip.getInputStream(e).use { it.readBytes() }
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null
+            var sample = 1
+            while (o.outWidth / sample > maxSide || o.outHeight / sample > maxSide) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Throwable) { null }
+    }
+
     fun listMaps(apk: File): List<RwMapEntry> {
         val out = ArrayList<RwMapEntry>()
         ZipFile(apk).use { zip ->
+            val lower = HashMap<String, java.util.zip.ZipEntry>()
+            run {
+                val en0 = zip.entries()
+                while (en0.hasMoreElements()) {
+                    val e0 = en0.nextElement()
+                    if (!e0.isDirectory) lower[e0.name.lowercase(java.util.Locale.ROOT)] = e0
+                }
+            }
             val en = zip.entries()
             while (en.hasMoreElements()) {
                 val e = en.nextElement()
@@ -109,7 +132,12 @@ object RwImport {
                 val rel = e.name.removePrefix("assets/maps/").removeSuffix(".tmx")
                 val category = if (rel.contains('/')) rel.substringBefore('/') else ""
                 val name = if (rel.contains('/')) rel.substringAfter('/') else rel
-                out.add(RwMapEntry(e.name, name, category, w, h, tile))
+                val stem = e.name.removeSuffix(".tmx")
+                val thumb = decodeZipThumb(zip,
+                    lower[(stem + "_map.png").lowercase(java.util.Locale.ROOT)]
+                        ?: lower[(stem + ".png").lowercase(java.util.Locale.ROOT)]
+                        ?: lower[(stem + "_preview.png").lowercase(java.util.Locale.ROOT)])
+                out.add(RwMapEntry(e.name, name, category, w, h, tile, thumb))
             }
         }
         return out.sortedWith(compareBy({ it.category }, { it.name }))

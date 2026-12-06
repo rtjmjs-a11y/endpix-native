@@ -1,5 +1,6 @@
 package com.endpix.nativeapp.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,9 +10,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,8 +62,9 @@ fun RwMapsDialog() {
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         items(list) { e ->
+                            val thumbImg = remember(e.path, e.thumb) { e.thumb?.asImageBitmap() }
                             Row(
-                                Modifier.fillMaxWidth().height(42.dp)
+                                Modifier.fillMaxWidth().height(54.dp)
                                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                                     .clickable(interactionSource = null, indication = null) {
@@ -68,6 +74,23 @@ fun RwMapsDialog() {
                                     .padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    Modifier.size(40.dp).clip(RoundedCornerShape(3.dp))
+                                        .background(Ep.Panel2)
+                                        .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (thumbImg != null) {
+                                        Image(
+                                            thumbImg, contentDescription = null,
+                                            modifier = Modifier.fillMaxSize().padding(2.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                    } else {
+                                        Text("无预览", color = Ep.Sub, fontSize = 7.sp)
+                                    }
+                                }
+                                Spacer(Modifier.width(6.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(e.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
                                     Text(
