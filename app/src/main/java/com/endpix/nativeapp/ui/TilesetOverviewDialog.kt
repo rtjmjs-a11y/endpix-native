@@ -112,11 +112,11 @@ fun TilesetOverviewDialog() {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OverviewToolBtn("导入") { MapHub.onPickTileset?.invoke() }
-                    OverviewToolBtn("Base64") { MapHub.showBase64 = true }
-                    OverviewToolBtn("＋瓦片") { MapInput.appendTiles?.invoke() }
-                    OverviewToolBtn("属性") { MapHub.showTileProp = true }
-                    OverviewToolBtn("换图") { MapHub.onPickTileset?.invoke() }
+                    OverviewToolBtn("导入", 46) { MapHub.onPickTileset?.invoke() }
+                    OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
+                    OverviewToolBtn("＋瓦片", 47) { MapInput.appendTiles?.invoke() }
+                    OverviewToolBtn("属性", 44) { MapHub.showTileProp = true }
+                    OverviewToolBtn("换图", 31) { MapHub.onPickTileset?.invoke() }
                 }
 
                 if (img == null || blocks.isEmpty()) {
@@ -383,15 +383,19 @@ private fun TilesetBlockView(
 }
 
 @Composable
-private fun OverviewToolBtn(label: String, onClick: () -> Unit) {
+private fun OverviewToolBtn(label: String, icon: Int, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EpIcon(icon, Color.White, size = 12.dp)
+            Spacer(Modifier.width(3.dp))
+            Text(label, color = Ep.Text, fontSize = 7.5.sp, maxLines = 1, softWrap = false)
+        }
     }
 }

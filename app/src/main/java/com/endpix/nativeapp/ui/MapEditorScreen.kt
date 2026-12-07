@@ -258,6 +258,13 @@ fun MapEditorScreen() {
         if (MapHub.showLayers) {
             val active = MapHub.activeLayer
             val activeMeta = MapHub.layerMeta.getOrNull(active)
+            val activeLayerName = activeMeta?.name?.ifBlank { "图层${active + 1}" }
+                ?: "图层${active + 1}"
+            val activeLayerKind = when {
+                activeMeta == null -> "未知"
+                activeMeta.type == 1 -> "触发器层"
+                else -> "瓦片层"
+            }
             Column(
                 Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 60.dp).width(205.dp)
                     .background(Ep.Panel, RoundedCornerShape(4.dp))
@@ -273,11 +280,19 @@ fun MapEditorScreen() {
                             MapHub.showLayers = false
                         }.padding(horizontal = 4.dp))
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("当前：", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
+                    Text(activeLayerName, color = Ep.Text, fontSize = 9.sp, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Text(" · $activeLayerKind", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
+                }
+                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    LayerMiniBtn("+瓦片") { MapInput.layerAdd?.invoke(0) }
-                    LayerMiniBtn("+触发器") { MapInput.layerAdd?.invoke(1) }
-                    LayerMiniBtn("删") { MapInput.layerRemove?.invoke(active) }
+                    LayerMiniBtn("+瓦片", icon = 47) { MapInput.layerAdd?.invoke(0) }
+                    LayerMiniBtn("触发", icon = 13) { MapInput.layerAdd?.invoke(1) }
+                    LayerMiniBtn("删", icon = 35) { MapInput.layerRemove?.invoke(active) }
                     LayerMiniBtn("↑") { MapInput.layerMove?.invoke(active, active + 1) }
                     LayerMiniBtn("↓") { MapInput.layerMove?.invoke(active, active - 1) }
                 }
@@ -288,7 +303,7 @@ fun MapEditorScreen() {
                     val isObj = (meta?.type ?: 0) == 1
                     val on = i == active
                     Row(
-                        Modifier.fillMaxWidth().height(26.dp)
+                        Modifier.fillMaxWidth().height(28.dp)
                             .background(if (on) Ep.HighlightSel else Color.Transparent,
                                 RoundedCornerShape(3.dp))
                             .pointerInput(i) {
@@ -304,6 +319,10 @@ fun MapEditorScreen() {
                             color = if (on) Color.Black else Ep.Text,
                             fontSize = 8.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
+                        Text(if (isObj) "触发" else "瓦片",
+                            color = if (on) Color.Black.copy(alpha = 0.6f) else Ep.Sub,
+                            fontSize = 7.sp, maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(horizontal = 3.dp))
                         Text(if (MapHub.layerVisible(i)) "显" else "隐",
                             color = if (on) Color.Black else Ep.Sub, fontSize = 9.sp,
                             modifier = Modifier.clickable(interactionSource = null, indication = null) {
@@ -372,15 +391,25 @@ fun MapEditorScreen() {
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.LayerMiniBtn(text: String, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.LayerMiniBtn(
+    text: String,
+    icon: Int? = null,
+    onClick: () -> Unit
+) {
     Box(
-        Modifier.weight(1f).height(21.dp)
+        Modifier.weight(1f).height(24.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                EpIcon(icon, Color.White, size = 11.dp)
+                Spacer(Modifier.width(2.dp))
+            }
+            Text(text, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -429,6 +458,9 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
     MapDialogFrame("触发器属性", onClose) {
         DialogField("名称", name) { name = it }
         Spacer(Modifier.height(4.dp))
+        Text("当前类型：" + type.ifBlank { "未设置" },
+            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        Spacer(Modifier.height(3.dp))
         DialogField("类型", type) { type = it }
         Spacer(Modifier.height(4.dp))
         Text("属性（key=value，每行一条）", color = Ep.Sub, fontSize = 8.sp)
@@ -509,9 +541,17 @@ private fun TilePropDialog() {
             DialogField("名称", name) { name = it }
             Spacer(Modifier.height(4.dp))
             DialogField("标签", tags) { tags = it }
+            Spacer(Modifier.height(4.dp))
+            val flagDefs = listOf(1 to "实心", 2 to "水", 4 to "危险")
+            val flagText = flagDefs.filter { (bit, _) -> (flags and bit) != 0 }
+                .map { it.second }
+                .joinToString(" · ").ifEmpty { "无" }
+            Text("当前属性类型：$flagText",
+                color = if (flagText == "无") Ep.Sub else Ep.Accent,
+                fontSize = 8.5.sp, maxLines = 1)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                listOf(1 to "实心", 2 to "水", 4 to "危险").forEach { (bit, label) ->
+                flagDefs.forEach { (bit, label) ->
                     val on = (flags and bit) != 0
                     Box(
                         Modifier.height(22.dp)
