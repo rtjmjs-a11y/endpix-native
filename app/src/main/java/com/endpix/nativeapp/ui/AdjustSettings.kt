@@ -351,12 +351,6 @@ fun CanvasTabBar(
                         TabMenuRow(48, "加载模板库", "从预置模板快速开始") {
                             addMenu = false; onTemplate()
                         }
-                        TabMenuRow(73, "新建地图", "瓦片地图标签（多开）") {
-                            addMenu = false
-                            BrowserHub.close()
-                            ReplayHub.visible = false
-                            MapHub.showNew = true
-                        }
                         TabMenuRow(42, "缓存列表", "已保留的完整画布与步骤") {
                             addMenu = false; StudioHub.mode = 3
                         }

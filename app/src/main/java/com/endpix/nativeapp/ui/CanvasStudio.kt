@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,11 +16,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -29,11 +34,13 @@ import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.launch
 import java.io.File
 
-// 「画布」合并对话框: 新建画布 / 调整画布大小 / 模板库 三种内容放在同一窗口,
+// 「画布」合并对话框: 新建画布 / 创建地图 / 调整画布大小 / 模板库 / 缓存列表 放在同一窗口,
 // 左上角用展开菜单切换; 外部各入口(设置菜单、标签栏 +、调整设置)仍打开各自对应的模式。
 enum class StudioMode(val label: String) {
-    NEW("新建画布"), RESIZE("调整画布大小"), TEMPLATES("模板库"), CACHE("缓存列表");
+    NEW("新建画布"), RESIZE("调整画布大小"), TEMPLATES("模板库"), CACHE("缓存列表"), MAP("创建地图");
     companion object {
+        // 数值顺序与 StudioHub.mode 的既有约定保持一致(0 新建 / 1 调整 / 2 模板 / 3 缓存),
+        // MAP 只能从对话框内的模式菜单进入, 不占用外部数字入口。
         fun of(index: Int) = entries.getOrElse(index) { NEW }
     }
 }
@@ -58,6 +65,7 @@ fun CanvasStudioDialog(
     templateRev: Int,
     onDismiss: () -> Unit,
     onCreateCanvas: (Int, Int) -> Unit,
+    onCreateMap: (Int, Int, Int, Int, Int) -> Unit,
     onResizeCanvas: (Int, Int, Int, Int) -> Unit,
     onPickTemplate: (String) -> Unit,
     onImportTemplate: () -> Unit,
@@ -72,6 +80,7 @@ fun CanvasStudioDialog(
         StudioMode.RESIZE -> "当前 ${currentW} × ${currentH} · 调整不可撤销"
         StudioMode.TEMPLATES -> "点击模板创建画布 · 支持导入 / 导出 / 删除"
         StudioMode.CACHE -> "点击打开缓存项目 · 含画布状态与步骤 · 可删除"
+        StudioMode.MAP -> "瓦片地图 · 空格不占内存 · 最多 8 层"
     }
     Dialog(onDismissRequest = { }) {
         Column(
@@ -147,6 +156,9 @@ fun CanvasStudioDialog(
                     onDelete = onDeleteTemplate
                 )
                 StudioMode.CACHE -> CacheGalleryPanel()
+                StudioMode.MAP -> MapCreatePanel(
+                    onDismiss = onDismiss, onCreate = onCreateMap
+                )
             }
         }
     }
@@ -159,6 +171,64 @@ private fun DlgCloseLocal(onClose: () -> Unit) {
         .clickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
         Text("✕", color = Ep.Sub, fontSize = 12.sp)
+    }
+}
+
+// ---------------- 创建地图 ----------------
+// 与 NewCanvasPanel 同款紧凑扁平面板: 数字行 + 说明 + 取消/创建, 不加滚动。
+@Composable
+private fun MapCreatePanel(
+    onDismiss: () -> Unit,
+    onCreate: (Int, Int, Int, Int, Int) -> Unit,
+) {
+    var w by remember { mutableStateOf("64") }
+    var h by remember { mutableStateOf("64") }
+    var tw by remember { mutableStateOf("16") }
+    var layers by remember { mutableStateOf("2") }
+    Column(Modifier.fillMaxWidth()) {
+        MapNumRow("宽（格）", w) { w = it }
+        MapNumRow("高（格）", h) { h = it }
+        MapNumRow("瓦片（px）", tw) { tw = it }
+        MapNumRow("图层数", layers) { layers = it }
+        Spacer(Modifier.height(6.dp))
+        Text("上限 8192×8192 格；空格不占内存，地图可以开很大。",
+            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            DlgBtn("取消", width = 62.dp) { onDismiss() }
+            Spacer(Modifier.width(8.dp))
+            DlgBtn("创建", accent = true, width = 62.dp) {
+                val ww = (w.toIntOrNull() ?: 64).coerceIn(1, 8192)
+                val hh = (h.toIntOrNull() ?: 64).coerceIn(1, 8192)
+                val tt = (tw.toIntOrNull() ?: 16).coerceIn(4, 256)
+                val ll = (layers.toIntOrNull() ?: 2).coerceIn(1, 8)
+                // 关闭对话框由调用方负责(StudioHub.mode = -1), 这里只发出创建请求
+                onCreate(ww, hh, tt, tt, ll)
+            }
+        }
+    }
+}
+
+// 下划线数字输入行(与 NewCanvasPanel 的 DialogField 样式一致, 标签在左)
+@Composable
+private fun MapNumRow(label: String, value: String, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(64.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.CenterStart) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(5)) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Ep.Text, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Ep.Accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+        }
     }
 }
 

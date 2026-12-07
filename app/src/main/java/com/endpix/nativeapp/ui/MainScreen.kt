@@ -1019,6 +1019,10 @@ fun MainScreen(
                 templateRev = templateRev,
                 onDismiss = { StudioHub.mode = -1 },
                 onCreateCanvas = { w, h -> StudioHub.mode = -1; onTabAdd(w, h) },
+                onCreateMap = { w, h, tw, th, layers ->
+                    StudioHub.mode = -1
+                    MapHub.onCreate?.invoke(w, h, tw, th, layers)
+                },
                 onResizeCanvas = { w, h, ax, ay -> StudioHub.mode = -1; onResizeCanvas(w, h, ax, ay) },
                 onPickTemplate = { id -> StudioHub.mode = -1; onPickTemplate(id) },
                 onImportTemplate = onImportTemplate,
