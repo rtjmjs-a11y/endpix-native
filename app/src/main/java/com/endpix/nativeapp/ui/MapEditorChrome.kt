@@ -318,7 +318,10 @@ private fun MapChromeBottomBar(
             active = MapHub.showSettingsMenu,
             onClick = {
                 MapHub.showSettingsMenu = !MapHub.showSettingsMenu
-                if (MapHub.showSettingsMenu) MapHub.showLayers = false
+                if (MapHub.showSettingsMenu) {
+                    MapHub.showLayers = false
+                    MapHub.showSettings = false
+                }
             }
         )
         MapBottomIcon(
@@ -336,7 +339,7 @@ private fun MapChromeBottomBar(
                 .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1),
             active = MapHub.showSettings,
             onClick = {
-                MapHub.showSettings = true
+                MapHub.showSettings = !MapHub.showSettings
                 MapHub.showSettingsMenu = false
             }
         )
@@ -354,7 +357,10 @@ private fun MapChromeBottomBar(
             active = MapHub.showLayers,
             onClick = {
                 MapHub.showLayers = !MapHub.showLayers
-                if (MapHub.showLayers) MapHub.showMinimap = false
+                if (MapHub.showLayers) {
+                    MapHub.showMinimap = false
+                    MapHub.showSettings = false
+                }
                 MapHub.showSettingsMenu = false
             }
         )

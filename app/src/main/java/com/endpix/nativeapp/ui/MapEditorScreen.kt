@@ -242,12 +242,13 @@ fun MapEditorScreen() {
         // 视口手势层(最底): 面板在它上面, 点面板不会落笔
         Box(Modifier.fillMaxSize().pointerInput(Unit) { mapGestures() })
 
-        // ⚙ 子菜单展开时: 点画布只收起菜单, 不落笔
-        if (MapHub.showSettingsMenu) {
+        // ⚙ 子菜单 / 地图设置抽屉展开时: 点画布只收起浮层, 不落笔
+        if (MapHub.showSettingsMenu || MapHub.showSettings) {
             Box(
                 Modifier.fillMaxSize()
                     .clickable(interactionSource = null, indication = null) {
                         MapHub.showSettingsMenu = false
+                        MapHub.showSettings = false
                     }
             )
         }
@@ -294,9 +295,13 @@ fun MapEditorScreen() {
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
         }
-        // 地图专属设置(背景/边界): 不再打开画布 AdjustSettingsDialog
+        // 地图专属设置(背景/边界): 底部抽屉, 与画布抽屉同款, 浮在底栏上方
         if (MapHub.showSettings) {
-            MapSettingsDialog(onClose = { MapHub.showSettings = false })
+            MapSettingsDrawer(
+                onClose = { MapHub.showSettings = false },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = EpLayout.bottomY1 + EpLayout.btn + 6.dp)
+            )
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
         if (MapHub.tool == 5) {

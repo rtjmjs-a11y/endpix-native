@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,8 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 
 // 地图编辑器 ⚙ 子菜单: 只有「调整设置 / 保存」两项
@@ -72,164 +68,152 @@ private fun MapSettingsMenuRow(icon: Int, label: String, onClick: () -> Unit) {
     }
 }
 
-// 地图专属设置: 背景色 + 地图边界, 与画布 AdjustSettingsDialog 完全分开
+// 地图专属设置底部抽屉: 背景色 + 地图边界, 外观照画布 SelectionDrawer,
+// 与画布 AdjustSettingsDialog 完全分开. 无 Dialog/全屏遮罩, 浮在底栏上方.
 @Composable
-fun MapSettingsDialog(onClose: () -> Unit) {
+fun MapSettingsDrawer(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var bgCustom by remember { mutableStateOf(false) }
     var borderColorCustom by remember { mutableStateOf(false) }
     val bg = MapViewPrefs.bgColor
     val border = MapViewPrefs.borderColor
     val borderOn = MapViewPrefs.borderOn
 
-    Dialog(
-        onDismissRequest = { },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Column(
+        modifier.width(300.dp)
+            .background(Ep.Panel.copy(alpha = 0.985f), RoundedCornerShape(9.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(9.dp))
+            // 吞掉面板内空白处点击, 避免落到下面的收起遮罩
+            .clickable(interactionSource = null, indication = null) { }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(interactionSource = null, indication = null) { },
-            contentAlignment = Alignment.Center
+        // 头部: 标题 + 副标题 + 26dp ✕
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "地图设置", color = Ep.Text, fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "仅地图 · 与画布分开", color = Ep.Sub, fontSize = 8.5.sp,
+                maxLines = 1, softWrap = false
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(26.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(5.dp))
+                    .clickable(interactionSource = null, indication = null) { onClose() },
+                contentAlignment = Alignment.Center
+            ) { Text("×", color = Ep.Sub, fontSize = 16.sp) }
+        }
+        Spacer(Modifier.height(7.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+
+        // 正文: 可上下滚动
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Column(
-                Modifier.padding(horizontal = 14.dp)
-                    .widthIn(max = 330.dp)
-                    .fillMaxWidth()
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
-                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
-                    .padding(12.dp)
-            ) {
-                // 头部: 标题 + 副标题 + ✕
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "地图设置", color = Ep.Text, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1
-                        )
-                        Text(
-                            "仅作用于地图编辑器 · 与画布设置分开", color = Ep.Sub,
-                            fontSize = 9.sp, maxLines = 1
-                        )
-                    }
-                    Box(
-                        Modifier.size(30.dp)
-                            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                            .clickable(interactionSource = null, indication = null) { onClose() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("✕", color = Ep.Sub, fontSize = 14.sp)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-
-                // 正文: 可上下滚动
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        "地图背景", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MapSettingColorChip(bg)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            String.format(Locale.US, "#%06X", bg and 0xFFFFFF),
-                            color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
-                        )
-                        Spacer(Modifier.weight(1f))
-                        MapSettingSmallButton("自定义") { bgCustom = true }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MAP_BG_PRESETS.forEach { c ->
-                            MapSettingSwatch(
-                                color = c,
-                                selected = (bg and 0xFFFFFF) == (c and 0xFFFFFF)
-                            ) { MapViewPrefs.setBg(c) }
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
-
-                    Text(
-                        "地图边界", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "显示地图边界", color = Ep.Text, fontSize = 9.5.sp,
-                            modifier = Modifier.weight(1f), maxLines = 1
-                        )
-                        MapSettingSwitch(borderOn) { MapViewPrefs.setBorder(!borderOn) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MapSettingColorChip(border)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            String.format(Locale.US, "#%06X", border and 0xFFFFFF),
-                            color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
-                        )
-                        Spacer(Modifier.weight(1f))
-                        MapSettingSmallButton("自定义") { borderColorCustom = true }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MAP_BORDER_PRESETS.forEach { c ->
-                            MapSettingSwatch(
-                                color = c,
-                                selected = (border and 0xFFFFFF) == (c and 0xFFFFFF)
-                            ) { MapViewPrefs.applyBorderColor(c) }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                // 底部: 恢复默认 / 完成
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.height(30.dp)
-                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
-                                MapViewPrefs.setBg(0xFF14181E.toInt())
-                                MapViewPrefs.setBorder(true)
-                                MapViewPrefs.applyBorderColor(0xFFFF8A3D.toInt())
-                            }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("恢复地图默认", color = Ep.Text, fontSize = 10.sp, maxLines = 1)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier.height(30.dp)
-                            .background(Ep.Accent, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { onClose() }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("完成", color = Ep.Bg, fontSize = 10.5.sp, maxLines = 1)
-                    }
+            Text(
+                "地图背景", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MapSettingColorChip(bg)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    String.format(Locale.US, "#%06X", bg and 0xFFFFFF),
+                    color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
+                )
+                Spacer(Modifier.weight(1f))
+                MapSettingSmallButton("自定义") { bgCustom = true }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MAP_BG_PRESETS.forEach { c ->
+                    MapSettingSwatch(
+                        color = c,
+                        selected = (bg and 0xFFFFFF) == (c and 0xFFFFFF)
+                    ) { MapViewPrefs.setBg(c) }
                 }
             }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
-            if (bgCustom) {
-                HsvDialog(
-                    current = MapViewPrefs.bgColor,
-                    onColor = { MapViewPrefs.setBg((it and 0xFFFFFF) or 0xFF000000.toInt()) },
-                    onClose = { bgCustom = false }
+            Text(
+                "地图边界", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "显示地图边界", color = Ep.Text, fontSize = 9.5.sp,
+                    modifier = Modifier.weight(1f), maxLines = 1
                 )
+                MapSettingSwitch(borderOn) { MapViewPrefs.setBorder(!borderOn) }
             }
-            if (borderColorCustom) {
-                HsvDialog(
-                    current = MapViewPrefs.borderColor,
-                    onColor = {
-                        MapViewPrefs.applyBorderColor((it and 0xFFFFFF) or 0xFF000000.toInt())
-                    },
-                    onClose = { borderColorCustom = false }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MapSettingColorChip(border)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    String.format(Locale.US, "#%06X", border and 0xFFFFFF),
+                    color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
                 )
+                Spacer(Modifier.weight(1f))
+                MapSettingSmallButton("自定义") { borderColorCustom = true }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MAP_BORDER_PRESETS.forEach { c ->
+                    MapSettingSwatch(
+                        color = c,
+                        selected = (border and 0xFFFFFF) == (c and 0xFFFFFF)
+                    ) { MapViewPrefs.applyBorderColor(c) }
+                }
             }
         }
+
+        Spacer(Modifier.height(8.dp))
+        // 底部: 恢复默认 / 完成
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.height(26.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        MapViewPrefs.setBg(0xFF14181E.toInt())
+                        MapViewPrefs.setBorder(true)
+                        MapViewPrefs.applyBorderColor(0xFFFF8A3D.toInt())
+                    }
+                    .padding(horizontal = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("恢复地图默认", color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.height(26.dp)
+                    .background(Ep.Accent, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) { onClose() }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("完成", color = Ep.Bg, fontSize = 10.5.sp, maxLines = 1)
+            }
+        }
+    }
+
+    if (bgCustom) {
+        HsvDialog(
+            current = MapViewPrefs.bgColor,
+            onColor = { MapViewPrefs.setBg((it and 0xFFFFFF) or 0xFF000000.toInt()) },
+            onClose = { bgCustom = false }
+        )
+    }
+    if (borderColorCustom) {
+        HsvDialog(
+            current = MapViewPrefs.borderColor,
+            onColor = {
+                MapViewPrefs.applyBorderColor((it and 0xFFFFFF) or 0xFF000000.toInt())
+            },
+            onClose = { borderColorCustom = false }
+        )
     }
 }
 
