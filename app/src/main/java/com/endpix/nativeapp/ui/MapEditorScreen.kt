@@ -216,6 +216,13 @@ fun MapEditorScreen() {
     if (!MapHub.visible) return
     val chromeCtx = LocalContext.current
     BackHandler { MapHub.onExit?.invoke() }
+    // 离开地图模式时复位地图设置浮层
+    DisposableEffect(Unit) {
+        onDispose {
+            MapHub.showSettings = false
+            MapHub.showSettingsMenu = false
+        }
+    }
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
@@ -235,6 +242,16 @@ fun MapEditorScreen() {
         // 视口手势层(最底): 面板在它上面, 点面板不会落笔
         Box(Modifier.fillMaxSize().pointerInput(Unit) { mapGestures() })
 
+        // ⚙ 子菜单展开时: 点画布只收起菜单, 不落笔
+        if (MapHub.showSettingsMenu) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(interactionSource = null, indication = null) {
+                        MapHub.showSettingsMenu = false
+                    }
+            )
+        }
+
         // 画布同款外框: 左工具栏 / 右瓦片列 / 底部按钮
         MapEditorChrome(
             onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
@@ -247,6 +264,24 @@ fun MapEditorScreen() {
             }
         )
 
+        // ⚙ 子菜单: 调整设置 / 保存
+        if (MapHub.showSettingsMenu) {
+            MapSettingsMenu(
+                onAdjust = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.showSettings = true
+                },
+                onSave = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.onSave?.invoke()
+                },
+                modifier = Modifier.align(Alignment.BottomStart).padding(
+                    start = EpLayout.edge + EpLayout.btn + 6.dp,
+                    bottom = EpLayout.bottomY2
+                )
+            )
+        }
+
         if (MapHub.showMinimap) {
             MapMinimapPanel(Modifier.align(Alignment.TopStart))
         }
@@ -258,6 +293,10 @@ fun MapEditorScreen() {
                 onClose = { MapHub.showLayers = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
+        }
+        // 地图专属设置(背景/边界): 不再打开画布 AdjustSettingsDialog
+        if (MapHub.showSettings) {
+            MapSettingsDialog(onClose = { MapHub.showSettings = false })
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
         if (MapHub.tool == 5) {

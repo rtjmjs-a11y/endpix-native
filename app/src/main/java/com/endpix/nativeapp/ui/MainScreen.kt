@@ -363,12 +363,6 @@ fun MainScreen(
     val replayOn = ReplayHub.visible && ReplayHub.session != null
     val browserOn = BrowserHub.visible
     val mapOn = MapHub.visible
-    LaunchedEffect(MapHub.settingsRequest) {
-        if (MapHub.settingsRequest > 0) {
-            settingsStartCat = 6
-            showSettings = true
-        }
-    }
     LaunchedEffect(replayOn, browserOn, mapOn) {
         if (replayOn || browserOn || mapOn) {
             setTimelineOpen(false)

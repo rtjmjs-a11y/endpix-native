@@ -310,12 +310,16 @@ private fun MapChromeBottomBar(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth().height(150.dp)) {
-        // 左下: 设置 / 图层 / 退出
+        // 左下: ⚙子菜单 / 小地图 / 地图设置 / 退出
         MapBottomIcon(
             10,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = EpLayout.edge, bottom = EpLayout.bottomY2),
-            onClick = { MapHub.settingsRequest++ }
+            active = MapHub.showSettingsMenu,
+            onClick = {
+                MapHub.showSettingsMenu = !MapHub.showSettingsMenu
+                if (MapHub.showSettingsMenu) MapHub.showLayers = false
+            }
         )
         MapBottomIcon(
             71,
@@ -325,14 +329,15 @@ private fun MapChromeBottomBar(
             subIcon = true,
             onClick = onToggleMinimap
         )
+        // 地图设置(快捷键图标): 与画布 AdjustSettingsDialog 分开的地图专属设置
         MapBottomIcon(
-            9,
+            15,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1),
-            active = MapHub.showLayers,
+            active = MapHub.showSettings,
             onClick = {
-                MapHub.showLayers = !MapHub.showLayers
-                if (MapHub.showLayers) MapHub.showMinimap = false
+                MapHub.showSettings = true
+                MapHub.showSettingsMenu = false
             }
         )
         MapBottomIcon(
@@ -341,12 +346,17 @@ private fun MapChromeBottomBar(
                 .padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1),
             onClick = { MapHub.onExit?.invoke() }
         )
-        // 右下: 保存 / 撤销 / 重做
+        // 右下: 图层 / 撤销 / 重做(保存已移入 ⚙ 子菜单)
         MapBottomIcon(
-            41,
+            9,
             Modifier.align(Alignment.BottomEnd)
                 .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-            onClick = { MapHub.onSave?.invoke() }
+            active = MapHub.showLayers,
+            onClick = {
+                MapHub.showLayers = !MapHub.showLayers
+                if (MapHub.showLayers) MapHub.showMinimap = false
+                MapHub.showSettingsMenu = false
+            }
         )
         MapBottomIcon(
             7,
