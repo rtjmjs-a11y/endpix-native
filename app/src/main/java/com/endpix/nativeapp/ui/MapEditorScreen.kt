@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.*
@@ -252,114 +251,13 @@ fun MapEditorScreen() {
             MapMinimapPanel(Modifier.align(Alignment.TopStart))
         }
 
-        // 图层面板: 名称/类型/透明度/对象数 + 增删/上下移
-        var renameLayer by remember { mutableStateOf<Int?>(null) }
+        // 图层面板: 右侧悬浮(当前层摘要/增删/上下移/显隐/锁定/不透明度)
         var editObj by remember { mutableStateOf(false) }
         if (MapHub.showLayers) {
-            val active = MapHub.activeLayer
-            val activeMeta = MapHub.layerMeta.getOrNull(active)
-            val activeLayerName = activeMeta?.name?.ifBlank { "图层${active + 1}" }
-                ?: "图层${active + 1}"
-            val activeLayerKind = when {
-                activeMeta == null -> "未知"
-                activeMeta.type == 1 -> "触发器层"
-                else -> "瓦片层"
-            }
-            Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 60.dp).width(205.dp)
-                    .background(Ep.Panel, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { }
-                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .padding(6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("图层", color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Sub, fontSize = 10.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
-                            MapHub.showLayers = false
-                        }.padding(horizontal = 4.dp))
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("当前：", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
-                    Text(activeLayerName, color = Ep.Text, fontSize = 9.sp, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    Text(" · $activeLayerKind", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    LayerMiniBtn("+瓦片", icon = 47) { MapInput.layerAdd?.invoke(0) }
-                    LayerMiniBtn("触发", icon = 13) { MapInput.layerAdd?.invoke(1) }
-                    LayerMiniBtn("删", icon = 35) { MapInput.layerRemove?.invoke(active) }
-                    LayerMiniBtn("↑") { MapInput.layerMove?.invoke(active, active + 1) }
-                    LayerMiniBtn("↓") { MapInput.layerMove?.invoke(active, active - 1) }
-                }
-                Spacer(Modifier.height(4.dp))
-                for (i in MapHub.layerCount - 1 downTo 0) {
-                    val meta = MapHub.layerMeta.getOrNull(i)
-                    val name = meta?.name?.ifBlank { "图层${i + 1}" } ?: "图层${i + 1}"
-                    val isObj = (meta?.type ?: 0) == 1
-                    val on = i == active
-                    Row(
-                        Modifier.fillMaxWidth().height(28.dp)
-                            .background(if (on) Ep.HighlightSel else Color.Transparent,
-                                RoundedCornerShape(3.dp))
-                            .pointerInput(i) {
-                                detectTapGestures(
-                                    onTap = { MapHub.chooseLayer(i) },
-                                    onLongPress = { renameLayer = i }
-                                )
-                            }
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text((if (isObj) "▣ " else "") + name,
-                            color = if (on) Color.Black else Ep.Text,
-                            fontSize = 8.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f))
-                        Text(if (isObj) "触发" else "瓦片",
-                            color = if (on) Color.Black.copy(alpha = 0.6f) else Ep.Sub,
-                            fontSize = 7.sp, maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(horizontal = 3.dp))
-                        Text(if (MapHub.layerVisible(i)) "显" else "隐",
-                            color = if (on) Color.Black else Ep.Sub, fontSize = 9.sp,
-                            modifier = Modifier.clickable(interactionSource = null, indication = null) {
-                                MapHub.toggleLayerVisible(i)
-                            }.padding(horizontal = 3.dp))
-                        Text(if (MapHub.layerLocked(i)) "锁" else "开",
-                            color = if (on) Color.Black else Ep.Sub, fontSize = 8.5.sp,
-                            modifier = Modifier.clickable(interactionSource = null, indication = null) {
-                                MapHub.toggleLayerLocked(i)
-                            }.padding(horizontal = 2.dp))
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                val op0 = (activeMeta?.opacity ?: 1000) / 1000f
-                var opDrag by remember(active, activeMeta?.opacity) { mutableFloatStateOf(op0) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("不透明", color = Ep.Sub, fontSize = 8.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text("${(opDrag * 100).toInt()}%", color = Ep.Text, fontSize = 8.sp)
-                }
-                EpSlider(
-                    value = opDrag,
-                    onChange = {
-                        opDrag = it
-                        MapInput.layerOpacity?.invoke(active, it)
-                    },
-                    onChangeFinished = {
-                        if (kotlin.math.abs(opDrag - op0) > 0.001f)
-                            MapInput.layerOpacityCommit?.invoke(active, op0, opDrag)
-                    },
-                    modifier = Modifier.fillMaxWidth().height(18.dp),
-                    height = 18.dp, trackHeight = 4.dp, knobRadius = 6.dp
-                )
-            }
-        }
-        if (renameLayer != null) {
-            RenameLayerDialog(renameLayer!!) { renameLayer = null }
+            MapLayerPanel(
+                onClose = { MapHub.showLayers = false },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
+            )
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
         if (MapHub.tool == 5) {
@@ -387,66 +285,6 @@ fun MapEditorScreen() {
         }
         // 瓦片集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
         TilesetOverviewDialog()
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.LayerMiniBtn(
-    text: String,
-    icon: Int? = null,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier.weight(1f).height(24.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                EpIcon(icon, Color.White, size = 11.dp)
-                Spacer(Modifier.width(2.dp))
-            }
-            Text(text, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
-        }
-    }
-}
-
-@Composable
-private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
-    val meta = MapHub.layerMeta.getOrNull(layer)
-    var text by remember(layer) { mutableStateOf(meta?.name ?: "图层${layer + 1}") }
-    MapDialogFrame("重命名图层", onClose) {
-        Box(
-            Modifier.fillMaxWidth().height(34.dp)
-                .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(8.dp)
-        ) {
-            BasicTextField(
-                value = text, onValueChange = { text = it },
-                textStyle = TextStyle(color = Ep.Text, fontSize = 11.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ep.Accent),
-                modifier = Modifier.fillMaxSize(), singleLine = true
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
-                        MapInput.layerRename?.invoke(layer, text.ifBlank { "图层${layer + 1}" })
-                        onClose()
-                    },
-                contentAlignment = Alignment.Center
-            ) { Text("确定", color = Ep.Bg, fontSize = 11.sp) }
-            Box(
-                Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
-                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() },
-                contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
-        }
     }
 }
 

@@ -1,0 +1,334 @@
+package com.endpix.nativeapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/**
+ * 地图编辑器「图层」悬浮面板(右侧).
+ *
+ * 结构自上而下:
+ *  - 头部: 标题 + 层数 + 关闭 ✕(只有 ✕ 可关闭)
+ *  - 当前层摘要: 名称 / 类型 · 对象数
+ *  - 操作区: +瓦片 / +触发 / 删除; 上移 / 下移(不可用时置灰)
+ *  - 图层列表: LazyColumn, 从最高层到最底层; 点选切换, 长按重命名;
+ *              行内右侧可切换显隐 / 锁定
+ *  - 底部: 当前层不透明度(EpSlider)
+ *
+ * 扁平 Ep 风格: 纯色块 + 1dp 描边, 无阴影/渐变, 无 Material Card.
+ * 高度按图层数估算并夹在屏幕可用高度内(顶部 104dp、底部为地图底栏让位).
+ */
+@Composable
+fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val cfg = LocalConfiguration.current
+    // 顶部 104dp 由调用方留出; 底部为地图底栏(约 150dp)让位, 上限 520dp
+    val maxPanelH = (cfg.screenHeightDp - 104 - 150).coerceIn(260, 520).dp
+
+    val count = MapHub.layerCount
+    val active = MapHub.activeLayer.coerceIn(0, (count - 1).coerceAtLeast(0))
+    val activeMeta = MapHub.layerMeta.getOrNull(active)
+    val activeName = activeMeta?.name?.ifBlank { "图层${active + 1}" } ?: "图层${active + 1}"
+    val activeKind = if ((activeMeta?.type ?: 0) == 1) "触发器层" else "瓦片层"
+    val activeObjects = activeMeta?.objects ?: 0
+
+    // 内容高度估算: 固定区约 216dp + 每行 43dp(40 行高 + 3 间距);
+    // 图层多时夹到 maxPanelH, 由 LazyColumn 内部滚动.
+    val targetH = (216.dp + (if (count <= 0) 44.dp else (count * 43).dp))
+        .coerceAtMost(maxPanelH).coerceAtLeast(200.dp)
+
+    var renameLayer by remember { mutableStateOf<Int?>(null) }
+
+    Column(
+        modifier.width(252.dp).heightIn(max = maxPanelH).height(targetH)
+            .background(Ep.Panel, RoundedCornerShape(6.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+            // 面板吃点击: 点空白/滑条两侧不会落到下面视口落笔
+            .clickable(interactionSource = null, indication = null) { }
+            .padding(8.dp)
+    ) {
+        // ---- 头部 ----
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("图层", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("$count 层", color = Ep.Sub, fontSize = 8.sp,
+                maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(8.dp))
+            Text("✕", color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
+                modifier = Modifier
+                    .clickable(interactionSource = null, indication = null) { onClose() }
+                    .padding(horizontal = 5.dp))
+        }
+
+        // ---- 当前层摘要 ----
+        if (count > 0) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("当前：", color = Ep.Sub, fontSize = 9.5.sp, maxLines = 1)
+                    Text(activeName, color = Ep.Text, fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                }
+                Spacer(Modifier.height(2.dp))
+                Text("$activeKind · $activeObjects 个对象", color = Ep.Sub, fontSize = 8.sp,
+                    maxLines = 1, softWrap = false)
+            }
+        }
+
+        // ---- 操作区 ----
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            LayerActionBtn("+瓦片", icon = 47, enabled = true) {
+                MapInput.layerAdd?.invoke(0)
+            }
+            LayerActionBtn("+触发", icon = 13, enabled = true) {
+                MapInput.layerAdd?.invoke(1)
+            }
+            LayerActionBtn("删除", icon = 35, enabled = count > 1) {
+                MapInput.layerRemove?.invoke(active)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 索引越大越靠上: 上移 = active + 1, 已到顶时禁用
+            LayerActionBtn("↑ 上移", icon = null, enabled = count > 1 && active < count - 1) {
+                MapInput.layerMove?.invoke(active, active + 1)
+            }
+            // 下移 = active - 1, 已到底时禁用
+            LayerActionBtn("↓ 下移", icon = null, enabled = count > 1 && active > 0) {
+                MapInput.layerMove?.invoke(active, active - 1)
+            }
+        }
+
+        // ---- 图层列表 ----
+        Spacer(Modifier.height(6.dp))
+        if (count <= 0) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text("没有图层", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                // 从最高层到最底层显示; key 用真实图层索引, 重排后状态不串行
+                items(count = count, key = { pos -> count - 1 - pos }) { pos ->
+                    val i = count - 1 - pos
+                    LayerRow(
+                        index = i,
+                        selected = i == active,
+                        onLongPress = { renameLayer = i }
+                    )
+                }
+            }
+        }
+
+        // ---- 不透明度 ----
+        Spacer(Modifier.height(6.dp))
+        val op0 = (activeMeta?.opacity ?: 1000) / 1000f
+        var opDrag by remember(active, activeMeta?.opacity) { mutableFloatStateOf(op0) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("不透明度", color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text("${(opDrag * 100).toInt()}%",
+                color = if (count > 0) Ep.Text else Ep.Sub,
+                fontSize = 8.sp, maxLines = 1, softWrap = false)
+        }
+        EpSlider(
+            value = opDrag,
+            onChange = {
+                opDrag = it
+                if (count > 0) MapInput.layerOpacity?.invoke(active, it)
+            },
+            onChangeFinished = {
+                if (count > 0 && kotlin.math.abs(opDrag - op0) > 0.001f)
+                    MapInput.layerOpacityCommit?.invoke(active, op0, opDrag)
+            },
+            modifier = Modifier.fillMaxWidth().height(18.dp),
+            enabled = count > 0,
+            height = 18.dp, trackHeight = 4.dp, knobRadius = 6.dp
+        )
+    }
+
+    if (renameLayer != null) {
+        RenameLayerDialog(renameLayer!!) { renameLayer = null }
+    }
+}
+
+/** 操作区方钮: 高 30dp, 图标(可选)+文字; 不可用时整体置灰且不响应点击. */
+@Composable
+private fun RowScope.LayerActionBtn(
+    label: String,
+    icon: Int?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val textTint = if (enabled) Ep.Text else Ep.Sub.copy(alpha = 0.45f)
+    Box(
+        Modifier.weight(1f).height(30.dp)
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                EpIcon(icon, if (enabled) Ep.Text else Ep.Disabled, size = 13.dp)
+                Spacer(Modifier.width(3.dp))
+            }
+            Text(label, color = textTint, fontSize = 8.sp,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        }
+    }
+}
+
+/** 图层行: 类型图标 / 名称+类型与对象数 / 显隐 / 锁定; 点击选中, 长按重命名. */
+@Composable
+private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
+    val meta = MapHub.layerMeta.getOrNull(index)
+    val isObj = (meta?.type ?: 0) == 1
+    val name = meta?.name?.ifBlank { "图层${index + 1}" } ?: "图层${index + 1}"
+    val objects = meta?.objects ?: 0
+    val visible = MapHub.layerVisible(index)
+    val locked = MapHub.layerLocked(index)
+    val mainTint = if (selected) Color.Black else Ep.Text
+    val subTint = if (selected) Color.Black.copy(alpha = 0.6f) else Ep.Sub
+
+    Row(
+        Modifier.fillMaxWidth().height(40.dp)
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .pointerInput(index) {
+                detectTapGestures(
+                    onTap = { MapHub.chooseLayer(index) },
+                    onLongPress = { onLongPress() }
+                )
+            }
+            .padding(start = 4.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // 左: 22dp 类型标记(瓦片层 = 图层叠片图标, 触发器层 = 方框图标)
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            if (isObj) EpIcon(13, mainTint, size = 13.dp)
+            else EpIcon(9, mainTint, size = 13.dp)
+        }
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = mainTint, fontSize = 9.5.sp, lineHeight = 11.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(1.dp))
+            Text("${if (isObj) "触发" else "瓦片"} · $objects 个对象",
+                color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(2.dp))
+        // 右: 显隐 / 锁定, 各 24dp 点击区
+        LayerIconBtn(
+            icon = if (visible) 22 else 23,
+            tint = if (selected) Color.Black else if (visible) Ep.Text else Ep.Sub
+        ) { MapHub.toggleLayerVisible(index) }
+        LayerIconBtn(
+            icon = if (locked) 24 else 25,
+            tint = if (selected) Color.Black else if (locked) Ep.Text else Ep.Sub
+        ) { MapHub.toggleLayerLocked(index) }
+    }
+}
+
+@Composable
+private fun LayerIconBtn(icon: Int, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(24.dp)
+            .clickable(interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(icon, tint, size = 14.dp)
+    }
+}
+
+/** 重命名图层: 面板内自管的小对话框(样式同 MapDialogFrame). */
+@Composable
+private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
+    val meta = MapHub.layerMeta.getOrNull(layer)
+    var text by remember(layer) {
+        mutableStateOf(meta?.name?.ifBlank { "图层${layer + 1}" } ?: "图层${layer + 1}")
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Column(
+                Modifier.align(Alignment.Center).width(300.dp)
+                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("重命名图层", color = Ep.Text, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    Text("✕", color = Ep.Sub, fontSize = 14.sp,
+                        modifier = Modifier
+                            .clickable(interactionSource = null, indication = null) { onClose() }
+                            .padding(horizontal = 6.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(34.dp)
+                        .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(8.dp)
+                ) {
+                    BasicTextField(
+                        value = text, onValueChange = { text = it },
+                        textStyle = TextStyle(color = Ep.Text, fontSize = 11.sp),
+                        cursorBrush = SolidColor(Ep.Accent),
+                        modifier = Modifier.fillMaxSize(), singleLine = true
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.weight(1f).height(30.dp)
+                            .background(Ep.Accent, RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) {
+                                MapInput.layerRename?.invoke(
+                                    layer, text.ifBlank { "图层${layer + 1}" }
+                                )
+                                onClose()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { Text("确定", color = Ep.Bg, fontSize = 11.sp) }
+                    Box(
+                        Modifier.weight(1f).height(30.dp)
+                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) { onClose() },
+                        contentAlignment = Alignment.Center
+                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                }
+            }
+        }
+    }
+}
