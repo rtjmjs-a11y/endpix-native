@@ -1022,6 +1022,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 for (i in layerData.indices) {
                     val lay = layerData[i]
                     nativeMapLayerOp(0, i, if (lay.visible) 1 else 0)
+                    if (lay.name.isNotBlank()) nativeMapLayerName(i, lay.name)
                     nativeMapSetGrid(i, lay.ids)
                 }
                 val ok = try {
@@ -1240,6 +1241,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 for (i in layerData.indices) {
                     val lay = layerData[i]
                     nativeMapLayerOp(0, i, if (lay.visible) 1 else 0)
+                    if (lay.name.isNotBlank()) nativeMapLayerName(i, lay.name)
                     nativeMapSetGrid(i, lay.ids)
                 }
                 val saved = try {
