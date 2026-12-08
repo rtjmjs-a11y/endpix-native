@@ -1279,8 +1279,29 @@ void Engine::handleMapAction(const Ev& e) {
             const float vh = (float)display_.viewH();
             const float px = wx - (vw * 0.5f - display_.insetL()) / z;
             const float py = wy - (vh * 0.5f - display_.insetT()) / z;
-            display_.setView(z, px, py);
+            if (e.z > 0.5f) {
+                // 点小地图 = 和画布一样平滑移过去
+                viewAnimTX_ = px;
+                viewAnimTY_ = py;
+                viewAnimZoom_ = false;
+                viewAnimTau_ = 0.07f;
+                viewAnimLastT_ = std::chrono::steady_clock::now();
+                viewAnimActive_ = true;
+            } else {
+                // 拖动 = 即时跟手
+                viewAnimActive_ = false;
+                display_.setView(z, px, py);
+                screenFull_ = true;
+            }
             mapViewDirty_ = true;
+        }
+        return;
+    }
+    if (e.action == 138) {   // 恢复地图标签视口(z, panX, panY)
+        if (e.x > 0.0001f) {
+            display_.setView(e.x, e.y, e.z);
+            mapViewDirty_ = true;
+            screenFull_ = true;
         }
         return;
     }
@@ -5032,7 +5053,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 136) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 138) { handleMapAction(e); continue; }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {
@@ -6658,6 +6679,9 @@ void Engine::loop() {
         canvasFreeze = canvasBusy_.load(std::memory_order_relaxed);
         // 小地图点击的视角平滑动画: 指数逼近, 到像素级停
         if (viewAnimActive_) {
+            // 地图场景的视口动画也要按帧标脏, 否则只有第一帧移动
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map)
+                mapViewDirty_ = true;
             const auto nowA = Clock::now();
             const float dt = std::min(0.05f,
                 std::chrono::duration<float>(nowA - viewAnimLastT_).count());

@@ -684,8 +684,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             ?.commit()
     }
 
+    // 把当前地图视口记到活动标签; 切前后台/切标签/重建 Surface 后恢复
+    private fun captureMapView() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!started || !hub.visible) return
+        try {
+            val v = nativeMapView() ?: return
+            if (v.size >= 3 && v[0] > 0.0001f) {
+                hub.activeTab()?.let {
+                    it.viewZ = v[0]; it.viewX = v[1]; it.viewY = v[2]
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun restoreMapView(id: Int) {
+        if (!started) return
+        val t = com.endpix.nativeapp.ui.MapHub.tab(id) ?: return
+        if (t.viewZ <= 0.0001f) return
+        try { nativeMapSetView(t.viewZ, t.viewX, t.viewY) } catch (_: Throwable) { }
+    }
+
     private fun mapSaveActive() {
         if (!started) return
+        captureMapView()
         val f = mapActiveFile() ?: return
         try {
             nativeMapSave(f.absolutePath)
@@ -1360,6 +1382,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
         }
         try { nativeMapSetScene(1) } catch (_: Throwable) { }
+        restoreMapView(id)
         refreshMapInfo()
         reloadMapAtlas()
         hub.chooseTool(hub.tool)
@@ -1560,7 +1583,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
-        com.endpix.nativeapp.ui.MapInput.centerOn = { x, y -> if (started) nativeMapCenterOn(x, y) }
+        com.endpix.nativeapp.ui.MapInput.centerOn = { x, y, animate ->
+            if (started) nativeMapCenterOn(x, y, if (animate) 1 else 0)
+        }
         com.endpix.nativeapp.ui.MapInput.thumbRev = {
             try { if (started) nativeMapThumbRev() else 0 } catch (_: Throwable) { 0 }
         }
@@ -5681,6 +5706,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 过程 / 回放 → 导出到缓存: 当前录制打包为 r_*.replay 进缓存列表
         com.endpix.nativeapp.ui.ReplayCacheHub.cacheNow = { doCacheReplay() }
         com.endpix.nativeapp.ui.CloseTabHub.close = { id -> closeTab(id) }
+        com.endpix.nativeapp.ui.CloseTabHub.closeMap = { id -> mapCloseTab(id) }
         com.endpix.nativeapp.ui.CloseTabHub.export = { pickProjectExport() }
         com.endpix.nativeapp.ui.CloseTabHub.keep = { id -> saveActiveTabToCache { ok -> if (ok) closeTab(id) } }
         // 回放: 步骤延迟持久化; 播放中解锁旋转(支持横屏播放), 退出恢复竖屏/横屏模式
@@ -7519,6 +7545,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
                 if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
+                restoreMapView(hub.activeId)
                 refreshMapInfo()
                 reloadMapAtlas()
                 hub.chooseTool(hub.tool)
@@ -7617,6 +7644,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
                 if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
+                restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
                 if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
@@ -7640,7 +7668,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        if (started && !fitViewOnNextSurface) rememberActiveView()
+        if (started && com.endpix.nativeapp.ui.MapHub.visible) {
+            // 地图模式: 引擎重建后要恢复同一视口, 不能落回适配缩放
+            captureMapView()
+            try { saveMapPrefs() } catch (_: Throwable) { }
+        } else if (started && !fitViewOnNextSurface) rememberActiveView()
         nativeStop()
         started = false
     }
@@ -7985,7 +8017,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSelectedObjId(): Int
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapView(): FloatArray?
-    private external fun nativeMapCenterOn(x: Float, y: Float)
+    private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
+    private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)
     private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int)
     private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)

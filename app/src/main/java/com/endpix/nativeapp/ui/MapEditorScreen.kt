@@ -83,7 +83,7 @@ object MapInput {
     var thumb: ((Int) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
-    var centerOn: ((Float, Float) -> Unit)? = null
+    var centerOn: ((Float, Float, Boolean) -> Unit)? = null
 }
 
 private suspend fun PointerInputScope.mapGestures() {
@@ -149,8 +149,10 @@ private suspend fun PointerInputScope.mapGestures() {
                     val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
                     val factor = (d / pinchBaseDist).coerceIn(0.05f, 20f)
 
-                    // 焦点固定在捏合起点: 不跟随中点抖动/跳变, 只做缩放
-                    MapInput.zoomTo?.invoke(factor, pinchAnchorX, pinchAnchorY)
+                    // 和画布一致: 起点画布点跟住当前双指中点 → 捏合同时可平移;
+                    // 焦点用当前中点, 不再固定在起手点(否则双指同向移动画布不动)。
+                    val c = (p1.position + p2.position) * 0.5f
+                    MapInput.zoomTo?.invoke(factor, c.x, c.y)
                     ev.changes.forEach { it.consume() }
                 } else {
                     // 双指→单指: 结束缩放, 剩余手指从当前位置重新开始平移(不跳)
@@ -607,7 +609,7 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
                                 if (now - lastNav < 33L) return
                                 lastNav = now
                             }
-                            MapInput.centerOn?.invoke(nx * mapPxW, ny * mapPxH)
+                            MapInput.centerOn?.invoke(nx * mapPxW, ny * mapPxH, animate)
                         }
                         while (true) {
                             val ev = awaitPointerEvent()

@@ -198,7 +198,9 @@ fun CanvasTabBar(
                             fontSize = 8.sp,
                             modifier = Modifier.padding(start = 4.dp)
                                 .pointerInput(mt.id) {
-                                    detectTapGestures(onTap = { MapHub.onClose?.invoke(mt.id) })
+                                    detectTapGestures(onTap = {
+                                        CloseTabHub.requestMap(mt.id, mt.name)
+                                    })
                                 })
                     }
                 }

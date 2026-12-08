@@ -1502,8 +1502,15 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapView(JNIEnv* env, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_endpix_nativeapp_MainActivity_nativeMapCenterOn(JNIEnv*, jobject, jfloat x, jfloat y) {
-    if (gEngine) gEngine->requestMapCenterOn((float)x, (float)y);
+Java_com_endpix_nativeapp_MainActivity_nativeMapCenterOn(JNIEnv*, jobject,
+                                                          jfloat x, jfloat y, jint animate) {
+    if (gEngine) gEngine->requestMapCenterOn((float)x, (float)y, animate != 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetView(JNIEnv*, jobject,
+                                                        jfloat z, jfloat panX, jfloat panY) {
+    if (gEngine) gEngine->requestMapSetView((float)z, (float)panX, (float)panY);
 }
 
 extern "C" JNIEXPORT jint JNICALL

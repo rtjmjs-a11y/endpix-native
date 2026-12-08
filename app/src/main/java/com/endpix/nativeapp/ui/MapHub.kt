@@ -23,6 +23,10 @@ data class MapTabInfo(
     val createdAt: Long,
     // 当前地图图集的源瓦片集分块(JSON; 手工导入时为空 → 单块覆盖整张 atlas)
     var blocksJson: String = "",
+    // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
+    var viewZ: Float = 0f,
+    var viewX: Float = 0f,
+    var viewY: Float = 0f,
 )
 
 /** 当前地图图集里的一张源瓦片集块(像素矩形 + 网格信息). */
@@ -70,8 +74,10 @@ object MapHub {
     var activeId by mutableIntStateOf(0)
     val tabs = mutableStateListOf<MapTabInfo>()
 
-    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 取色
+    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 4 移动 5 触发器
     var tool by mutableIntStateOf(0)
+    // 移动工具是临时态; 再点一次底部移动要回到这个画笔/橡皮/桶/触发工具
+    var lastDrawTool by mutableIntStateOf(0)
     var selectedTile by mutableIntStateOf(0)
     var pickedTile by mutableIntStateOf(0)
 
@@ -159,7 +165,9 @@ object MapHub {
     fun layerLocked(i: Int): Boolean = ((lockMask shr i) and 1) == 1
 
     fun chooseTool(t: Int) {
-        tool = t.coerceIn(0, 5)
+        val v = t.coerceIn(0, 5)
+        if (v != 4) lastDrawTool = v
+        tool = v
         onToolChanged?.invoke(tool)
     }
 
@@ -323,6 +331,7 @@ object MapHub {
                 put("tw", t.tileW); put("th", t.tileH)
                 put("created", t.createdAt)
                 put("blocks", t.blocksJson)
+                put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
         return JSONObject().apply {
@@ -352,6 +361,9 @@ object MapHub {
                     tileH = j.optInt("th", 16),
                     createdAt = j.optLong("created", System.currentTimeMillis()),
                     blocksJson = j.optString("blocks", ""),
+                    viewZ = j.optDouble("vz", 0.0).toFloat(),
+                    viewX = j.optDouble("vx", 0.0).toFloat(),
+                    viewY = j.optDouble("vy", 0.0).toFloat(),
                 ))
             }
             val act = o.optInt("active", 0)

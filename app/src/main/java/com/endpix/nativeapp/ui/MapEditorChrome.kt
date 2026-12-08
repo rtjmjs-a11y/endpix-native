@@ -1,6 +1,7 @@
 package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -67,7 +69,8 @@ fun MapEditorChrome(
     }
 }
 
-// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 4 移动 5 触发器(子菜单图标 92)
+// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 5 触发器(子菜单图标 92)
+// 移动工具只保留底部中央的按钮(与画布一致); 左列再放一个会与其状态互相覆盖。
 private data class MapChromeTool(val id: Int, val icon: Int, val subIcon: Boolean = false)
 
 private val MAP_CHROME_TOOLS = listOf(
@@ -75,12 +78,12 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(1, 1),
     MapChromeTool(2, 2),
     MapChromeTool(3, 20),
-    MapChromeTool(4, 6),
     MapChromeTool(5, 92, subIcon = true),
 )
 
 @Composable
 private fun MapToolRail(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
     Column(
         modifier.width(EpLayout.btn),
         verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)
@@ -96,7 +99,15 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
             Box(
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = src, indication = null) { MapHub.chooseTool(t.id) }
+                    .clickable(interactionSource = src, indication = null) {
+                        // 工具缺少前置条件时给一次提示, 避免点了没反应
+                        if (t.id == 0 && MapHub.tileset == null) {
+                            Toast.makeText(ctx, "先导入瓦片集：点右侧空瓦片槽", Toast.LENGTH_SHORT).show()
+                        } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
+                            Toast.makeText(ctx, "当前地图没有触发器层：图层面板 → +触发", Toast.LENGTH_SHORT).show()
+                        }
+                        MapHub.chooseTool(t.id)
+                    }
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {
@@ -143,11 +154,14 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                     tileId = id
                 )
             } else {
-                // 空槽位保持 3 个快捷按钮的排列稳定
+                // 空槽位保持 3 个快捷按钮的排列稳定; 没有图集时点它直接进图集总览
                 Box(
                     Modifier.size(EpLayout.swatch)
                         .background(Ep.Panel2.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(2.dp)),
+                        .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
+                        .clickable(interactionSource = null, indication = null) {
+                            MapHub.showTilesetOverview = true
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     if (i == 0 && shortcutIds.isEmpty()) {
@@ -157,34 +171,6 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                         )
                     }
                 }
-            }
-        }
-
-        // 第 4 个按钮: 打开整张瓦片集总览(导入/Base64/＋瓦片/属性/换图都在里面)
-        val overviewOpen = MapHub.showTilesetOverview
-        val tint = if (overviewOpen) Color.Black else Color.White
-        Box(
-            Modifier.size(EpLayout.swatch)
-                .background(
-                    if (overviewOpen) Ep.HighlightSel else Ep.Panel2,
-                    RoundedCornerShape(2.dp)
-                )
-                .border(
-                    1.dp,
-                    if (overviewOpen) Color.White else Ep.Line,
-                    RoundedCornerShape(2.dp)
-                )
-                .clickable(interactionSource = null, indication = null) {
-                    MapHub.showTilesetOverview = true
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                SubIcon(73, tint, size = 18.dp)
-                Text(
-                    "瓦片集", color = tint, fontSize = 7.sp, lineHeight = 8.sp,
-                    maxLines = 1, softWrap = false
-                )
             }
         }
     }
@@ -276,7 +262,9 @@ private fun MapTileCell(
                 RoundedCornerShape(2.dp)
             )
             .clickable(interactionSource = null, indication = null) {
-                MapHub.chooseTile(tileId)
+                // 再点当前选中的地块 → 进入整张瓦片集总览; 点别的片仍是切换
+                if (selected) MapHub.showTilesetOverview = true
+                else MapHub.chooseTile(tileId)
             }
     ) {
         Canvas(Modifier.fillMaxSize().padding(3.dp)) {
@@ -386,7 +374,12 @@ private fun MapChromeBottomBar(
             MapBottomIcon(
                 6,
                 active = MapHub.tool == 4,
-                onClick = { MapHub.chooseTool(4) }
+                // 移动是临时工具: 再点一次回到之前的画笔/橡皮/桶/触发器
+                onClick = {
+                    MapHub.chooseTool(
+                        if (MapHub.tool == 4) MapHub.lastDrawTool else 4
+                    )
+                }
             )
             MapBottomIcon(17, onClick = onZoomIn)
             MapBottomIcon(18, onClick = onZoomOut)

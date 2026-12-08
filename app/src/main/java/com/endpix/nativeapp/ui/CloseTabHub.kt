@@ -19,17 +19,29 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 
 /**
- * 关闭画布标签的确认弹窗: 关闭 / 导出 / 保留缓存(完整快照)。
+ * 关闭画布/地图标签的确认弹窗。
+ * 画布: 关闭 / 导出 / 保留缓存(完整快照);
+ * 地图: 关闭后 .emap 仍保留在缓存列表, 所以只给 取消 / 关闭。
  * 独立文件是为了不再往 MainScreen 方法里加代码(已到 JVM 64K 方法大小上限)。
  */
 object CloseTabHub {
     var pendingId by mutableIntStateOf(-1)
     var pendingName by mutableStateOf("")
+    // true=地图标签
+    var mapMode by mutableStateOf(false)
     var close: (Int) -> Unit = {}
+    var closeMap: (Int) -> Unit = {}
     var export: () -> Unit = {}
     var keep: (Int) -> Unit = {}
 
     fun request(id: Int, name: String) {
+        mapMode = false
+        pendingId = id
+        pendingName = name
+    }
+
+    fun requestMap(id: Int, name: String) {
+        mapMode = true
         pendingId = id
         pendingName = name
     }
@@ -44,10 +56,15 @@ fun CloseTabDialogHost() {
             Modifier.width(272.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
         ) {
-            Text("关闭画布", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            val isMap = CloseTabHub.mapMode
+            Text(if (isMap) "关闭地图" else "关闭画布",
+                color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
+                if (isMap)
+                    "「${CloseTabHub.pendingName}」关闭后标签会移除，地图文件保留在地图缓存列表，可随时重新打开。"
+                else
+                    "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
             )
             Spacer(Modifier.height(12.dp))
@@ -55,16 +72,18 @@ fun CloseTabDialogHost() {
                 CloseTabBtn("取消") { CloseTabHub.pendingId = -1 }
                 CloseTabBtn("关闭") {
                     CloseTabHub.pendingId = -1
-                    CloseTabHub.close(id)
+                    if (isMap) CloseTabHub.closeMap(id) else CloseTabHub.close(id)
                 }
-                Spacer(Modifier.weight(1f))
-                CloseTabBtn("导出") {
-                    CloseTabHub.pendingId = -1
-                    CloseTabHub.export()
-                }
-                CloseTabBtn("保留缓存", accent = true) {
-                    CloseTabHub.pendingId = -1
-                    CloseTabHub.keep(id)
+                if (!isMap) {
+                    Spacer(Modifier.weight(1f))
+                    CloseTabBtn("导出") {
+                        CloseTabHub.pendingId = -1
+                        CloseTabHub.export()
+                    }
+                    CloseTabBtn("保留缓存", accent = true) {
+                        CloseTabHub.pendingId = -1
+                        CloseTabHub.keep(id)
+                    }
                 }
             }
         }

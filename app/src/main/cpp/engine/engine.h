@@ -193,9 +193,14 @@ public:
     std::string mapSelectedObject();
     std::string mapTilePropSync(uint32_t id);
     int mapSelectedObjId() const { return mapSelObjId_.load(); }
-    void requestMapCenterOn(float wx, float wy) {
+    void requestMapCenterOn(float wx, float wy, bool animate) {
         std::lock_guard<std::mutex> lk(mu_);
-        if (queue_.size() < 4096) queue_.push_back({124, wx, wy, 0.0f});
+        if (queue_.size() < 4096) queue_.push_back({124, wx, wy, animate ? 1.0f : 0.0f});
+    }
+    // 恢复标签视口(z, panX, panY): 场景切换 resetView 之后应用
+    void requestMapSetView(float z, float panX, float panY) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({138, z, panX, panY});
     }
     void requestMapStyle(uint32_t bg, bool border, uint32_t bc) {
         mapBgColor_.store(bg);
