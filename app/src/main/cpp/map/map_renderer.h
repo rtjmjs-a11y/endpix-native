@@ -14,6 +14,15 @@ struct MapViewParams {
     unsigned bgColor = 0xFF14181Eu;
     unsigned borderColor = 0xFFFF8A3Du;
     bool borderOn = true;
+    // 地图专用棋盘格/网格线
+    bool chkOn = true;
+    int chkCell = 8;
+    unsigned chkA = 0xFF34383Fu;
+    unsigned chkB = 0xFF272B31u;
+    bool gridOn = true;
+    unsigned gridColor = 0xFFFF3B30u;
+    float gridAlpha = 0.55f;
+    float gridLineW = 1.f;
 };
 
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.
@@ -37,6 +46,10 @@ private:
     };
     GLuint prog_ = 0, quadVbo_ = 0, atlasTex_ = 0;
     GLuint solidProg_ = 0, objVbo_ = 0;
+    GLuint patProg_ = 0;
+    GLint paPos_ = -1, puZoom_ = -1, puPan_ = -1, puInset_ = -1, puScreen_ = -1;
+    GLint puRect_ = -1, puCell_ = -1, puColA_ = -1, puColB_ = -1, puMode_ = -1;
+    GLint puTileWH_ = -1, puGColor_ = -1, puGAlpha_ = -1, puGLine_ = -1;
     GLint aPos_ = -1, aXY_ = -1, aId_ = -1;
     GLint uZoom_ = -1, uPan_ = -1, uInset_ = -1, uScreen_ = -1, uTex_ = -1;
     GLint uTileWH_ = -1, uCols_ = -1, uAtlas_ = -1, uMargin_ = -1, uSpacing_ = -1;

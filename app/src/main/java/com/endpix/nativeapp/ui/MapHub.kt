@@ -133,9 +133,11 @@ object MapHub {
     // 最近使用的瓦片 id(最多 3 片; 右侧快捷列与总览面板共用)
     val recentTiles = mutableStateListOf<Int>()
     var showInfo by mutableStateOf(false)
-    // 地图编辑器内 ⚙ 子菜单(调整设置 / 保存)与地图专属设置对话框
+    // 地图编辑器内 ⚙ 子菜单(调整设置 / 保存) / 快速显示抽屉 / 调整设置对话框
     var showSettingsMenu by mutableStateOf(false)
-    var showSettings by mutableStateOf(false)
+    // 更多工具(左栏第 6 项): 地图显示开关集合
+    var showMoreTools by mutableStateOf(false)
+    var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)
 

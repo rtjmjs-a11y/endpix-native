@@ -46,6 +46,7 @@ static const char* SOLID_VS =
     "layout(location=0) in vec2 aPos;\n"
     "uniform float uZoom;\n"
     "uniform vec2 uPan, uInset, uScreen;\n"
+    "uniform vec4 uRect;\n"
     "void main(){\n"
     "  vec2 s = (aPos - uPan) * uZoom + uInset;\n"
     "  gl_Position = vec4(s.x * 2.0 / uScreen.x - 1.0, 1.0 - s.y * 2.0 / uScreen.y, 0.0, 1.0);\n"
@@ -57,6 +58,43 @@ static const char* SOLID_FS =
     "out vec4 o;\n"
     "void main(){ o = uColor; }\n";
 
+
+// 地图背景图案: 棋盘格(世界坐标格) + 网格线(瓦片边界, 屏幕像素宽)
+static const char* PAT_VS =
+    "#version 300 es\n"
+    "layout(location=0) in vec2 aPos;\n"
+    "uniform float uZoom;\n"
+    "uniform vec2 uPan, uInset, uScreen;\n"
+    "uniform vec4 uRect;\n"
+    "out vec2 vWorld;\n"
+    "void main(){\n"
+    "  vWorld = mix(uRect.xy, uRect.zw, aPos);\n"
+    "  vec2 s = (vWorld - uPan) * uZoom + uInset;\n"
+    "  gl_Position = vec4(s.x * 2.0 / uScreen.x - 1.0, 1.0 - s.y * 2.0 / uScreen.y, 0.0, 1.0);\n"
+    "}\n";
+static const char* PAT_FS =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "uniform int uMode;\n"
+    "uniform float uCell, uZoom, uLineW;\n"
+    "uniform vec4 uColA, uColB, uGColor;\n"
+    "uniform vec2 uTileWH;\n"
+    "in vec2 vWorld;\n"
+    "out vec4 o;\n"
+    "void main(){\n"
+    "  if (uMode == 0) {\n"
+    "    vec2 c = floor(vWorld / max(1.0, uCell));\n"
+    "    float p = mod(c.x + c.y, 2.0);\n"
+    "    o = (p < 0.5) ? uColA : uColB;\n"
+    "  } else {\n"
+    "    vec2 g = vWorld / uTileWH;\n"
+    "    vec2 f = fract(g);\n"
+    "    vec2 d = min(f, vec2(1.0) - f) * uTileWH * uZoom;\n"
+    "    float m = min(d.x, d.y);\n"
+    "    float a = 1.0 - smoothstep(max(0.0, uLineW * 0.5 - 0.5), uLineW * 0.5 + 0.5, m);\n"
+    "    o = vec4(uGColor.rgb, uGColor.a * a);\n"
+    "  }\n"
+    "}\n";
 static GLuint compileMap(GLenum t, const char* src) {
     GLuint s = glCreateShader(t);
     glShaderSource(s, 1, &src, nullptr);
@@ -119,6 +157,34 @@ void MapRenderer::init() {
         glGetProgramInfoLog(solidProg_, 512, nullptr, log);
         MAP_LOGE("solid link: %s", log);
     }
+    GLuint pvs = compileMap(GL_VERTEX_SHADER, PAT_VS);
+    GLuint pfs = compileMap(GL_FRAGMENT_SHADER, PAT_FS);
+    patProg_ = glCreateProgram();
+    glAttachShader(patProg_, pvs);
+    glAttachShader(patProg_, pfs);
+    glLinkProgram(patProg_);
+    glGetProgramiv(patProg_, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetProgramInfoLog(patProg_, 512, nullptr, log);
+        MAP_LOGE("pattern link: %s", log);
+    }
+    glDeleteShader(pvs);
+    glDeleteShader(pfs);
+    paPos_ = 0;
+    puZoom_ = glGetUniformLocation(patProg_, "uZoom");
+    puPan_ = glGetUniformLocation(patProg_, "uPan");
+    puInset_ = glGetUniformLocation(patProg_, "uInset");
+    puScreen_ = glGetUniformLocation(patProg_, "uScreen");
+    puRect_ = glGetUniformLocation(patProg_, "uRect");
+    puCell_ = glGetUniformLocation(patProg_, "uCell");
+    puColA_ = glGetUniformLocation(patProg_, "uColA");
+    puColB_ = glGetUniformLocation(patProg_, "uColB");
+    puMode_ = glGetUniformLocation(patProg_, "uMode");
+    puTileWH_ = glGetUniformLocation(patProg_, "uTileWH");
+    puGColor_ = glGetUniformLocation(patProg_, "uGColor");
+    puGAlpha_ = glGetUniformLocation(patProg_, "uGAlpha");
+    puGLine_ = glGetUniformLocation(patProg_, "uLineW");
     glDeleteShader(svs);
     glDeleteShader(sfs);
     saPos_ = 0;
@@ -139,6 +205,7 @@ void MapRenderer::shutdown() {
     if (quadVbo_) { glDeleteBuffers(1, &quadVbo_); quadVbo_ = 0; }
     if (objVbo_) { glDeleteBuffers(1, &objVbo_); objVbo_ = 0; }
     if (solidProg_) { glDeleteProgram(solidProg_); solidProg_ = 0; }
+    if (patProg_) { glDeleteProgram(patProg_); patProg_ = 0; }
     if (atlasTex_) { glDeleteTextures(1, &atlasTex_); atlasTex_ = 0; }
     if (prog_) { glDeleteProgram(prog_); prog_ = 0; }
     ready_ = false;
@@ -231,6 +298,38 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
                     (float)((c >> 24) & 0xFF) / 255.f);
         glDrawArrays(GL_TRIANGLES, 0, 6);
     };
+    auto colF = [](uint32_t c, float a, float out[4]) {
+        out[0] = (float)((c >> 16) & 0xFF) / 255.f;
+        out[1] = (float)((c >> 8) & 0xFF) / 255.f;
+        out[2] = (float)(c & 0xFF) / 255.f;
+        out[3] = a;
+    };
+    // mode 0=棋盘格 1=网格线; 单 quad + 片元程序, 大图也不产生每格几何
+    auto patDraw = [&](int mode, float mw, float mh, float cell,
+                       uint32_t ca, uint32_t cb,
+                       uint32_t gc, float ga, float lineW) {
+        glUseProgram(patProg_);
+        glUniform1f(puZoom_, v.zoom);
+        glUniform2f(puPan_, v.panX, v.panY);
+        glUniform2f(puInset_, v.inL, v.inT);
+        glUniform2f(puScreen_, (float)v.vw, (float)v.vh);
+        glUniform4f(puRect_, 0.f, 0.f, mw, mh);
+        glUniform1i(puMode_, mode);
+        glUniform1f(puCell_, cell);
+        glUniform2f(puTileWH_, (float)doc.tileW, (float)doc.tileH);
+        float c4[4];
+        colF(ca, 1.f, c4); glUniform4f(puColA_, c4[0], c4[1], c4[2], c4[3]);
+        colF(cb, 1.f, c4); glUniform4f(puColB_, c4[0], c4[1], c4[2], c4[3]);
+        colF(gc, ga, c4); glUniform4f(puGColor_, c4[0], c4[1], c4[2], c4[3]);
+        glUniform1f(puGLine_, lineW);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+        glEnableVertexAttribArray((GLuint)paPos_);
+        glVertexAttribPointer((GLuint)paPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisableVertexAttribArray((GLuint)paPos_);
+    };
     solidBegin();
     solidQuad(minX - 2.f, minY - 2.f, maxX + 2.f, maxY + 2.f, v.bgColor | 0xFF000000u);
     if (v.borderOn) {
@@ -243,6 +342,13 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
         solidQuad(mw, 0.f, mw + t, mh, v.borderColor);
     }
     glDisableVertexAttribArray((GLuint)saPos_);
+
+    const float mapW = (float)doc.wTiles * (float)doc.tileW;
+    const float mapH = (float)doc.hTiles * (float)doc.tileH;
+    if (v.chkOn) {
+        patDraw(0, mapW, mapH, (float)std::max(1, v.chkCell),
+                v.chkA, v.chkB, v.gridColor, 0.f, 1.f);
+    }
 
     if (doc.atlasRev != atlasRev_ || !atlasTex_) uploadAtlas(doc, &atlasTex_, &atlasW_, &atlasH_, &atlasRev_);
     if (!atlasTex_ || atlasW_ <= 0 || atlasH_ <= 0) return false;
@@ -343,6 +449,12 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     glDisableVertexAttribArray((GLuint)aId_);
     glVertexAttribDivisor((GLuint)aXY_, 0);
     glVertexAttribDivisor((GLuint)aId_, 0);
+
+    if (v.gridOn) {
+        patDraw(1, mapW, mapH, 1.f, 0xFF000000u, 0xFFFFFFFFu,
+                v.gridColor, std::max(0.f, std::min(1.f, v.gridAlpha)),
+                std::max(0.5f, v.gridLineW));
+    }
 
     // 触发器/对象层: 半透明矩形 + 描边(按层不透明度)
     std::vector<float> fill, line;

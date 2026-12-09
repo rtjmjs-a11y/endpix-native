@@ -70,7 +70,7 @@ fun MapEditorChrome(
 }
 
 // 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 5 触发器(子菜单图标 92)
-// 移动工具只保留底部中央的按钮(与画布一致); 左列再放一个会与其状态互相覆盖。
+// 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央。
 private data class MapChromeTool(val id: Int, val icon: Int, val subIcon: Boolean = false)
 
 private val MAP_CHROME_TOOLS = listOf(
@@ -79,6 +79,7 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(2, 2),
     MapChromeTool(3, 20),
     MapChromeTool(5, 92, subIcon = true),
+    MapChromeTool(6, 5),
 )
 
 @Composable
@@ -89,7 +90,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)
     ) {
         MAP_CHROME_TOOLS.forEach { t ->
-            val active = MapHub.tool == t.id
+            val active = if (t.id == 6) MapHub.showMoreTools else MapHub.tool == t.id
             val src = remember(t.id) { MutableInteractionSource() }
             val bg by animateColorAsState(
                 if (active) Ep.HighlightSel else Ep.Panel2,
@@ -100,13 +101,24 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = src, indication = null) {
-                        // 工具缺少前置条件时给一次提示, 避免点了没反应
-                        if (t.id == 0 && MapHub.tileset == null) {
-                            Toast.makeText(ctx, "先导入瓦片集：点右侧空瓦片槽", Toast.LENGTH_SHORT).show()
-                        } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
-                            Toast.makeText(ctx, "当前地图没有触发器层：图层面板 → +触发", Toast.LENGTH_SHORT).show()
+                        if (t.id == 6) {
+                            // 更多工具是 UI 面板: 不切换画笔工具
+                            MapHub.showMoreTools = !MapHub.showMoreTools
+                            if (MapHub.showMoreTools) {
+                                MapHub.showSettingsMenu = false
+                                MapHub.showLayers = false
+                                MapHub.showAdjust = false
+                            }
+                        } else {
+                            // 工具缺少前置条件时给一次提示, 避免点了没反应
+                            if (t.id == 0 && MapHub.tileset == null) {
+                                Toast.makeText(ctx, "先导入瓦片集：点右侧空瓦片槽", Toast.LENGTH_SHORT).show()
+                            } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
+                                Toast.makeText(ctx, "当前地图没有触发器层：图层面板 → +触发", Toast.LENGTH_SHORT).show()
+                            }
+                            MapHub.chooseTool(t.id)
+                            MapHub.showMoreTools = false
                         }
-                        MapHub.chooseTool(t.id)
                     }
                     .pressScale(src),
                 contentAlignment = Alignment.Center
@@ -308,7 +320,8 @@ private fun MapChromeBottomBar(
                 MapHub.showSettingsMenu = !MapHub.showSettingsMenu
                 if (MapHub.showSettingsMenu) {
                     MapHub.showLayers = false
-                    MapHub.showSettings = false
+                    MapHub.showMoreTools = false
+                    MapHub.showAdjust = false
                 }
             }
         )
@@ -320,16 +333,13 @@ private fun MapChromeBottomBar(
             subIcon = true,
             onClick = onToggleMinimap
         )
-        // 地图设置(快捷键图标): 与画布 AdjustSettingsDialog 分开的地图专属设置
+        // 快捷键位暂时停用(功能已并入左栏第 6 项「更多工具」)
         MapBottomIcon(
             15,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1),
-            active = MapHub.showSettings,
-            onClick = {
-                MapHub.showSettings = !MapHub.showSettings
-                MapHub.showSettingsMenu = false
-            }
+            enabled = false,
+            onClick = { }
         )
         MapBottomIcon(
             36,
@@ -347,7 +357,8 @@ private fun MapChromeBottomBar(
                 MapHub.showLayers = !MapHub.showLayers
                 if (MapHub.showLayers) {
                     MapHub.showMinimap = false
-                    MapHub.showSettings = false
+                    MapHub.showMoreTools = false
+                    MapHub.showAdjust = false
                 }
                 MapHub.showSettingsMenu = false
             }
@@ -398,21 +409,27 @@ private fun MapBottomIcon(
     active: Boolean = false,
     badge: String? = null,
     subIcon: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val src = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
         if (active) Ep.HighlightSel else Ep.Panel2,
         tween(160), label = "map-bottom-bg"
     )
+    val tint = when {
+        !enabled -> Color.White.copy(alpha = 0.28f)
+        active -> Color.Black
+        else -> Color.White
+    }
     Box(
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = src, indication = null) { onClick() }
+            .clickable(enabled = enabled, interactionSource = src, indication = null) { onClick() }
             .pressScale(src),
         contentAlignment = Alignment.Center
     ) {
-        if (subIcon) SubIcon(icon, if (active) Color.Black else Color.White, size = 22.dp)
-        else EpIcon(icon, if (active) Color.Black else Color.White, size = 22.dp)
+        if (subIcon) SubIcon(icon, tint, size = 22.dp)
+        else EpIcon(icon, tint, size = 22.dp)
         if (badge != null) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(2.dp)

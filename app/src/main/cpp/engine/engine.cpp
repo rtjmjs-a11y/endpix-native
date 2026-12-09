@@ -645,6 +645,14 @@ MapViewParams Engine::mapViewParams() const {
     v.bgColor = mapBgColor_.load();
     v.borderColor = mapBorderColor_.load();
     v.borderOn = mapBorderOn_.load();
+    v.chkOn = mapChkOn_.load();
+    v.chkCell = mapChkCell_.load();
+    v.chkA = mapChkA_.load();
+    v.chkB = mapChkB_.load();
+    v.gridOn = mapGridOn_.load();
+    v.gridColor = mapGridColor_.load();
+    v.gridAlpha = mapGridAlpha_.load();
+    v.gridLineW = mapGridLineW_.load();
     return v;
 }
 

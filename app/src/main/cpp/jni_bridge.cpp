@@ -1520,8 +1520,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapThumbRev(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapStyle(JNIEnv*, jobject,
-                                                      jint bg, jboolean borderOn, jint bc) {
-    if (gEngine) gEngine->requestMapStyle((uint32_t)bg, borderOn != JNI_FALSE, (uint32_t)bc);
+                                                      jint bg, jboolean borderOn, jint bc,
+                                                      jboolean chkOn, jint chkCell,
+                                                      jint chkA, jint chkB,
+                                                      jboolean gridOn, jint gridColor,
+                                                      jfloat gridAlpha, jfloat gridLineW) {
+    if (gEngine) gEngine->requestMapStyle((uint32_t)bg, borderOn != JNI_FALSE, (uint32_t)bc,
+                                          chkOn != JNI_FALSE, (int)chkCell,
+                                          (uint32_t)chkA, (uint32_t)chkB,
+                                          gridOn != JNI_FALSE, (uint32_t)gridColor,
+                                          (float)gridAlpha, (float)gridLineW);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

@@ -221,8 +221,9 @@ fun MapEditorScreen() {
     // 离开地图模式时复位地图设置浮层
     DisposableEffect(Unit) {
         onDispose {
-            MapHub.showSettings = false
+            MapHub.showMoreTools = false
             MapHub.showSettingsMenu = false
+            MapHub.showAdjust = false
         }
     }
     LaunchedEffect(Unit) {
@@ -244,13 +245,14 @@ fun MapEditorScreen() {
         // 视口手势层(最底): 面板在它上面, 点面板不会落笔
         Box(Modifier.fillMaxSize().pointerInput(Unit) { mapGestures() })
 
-        // ⚙ 子菜单 / 地图设置抽屉展开时: 点画布只收起浮层, 不落笔
-        if (MapHub.showSettingsMenu || MapHub.showSettings) {
+        // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
+        if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust) {
             Box(
                 Modifier.fillMaxSize()
                     .clickable(interactionSource = null, indication = null) {
                         MapHub.showSettingsMenu = false
-                        MapHub.showSettings = false
+                        MapHub.showMoreTools = false
+                        MapHub.showAdjust = false
                     }
             )
         }
@@ -267,12 +269,12 @@ fun MapEditorScreen() {
             }
         )
 
-        // ⚙ 子菜单: 调整设置 / 保存
+        // ⚙ 子菜单: 调整设置(独立对话框) / 保存
         if (MapHub.showSettingsMenu) {
             MapSettingsMenu(
                 onAdjust = {
                     MapHub.showSettingsMenu = false
-                    MapHub.showSettings = true
+                    MapHub.showAdjust = true
                 },
                 onSave = {
                     MapHub.showSettingsMenu = false
@@ -297,12 +299,12 @@ fun MapEditorScreen() {
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
         }
-        // 地图专属设置(背景/边界): 底部抽屉, 与画布抽屉同款, 浮在底栏上方
-        if (MapHub.showSettings) {
-            MapSettingsDrawer(
-                onClose = { MapHub.showSettings = false },
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = EpLayout.bottomY1 + EpLayout.btn + 6.dp)
+        // 更多工具(左栏第 6 项): 地图显示开关面板, 浮在工具栏右侧
+        if (MapHub.showMoreTools) {
+            MapMoreToolsPanel(
+                onClose = { MapHub.showMoreTools = false },
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
@@ -331,6 +333,10 @@ fun MapEditorScreen() {
         }
         // 瓦片集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
         TilesetOverviewDialog()
+    }
+    // 地图专属调整设置对话框(地图设置 + 软件声明), 独立全屏 Dialog
+    if (MapHub.showAdjust) {
+        MapAdjustDialog(onClose = { MapHub.showAdjust = false })
     }
 }
 

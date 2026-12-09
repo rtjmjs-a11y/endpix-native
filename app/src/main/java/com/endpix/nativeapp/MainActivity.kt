@@ -705,6 +705,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { nativeMapSetView(t.viewZ, t.viewX, t.viewY) } catch (_: Throwable) { }
     }
 
+    private fun applyMapStyleNative() {
+        if (!started) return
+        val p = com.endpix.nativeapp.ui.MapViewPrefs
+        try {
+            nativeMapStyle(p.bgColor, p.borderOn, p.borderColor,
+                p.chkOn, p.chkCell, p.chkA, p.chkB,
+                p.gridOn, p.gridColor, p.gridAlpha, p.gridLineW)
+        } catch (_: Throwable) { }
+    }
+
     private fun mapSaveActive() {
         if (!started) return
         captureMapView()
@@ -5121,15 +5131,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val mbg = prefs?.getInt("mapBgColor", 0xFF14181E.toInt()) ?: 0xFF14181E.toInt()
         val mbo = prefs?.getBoolean("mapBorderOn", true) ?: true
         val mbc = prefs?.getInt("mapBorderColor", 0xFFFF8A3D.toInt()) ?: 0xFFFF8A3D.toInt()
-        com.endpix.nativeapp.ui.MapViewPrefs.bgColor = mbg
-        com.endpix.nativeapp.ui.MapViewPrefs.borderOn = mbo
-        com.endpix.nativeapp.ui.MapViewPrefs.borderColor = mbc
-        com.endpix.nativeapp.ui.MapViewPrefs.applyToEngine = { bg, on, bc ->
-            try { if (started) nativeMapStyle(bg, on, bc) } catch (_: Throwable) { }
+        val mvp = com.endpix.nativeapp.ui.MapViewPrefs
+        mvp.bgColor = mbg
+        mvp.borderOn = mbo
+        mvp.borderColor = mbc
+        mvp.chkOn = prefs?.getBoolean("mapChkOn", true) ?: true
+        mvp.chkCell = prefs?.getInt("mapChkCell", 8) ?: 8
+        mvp.chkA = prefs?.getInt("mapChkA", 0xFF34383Fu.toInt()) ?: 0xFF34383Fu.toInt()
+        mvp.chkB = prefs?.getInt("mapChkB", 0xFF272B31u.toInt()) ?: 0xFF272B31u.toInt()
+        mvp.gridOn = prefs?.getBoolean("mapGridOn", true) ?: true
+        mvp.gridColor = prefs?.getInt("mapGridColor", 0xFFFF3B30u.toInt()) ?: 0xFFFF3B30u.toInt()
+        mvp.gridAlpha = prefs?.getFloat("mapGridAlpha", 0.55f) ?: 0.55f
+        mvp.gridLineW = prefs?.getFloat("mapGridLineW", 1f) ?: 1f
+        mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
+            try { if (started) applyMapStyleNative() } catch (_: Throwable) { }
         }
-        com.endpix.nativeapp.ui.MapViewPrefs.persist = { bg, on, bc ->
+        mvp.persist = { bg, on, bc, chkOn, cell, ca, cb, gOn, gc, ga, gw ->
             prefs?.edit()?.putInt("mapBgColor", bg)?.putBoolean("mapBorderOn", on)
-                ?.putInt("mapBorderColor", bc)?.apply()
+                ?.putInt("mapBorderColor", bc)
+                ?.putBoolean("mapChkOn", chkOn)?.putInt("mapChkCell", cell)
+                ?.putInt("mapChkA", ca)?.putInt("mapChkB", cb)
+                ?.putBoolean("mapGridOn", gOn)?.putInt("mapGridColor", gc)
+                ?.putFloat("mapGridAlpha", ga)?.putFloat("mapGridLineW", gw)
+                ?.apply()
         }
         // 标签栏显示开关(默认打开): 更多工具「标签栏」直接改全局状态, 这里负责读档+落盘
         com.endpix.nativeapp.ui.TabBarPrefs.visible = prefs?.getBoolean("tabBarVisible", true) ?: true
@@ -7533,9 +7557,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             try {
-                nativeMapStyle(com.endpix.nativeapp.ui.MapViewPrefs.bgColor,
-                    com.endpix.nativeapp.ui.MapViewPrefs.borderOn,
-                    com.endpix.nativeapp.ui.MapViewPrefs.borderColor)
+                applyMapStyleNative()
             } catch (_: Throwable) { }
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
@@ -7632,9 +7654,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             try {
-                nativeMapStyle(com.endpix.nativeapp.ui.MapViewPrefs.bgColor,
-                    com.endpix.nativeapp.ui.MapViewPrefs.borderOn,
-                    com.endpix.nativeapp.ui.MapViewPrefs.borderColor)
+                applyMapStyleNative()
             } catch (_: Throwable) { }
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
@@ -8019,7 +8039,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
     private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)
-    private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int)
+    private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int,
+                                        chkOn: Boolean, chkCell: Int, chkA: Int, chkB: Int,
+                                        gridOn: Boolean, gridColor: Int,
+                                        gridAlpha: Float, gridLineW: Float)
     private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)

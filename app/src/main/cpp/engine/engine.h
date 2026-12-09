@@ -202,10 +202,20 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({138, z, panX, panY});
     }
-    void requestMapStyle(uint32_t bg, bool border, uint32_t bc) {
+    void requestMapStyle(uint32_t bg, bool border, uint32_t bc,
+                         bool chkOn, int chkCell, uint32_t chkA, uint32_t chkB,
+                         bool gridOn, uint32_t gridColor, float gridAlpha, float gridLineW) {
         mapBgColor_.store(bg);
         mapBorderOn_.store(border);
         mapBorderColor_.store(bc);
+        mapChkOn_.store(chkOn);
+        mapChkCell_.store(chkCell);
+        mapChkA_.store(chkA);
+        mapChkB_.store(chkB);
+        mapGridOn_.store(gridOn);
+        mapGridColor_.store(gridColor);
+        mapGridAlpha_.store(gridAlpha);
+        mapGridLineW_.store(gridLineW);
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
     }
@@ -650,6 +660,14 @@ private:
     std::atomic<uint32_t> mapBgColor_{0xFF14181Eu};
     std::atomic<uint32_t> mapBorderColor_{0xFFFF8A3Du};
     std::atomic<bool> mapBorderOn_{true};
+    std::atomic<bool> mapChkOn_{true};
+    std::atomic<int> mapChkCell_{8};
+    std::atomic<uint32_t> mapChkA_{0xFF34383Fu};
+    std::atomic<uint32_t> mapChkB_{0xFF272B31u};
+    std::atomic<bool> mapGridOn_{true};
+    std::atomic<uint32_t> mapGridColor_{0xFFFF3B30u};
+    std::atomic<float> mapGridAlpha_{0.55f};
+    std::atomic<float> mapGridLineW_{1.f};
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
     bool mapBucket_ = false;
