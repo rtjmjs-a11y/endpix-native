@@ -77,16 +77,10 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                 .clickable(interactionSource = null, indication = null) { }
         ) {
             BoxWithConstraints(Modifier.align(Alignment.Center)) {
-                // 宽 330dp; 窄屏改为 fillMaxWidth + 左右各 14dp 边距
-                val panelMod = if (maxWidth < 358.dp) {
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-                } else {
-                    Modifier.width(330.dp)
-                }
+                // 与画布 AdjustSettingsDialog 同尺寸: 全宽减 12dp, 固定高 520dp
                 Column(
-                    panelMod
-                        .fillMaxHeight(0.88f)
-                        .heightIn(max = 540.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                        .height(520.dp)
                         .background(Ep.Panel, RoundedCornerShape(6.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 ) {
