@@ -35,66 +35,106 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 地块集总览(真正全屏): 按 MapHub.tilesetBlocks 把每张源地块集整块 fit 显示.
+ * 地块集总览(真正全屏): 总览态/放大态两层交互.
  *
- * - 外层只有 0.55 黑遮罩, 地块直接画在遮罩上; 除块自身蓝框/格线外无任何总览边框或底板.
+ * - 总览态: 按 MapHub.tilesetBlocks 把每张源地块集整块 fit 显示, 点块进入放大态(不直接选地块);
+ *   顶部为标题/图集信息/✕, 底部一排悬浮胶囊按钮, 窄屏时整行横向滚动.
+ * - 放大态: 只显示该块并尽量铺满中间区域, 顶部改为 返回/块名/提示 + ✕, 底部按钮隐藏;
+ *   点地块选中后自动回总览, 点块外边缘/返回键回总览, 只有 ✕ 或总览态返回键关闭整个总览.
+ * - 外层只有 0.68 黑遮罩, 地块直接画在遮罩上; 除块自身蓝框/格线外无任何总览边框或底板.
  * - 多块用左右+上下网格: gridCols = min(ceil(sqrt(n)), n); 每格尽量 1:1 正方形;
  *   网格整体居中, 最后一行不足列数时该行单独水平居中.
  * - 每块只裁源矩形(block.x/y/w/h), 不拆 tile、不做单片预览.
  * - 块外框用 Ep.Accent 1.5dp; 块内按 tileW/H/margin/spacing 画地块格线(含最后行/列).
  * - 点击按 local col/row 换算全局 id = (atlasRow + localRow)*atlasCols + localCol + 1.
- * - 顶部只有标题/图集信息/✕; 底部一排悬浮胶囊按钮, 窄屏时整行横向滚动.
  */
 @Composable
 fun TilesetOverviewDialog() {
     if (!MapHub.showTilesetOverview) return
+
+    // 当前放大的块(null=总览态); 关闭总览时随本层一起销毁
+    var focused by remember { mutableStateOf<MapTilesetBlock?>(null) }
     // 不用 Dialog 窗口: 直接在 MainScreen 顶层铺满, 避免 Dialog 被系统栏顶出屏幕导致底部按钮被裁
-    BackHandler { MapHub.showTilesetOverview = false }
+    // 返回键: 放大态先回总览, 总览态才关闭整个总览
+    BackHandler {
+        if (focused != null) focused = null else MapHub.showTilesetOverview = false
+    }
+
     val bmp = MapHub.tileset
-        val img = remember(bmp) { bmp?.asImageBitmap() }
-        val cols = MapHub.tsCols
-        val rows = MapHub.tsRows
-        val tileW = MapHub.tsTileW
-        val tileH = MapHub.tsTileH
-        val margin = MapHub.tsMargin.coerceAtLeast(0)
-        val spacing = MapHub.tsSpacing.coerceAtLeast(0)
+    val img = remember(bmp) { bmp?.asImageBitmap() }
+    val cols = MapHub.tsCols
+    val rows = MapHub.tsRows
+    val tileW = MapHub.tsTileW
+    val tileH = MapHub.tsTileH
+    val margin = MapHub.tsMargin.coerceAtLeast(0)
+    val spacing = MapHub.tsSpacing.coerceAtLeast(0)
 
-        // 读取当前地图的源地块集分块; 空/越界时回退一块覆盖整张 atlas.
-        val storedBlocks = MapHub.tilesetBlocks
-        val blocks = remember(img, storedBlocks, cols, rows, tileW, tileH, margin, spacing) {
-            if (img == null) {
-                emptyList()
-            } else {
-                val fallback = MapHub.defaultTilesetBlock(img.width, img.height, cols, rows)
-                val valid = storedBlocks.isNotEmpty() && storedBlocks.all { b ->
-                    b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 &&
-                        b.x + b.w <= img.width && b.y + b.h <= img.height &&
-                        b.cols > 0 && b.rows > 0 && b.atlasCols > 0 && b.atlasRow >= 0
-                }
-                if (valid) storedBlocks else listOf(fallback)
+    // 读取当前地图的源地块集分块; 空/越界时回退一块覆盖整张 atlas.
+    val storedBlocks = MapHub.tilesetBlocks
+    val blocks = remember(img, storedBlocks, cols, rows, tileW, tileH, margin, spacing) {
+        if (img == null) {
+            emptyList()
+        } else {
+            val fallback = MapHub.defaultTilesetBlock(img.width, img.height, cols, rows)
+            val valid = storedBlocks.isNotEmpty() && storedBlocks.all { b ->
+                b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 &&
+                    b.x + b.w <= img.width && b.y + b.h <= img.height &&
+                    b.cols > 0 && b.rows > 0 && b.atlasCols > 0 && b.atlasRow >= 0
             }
+            if (valid) storedBlocks else listOf(fallback)
         }
-        val close = { MapHub.showTilesetOverview = false }
+    }
+    // 导入/换图导致块变化时退出放大态, 避免 focused 指向已不存在的块
+    LaunchedEffect(blocks) { focused = null }
+    val focus = focused
+    val close = { MapHub.showTilesetOverview = false }
 
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f))
-                .clickable(interactionSource = null, indication = null) { close() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f))
+            // 放大态点遮罩只回总览, 总览态点遮罩关闭
+            .clickable(interactionSource = null, indication = null) {
+                if (focused != null) focused = null else close()
+            }
+    ) {
+        // 内容直接铺满全屏: 无总览底板/无总览边框, 只留安全区 + 8dp 边距
+        Column(
+            Modifier.fillMaxSize()
+                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
         ) {
-            // 内容直接铺满全屏: 无总览底板/无总览边框, 只留安全区 + 8dp 边距
-            Column(
-                Modifier.fillMaxSize()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+            // 标题条: 52dp 深色条, 无边框; 总览态显示标题/图集信息, 放大态显示返回/块名/提示
+            Row(
+                Modifier.fillMaxWidth().height(52.dp)
+                    // 半透明标题条: 从屏幕顶端开始盖住性能栏文字, 不画边框
+                    .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp)
+                    // 标题行吃点击, 避免点标题旁空白误关总览
+                    .clickable(interactionSource = null, indication = null) { },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // 标题 + 图集信息 + 右上关闭: 标题行无背景/无边框, 文字直接压在遮罩上
-                Row(
-                    Modifier.fillMaxWidth().height(52.dp)
-                        // 半透明标题条: 从屏幕顶端开始盖住性能栏文字, 不画边框
-                        .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp)
-                        // 标题行吃点击, 避免点标题旁空白误关总览
-                        .clickable(interactionSource = null, indication = null) { },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (focus != null) {
+                    // 30dp 半透明方钮: 回总览
+                    Box(
+                        Modifier.size(30.dp)
+                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) { focused = null },
+                        contentAlignment = Alignment.Center
+                    ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        focus.name.ifBlank { "地块集" },
+                        color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 120.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "选中自动返回",
+                        color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
                     Text("地块集总览", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(6.dp))
                     if (bmp != null) {
@@ -107,74 +147,114 @@ fun TilesetOverviewDialog() {
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    Spacer(Modifier.width(6.dp))
-                    // 30dp 半透明方钮: 关闭
-                    Box(
-                        Modifier.size(30.dp)
-                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { close() },
-                        contentAlignment = Alignment.Center
-                    ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
                 }
+                Spacer(Modifier.width(6.dp))
+                // 30dp 半透明方钮: 关闭整个总览
+                Box(
+                    Modifier.size(30.dp)
+                        .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                        .clickable(interactionSource = null, indication = null) { close() },
+                    contentAlignment = Alignment.Center
+                ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+            }
 
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(4.dp))
 
-                if (img == null || blocks.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
-                    }
-                } else {
-                    // 多块显示区: 无背景/无边框/无圆角, 地块直接画在遮罩上, 只留极小内边距;
-                    // 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
-                    BoxWithConstraints(
-                        Modifier.fillMaxWidth().weight(1f).padding(2.dp)
-                    ) {
-                        val gap = 6.dp
-                        val blockCount = blocks.size
-                        // 2 块=2 列, 3 块=2 列 2 行, 4 块=2×2; 不排成一竖条
-                        val gridCols = minOf(ceil(sqrt(blockCount.toFloat())).toInt(), blockCount)
-                            .coerceAtLeast(1)
-                        val gridRows = (blockCount + gridCols - 1) / gridCols
-                        // cell 取宽/高约束下的较小值, 保证近似 1:1 且整体放得下
-                        val cell = minOf(
-                            (maxWidth - gap * (gridCols - 1)) / gridCols,
-                            (maxHeight - gap * (gridRows - 1)) / gridRows
-                        ).coerceAtLeast(1.dp)
-                        val gridH = cell * gridRows + gap * (gridRows - 1)
-                        val startY = (maxHeight - gridH) / 2
-                        for (r in 0 until gridRows) {
-                            val rowStart = r * gridCols
-                            val rowCount = minOf(gridCols, blockCount - rowStart)
-                            val rowW = cell * rowCount + gap * (rowCount - 1)
-                            val startX = (maxWidth - rowW) / 2
-                            for (c in 0 until rowCount) {
-                                val block = blocks[rowStart + c]
-                                Box(
-                                    Modifier
-                                        .offset(
-                                            x = startX + (cell + gap) * c,
-                                            y = startY + (cell + gap) * r
-                                        )
-                                        .size(cell)
-                                ) {
-                                    TilesetBlockView(
-                                        atlas = img,
-                                        block = block,
-                                        tileW = tileW,
-                                        tileH = tileH,
-                                        margin = margin,
-                                        spacing = spacing,
-                                        modifier = Modifier.fillMaxSize()
+            if (img == null || blocks.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
+                }
+            } else if (focus != null) {
+                // 放大态: 只显示这一块, 尽量铺满中间可用区域, 方便点地块
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().weight(1f).padding(2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // 放大块四周的吃点击层: 点边缘回总览, 不关整个总览
+                    Box(
+                        Modifier.fillMaxSize()
+                            .clickable(interactionSource = null, indication = null) { focused = null }
+                    )
+                    // 按地块集原始宽高比算出精确显示尺寸, 不留 letterbox 死区:
+                    // 这样块外任意空白都是"边缘", 点一下就能回总览
+                    val maxW = (maxWidth * 0.94f).value
+                    val maxH = (maxHeight * 0.90f).value
+                    val fitScale = minOf(
+                        maxW / focus.w.coerceAtLeast(1),
+                        maxH / focus.h.coerceAtLeast(1)
+                    ).coerceAtLeast(0.01f)
+                    val viewW = (focus.w * fitScale).coerceAtLeast(1f)
+                    val viewH = (focus.h * fitScale).coerceAtLeast(1f)
+                    TilesetBlockView(
+                        atlas = img,
+                        block = focus,
+                        tileW = tileW,
+                        tileH = tileH,
+                        margin = margin,
+                        spacing = spacing,
+                        modifier = Modifier.width(viewW.dp).height(viewH.dp),
+                        interactive = true,
+                        onPicked = { focused = null }
+                    )
+                }
+            } else {
+                // 多块显示区: 无背景/无边框/无圆角, 地块直接画在遮罩上, 只留极小内边距;
+                // 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().weight(1f).padding(2.dp)
+                ) {
+                    val gap = 6.dp
+                    val blockCount = blocks.size
+                    // 2 块=2 列, 3 块=2 列 2 行, 4 块=2×2; 不排成一竖条
+                    val gridCols = minOf(ceil(sqrt(blockCount.toFloat())).toInt(), blockCount)
+                        .coerceAtLeast(1)
+                    val gridRows = (blockCount + gridCols - 1) / gridCols
+                    // cell 取宽/高约束下的较小值, 保证近似 1:1 且整体放得下
+                    val cell = minOf(
+                        (maxWidth - gap * (gridCols - 1)) / gridCols,
+                        (maxHeight - gap * (gridRows - 1)) / gridRows
+                    ).coerceAtLeast(1.dp)
+                    val gridH = cell * gridRows + gap * (gridRows - 1)
+                    val startY = (maxHeight - gridH) / 2
+                    for (r in 0 until gridRows) {
+                        val rowStart = r * gridCols
+                        val rowCount = minOf(gridCols, blockCount - rowStart)
+                        val rowW = cell * rowCount + gap * (rowCount - 1)
+                        val startX = (maxWidth - rowW) / 2
+                        for (c in 0 until rowCount) {
+                            val block = blocks[rowStart + c]
+                            Box(
+                                Modifier
+                                    .offset(
+                                        x = startX + (cell + gap) * c,
+                                        y = startY + (cell + gap) * r
                                     )
-                                }
+                                    .size(cell)
+                                    // 总览态点块只放大, 不选地块
+                                    .clickable(interactionSource = null, indication = null) {
+                                        focused = block
+                                    }
+                            ) {
+                                TilesetBlockView(
+                                    atlas = img,
+                                    block = block,
+                                    tileW = tileW,
+                                    tileH = tileH,
+                                    margin = margin,
+                                    spacing = spacing,
+                                    modifier = Modifier.fillMaxSize(),
+                                    interactive = false
+                                )
                             }
                         }
                     }
                 }
+            }
 
+            // 底部胶囊按钮: 仅总览态显示, 放大态隐藏, 把中间区域让给地块
+            if (focus == null) {
                 Spacer(Modifier.height(6.dp))
-
                 // 底部悬浮胶囊按钮条: 5 个按钮水平居中, 窄屏整行横向滚动, 不挤压/不截断
                 Box(
                     Modifier.fillMaxWidth().height(44.dp)
@@ -196,6 +276,7 @@ fun TilesetOverviewDialog() {
                 }
             }
         }
+    }
 }
 
 /** 块图 fit 到 cell 内的几何: 等比缩放后居中, letterbox 不裁边. */
@@ -226,6 +307,8 @@ private fun TilesetBlockView(
     margin: Int,
     spacing: Int,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+    onPicked: () -> Unit = {},
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
     val labelPaint = remember {
@@ -233,34 +316,43 @@ private fun TilesetBlockView(
     }
     val stepX = (tileW + spacing).coerceAtLeast(1)
     val stepY = (tileH + spacing).coerceAtLeast(1)
+    // 手势不随重组重启, 始终调用最新的选中回调
+    val currentOnPicked by rememberUpdatedState(onPicked)
+    // 总览态不注册地块手势: 点击交给外层块 Box 进入放大态
+    val tapModifier = if (interactive) {
+        Modifier.pointerInput(block, atlas, tileW, tileH, margin, spacing) {
+            detectTapGestures { p ->
+                val fit = fitBlock(size.width.toFloat(), size.height.toFloat(), block.w, block.h)
+                if (fit.width <= 0f || fit.height <= 0f) return@detectTapGestures
+                // 点击位置 → 块内源像素坐标
+                val lx = (p.x - fit.left) / fit.scale
+                val ly = (p.y - fit.top) / fit.scale
+                if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) {
+                    return@detectTapGestures
+                }
+                if (lx < margin || ly < margin) return@detectTapGestures
+                val c = ((lx - margin) / stepX).toInt()
+                val r = ((ly - margin) / stepY).toInt()
+                if (c !in 0 until block.cols || r !in 0 until block.rows) {
+                    return@detectTapGestures
+                }
+                val x0 = margin + c * stepX
+                val y0 = margin + r * stepY
+                // 点在 tile 之间的 margin/spacing 空隙里不选片
+                if (lx >= x0 + tileW || ly >= y0 + tileH) return@detectTapGestures
+                val globalId = (block.atlasRow + r) * block.atlasCols + c + 1
+                MapHub.chooseTile(globalId)
+                // 选中后由调用方决定是否自动回总览
+                currentOnPicked()
+            }
+        }
+    } else {
+        Modifier
+    }
 
     Box(modifier) {
         Canvas(
-            Modifier.fillMaxSize().padding(2.dp)
-                .pointerInput(block, atlas, tileW, tileH, margin, spacing) {
-                detectTapGestures { p ->
-                    val fit = fitBlock(size.width.toFloat(), size.height.toFloat(), block.w, block.h)
-                    if (fit.width <= 0f || fit.height <= 0f) return@detectTapGestures
-                    // 点击位置 → 块内源像素坐标
-                    val lx = (p.x - fit.left) / fit.scale
-                    val ly = (p.y - fit.top) / fit.scale
-                    if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) {
-                        return@detectTapGestures
-                    }
-                    if (lx < margin || ly < margin) return@detectTapGestures
-                    val c = ((lx - margin) / stepX).toInt()
-                    val r = ((ly - margin) / stepY).toInt()
-                    if (c !in 0 until block.cols || r !in 0 until block.rows) {
-                        return@detectTapGestures
-                    }
-                    val x0 = margin + c * stepX
-                    val y0 = margin + r * stepY
-                    // 点在 tile 之间的 margin/spacing 空隙里不选片
-                    if (lx >= x0 + tileW || ly >= y0 + tileH) return@detectTapGestures
-                    val globalId = (block.atlasRow + r) * block.atlasCols + c + 1
-                    MapHub.chooseTile(globalId)
-                }
-            }
+            Modifier.fillMaxSize().padding(2.dp).then(tapModifier)
         ) {
             val fit = fitBlock(size.width, size.height, block.w, block.h)
             if (fit.width <= 0f || fit.height <= 0f) return@Canvas
