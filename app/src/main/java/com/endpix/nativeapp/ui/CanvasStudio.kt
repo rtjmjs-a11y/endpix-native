@@ -80,7 +80,7 @@ fun CanvasStudioDialog(
         StudioMode.RESIZE -> "当前 ${currentW} × ${currentH} · 调整不可撤销"
         StudioMode.TEMPLATES -> "点击模板创建画布 · 支持导入 / 导出 / 删除"
         StudioMode.CACHE -> "点击打开缓存项目 · 含画布状态与步骤 · 可删除"
-        StudioMode.MAP -> "瓦片地图 · 空格不占内存 · 最多 8 层"
+        StudioMode.MAP -> "地块地图 · 空格不占内存 · 最多 8 层"
     }
     Dialog(onDismissRequest = { }) {
         Column(
@@ -188,7 +188,7 @@ private fun MapCreatePanel(
     Column(Modifier.fillMaxWidth()) {
         MapNumRow("宽（格）", w) { w = it }
         MapNumRow("高（格）", h) { h = it }
-        MapNumRow("瓦片（px）", tw) { tw = it }
+        MapNumRow("地块（px）", tw) { tw = it }
         MapNumRow("图层数", layers) { layers = it }
         Spacer(Modifier.height(6.dp))
         Text("上限 8192×8192 格；空格不占内存，地图可以开很大。",

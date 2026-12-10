@@ -30,7 +30,7 @@ import androidx.compose.ui.window.DialogProperties
  * 结构自上而下:
  *  - 头部: 标题 + 层数 + 关闭 ✕(只有 ✕ 可关闭)
  *  - 当前层摘要: 名称 / 类型 · 对象数
- *  - 操作区: +瓦片 / +触发 / 删除; 上移 / 下移(不可用时置灰)
+ *  - 操作区: +地块 / +触发 / 删除; 上移 / 下移(不可用时置灰)
  *  - 图层列表: LazyColumn, 从最高层到最底层; 点选切换, 长按重命名;
  *              行内右侧可切换显隐 / 锁定
  *  - 底部: 当前层不透明度(EpSlider)
@@ -48,7 +48,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val active = MapHub.activeLayer.coerceIn(0, (count - 1).coerceAtLeast(0))
     val activeMeta = MapHub.layerMeta.getOrNull(active)
     val activeName = activeMeta?.name?.ifBlank { "图层${active + 1}" } ?: "图层${active + 1}"
-    val activeKind = if ((activeMeta?.type ?: 0) == 1) "触发器层" else "瓦片层"
+    val activeKind = if ((activeMeta?.type ?: 0) == 1) "触发器层" else "地块层"
     val activeObjects = activeMeta?.objects ?: 0
 
     // 内容高度估算: 固定区约 216dp + 每行 43dp(40 行高 + 3 间距);
@@ -104,7 +104,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         // ---- 操作区 ----
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            LayerActionBtn("+瓦片", icon = 47, enabled = true) {
+            LayerActionBtn("+地块", icon = 47, enabled = true) {
                 MapInput.layerAdd?.invoke(0)
             }
             LayerActionBtn("+触发", icon = 13, enabled = true) {
@@ -232,7 +232,7 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
             .padding(start = 4.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 左: 22dp 类型标记(瓦片层 = 图层叠片图标, 触发器层 = 方框图标)
+        // 左: 22dp 类型标记(地块层 = 图层叠片图标, 触发器层 = 方框图标)
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             if (isObj) EpIcon(13, mainTint, size = 13.dp)
             else EpIcon(9, mainTint, size = 13.dp)
@@ -242,7 +242,7 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
             Text(name, color = mainTint, fontSize = 9.5.sp, lineHeight = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(1.dp))
-            Text("${if (isObj) "触发" else "瓦片"} · $objects 个对象",
+            Text("${if (isObj) "触发" else "地块"} · $objects 个对象",
                 color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }

@@ -1171,7 +1171,7 @@ fun MainScreen(
         }
         // 关闭画布标签: 关闭提示 + 导出 / 保留缓存(完整快照)
         CloseTabDialogHost()
-        // 地图新建/导入瓦片集对话框(不依赖地图层是否可见)
+        // 地图新建/导入地块集对话框(不依赖地图层是否可见)
         MapDialogs()
         // 自动检查更新提示(GitHub Releases, 不走 endpix.com)
         UpdatePromptHost()
@@ -1259,7 +1259,7 @@ private fun InfoPanel(
             val rawName = meta?.name?.ifBlank { "图层$la" } ?: "图层$la"
             // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
             val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
-            val typeName = if ((meta?.type ?: 0) == 1) "触发" else "瓦片"
+            val typeName = if ((meta?.type ?: 0) == 1) "触发" else "地块"
             listOf(dims,
                 "$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%", time.value)
         } else {

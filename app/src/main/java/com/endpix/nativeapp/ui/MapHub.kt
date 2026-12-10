@@ -21,7 +21,7 @@ data class MapTabInfo(
     var tileW: Int,
     var tileH: Int,
     val createdAt: Long,
-    // 当前地图图集的源瓦片集分块(JSON; 手工导入时为空 → 单块覆盖整张 atlas)
+    // 当前地图图集的源地块集分块(JSON; 手工导入时为空 → 单块覆盖整张 atlas)
     var blocksJson: String = "",
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
@@ -29,7 +29,7 @@ data class MapTabInfo(
     var viewY: Float = 0f,
 )
 
-/** 当前地图图集里的一张源瓦片集块(像素矩形 + 网格信息). */
+/** 当前地图图集里的一张源地块集块(像素矩形 + 网格信息). */
 data class MapTilesetBlock(
     val name: String = "",
     val x: Int = 0,
@@ -81,7 +81,7 @@ object MapHub {
     var selectedTile by mutableIntStateOf(0)
     var pickedTile by mutableIntStateOf(0)
 
-    // 瓦片集(UI 显示用; 原生另有图集像素)
+    // 地块集(UI 显示用; 原生另有图集像素)
     var tileset by mutableStateOf<Bitmap?>(null)
     var tsTileW by mutableIntStateOf(16)
     var tsTileH by mutableIntStateOf(16)
@@ -89,7 +89,7 @@ object MapHub {
     var tsRows by mutableIntStateOf(0)
     var tsMargin by mutableIntStateOf(0)
     var tsSpacing by mutableIntStateOf(0)
-    // 源瓦片集分块(总览按块整图显示; 空时由 reloadMapAtlas 补默认整图块)
+    // 源地块集分块(总览按块整图显示; 空时由 reloadMapAtlas 补默认整图块)
     var tilesetBlocks by mutableStateOf<List<MapTilesetBlock>>(emptyList())
 
     // 图层镜像
@@ -126,11 +126,11 @@ object MapHub {
     var pendingTileset by mutableStateOf<Bitmap?>(null)
     var showLayers by mutableStateOf(false)
     var showMinimap by mutableStateOf(true)
-    // 源瓦片集分块总览(整块 fit 显示, 块内只叠地块格线)
+    // 源地块集分块总览(整块 fit 显示, 块内只叠地块格线)
     var showTilesetOverview by mutableStateOf(false)
     // 最近加载的安装包/文件夹(去重, 最新在前, 最多 10 条)
     var recentLoads by mutableStateOf<List<RecentLoad>>(emptyList())
-    // 最近使用的瓦片 id(最多 3 片; 右侧快捷列与总览面板共用)
+    // 最近使用的地块 id(最多 3 片; 右侧快捷列与总览面板共用)
     val recentTiles = mutableStateListOf<Int>()
     var showInfo by mutableStateOf(false)
     // 地图编辑器内 ⚙ 子菜单(调整设置 / 保存) / 快速显示抽屉 / 调整设置对话框
@@ -228,7 +228,7 @@ object MapHub {
         onTileChanged?.invoke(selectedTile)
     }
 
-    /** 手工 PNG/base64/LDtk/追加瓦片没有分块时, 用一块覆盖整张 atlas. */
+    /** 手工 PNG/base64/LDtk/追加地块没有分块时, 用一块覆盖整张 atlas. */
     fun defaultTilesetBlock(atlasW: Int, atlasH: Int, cols: Int, rows: Int): MapTilesetBlock {
         val c = cols.coerceAtLeast(1)
         val r = rows.coerceAtLeast(1)

@@ -819,7 +819,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.tsTileH = hub.activeTab()?.tileH ?: 16
                 hub.tsCols = info[2]; hub.tsRows = info[3]
                 hub.tsMargin = info[4]; hub.tsSpacing = info[5]
-                // 切地图/冷启动: 恢复该地图标签保存的源瓦片集分块; 空则整图默认块
+                // 切地图/冷启动: 恢复该地图标签保存的源地块集分块; 空则整图默认块
                 hub.restoreTilesetBlocks(bmp.width, bmp.height, info[2], info[3])
                 if (hub.selectedTile <= 0) hub.chooseTile(1)
             } else {
@@ -1026,7 +1026,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.tsRows = lv.rows
         hub.tsMargin = 0
         hub.tsSpacing = 0
-        // RW 多源瓦片集: 每张源图保留独立块(terrain/ridges/units...)
+        // RW 多源地块集: 每张源图保留独立块(terrain/ridges/units...)
         hub.updateTilesetBlocks(
             lv.blocks.map {
                 com.endpix.nativeapp.ui.MapTilesetBlock(
@@ -1162,7 +1162,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                 }
                             } catch (_: Throwable) { null }
                             if (bmp != null) lv.copy(image = bmp)
-                            else lv.copy(unsupported = "找不到瓦片集图片 ${ts.imageName}")
+                            else lv.copy(unsupported = "找不到地块集图片 ${ts.imageName}")
                         }
                     }
                     p = p.copy(levels = levels)
@@ -1299,12 +1299,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
-    // 追加瓦片: 把选中的 PNG 按当前瓦片尺寸切块, 追加到现有图集下方
+    // 追加地块: 把选中的 PNG 按当前地块尺寸切块, 追加到现有图集下方
     private fun appendMapTiles(uri: android.net.Uri) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val old = hub.tileset
         if (old == null || hub.tsCols <= 0) {
-            android.widget.Toast.makeText(this, "先导入瓦片集", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "先导入地块集", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         val tw = hub.tsTileW
@@ -1320,7 +1320,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 } ?: throw IllegalStateException("图片解码失败")
                 val addCols = (add.width / tw).coerceAtMost(cols)
                 val addRows = add.height / th
-                if (addCols <= 0 || addRows <= 0) throw IllegalStateException("图片小于一个瓦片")
+                if (addCols <= 0 || addRows <= 0) throw IllegalStateException("图片小于一个地块")
                 val newCols = cols
                 val newRows = oldRows + addRows
                 val newW = maxOf(old.width,
@@ -1353,19 +1353,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     nativeMapSetTileset(w, h, cols, newRows, margin, spacing, argb, png, true)
                     hub.tileset = out
                     hub.tsRows = newRows
-                    // 追加瓦片后整张 atlas 变化: 回到一块覆盖整图
+                    // 追加地块后整张 atlas 变化: 回到一块覆盖整图
                     hub.updateTilesetBlocks(listOf(
                         hub.defaultTilesetBlock(out.width, out.height, cols, newRows)
                     ))
                     hub.chooseTile(oldRows * cols + 1)
                     saveMapPrefs()
                     mapSaveActive()
-                    android.widget.Toast.makeText(this, "已追加 ${addRows} 行瓦片",
+                    android.widget.Toast.makeText(this, "已追加 ${addRows} 行地块",
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, "追加瓦片失败: ${e.message}",
+                    android.widget.Toast.makeText(this, "追加地块失败: ${e.message}",
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1531,7 +1531,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onImportLdtk = {
             // .ldtk 是自定义扩展名, 单文件选择器在部分文件管理器里会隐藏它;
-            // 改为选项目文件夹: 自动找 .ldtk 和同目录/子目录的瓦片集 PNG。
+            // 改为选项目文件夹: 自动找 .ldtk 和同目录/子目录的地块集 PNG。
             ldtkTreeLauncher?.launch(null)
         }
         com.endpix.nativeapp.ui.LdtkImport.onStartImport = {
@@ -5886,7 +5886,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val bmp = com.endpix.nativeapp.ui.LdtkImport.loadBitmap(this, uri)
                     runOnUiThread {
                         if (bmp != null) confirmLdtkImport(bmp)
-                        else android.widget.Toast.makeText(this, "无法读取瓦片集图片",
+                        else android.widget.Toast.makeText(this, "无法读取地块集图片",
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }.start()
@@ -5973,7 +5973,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             com.endpix.nativeapp.ui.MapHub.showTileset = true
                         } else {
                             android.widget.Toast.makeText(
-                                this@MainActivity, "瓦片集解码失败", android.widget.Toast.LENGTH_SHORT
+                                this@MainActivity, "地块集解码失败", android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
                     }

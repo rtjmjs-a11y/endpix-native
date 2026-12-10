@@ -67,7 +67,7 @@ object MapInput {
     var zoomTo: ((Float, Float, Float) -> Unit)? = null
     var zoomEnd: (() -> Unit)? = null
     // 小地图: 缩略图 [w,h,...ARGB] / 视口 [zoom,panX,panY,vw,vh,inL,inT] / 点按定位
-    // 图层 / 触发器 / 瓦片属性编辑
+    // 图层 / 触发器 / 地块属性编辑
     var layerAdd: ((Int) -> Unit)? = null
     var layerRemove: ((Int) -> Unit)? = null
     var layerMove: ((Int, Int) -> Unit)? = null
@@ -257,7 +257,7 @@ fun MapEditorScreen() {
             )
         }
 
-        // 画布同款外框: 左工具栏 / 右瓦片列 / 底部按钮
+        // 画布同款外框: 左工具栏 / 右地块列 / 底部按钮
         MapEditorChrome(
             onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
             onZoomOut = { MapInput.zoomBy?.invoke(0.8f) },
@@ -331,7 +331,7 @@ fun MapEditorScreen() {
         if (MapHub.showTileProp) {
             TilePropDialog()
         }
-        // 瓦片集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
+        // 地块集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
         TilesetOverviewDialog()
     }
     // 地图专属调整设置对话框(地图设置 + 软件声明), 独立全屏 Dialog
@@ -424,7 +424,7 @@ private fun TilePropDialog() {
         }
         loaded = true
     }
-    MapDialogFrame("瓦片属性 #$id", { MapHub.showTileProp = false }) {
+    MapDialogFrame("地块属性 #$id", { MapHub.showTileProp = false }) {
         if (!loaded) {
             Text("读取中…", color = Ep.Sub, fontSize = 9.sp)
         } else {
@@ -816,7 +816,7 @@ private fun MapNewDialog() {
         Spacer(Modifier.height(3.dp))
         MapNumField("高（格）", h) { h = it }
         Spacer(Modifier.height(3.dp))
-        MapNumField("瓦片（px）", tw) { tw = it }
+        MapNumField("地块（px）", tw) { tw = it }
         Spacer(Modifier.height(3.dp))
         MapNumField("图层数", layers) { layers = it }
         Spacer(Modifier.height(4.dp))
@@ -845,14 +845,14 @@ private fun MapNewDialog() {
     }
 }
 
-// base64 图像导入: 粘贴 data URI 或裸 base64, 解码后进入瓦片集参数对话框
+// base64 图像导入: 粘贴 data URI 或裸 base64, 解码后进入地块集参数对话框
 @Composable
 private fun MapBase64Dialog() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val text = MapHub.base64Text
     var busy by remember { mutableStateOf(false) }
-    MapDialogFrame("Base64 导入瓦片集", { if (!busy) MapHub.showBase64 = false }) {
+    MapDialogFrame("Base64 导入地块集", { if (!busy) MapHub.showBase64 = false }) {
         Text("粘贴 base64 图片文本（可带 data:image/png;base64, 前缀）",
             color = Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.height(4.dp))
@@ -933,7 +933,7 @@ private fun MapTilesetDialog() {
     val fixedTh = MapHub.activeTab()?.tileH ?: fixedTw
     var margin by remember(bmp) { mutableStateOf("0") }
     var spacing by remember(bmp) { mutableStateOf("0") }
-    MapDialogFrame("导入瓦片集", { MapHub.showTileset = false; MapHub.pendingTileset = null }) {
+    MapDialogFrame("导入地块集", { MapHub.showTileset = false; MapHub.pendingTileset = null }) {
         val img = remember(bmp) { bmp.asImageBitmap() }
         Canvas(
             Modifier.fillMaxWidth().height(120.dp)
@@ -953,13 +953,13 @@ private fun MapTilesetDialog() {
         Spacer(Modifier.height(4.dp))
         Text("${bmp.width}×${bmp.height}px", color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(4.dp))
-        Text("瓦片尺寸 ${fixedTw}×${fixedTh}px（与地图一致）", color = Ep.Sub, fontSize = 8.sp)
+        Text("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）", color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(3.dp))
         MapNumField("外边距", margin) { margin = it }
         Spacer(Modifier.height(3.dp))
         MapNumField("间隔", spacing) { spacing = it }
         Spacer(Modifier.height(3.dp))
-        Text("按正方形瓦片切分；确定后自动计算列数。", color = Ep.Sub, fontSize = 8.sp)
+        Text("按正方形地块切分；确定后自动计算列数。", color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(

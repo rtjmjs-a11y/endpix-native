@@ -7,7 +7,7 @@ import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** LDtk 瓦片集定义(只读导入用). */
+/** LDtk 地块集定义(只读导入用). */
 data class LdtkTilesetDef(
     val uid: Int,
     val identifier: String,
@@ -22,7 +22,7 @@ data class LdtkTilesetDef(
     val relPath: String,
 )
 
-/** 一个 LDtk 瓦片层(已换算成我们 MapDoc 的 tile id: row*cols+col+1, 0=空). */
+/** 一个 LDtk 地块层(已换算成我们 MapDoc 的 tile id: row*cols+col+1, 0=空). */
 data class LdtkLayerData(
     val name: String,
     val visible: Boolean,
@@ -49,13 +49,13 @@ data class LdtkProjectData(
     val warnings: List<String>,
 )
 
-/** 文件夹导入时的一个可选项: 项目文件 + 关卡(已带瓦片集位图). */
+/** 文件夹导入时的一个可选项: 项目文件 + 关卡(已带地块集位图). */
 data class LdtkChoice(val project: String, val level: LdtkLevelData)
 
 /**
  * LDtk 项目(.ldtk) 解析: 只读格式规范自行实现, 不依赖/复制 LDtk 源码.
- * 支持单瓦片集关卡: Tiles 层 + AutoLayer 层(按生成结果导入); IntGrid/Entities 层跳过.
- * 瓦片图像不内嵌(除内置图标), 由用户另外选择 PNG.
+ * 支持单地块集关卡: Tiles 层 + AutoLayer 层(按生成结果导入); IntGrid/Entities 层跳过.
+ * 地块图像不内嵌(除内置图标), 由用户另外选择 PNG.
  */
 object LdtkImport {
     const val MAX_SIDE = 2048
@@ -138,7 +138,7 @@ object LdtkImport {
                 continue
             }
 
-            // 先收集所有瓦片层
+            // 先收集所有地块层
             data class Raw(
                 val name: String, val visible: Boolean, val opacity: Float,
                 val tiles: JSONArray, val tsUid: Int, val grid: Int,
@@ -170,19 +170,19 @@ object LdtkImport {
             if (entitySkipped > 0) warnings.add("$id: 跳过 $entitySkipped 个实体层")
 
             if (raws.isEmpty()) {
-                levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null, "没有可导入的瓦片层"))
+                levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null, "没有可导入的地块层"))
                 continue
             }
             val used = raws.map { it.tsUid }.distinct()
             if (used.size > 1) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                    "关卡使用 ${used.size} 个瓦片集（暂支持单个）"))
+                    "关卡使用 ${used.size} 个地块集（暂支持单个）"))
                 continue
             }
             val def = tsMap[used[0]]
             if (def == null) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                    "瓦片集定义缺失或为内置图集"))
+                    "地块集定义缺失或为内置图集"))
                 continue
             }
             val badGrid = raws.firstOrNull { it.grid != def.grid }
@@ -223,8 +223,8 @@ object LdtkImport {
                 }
                 outLayers.add(LdtkLayerData(r.name, r.visible, r.opacity, ids, 0))
             }
-            if (flippedTotal > 0) warnings.add("$id: $flippedTotal 个翻转瓦片按未翻转导入")
-            if (outLayers.size > 8) warnings.add("$id: 瓦片层 ${outLayers.size} 个，只导入前 8 层")
+            if (flippedTotal > 0) warnings.add("$id: $flippedTotal 个翻转地块按未翻转导入")
+            if (outLayers.size > 8) warnings.add("$id: 地块层 ${outLayers.size} 个，只导入前 8 层")
 
             levels.add(
                 LdtkLevelData(

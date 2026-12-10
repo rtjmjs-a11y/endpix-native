@@ -32,7 +32,7 @@ data class RwApkChoice(val name: String, val size: Long, val uri: Uri)
 
 data class RwLayerData(val name: String, val visible: Boolean, val opacity: Float, val ids: IntArray)
 
-/** 拼进大地图图集的一张源瓦片集块(像素矩形 + 网格信息). */
+/** 拼进大地图图集的一张源地块集块(像素矩形 + 网格信息). */
 data class RwTilesetBlock(
     val name: String,
     val x: Int,
@@ -62,7 +62,7 @@ data class RwLevelData(
 /**
  * Rusted Warfare 地图导入: 游戏里地图是 Tiled TMX + 多图集(terrain/ridges/units)。
  * 这里只读取用户自己提供的游戏 APK / 地图文件, 不内置、不打包任何游戏素材。
- * 做法: 把 TMX 里用到的所有图集按 20px 瓦片重新拼成一张图集, 重映射 gid 后交给地图编辑器。
+ * 做法: 把 TMX 里用到的所有图集按 20px 地块重新拼成一张图集, 重映射 gid 后交给地图编辑器。
  */
 object RwImport {
     var choices: List<RwMapEntry> = emptyList()
@@ -177,7 +177,7 @@ object RwImport {
             }
             if (ts != null) tsList.add(ts)
         }
-        if (tsList.isEmpty()) throw IllegalStateException("没有瓦片集定义")
+        if (tsList.isEmpty()) throw IllegalStateException("没有地块集定义")
 
         // 读图层
         val rawLayers = ArrayList<RwLayerData>()
@@ -217,12 +217,12 @@ object RwImport {
                 )
             )
         }
-        if (rawLayers.isEmpty()) throw IllegalStateException("没有瓦片层")
+        if (rawLayers.isEmpty()) throw IllegalStateException("没有地块层")
         if (rawLayers.size > 8) {
-            warnings.add("瓦片层 ${rawLayers.size} 个，只导入前 8 层")
+            warnings.add("地块层 ${rawLayers.size} 个，只导入前 8 层")
             while (rawLayers.size > 8) rawLayers.removeAt(rawLayers.size - 1)
         }
-        if (flips > 0) warnings.add("$flips 个翻转瓦片按未翻转导入")
+        if (flips > 0) warnings.add("$flips 个翻转地块按未翻转导入")
         rawLayers.forEach { if (it.opacity < 0.99f) warnings.add("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略") }
 
         // 只保留用到的 gid 范围, 拼图集
@@ -237,7 +237,7 @@ object RwImport {
             else next - 1
             (ts.firstgid..hi).any { it <= maxGid && it < used.size && used[it] }
         }
-        if (usedTs.isEmpty()) throw IllegalStateException("没有用到的瓦片集")
+        if (usedTs.isEmpty()) throw IllegalStateException("没有用到的地块集")
 
         // 计算图集布局
         val blocks = ArrayList<Block>()
@@ -262,14 +262,14 @@ object RwImport {
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
-        if (blocks.isEmpty()) throw IllegalStateException("没有可用的瓦片集图片")
+        if (blocks.isEmpty()) throw IllegalStateException("没有可用的地块集图片")
         val atlasW = atlasCols * tileW
         val atlasH = totalRows * tileH
         if (atlasW > 16383 || atlasH > 16383) {
             blocks.forEach { it.bmp.recycle() }
             throw IllegalStateException("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限")
         }
-        // 每张源瓦片集在拼好的 atlas 里保留一整块像素矩形(含最后一行/列, 不裁剪)
+        // 每张源地块集在拼好的 atlas 里保留一整块像素矩形(含最后一行/列, 不裁剪)
         val rwBlocks = blocks.mapIndexed { i, b ->
             RwTilesetBlock(
                 name = b.ts.name.ifBlank { "tileset${i + 1}" },

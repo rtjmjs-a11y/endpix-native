@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 瓦片集总览(近全屏): 按 MapHub.tilesetBlocks 把每张源瓦片集整块 fit 显示.
+ * 地块集总览(近全屏): 按 MapHub.tilesetBlocks 把每张源地块集整块 fit 显示.
  *
  * - 多块用左右+上下网格: gridCols = min(ceil(sqrt(n)), n); 每格尽量 1:1 正方形;
  *   网格整体居中, 最后一行不足列数时该行单独水平居中.
@@ -57,7 +57,7 @@ fun TilesetOverviewDialog() {
         val margin = MapHub.tsMargin.coerceAtLeast(0)
         val spacing = MapHub.tsSpacing.coerceAtLeast(0)
 
-        // 读取当前地图的源瓦片集分块; 空/越界时回退一块覆盖整张 atlas.
+        // 读取当前地图的源地块集分块; 空/越界时回退一块覆盖整张 atlas.
         val storedBlocks = MapHub.tilesetBlocks
         val blocks = remember(img, storedBlocks, cols, rows, tileW, tileH, margin, spacing) {
             if (img == null) {
@@ -89,7 +89,7 @@ fun TilesetOverviewDialog() {
             ) {
                 // 标题 + 图集信息 + 右上关闭
                 Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("瓦片集总览", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("地块集总览", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(6.dp))
                     if (bmp != null) {
                         Text(
@@ -106,7 +106,7 @@ fun TilesetOverviewDialog() {
                     ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
                 }
 
-                // 瓦片集操作条(从右侧快捷列移入)
+                // 地块集操作条(从右侧快捷列移入)
                 Row(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -114,14 +114,14 @@ fun TilesetOverviewDialog() {
                 ) {
                     OverviewToolBtn("导入", 46) { MapHub.onPickTileset?.invoke() }
                     OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
-                    OverviewToolBtn("＋瓦片", 47) { MapInput.appendTiles?.invoke() }
+                    OverviewToolBtn("＋地块", 47) { MapInput.appendTiles?.invoke() }
                     OverviewToolBtn("属性", 44) { MapHub.showTileProp = true }
                     OverviewToolBtn("换图", 31) { MapHub.onPickTileset?.invoke() }
                 }
 
                 if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text("无瓦片集", color = Ep.Sub, fontSize = 12.sp)
+                        Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
                     }
                 } else {
                     // 多块显示区: 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
@@ -364,7 +364,7 @@ private fun TilesetBlockView(
             }
         }
 
-        // 块角标显示源瓦片集名(terrain/ridges/units...)
+        // 块角标显示源地块集名(terrain/ridges/units...)
         if (block.name.isNotBlank()) {
             Text(
                 block.name,

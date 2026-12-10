@@ -1667,7 +1667,7 @@ private fun MapSettingsCategory(onPickBg: () -> Unit, onPickBorder: () -> Unit) 
     Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
     Spacer(Modifier.height(8.dp))
-    SetRow("显示地图边界", "在可绘制瓦片区域四周画一圈边界") {
+    SetRow("显示地图边界", "在可绘制地块区域四周画一圈边界") {
         SetToggle(MapViewPrefs.borderOn) { MapViewPrefs.setBorder(!MapViewPrefs.borderOn) }
     }
     SetRow("边界颜色", "屏幕固定 2px 宽，缩放时保持清晰") {

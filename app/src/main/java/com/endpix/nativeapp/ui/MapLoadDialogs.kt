@@ -160,7 +160,7 @@ private fun recentUriTail(uri: String): String {
     return try { Uri.decode(raw) } catch (_: Throwable) { raw }
 }
 
-/** 地图/项目加载前的属性确认(名称/尺寸/瓦片/图层/图集/来源). */
+/** 地图/项目加载前的属性确认(名称/尺寸/地块/图层/图集/来源). */
 @Composable
 fun MapImportInfoDialog() {
     if (!MapHub.showImportInfo) return
@@ -190,7 +190,7 @@ fun MapImportInfoDialog() {
                 InfoLine("来源", info.source.ifBlank { "—" })
                 InfoLine("地图尺寸", "${info.wTiles}×${info.hTiles} 格 · " +
                     "${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px")
-                InfoLine("瓦片", "${info.tileW}×${info.tileH}px")
+                InfoLine("地块", "${info.tileW}×${info.tileH}px")
                 InfoLine("图层", "${info.layers} 层")
                 if (info.atlasW > 0 && info.atlasH > 0)
                     InfoLine("图集", "${info.atlasW}×${info.atlasH}px")

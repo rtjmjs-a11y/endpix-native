@@ -60,7 +60,7 @@ fun LdtkLevelsDialog() {
                 if (choices.isEmpty()) {
                     Text("没有可导入的关卡", color = Ep.Sub, fontSize = 10.sp)
                 } else {
-                    Text("选择关卡（每关新建一个地图标签；文件夹里的瓦片集自动匹配）",
+                    Text("选择关卡（每关新建一个地图标签；文件夹里的地块集自动匹配）",
                         color = Ep.Sub, fontSize = 8.5.sp)
                     Spacer(Modifier.height(5.dp))
                     Column(

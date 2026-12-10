@@ -244,7 +244,7 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     MapLabeledColorRow("颜色 B", chkB) { onPickColor(3) }
     MapAdjustDivider()
 
-    // 网格线(= 瓦片边界)
+    // 网格线(= 地块边界)
     MapAdjustSection("网格线")
     MapAdjustToggleRow("显示网格线", MapViewPrefs.gridOn) {
         MapViewPrefs.setGridOn(!MapViewPrefs.gridOn)

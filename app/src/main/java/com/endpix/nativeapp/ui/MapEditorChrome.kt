@@ -33,12 +33,12 @@ import kotlin.math.roundToInt
  * 布局基准(与画布编辑器的 ToolColumn / ColorColumn / BottomButtons 对齐):
  *  - 左侧: EpLayout.btn 宽工具列, EpLayout.btnGap 间距, 垂直居中, 左缘 EpLayout.edge
  *  - 右侧: EpLayout.swatch 宽色板式快捷列, 垂直居中, 右缘 EpLayout.edge;
- *          只放 3 个最近使用瓦片 + 1 个「瓦片集」入口(打开 TilesetOverviewDialog)
+ *          只放 3 个最近使用地块 + 1 个「地块集」入口(打开 TilesetOverviewDialog)
  *  - 底部: EpLayout.bottomY1/bottomY2 两排, 41dp 方块
  *
  * 顶部不画任何命令条: 留给外部 CanvasTabBar 与性能栏.
- * 图层抽屉/触发器编辑/瓦片属性/设置/小地图仍由现有组件负责;
- * 导入瓦片集/Base64/＋瓦片/属性/换图集中在 TilesetOverviewDialog 顶部工具条.
+ * 图层抽屉/触发器编辑/地块属性/设置/小地图仍由现有组件负责;
+ * 导入地块集/Base64/＋地块/属性/换图集中在 TilesetOverviewDialog 顶部工具条.
  *
  * 放大/缩小由 MainScreen 接 MapInput.zoomBy; 默认空实现.
  */
@@ -55,7 +55,7 @@ fun MapEditorChrome(
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧 3 个最近使用瓦片 + 1 个「瓦片集」入口(同画布 ColorColumn, 垂直居中)
+        // 右侧 3 个最近使用地块 + 1 个「地块集」入口(同画布 ColorColumn, 垂直居中)
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
@@ -112,7 +112,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                         } else {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
                             if (t.id == 0 && MapHub.tileset == null) {
-                                Toast.makeText(ctx, "先导入瓦片集：点右侧空瓦片槽", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, "先导入地块集：点右侧空地块槽", Toast.LENGTH_SHORT).show()
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
                                 Toast.makeText(ctx, "当前地图没有触发器层：图层面板 → +触发", Toast.LENGTH_SHORT).show()
                             }
@@ -141,7 +141,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
     val margin = MapHub.tsMargin.coerceAtLeast(0)
 
-    // 画布色板式快捷片: 最近使用最多 3 片, 不足时用图集前几个非空瓦片补齐
+    // 画布色板式快捷片: 最近使用最多 3 片, 不足时用图集前几个非空地块补齐
     val recent = MapHub.recentTiles.toList()
     val shortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing, recent) {
         mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, recent, 3)
@@ -178,7 +178,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                 ) {
                     if (i == 0 && shortcutIds.isEmpty()) {
                         Text(
-                            "无瓦片集", color = Ep.Sub, fontSize = 7.sp, lineHeight = 8.sp,
+                            "无地块集", color = Ep.Sub, fontSize = 7.sp, lineHeight = 8.sp,
                             textAlign = TextAlign.Center, maxLines = 2
                         )
                     }
@@ -239,7 +239,7 @@ private fun mapShortcutTileIds(
     return out
 }
 
-// 稀疏采样判断瓦片是否非全透明(与地图编辑器现有瓦片条判断一致)
+// 稀疏采样判断地块是否非全透明(与地图编辑器现有地块条判断一致)
 private fun mapTileHasPixels(bmp: Bitmap, x0: Int, y0: Int, tileW: Int, tileH: Int): Boolean {
     val xStep = (tileW / 4).coerceAtLeast(1)
     val yStep = (tileH / 4).coerceAtLeast(1)
@@ -274,7 +274,7 @@ private fun MapTileCell(
                 RoundedCornerShape(2.dp)
             )
             .clickable(interactionSource = null, indication = null) {
-                // 再点当前选中的地块 → 进入整张瓦片集总览; 点别的片仍是切换
+                // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
                 if (selected) MapHub.showTilesetOverview = true
                 else MapHub.chooseTile(tileId)
             }
