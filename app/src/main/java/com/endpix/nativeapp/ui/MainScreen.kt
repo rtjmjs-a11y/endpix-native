@@ -1255,7 +1255,13 @@ private fun InfoPanel(
             val dims = t?.let { "${it.wTiles}×${it.hTiles}·${it.tileW}px" } ?: ui.canvas
             val ln = MapHub.layerCount.coerceAtLeast(1)
             val la = (MapHub.activeLayer + 1).coerceIn(1, ln)
-            listOf(dims, "层${la}/${ln} ${MapHub.viewZoomPct}%", time.value)
+            val meta = MapHub.layerMeta.getOrNull(la - 1)
+            val rawName = meta?.name?.ifBlank { "图层$la" } ?: "图层$la"
+            // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
+            val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
+            val typeName = if ((meta?.type ?: 0) == 1) "触发" else "瓦片"
+            listOf(dims,
+                "$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%", time.value)
         } else {
             listOf(ui.canvas, "帧${frIdxNow}/${frCntNow} ${ui.layers} ${ui.zoom}", time.value)
         }
