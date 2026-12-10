@@ -1,12 +1,15 @@
 package com.endpix.nativeapp.ui
 
 import android.graphics.Paint
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,33 +25,32 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 地块集总览(近全屏): 按 MapHub.tilesetBlocks 把每张源地块集整块 fit 显示.
+ * 地块集总览(真正全屏): 按 MapHub.tilesetBlocks 把每张源地块集整块 fit 显示.
  *
+ * - 外层只有 0.55 黑遮罩, 地块直接画在遮罩上; 除块自身蓝框/格线外无任何总览边框或底板.
  * - 多块用左右+上下网格: gridCols = min(ceil(sqrt(n)), n); 每格尽量 1:1 正方形;
  *   网格整体居中, 最后一行不足列数时该行单独水平居中.
  * - 每块只裁源矩形(block.x/y/w/h), 不拆 tile、不做单片预览.
  * - 块外框用 Ep.Accent 1.5dp; 块内按 tileW/H/margin/spacing 画地块格线(含最后行/列).
  * - 点击按 local col/row 换算全局 id = (atlasRow + localRow)*atlasCols + localCol + 1.
+ * - 顶部只有标题/图集信息/✕; 底部一排悬浮胶囊按钮, 窄屏时整行横向滚动.
  */
 @Composable
 fun TilesetOverviewDialog() {
     if (!MapHub.showTilesetOverview) return
-    Dialog(
-        onDismissRequest = { MapHub.showTilesetOverview = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        val bmp = MapHub.tileset
+    // 不用 Dialog 窗口: 直接在 MainScreen 顶层铺满, 避免 Dialog 被系统栏顶出屏幕导致底部按钮被裁
+    BackHandler { MapHub.showTilesetOverview = false }
+    val bmp = MapHub.tileset
         val img = remember(bmp) { bmp?.asImageBitmap() }
         val cols = MapHub.tsCols
         val rows = MapHub.tsRows
@@ -75,61 +77,58 @@ fun TilesetOverviewDialog() {
         val close = { MapHub.showTilesetOverview = false }
 
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))
-                .clickable(interactionSource = null, indication = null) { close() },
-            contentAlignment = Alignment.Center
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f))
+                .clickable(interactionSource = null, indication = null) { close() }
         ) {
+            // 内容直接铺满全屏: 无总览底板/无总览边框, 只留安全区 + 8dp 边距
             Column(
-                Modifier.fillMaxSize().padding(8.dp)
-                    .background(Ep.Panel, RoundedCornerShape(5.dp))
-                    .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
-                    // 面板吃点击, 避免点面板内部误触遮罩关闭
-                    .clickable(interactionSource = null, indication = null) { }
-                    .padding(8.dp)
+                Modifier.fillMaxSize()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
             ) {
-                // 标题 + 图集信息 + 右上关闭
-                Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("地块集总览", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                // 标题 + 图集信息 + 右上关闭: 标题行无背景/无边框, 文字直接压在遮罩上
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp)
+                        // 半透明标题条: 从屏幕顶端开始盖住性能栏文字, 不画边框
+                        .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp)
+                        // 标题行吃点击, 避免点标题旁空白误关总览
+                        .clickable(interactionSource = null, indication = null) { },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("地块集总览", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(6.dp))
                     if (bmp != null) {
                         Text(
                             "${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
-                            color = Ep.Sub, fontSize = 8.sp, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    // 30dp 半透明方钮: 关闭
                     Box(
-                        Modifier.size(24.dp)
+                        Modifier.size(30.dp)
+                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) { close() },
                         contentAlignment = Alignment.Center
                     ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
                 }
 
-                // 地块集操作条(从右侧快捷列移入)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OverviewToolBtn("导入", 46) { MapHub.onPickTileset?.invoke() }
-                    OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
-                    OverviewToolBtn("＋地块", 47) { MapInput.appendTiles?.invoke() }
-                    OverviewToolBtn("属性", 44) { MapHub.showTileProp = true }
-                    OverviewToolBtn("换图", 31) { MapHub.onPickTileset?.invoke() }
-                }
+                Spacer(Modifier.height(4.dp))
 
                 if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
                     }
                 } else {
-                    // 多块显示区: 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
+                    // 多块显示区: 无背景/无边框/无圆角, 地块直接画在遮罩上, 只留极小内边距;
+                    // 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
                     BoxWithConstraints(
-                        Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)
-                            .background(Ep.Bg, RoundedCornerShape(3.dp))
-                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                            .padding(6.dp)
+                        Modifier.fillMaxWidth().weight(1f).padding(2.dp)
                     ) {
                         val gap = 6.dp
                         val blockCount = blocks.size
@@ -173,9 +172,30 @@ fun TilesetOverviewDialog() {
                         }
                     }
                 }
+
+                Spacer(Modifier.height(6.dp))
+
+                // 底部悬浮胶囊按钮条: 5 个按钮水平居中, 窄屏整行横向滚动, 不挤压/不截断
+                Box(
+                    Modifier.fillMaxWidth().height(44.dp)
+                        // 按钮条吃点击, 避免点按钮间空隙误关总览
+                        .clickable(interactionSource = null, indication = null) { },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OverviewToolBtn("导入", 46) { MapHub.onPickTileset?.invoke() }
+                        OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
+                        OverviewToolBtn("＋地块", 47) { MapInput.appendTiles?.invoke() }
+                        OverviewToolBtn("属性", 44) { MapHub.showTileProp = true }
+                        OverviewToolBtn("换图", 31) { MapHub.onPickTileset?.invoke() }
+                    }
+                }
             }
         }
-    }
 }
 
 /** 块图 fit 到 cell 内的几何: 等比缩放后居中, letterbox 不裁边. */
@@ -375,27 +395,27 @@ private fun TilesetBlockView(
                 softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
-                    .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(2.dp))
+                    .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(2.dp))
                     .padding(horizontal = 3.dp, vertical = 1.dp)
             )
         }
     }
 }
 
+/** 底部条上的悬浮胶囊按钮: 半透明面板 + 1dp 细边, 64×36dp, 无阴影/渐变. */
 @Composable
 private fun OverviewToolBtn(label: String, icon: Int, onClick: () -> Unit) {
     Box(
-        Modifier.height(24.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 6.dp),
+        Modifier.size(width = 64.dp, height = 36.dp)
+            .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            EpIcon(icon, Color.White, size = 12.dp)
+            EpIcon(icon, Color.White, size = 14.dp)
             Spacer(Modifier.width(3.dp))
-            Text(label, color = Ep.Text, fontSize = 7.5.sp, maxLines = 1, softWrap = false)
+            Text(label, color = Ep.Text, fontSize = 8.5.sp, maxLines = 1, softWrap = false)
         }
     }
 }

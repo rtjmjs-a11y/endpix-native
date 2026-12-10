@@ -331,8 +331,6 @@ fun MapEditorScreen() {
         if (MapHub.showTileProp) {
             TilePropDialog()
         }
-        // 地块集总览: 整图网格点选 + 每页 3 片放大预览(最上层)
-        TilesetOverviewDialog()
     }
     // 地图专属调整设置对话框(地图设置 + 软件声明), 独立全屏 Dialog
     if (MapHub.showAdjust) {

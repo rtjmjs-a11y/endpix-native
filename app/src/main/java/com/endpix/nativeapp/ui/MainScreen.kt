@@ -1173,6 +1173,8 @@ fun MainScreen(
         CloseTabDialogHost()
         // 地图新建/导入地块集对话框(不依赖地图层是否可见)
         MapDialogs()
+        // 地块集总览铺在最上层(盖住标签栏), 避免 Dialog 窗口被系统栏挤到屏幕外
+        TilesetOverviewDialog()
         // 自动检查更新提示(GitHub Releases, 不走 endpix.com)
         UpdatePromptHost()
         // 电量环放在最上层: 模板/参考图等浮层拖到顶部时不能把它盖成半个"C"
