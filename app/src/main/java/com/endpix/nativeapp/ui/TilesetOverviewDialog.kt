@@ -2,19 +2,13 @@ package com.endpix.nativeapp.ui
 
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,7 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -70,38 +65,67 @@ fun TilesetOverviewDialog() {
 
     // 当前放大的块(null=总览态); 关闭总览时随本层一起销毁
     var focused by remember { mutableStateOf<MapTilesetBlock?>(null) }
-    // 打开/关闭缓冲动画: shown 首帧为 false, 避免整层第一帧以全亮闪出
-    var shown by remember { mutableStateOf(false) }
+    // 打开/关闭进度: 系统 animator_duration_scale=0 时 Compose 动画会瞬间跳到终点,
+    // 这里改用 withFrameNanos 逐帧插值, 不依赖系统动画缩放
+    var openProgress by remember { mutableFloatStateOf(0f) }
+    var closeProgress by remember { mutableFloatStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    LaunchedEffect(Unit) {
+        animateProgress(0f, 1f, 180, { p -> FastOutSlowInEasing.transform(p) }) { openProgress = it }
+    }
     val scope = rememberCoroutineScope()
-    val openProgress by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "tilesetOpen"
-    )
-    val closeProgress by animateFloatAsState(
-        targetValue = if (closing) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-        label = "tilesetClose"
-    )
+    // 场景缩放: 0=总览网格, 1=放大态; pivot 是被点格子中心相对内容区的比例, scale 是网格放大倍数
+    var zoomP by remember { mutableFloatStateOf(0f) }
+    var zoomPivotX by remember { mutableStateOf(0.5f) }
+    var zoomPivotY by remember { mutableStateOf(0.5f) }
+    var zoomScale by remember { mutableStateOf(1f) }
+    var transitioning by remember { mutableStateOf(false) }
+    // 场景缩放动画的 Job: 块列表变化时取消, 避免旧动画把 zoomP 又推上去
+    var zoomJob by remember { mutableStateOf<Job?>(null) }
+    // 进入放大: 记录被点格子的中心/倍率, 整张网格围绕该格中心放大到铺满
+    val enterFocus: (MapTilesetBlock, Float, Float, Float) -> Unit = { block, pivotX, pivotY, scale ->
+        if (!transitioning && zoomP < 0.01f) {
+            zoomPivotX = pivotX.coerceIn(0f, 1f)
+            zoomPivotY = pivotY.coerceIn(0f, 1f)
+            zoomScale = scale.coerceAtLeast(1f)
+            transitioning = true
+            focused = block
+            zoomJob?.cancel()
+            zoomJob = scope.launch {
+                animateProgress(0f, 1f, 240, { p -> FastOutSlowInEasing.transform(p) }) { zoomP = it }
+                transitioning = false
+            }
+        }
+    }
+    // 回总览: 网格从放大态缩回原格子, 动画结束后才清 focused; 过渡中忽略连点
+    val exitFocus: () -> Unit = {
+        if (!transitioning && zoomP > 0.01f) {
+            transitioning = true
+            zoomJob?.cancel()
+            zoomJob = scope.launch {
+                animateProgress(1f, 0f, 220, { p -> FastOutSlowInEasing.transform(p) }) { zoomP = it }
+                focused = null
+                transitioning = false
+            }
+        }
+    }
     // 打开 0→1 与关闭 0→1 叠加: 遮罩 0→0.68→0, 内容 alpha 1→0, 关闭时 scale 轻缩到 0.98
     val appear = openProgress * (1f - closeProgress)
     val contentScale = 0.96f + 0.04f * openProgress - 0.02f * closeProgress
-    // 关闭总览: 先播放 140ms 淡出再真正关闭; closing 防重复触发(✕/返回键/点遮罩共用)
+    // 关闭总览: 先逐帧播放 140ms 淡出再真正关闭; closing 防重复触发(✕/返回键/点遮罩共用)
     val requestClose: () -> Unit = {
         if (!closing) {
             closing = true
             scope.launch {
-                delay(150)
+                animateProgress(0f, 1f, 140, { p -> FastOutSlowInEasing.transform(p) }) { closeProgress = it }
                 MapHub.showTilesetOverview = false
             }
         }
     }
     // 不用 Dialog 窗口: 直接在 MainScreen 顶层铺满, 避免 Dialog 被系统栏顶出屏幕导致底部按钮被裁
-    // 返回键: 放大态先回总览, 总览态才播放淡出并关闭整个总览
+    // 返回键: 放大态先缩回总览, 总览态才播放淡出并关闭整个总览
     BackHandler {
-        if (focused != null) focused = null else requestClose()
+        if (focused != null) exitFocus() else requestClose()
     }
 
     val bmp = MapHub.tileset
@@ -128,8 +152,14 @@ fun TilesetOverviewDialog() {
             if (valid) storedBlocks else listOf(fallback)
         }
     }
-    // 导入/换图导致块变化时退出放大态, 避免 focused 指向已不存在的块
-    LaunchedEffect(blocks) { focused = null }
+    // 导入/换图导致块变化时立即回总览, 避免 focused/zoom 指向旧网格
+    LaunchedEffect(blocks) {
+        zoomJob?.cancel()
+        zoomJob = null
+        focused = null
+        zoomP = 0f
+        transitioning = false
+    }
     val focus = focused
 
     Box(Modifier.fillMaxSize()) {
@@ -137,9 +167,9 @@ fun TilesetOverviewDialog() {
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.68f * appear))
-                // 放大态点遮罩只回总览, 总览态点遮罩播放淡出后关闭
+                // 放大态点遮罩缩回总览, 总览态点遮罩播放淡出后关闭
                 .clickable(interactionSource = null, indication = null) {
-                    if (focused != null) focused = null else requestClose()
+                    if (focused != null) exitFocus() else requestClose()
                 }
         )
         // 内容层: 整体淡入 + 0.96→1 轻微放大; 关闭时 alpha→0, scale→0.98
@@ -169,7 +199,7 @@ fun TilesetOverviewDialog() {
                         Modifier.size(30.dp)
                             .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { focused = null },
+                            .clickable(interactionSource = null, indication = null) { exitFocus() },
                         contentAlignment = Alignment.Center
                     ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
                     Spacer(Modifier.width(6.dp))
@@ -213,110 +243,137 @@ fun TilesetOverviewDialog() {
 
             Spacer(Modifier.height(4.dp))
 
-            // 中间内容: 总览 ⇄ 放大用 AnimatedContent 交叉淡入淡出/缩放; 容器自身不加 clickable
-            AnimatedContent(
-                targetState = focus,
-                transitionSpec = {
-                    // 进入放大: 新内容 fadeIn+scaleIn; 回总览: 旧内容 fadeOut+scaleOut
-                    if (targetState != null) {
-                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                            scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 0.92f) togetherWith
-                            fadeOut(tween(140, easing = FastOutSlowInEasing)))
-                            .using(SizeTransform(clip = false))
-                    } else {
-                        (fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
-                            (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                                scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 1.04f)))
-                            .using(SizeTransform(clip = false))
-                    }
-                },
-                label = "tilesetFocus",
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(2.dp)
-            ) { target ->
+            // 中间内容: 网格层 + 放大层叠加; 点块时整张网格围绕该格中心缩放, 形成场景放大/缩小
+            Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
                     }
-                } else if (target != null) {
-                    // 放大态: 只显示这一块, 尽量铺满中间可用区域, 方便点地块
-                    BoxWithConstraints(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // 放大块四周的吃点击层: 点边缘回总览, 不关整个总览
-                        Box(
-                            Modifier.fillMaxSize()
-                                .clickable(interactionSource = null, indication = null) { focused = null }
-                        )
-                        // 按地块集原始宽高比算出精确显示尺寸, 不留 letterbox 死区:
-                        // 这样块外任意空白都是"边缘", 点一下就能回总览
-                        val maxW = (maxWidth * 0.94f).value
-                        val maxH = (maxHeight * 0.90f).value
-                        val fitScale = minOf(
-                            maxW / target.w.coerceAtLeast(1),
-                            maxH / target.h.coerceAtLeast(1)
-                        ).coerceAtLeast(0.01f)
-                        val viewW = (target.w * fitScale).coerceAtLeast(1f)
-                        val viewH = (target.h * fitScale).coerceAtLeast(1f)
-                        TilesetBlockView(
-                            atlas = img,
-                            block = target,
-                            tileW = tileW,
-                            tileH = tileH,
-                            margin = margin,
-                            spacing = spacing,
-                            modifier = Modifier.width(viewW.dp).height(viewH.dp),
-                            interactive = true,
-                            onPicked = { focused = null }
-                        )
-                    }
                 } else {
-                    // 多块显示区: 无背景/无边框/无圆角, 地块直接画在遮罩上, 只留极小内边距;
-                    // 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val gap = 6.dp
-                        val blockCount = blocks.size
-                        // 2 块=2 列, 3 块=2 列 2 行, 4 块=2×2; 不排成一竖条
-                        val gridCols = minOf(ceil(sqrt(blockCount.toFloat())).toInt(), blockCount)
-                            .coerceAtLeast(1)
-                        val gridRows = (blockCount + gridCols - 1) / gridCols
-                        // cell 取宽/高约束下的较小值, 保证近似 1:1 且整体放得下
-                        val cell = minOf(
-                            (maxWidth - gap * (gridCols - 1)) / gridCols,
-                            (maxHeight - gap * (gridRows - 1)) / gridRows
-                        ).coerceAtLeast(1.dp)
-                        val gridH = cell * gridRows + gap * (gridRows - 1)
-                        val startY = (maxHeight - gridH) / 2
-                        for (r in 0 until gridRows) {
-                            val rowStart = r * gridCols
-                            val rowCount = minOf(gridCols, blockCount - rowStart)
-                            val rowW = cell * rowCount + gap * (rowCount - 1)
-                            val startX = (maxWidth - rowW) / 2
-                            for (c in 0 until rowCount) {
-                                val block = blocks[rowStart + c]
-                                Box(
-                                    Modifier
-                                        .offset(
-                                            x = startX + (cell + gap) * c,
-                                            y = startY + (cell + gap) * r
-                                        )
-                                        .size(cell)
-                                        // 总览态点块只放大, 不选地块
-                                        .clickable(interactionSource = null, indication = null) {
-                                            focused = block
+                        val areaW = maxWidth
+                        val areaH = maxHeight
+                        // 放大块只在缩放最后 28% 淡入, 避免放大的模糊网格一直留着
+                        val focusAlpha = if (focus != null) {
+                            ((zoomP - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        // 网格层: 围绕被点格子中心缩放, translation 把该格子中心移到内容区中心
+                        // 到放大态(放大层全显)后不再组合网格, 返回时随 focusAlpha 下降重新出现
+                        if (focusAlpha < 0.999f) {
+                            Box(
+                                Modifier.fillMaxSize().graphicsLayer {
+                                    val zp = zoomP
+                                    scaleX = 1f + (zoomScale - 1f) * zp
+                                    scaleY = 1f + (zoomScale - 1f) * zp
+                                    transformOrigin = TransformOrigin(zoomPivotX, zoomPivotY)
+                                    translationX = (0.5f - zoomPivotX) * size.width * zp
+                                    translationY = (0.5f - zoomPivotY) * size.height * zp
+                                    alpha = 1f - focusAlpha
+                                }
+                            ) {
+                                // 多块显示区: 无背景/无边框/无圆角, 地块直接画在遮罩上, 只留极小内边距;
+                                // 每格尽量正方形, 网格整体居中, 最后一行不足列数时单独居中
+                                val gap = 6.dp
+                                val blockCount = blocks.size
+                                // 2 块=2 列, 3 块=2 列 2 行, 4 块=2×2; 不排成一竖条
+                                val gridCols = minOf(ceil(sqrt(blockCount.toFloat())).toInt(), blockCount)
+                                    .coerceAtLeast(1)
+                                val gridRows = (blockCount + gridCols - 1) / gridCols
+                                // cell 取宽/高约束下的较小值, 保证近似 1:1 且整体放得下
+                                val cell = minOf(
+                                    (areaW - gap * (gridCols - 1)) / gridCols,
+                                    (areaH - gap * (gridRows - 1)) / gridRows
+                                ).coerceAtLeast(1.dp)
+                                val gridH = cell * gridRows + gap * (gridRows - 1)
+                                val startY = (areaH - gridH) / 2
+                                for (r in 0 until gridRows) {
+                                    val rowStart = r * gridCols
+                                    val rowCount = minOf(gridCols, blockCount - rowStart)
+                                    val rowW = cell * rowCount + gap * (rowCount - 1)
+                                    val startX = (areaW - rowW) / 2
+                                    for (c in 0 until rowCount) {
+                                        val block = blocks[rowStart + c]
+                                        val colX = startX + (cell + gap) * c
+                                        val colY = startY + (cell + gap) * r
+                                        Box(
+                                            Modifier
+                                                .offset(x = colX, y = colY)
+                                                .size(cell)
+                                                // 总览态点块只放大, 不选地块
+                                                .clickable(interactionSource = null, indication = null) {
+                                                    // 格子中心相对内容区的比例 → 缩放原点(用比例, 不用 dp)
+                                                    val pivotX = ((colX.value + cell.value / 2f) / areaW.value)
+                                                        .coerceIn(0f, 1f)
+                                                    val pivotY = ((colY.value + cell.value / 2f) / areaH.value)
+                                                        .coerceIn(0f, 1f)
+                                                    // 缩放终点与放大层取景完全对齐(见下方 0.94/0.90 fit):
+                                                    // 网格放大到块正好等于放大层尺寸, 交叉淡入无尺寸跳变, 全程一镜推进
+                                                    val gridFit = fitBlock(cell.value, cell.value, block.w, block.h)
+                                                    val focusFit = minOf(
+                                                        areaW.value * 0.94f / block.w.coerceAtLeast(1),
+                                                        areaH.value * 0.90f / block.h.coerceAtLeast(1)
+                                                    )
+                                                    val scale = (block.w * focusFit /
+                                                        gridFit.width.coerceAtLeast(1f)).coerceAtLeast(1f)
+                                                    enterFocus(block, pivotX, pivotY, scale)
+                                                }
+                                        ) {
+                                            TilesetBlockView(
+                                                atlas = img,
+                                                block = block,
+                                                tileW = tileW,
+                                                tileH = tileH,
+                                                margin = margin,
+                                                spacing = spacing,
+                                                modifier = Modifier.fillMaxSize(),
+                                                interactive = false,
+                                                // 放大时块名角标先淡出, 避免随网格放大成巨字压在块上
+                                                labelAlpha = (1f - zoomP * 2.5f).coerceIn(0f, 1f)
+                                            )
                                         }
-                                ) {
-                                    TilesetBlockView(
-                                        atlas = img,
-                                        block = block,
-                                        tileW = tileW,
-                                        tileH = tileH,
-                                        margin = margin,
-                                        spacing = spacing,
-                                        modifier = Modifier.fillMaxSize(),
-                                        interactive = false
+                                    }
+                                }
+                            }
+                        }
+                        // 放大层: 网格层之上, 精确宽高居中; 过渡中不接收点击, 避免误触
+                        if (focus != null) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val settled = !transitioning && zoomP > 0.85f
+                                // 放大块四周的吃点击层: 点边缘缩回总览, 不关整个总览
+                                if (settled) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .clickable(interactionSource = null, indication = null) {
+                                                exitFocus()
+                                            }
                                     )
                                 }
+                                // 按地块集原始宽高比算出精确显示尺寸, 不留 letterbox 死区:
+                                // 这样块外任意空白都是"边缘", 点一下就能回总览
+                                val maxW = (areaW * 0.94f).value
+                                val maxH = (areaH * 0.90f).value
+                                val fitScale = minOf(
+                                    maxW / focus.w.coerceAtLeast(1),
+                                    maxH / focus.h.coerceAtLeast(1)
+                                ).coerceAtLeast(0.01f)
+                                val viewW = (focus.w * fitScale).coerceAtLeast(1f)
+                                val viewH = (focus.h * fitScale).coerceAtLeast(1f)
+                                TilesetBlockView(
+                                    atlas = img,
+                                    block = focus,
+                                    tileW = tileW,
+                                    tileH = tileH,
+                                    margin = margin,
+                                    spacing = spacing,
+                                    modifier = Modifier
+                                        .width(viewW.dp)
+                                        .height(viewH.dp)
+                                        .graphicsLayer { alpha = focusAlpha },
+                                    interactive = settled,
+                                    onPicked = { exitFocus() }
+                                )
                             }
                         }
                     }
@@ -386,6 +443,7 @@ private fun TilesetBlockView(
     spacing: Int,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    labelAlpha: Float = 1f,
     onPicked: () -> Unit = {},
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
@@ -565,6 +623,7 @@ private fun TilesetBlockView(
                 softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                    .graphicsLayer { alpha = labelAlpha }
                     .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(2.dp))
                     .padding(horizontal = 3.dp, vertical = 1.dp)
             )
@@ -587,5 +646,26 @@ private fun OverviewToolBtn(label: String, icon: Int, onClick: () -> Unit) {
             Spacer(Modifier.width(3.dp))
             Text(label, color = Ep.Text, fontSize = 8.5.sp, maxLines = 1, softWrap = false)
         }
+    }
+}
+
+/**
+ * 按帧插值进度(0..1): 用 withFrameNanos 自己驱动, 不依赖系统动画缩放.
+ * 设备 animator_duration_scale=0 时 Animatable/animateFloatAsState 会瞬间跳到终点, 这里仍逐帧播放.
+ */
+private suspend fun animateProgress(
+    from: Float,
+    to: Float,
+    durationMs: Int,
+    easing: (Float) -> Float = { it },
+    set: (Float) -> Unit
+) {
+    val start = withFrameNanos { it }
+    while (true) {
+        val now = withFrameNanos { it }
+        val t = ((now - start) / 1_000_000f / durationMs.toFloat()).coerceIn(0f, 1f)
+        val e = easing(t).coerceIn(0f, 1f)
+        set(from + (to - from) * e)
+        if (t >= 1f) break
     }
 }
