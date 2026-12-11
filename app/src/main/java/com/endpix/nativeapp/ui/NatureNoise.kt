@@ -68,8 +68,8 @@ object NatureNoise {
     // 双耳节拍载波
     private val BIN_CARRIERS = doubleArrayOf(200.0, 320.0)
 
-    val FX_NAMES = arrayOf("关", "交通", "火车", "虫鸣", "雷声", "电流", "空调", "洗衣机", "瀑布")
-    val TONE_NAMES = arrayOf("关", "音阶", "Shepard", "40Hz", "脉冲", "扫描", "神经")
+    val FX_NAMES = arrayOf(i18n("关"), i18n("交通"), i18n("火车"), i18n("虫鸣"), i18n("雷声"), i18n("电流"), i18n("空调"), i18n("洗衣机"), i18n("瀑布"))
+    val TONE_NAMES = arrayOf(i18n("关"), i18n("音阶"), "Shepard", "40Hz", i18n("脉冲"), i18n("扫描"), i18n("神经"))
     val SOLFEGGIO = intArrayOf(396, 417, 528, 639, 741, 852, 963)
 
     data class Scene(
@@ -85,19 +85,19 @@ object NatureNoise {
 
     // 本地缝合的场景预设: 噪声颜色 4 种 + 生活场景 4 种 + 语音遮蔽 + 4 个自然声
     val SCENES: List<Scene> = listOf(
-        Scene("白噪", listOf(0.45f, 0.6f, 0.8f, 0.95f, 1.1f, 1.25f, 1.45f, 1.65f), false, 0.55f),
-        Scene("粉噪", List(8) { 1f }, false, 0.55f),
-        Scene("棕噪", listOf(1.9f, 1.5f, 1.15f, 0.9f, 0.7f, 0.55f, 0.45f, 0.38f), false, 0.55f),
-        Scene("灰噪", listOf(1.5f, 1.2f, 1f, 0.9f, 0.9f, 1f, 1.25f, 1.5f), false, 0.55f),
-        Scene("机舱", listOf(1.7f, 1.5f, 1f, 0.65f, 0.55f, 0.7f, 0.9f, 0.95f), false, 0.5f),
-        Scene("风扇", listOf(1.3f, 1.4f, 1.2f, 1f, 0.9f, 0.85f, 0.9f, 0.95f), false, 0.5f),
-        Scene("数据中心", listOf(1f, 1.1f, 1.3f, 1.15f, 1f, 1.1f, 1.25f, 1.15f), false, 0.5f),
-        Scene("办公室", listOf(0.7f, 0.8f, 0.95f, 1.35f, 1.45f, 1.3f, 1f, 0.8f), false, 0.45f),
-        Scene("语音遮蔽", listOf(0.6f, 0.7f, 0.9f, 1.5f, 1.6f, 1.5f, 1.1f, 0.7f), true, 0.5f),
-        Scene("雨", List(8) { 1f }, false, 0f, rain = 1f),
-        Scene("风", List(8) { 1f }, false, 0f, wind = 1f),
-        Scene("海浪", List(8) { 1f }, false, 0f, waves = 1f),
-        Scene("篝火", List(8) { 1f }, false, 0f, fire = 1f),
+        Scene(i18n("白噪"), listOf(0.45f, 0.6f, 0.8f, 0.95f, 1.1f, 1.25f, 1.45f, 1.65f), false, 0.55f),
+        Scene(i18n("粉噪"), List(8) { 1f }, false, 0.55f),
+        Scene(i18n("棕噪"), listOf(1.9f, 1.5f, 1.15f, 0.9f, 0.7f, 0.55f, 0.45f, 0.38f), false, 0.55f),
+        Scene(i18n("灰噪"), listOf(1.5f, 1.2f, 1f, 0.9f, 0.9f, 1f, 1.25f, 1.5f), false, 0.55f),
+        Scene(i18n("机舱"), listOf(1.7f, 1.5f, 1f, 0.65f, 0.55f, 0.7f, 0.9f, 0.95f), false, 0.5f),
+        Scene(i18n("风扇"), listOf(1.3f, 1.4f, 1.2f, 1f, 0.9f, 0.85f, 0.9f, 0.95f), false, 0.5f),
+        Scene(i18n("数据中心"), listOf(1f, 1.1f, 1.3f, 1.15f, 1f, 1.1f, 1.25f, 1.15f), false, 0.5f),
+        Scene(i18n("办公室"), listOf(0.7f, 0.8f, 0.95f, 1.35f, 1.45f, 1.3f, 1f, 0.8f), false, 0.45f),
+        Scene(i18n("语音遮蔽"), listOf(0.6f, 0.7f, 0.9f, 1.5f, 1.6f, 1.5f, 1.1f, 0.7f), true, 0.5f),
+        Scene(i18n("雨"), List(8) { 1f }, false, 0f, rain = 1f),
+        Scene(i18n("风"), List(8) { 1f }, false, 0f, wind = 1f),
+        Scene(i18n("海浪"), List(8) { 1f }, false, 0f, waves = 1f),
+        Scene(i18n("篝火"), List(8) { 1f }, false, 0f, fire = 1f),
     )
 
     fun applyScene(m: NoiseMix, idx: Int): NoiseMix {

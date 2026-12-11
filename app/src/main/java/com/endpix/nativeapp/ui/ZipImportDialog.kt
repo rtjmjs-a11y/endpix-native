@@ -68,7 +68,7 @@ private fun ZipHeader() {
         Modifier.fillMaxWidth().height(26.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("加载压缩包", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("加载压缩包"), color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(6.dp))
         Text(
             ZipImportHub.fileName,
@@ -95,9 +95,14 @@ private fun ZipModeTabs() {
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        ZipModeBtn("地图 $mapCount", mode == 0, Modifier.weight(1f)) { ZipImportHub.mode = 0 }
-        ZipModeBtn("图像 $imageCount", mode == 1, Modifier.weight(1f)) { ZipImportHub.mode = 1 }
-        ZipModeBtn("叠层图像 $imageCount", mode == 2, Modifier.weight(1f)) { ZipImportHub.mode = 2 }
+        ZipModeBtn(i18n("地图 $mapCount", "Maps $mapCount"), mode == 0, Modifier.weight(1f)) {
+            ZipImportHub.mode = 0
+        }
+        ZipModeBtn(i18n("图像 $imageCount", "Images $imageCount"), mode == 1, Modifier.weight(1f)) {
+            ZipImportHub.mode = 1
+        }
+        ZipModeBtn(i18n("叠层图像 $imageCount", "Layered $imageCount"), mode == 2,
+            Modifier.weight(1f)) { ZipImportHub.mode = 2 }
     }
 }
 
@@ -126,7 +131,7 @@ private fun ZipMapList(modifier: Modifier) {
     if (mapItems.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text(
-                "压缩包里没有地图项目（需要 TMX + _map.png）",
+                i18n("压缩包里没有地图项目（需要 TMX + _map.png）"),
                 color = Ep.Sub, fontSize = 9.sp, maxLines = 2
             )
         }
@@ -171,7 +176,7 @@ private fun ZipMapRow(item: ZipMapItem) {
         }
         Spacer(Modifier.width(6.dp))
         ZipActionBtn(
-            "导入", primary = true,
+            i18n("导入"), primary = true,
             enabled = ZipImportHub.onImportMap != null
         ) { ZipImportHub.onImportMap?.invoke(item) }
     }
@@ -184,7 +189,7 @@ private fun ZipImageList(modifier: Modifier) {
     val imageItems = ZipImportHub.images
     if (imageItems.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("压缩包里没有可用图像", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("压缩包里没有可用图像"), color = Ep.Sub, fontSize = 9.sp)
         }
         return
     }
@@ -221,7 +226,7 @@ private fun ZipImageRow(item: ZipImageItem) {
         }
         Spacer(Modifier.width(6.dp))
         ZipActionBtn(
-            "导入", primary = true,
+            i18n("导入"), primary = true,
             enabled = ZipImportHub.onImportImage != null
         ) { ZipImportHub.onImportImage?.invoke(item) }
     }
@@ -270,8 +275,12 @@ private fun ZipLayerEditor(modifier: Modifier) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH}" +
-                if (busy) " · 处理中…" else "",
+            if (busy)
+                i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH} · 处理中…",
+                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH} · processing…")
+            else
+                i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH}",
+                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH}"),
             color = Ep.Sub, fontSize = 8.sp, maxLines = 1
         )
         Spacer(Modifier.height(4.dp))
@@ -280,12 +289,12 @@ private fun ZipLayerEditor(modifier: Modifier) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ZipActionBtn(
-                "从文件添加", primary = false,
+                i18n("从文件添加"), primary = false,
                 enabled = !busy && ZipImportHub.onAddExternal != null,
                 modifier = Modifier.weight(1f)
             ) { ZipImportHub.onAddExternal?.invoke() }
             ZipActionBtn(
-                "导入叠层", primary = true,
+                i18n("导入叠层"), primary = true,
                 enabled = !busy && layerOrder.isNotEmpty() && ZipImportHub.onImportLayers != null,
                 modifier = Modifier.weight(1f)
             ) { ZipImportHub.onImportLayers?.invoke(ZipImportHub.itemsInOrder()) }
@@ -301,14 +310,15 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
             Modifier.fillMaxWidth().height(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("压缩包图像", color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+            Text(i18n("压缩包图像"), color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text("${layerOrder.size}/32 层", color = Ep.Sub, fontSize = 8.sp)
+            Text(i18n("${layerOrder.size}/32 层", "${layerOrder.size}/32 layers"),
+                color = Ep.Sub, fontSize = 8.sp)
         }
         Spacer(Modifier.height(3.dp))
         if (images.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("压缩包里没有可用图像", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("压缩包里没有可用图像"), color = Ep.Sub, fontSize = 9.sp)
             }
             return@Column
         }
@@ -345,7 +355,7 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
                     }
                     Spacer(Modifier.width(4.dp))
                     ZipMiniBtn(
-                        label = if (added) "已加" else "+",
+                        label = if (added) i18n("已加") else "+",
                         enabled = !added && !full,
                         active = added
                     ) {
@@ -366,13 +376,13 @@ private fun ZipLayerOrder(
     val byPath = remember(images) { images.associateBy { it.path } }
     Column(modifier.fillMaxSize()) {
         Text(
-            "层顺序（上=先导入）",
+            i18n("层顺序（上=先导入）"),
             color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium
         )
         Spacer(Modifier.height(3.dp))
         if (layerOrder.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("还没有加入层，点上方 + 添加", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("还没有加入层，点上方 + 添加"), color = Ep.Sub, fontSize = 9.sp)
             }
             return@Column
         }
@@ -421,7 +431,7 @@ private fun ZipLayerOrder(
                         }
                     }
                     Spacer(Modifier.width(2.dp))
-                    ZipMiniBtn("移除") {
+                    ZipMiniBtn(i18n("移除")) {
                         if (index in layerOrder.indices) layerOrder.removeAt(index)
                     }
                 }
@@ -450,7 +460,7 @@ private fun ZipThumb(bmp: Bitmap?, size: Dp) {
             )
         } else {
             Text(
-                "无预览", color = Ep.Sub.copy(alpha = 0.7f),
+                i18n("无预览"), color = Ep.Sub.copy(alpha = 0.7f),
                 fontSize = 7.sp, maxLines = 1
             )
         }

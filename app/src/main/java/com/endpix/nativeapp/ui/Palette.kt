@@ -173,6 +173,13 @@ private fun clampPalCount(n: Int): Int = n.coerceIn(PAL_MIN, PAL_MAX)
 private fun hex8(c: Int): String =
     Integer.toHexString(c).uppercase().padStart(8, '0')
 
+// 预设名是持久化数据(存储保持中文): "当前色板"/"预设N" 只在显示时翻译
+private fun presetDisplayName(name: String): String {
+    if (name == "当前色板") return i18n("当前色板", "Current palette")
+    val m = Regex("^预设(\\d+)$").matchEntire(name) ?: return name
+    return i18n("预设${m.groupValues[1]}", "Preset ${m.groupValues[1]}")
+}
+
 // 中间色算法已移到 MixPick.kt(mixMidpointColor)，由色板子菜单的两色混合使用
 
 @Composable
@@ -244,8 +251,8 @@ fun PaletteDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("调色板", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("色格数量 · 槽位编辑 · 预设管理", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("调色板"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("色格数量 · 槽位编辑 · 预设管理"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 Box(
                     Modifier.height(26.dp)
@@ -254,14 +261,14 @@ fun PaletteDialog(
                         .clickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("关闭", color = Ep.Sub, fontSize = 9.sp) }
+                ) { Text(i18n("关闭", "Close"), color = Ep.Sub, fontSize = 9.sp) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 // ---- 色格数量: 快捷 6/18/32/60 + 数字输入 + 滑杆, 19–60 自动滚动小格 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("色格数量", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(60.dp))
+                    Text(i18n("色格数量"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(60.dp))
                     PalChoice("6", curCount == 6) { applyCount(6) }
                     Spacer(Modifier.width(4.dp))
                     PalChoice("18", curCount == 18) { applyCount(18) }
@@ -309,7 +316,7 @@ fun PaletteDialog(
                     )
                 }
                 Text(
-                    "6 色=整格 · 7–18 色=半格 · 19–60 色=右侧滚动小格",
+                    i18n("6 色=整格 · 7–18 色=半格 · 19–60 色=右侧滚动小格"),
                     color = Ep.Sub, fontSize = 8.sp,
                     modifier = Modifier.padding(top = 3.dp, start = 2.dp)
                 )
@@ -319,7 +326,7 @@ fun PaletteDialog(
 
                 // ---- 当前色板: 点格取色; 编辑模式下点格=用当前画笔色覆盖 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("当前色板 · ${palette.size} 色", color = Ep.Sub, fontSize = 10.sp,
+                    Text(i18n("当前色板 · ${palette.size} 色", "Current palette · ${palette.size} colors"), color = Ep.Sub, fontSize = 10.sp,
                         modifier = Modifier.weight(1f))
                     PalEditSwitch(editing) {
                         editing = !editing
@@ -346,14 +353,14 @@ fun PaletteDialog(
                             .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("当前画笔色 #${hex8(brushColor)}", color = Ep.Text, fontSize = 9.sp,
+                    Text(i18n("当前画笔色 #${hex8(brushColor)}", "Current brush #${hex8(brushColor)}"), color = Ep.Text, fontSize = 9.sp,
                         modifier = Modifier.weight(1f))
-                    PalBtn("填入选中", true) { setSlot(selectedIdx) }
+                    PalBtn(i18n("填入选中"), true) { setSlot(selectedIdx) }
                 }
                 Text(
                     when {
-                        editing -> "编辑模式：点任意色格 = 用当前画笔色覆盖该格"
-                        else -> "取色模式：点色格应用颜色；开启“编辑色板”可修改槽位颜色"
+                        editing -> i18n("编辑模式：点任意色格 = 用当前画笔色覆盖该格")
+                        else -> i18n("取色模式：点色格应用颜色；开启“编辑色板”可修改槽位颜色")
                     },
                     color = if (editing) Ep.Accent else Ep.Sub, fontSize = 8.sp,
                     modifier = Modifier.padding(top = 3.dp, start = 2.dp)
@@ -364,17 +371,17 @@ fun PaletteDialog(
 
                 // ---- 调色板预设 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("调色板预设", color = Ep.Sub, fontSize = 10.sp,
+                    Text(i18n("调色板预设"), color = Ep.Sub, fontSize = 10.sp,
                         modifier = Modifier.weight(1f))
-                    PalBtn("保存当前", true) {
+                    PalBtn(i18n("保存当前"), true) {
                         saveName = nextPresetName()
                         renaming = -1
                         saving = true
                     }
                     Spacer(Modifier.width(4.dp))
-                    PalBtn("导入", true) { onPresetImport() }
+                    PalBtn(i18n("导入"), true) { onPresetImport() }
                     Spacer(Modifier.width(4.dp))
-                    PalBtn("导出", true) { onPresetExport() }
+                    PalBtn(i18n("导出"), true) { onPresetExport() }
                 }
                 if (saving) {
                     Row(
@@ -383,36 +390,37 @@ fun PaletteDialog(
                     ) {
                         PalNameField(saveName, { saveName = it }, Modifier.weight(1f), nameFocus)
                         Spacer(Modifier.width(5.dp))
-                        PalBtn("保存", true) {
+                        PalBtn(i18n("保存"), true) {
                             onPresetSave(saveName.trim())
                             saving = false
                         }
                         Spacer(Modifier.width(4.dp))
-                        PalBtn("取消", false) { saving = false }
+                        PalBtn(i18n("取消"), false) { saving = false }
                     }
-                    Text("同名预设会被更新；名称最长 24 字", color = Ep.Sub, fontSize = 7.5.sp,
+                    Text(i18n("同名预设会被更新；名称最长 24 字"), color = Ep.Sub, fontSize = 7.5.sp,
                         modifier = Modifier.padding(top = 3.dp, start = 2.dp))
                 }
                 Spacer(Modifier.height(5.dp))
                 if (presets.isEmpty()) {
-                    Text("暂无预设。保存当前色板后可一键切换；导出时会自动带上当前色板。",
+                    Text(i18n("暂无预设。保存当前色板后可一键切换；导出时会自动带上当前色板。"),
                         color = Ep.Sub, fontSize = 8.5.sp)
                 } else {
                     presets.forEachIndexed { i, p ->
                         Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${p.name} · ${p.colors.size} 色",
+                                Text(i18n("${p.name} · ${p.colors.size} 色",
+                                        "${presetDisplayName(p.name)} · ${p.colors.size} colors"),
                                     color = Ep.Text, fontSize = 10.sp, maxLines = 1,
                                     modifier = Modifier.weight(1f))
-                                PalBtn("应用", true) { onPresetApply(i) }
+                                PalBtn(i18n("应用"), true) { onPresetApply(i) }
                                 Spacer(Modifier.width(4.dp))
-                                PalBtn("改名", true) {
+                                PalBtn(i18n("改名"), true) {
                                     renaming = i
                                     renameText = p.name
                                     saving = false
                                 }
                                 Spacer(Modifier.width(4.dp))
-                                PalBtn("删除", true) { onPresetDelete(i) }
+                                PalBtn(i18n("删除"), true) { onPresetDelete(i) }
                             }
                             if (renaming == i) {
                                 Row(
@@ -421,12 +429,12 @@ fun PaletteDialog(
                                 ) {
                                     PalNameField(renameText, { renameText = it }, Modifier.weight(1f), nameFocus)
                                     Spacer(Modifier.width(5.dp))
-                                    PalBtn("确定", true) {
+                                    PalBtn(i18n("确定"), true) {
                                         PaletteHub.onRenamePreset?.invoke(i, renameText.trim())
                                         renaming = -1
                                     }
                                     Spacer(Modifier.width(4.dp))
-                                    PalBtn("取消", false) { renaming = -1 }
+                                    PalBtn(i18n("取消"), false) { renaming = -1 }
                                 }
                             } else {
                                 PalStrip(p.colors, Modifier.padding(top = 4.dp))
@@ -435,7 +443,7 @@ fun PaletteDialog(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("预设记住自己的色数；导入支持旧版导出的文本格式。",
+                Text(i18n("预设记住自己的色数；导入支持旧版导出的文本格式。"),
                     color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp)
             }
         }
@@ -522,7 +530,7 @@ private fun PalEditSwitch(on: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("编辑色板", color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("编辑色板"), color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.width(5.dp))
         Box(
             Modifier.width(28.dp).height(14.dp)

@@ -106,7 +106,7 @@ object BrowserHub {
         var title by mutableStateOf("")
         var url: String = ""
         var loadStarted: Boolean = false
-        val label: String get() = title.trim().ifBlank { "新标签" }
+        val label: String get() = title.trim().ifBlank { i18n("新标签") }
     }
 
     val tabs = mutableStateListOf<BrowserTab>()
@@ -352,7 +352,7 @@ object BrowserHub {
     fun newTab(ctx: Context): Boolean {
         if (host == null) init(ctx)
         if (tabs.size >= MAX_TABS) {
-            try { Toast.makeText(ctx, "最多 $MAX_TABS 个浏览器标签", Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
+            try { Toast.makeText(ctx, i18n("最多 $MAX_TABS 个浏览器标签", "At most $MAX_TABS browser tabs"), Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
             return false
         }
         val t = BrowserTab(nextTabId++)
@@ -487,7 +487,7 @@ object BrowserHub {
         Thread {
             val body = fetchImageBytes(m, ua, cookie, port)
             val name = if (body != null) saveImageToDownloads(ctx, body, m.url) else null
-            toast(ctx, if (name != null) "已下载：$name" else "图片下载失败")
+            toast(ctx, if (name != null) i18n("已下载：$name", "Downloaded: $name") else i18n("图片下载失败"))
         }.start()
     }
 
@@ -497,11 +497,11 @@ object BrowserHub {
         val ua = try { webView?.settings?.userAgentString } catch (_: Throwable) { null } ?: chromeUa()
         val cookie = try { CookieManager.getInstance().getCookie(m.url) } catch (_: Throwable) { null }
         val port = try { ProxyHub.activePort() } catch (_: Throwable) { 0 }
-        toast(ctx, "正在准备图片…")
+        toast(ctx, i18n("正在准备图片…"))
         Thread {
             val body = fetchImageBytes(m, ua, cookie, port)
             if (body == null) {
-                toast(ctx, "图片获取失败")
+                toast(ctx, i18n("图片获取失败"))
                 return@Thread
             }
             try {
@@ -518,11 +518,11 @@ object BrowserHub {
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(send, "分享图片")
+                val chooser = Intent.createChooser(send, i18n("分享图片"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)
             } catch (e: Throwable) {
-                toast(ctx, "分享失败：${e.message ?: "无法打开应用"}")
+                toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}"))
             }
         }.start()
     }
@@ -535,11 +535,11 @@ object BrowserHub {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, m.url)
             }
-            val chooser = Intent.createChooser(send, "分享链接")
+            val chooser = Intent.createChooser(send, i18n("分享链接"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(chooser)
         } catch (e: Throwable) {
-            toast(ctx, "分享失败：${e.message ?: "无法打开应用"}")
+            toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}"))
         }
     }
 
@@ -572,7 +572,7 @@ object BrowserHub {
             if (b != null) {
                 RefImageBridge.apply?.invoke(b)
             } else {
-                toast(ctx, "参考图读取失败")
+                toast(ctx, i18n("参考图读取失败"))
             }
         }.start()
     }
@@ -676,7 +676,7 @@ object BrowserHub {
                     } else if (++tries < 135) {
                         wv.postDelayed(this, 700)
                     } else {
-                        statusToast("没找到可用的图片")
+                        statusToast(i18n("没找到可用的图片"))
                     }
                 }
             }
@@ -690,7 +690,7 @@ object BrowserHub {
             val a = org.json.JSONArray(decoded)
             (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
         } catch (_: Throwable) { emptyList() }
-        if (list.isEmpty()) { statusToast("没找到可用的图片"); return }
+        if (list.isEmpty()) { statusToast(i18n("没找到可用的图片")); return }
         val sb = StringBuilder()
         sb.append("<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
         sb.append("<style>html,body{margin:0;padding:0;background:#0b0e13}img{display:block;width:100%;height:auto;margin:0 0 6px 0}</style></head><body>")
@@ -699,7 +699,7 @@ object BrowserHub {
         imageMode = true
         url = ""
         wv.loadDataWithBaseURL(null, sb.toString(), "text/html", "utf-8", null)
-        statusToast("已生成看图页：${list.size} 张")
+        statusToast(i18n("已生成看图页：${list.size} 张", "Image page created: ${list.size} images"))
     }
 
     private val GALLERY_PREP_JS = """
@@ -880,7 +880,7 @@ try{
     private fun autoConnectFor(url: String) {
         val c = host ?: return
         ProxyHub.init(c)
-        statusToast("正在自动连接代理，连上后自动打开…")
+        statusToast(i18n("正在自动连接代理，连上后自动打开…"))
         ProxyHub.dialogOpen = true      // 先弹代理窗口显示进度, 连上后自动关
         ProxyHub.connectAuto(c, url)
     }
@@ -914,18 +914,18 @@ p{color:#8b93a1;font-size:12px;margin:0 0 12px;line-height:1.5}
 a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;border:1px solid #2a3038;
   border-radius:8px;color:#e6e6e6;text-decoration:none;font-size:14px}
 </style></head><body>
-<h1>浏览器</h1>
+<h1>${i18n("浏览器", "Browser")}</h1>
 <a href="https://cn.bing.com">Bing</a>
 <a href="https://www.google.com/ncr">Google</a>
 <a href="https://github.com">GitHub</a>
-<h2>常用</h2>
-<a href="https://mail.tm/">Mail.tm 注册邮箱</a>
-<a href="https://www.pinterest.com/">Pinterest（需代理）</a>
-<a href="https://x.com/i/flow/login">X / Twitter 登录（需代理）</a>
-<a href="https://sam-tts.com/">SAM TTS 复古语音</a>
+<h2>${i18n("常用", "Common")}</h2>
+<a href="https://mail.tm/">${i18n("Mail.tm 注册邮箱", "Mail.tm sign-up email")}</a>
+<a href="https://www.pinterest.com/">${i18n("Pinterest（需代理）", "Pinterest (proxy required)")}</a>
+<a href="https://x.com/i/flow/login">${i18n("X / Twitter 登录（需代理）", "X / Twitter login (proxy required)")}</a>
+<a href="https://sam-tts.com/">${i18n("SAM TTS 复古语音", "SAM TTS retro voice")}</a>
 <a href="http://pixelgif.cn/">PixelGIF</a>
-<a href="https://www.slynyrd.com/pixelblog-catalogue">Slynyrd 像素教程</a>
-<a href="https://wwd.lanzouq.com/iiwWj1tmfung">蓝奏云</a>
+<a href="https://www.slynyrd.com/pixelblog-catalogue">${i18n("Slynyrd 像素教程", "Slynyrd pixel tutorials")}</a>
+<a href="https://wwd.lanzouq.com/iiwWj1tmfung">${i18n("蓝奏云", "Lanzou Cloud")}</a>
 </body></html>""".trimIndent()
         wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
@@ -1138,7 +1138,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
             override fun onPageFinished(view: WebView, u: String?) {
                 val tab = tabOf(view)
                 val isHttp = !u.isNullOrBlank() && (u.startsWith("http://") || u.startsWith("https://"))
-                val shownTitle = if (isHttp) (view.title ?: "") else "浏览器"
+                val shownTitle = if (isHttp) (view.title ?: "") else i18n("浏览器")
                 tab?.title = shownTitle
                 if (isHttp) tab?.url = u
                 if (isActiveTab(view)) {
@@ -1213,7 +1213,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                         }
                         return
                     }
-                    error = "无法打开网页（${err.description}）"
+                    error = i18n("无法打开网页（${err.description}）", "Cannot open page (${err.description})")
                 }
             }
 
@@ -1221,7 +1221,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                 handler.cancel()
                 if (isActiveTab(view)) {
                     loading = false
-                    error = "SSL 证书错误，已阻止加载"
+                    error = i18n("SSL 证书错误，已阻止加载")
                 }
             }
         }
@@ -1235,7 +1235,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
 
             override fun onReceivedTitle(view: WebView, t: String?) {
                 val vu = view.url
-                val shown = if (vu.isNullOrBlank() || (!vu.startsWith("http://") && !vu.startsWith("https://"))) "浏览器" else (t ?: "")
+                val shown = if (vu.isNullOrBlank() || (!vu.startsWith("http://") && !vu.startsWith("https://"))) i18n("浏览器") else (t ?: "")
                 tabOf(view)?.title = shown
                 if (isActiveTab(view)) title = shown
             }
@@ -1275,9 +1275,9 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                 req.setTitle(fn)
                 req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                Toast.makeText(ctx, "已开始下载：$fn", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, i18n("已开始下载：$fn", "Download started: $fn"), Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) {
-                Toast.makeText(ctx, "下载失败", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, i18n("下载失败"), Toast.LENGTH_SHORT).show()
             }
         })
         CookieManager.getInstance().setAcceptCookie(true)
@@ -1320,13 +1320,13 @@ fun BrowserScreen() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("网页打不开", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(i18n("网页打不开"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         Text(BrowserHub.error, color = Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BrowserBtn("重试") { BrowserHub.reload() }
-                            BrowserBtn("返回") {
+                            BrowserBtn(i18n("重试")) { BrowserHub.reload() }
+                            BrowserBtn(i18n("返回")) {
                                 val wv = BrowserHub.webView
                                 if (wv?.canGoBack() == true) wv.goBack() else BrowserHub.close()
                             }
@@ -1360,21 +1360,21 @@ fun BrowserScreen() {
                     .border(1.dp, Ep.Line, RoundedCornerShape(7.dp))
                     .padding(10.dp)
             ) {
-                Text("图片", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("图片"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Text(
                     m.url.take(72),
                     color = Ep.Sub, fontSize = 8.sp, maxLines = 1,
                     modifier = Modifier.padding(top = 3.dp, bottom = 8.dp)
                 )
-                BrowserImageAction("下载图片") { BrowserHub.downloadImage(ctx, m) }
+                BrowserImageAction(i18n("下载图片")) { BrowserHub.downloadImage(ctx, m) }
                 Spacer(Modifier.height(6.dp))
-                BrowserImageAction("应用分享（图片）") { BrowserHub.shareImage(ctx, m) }
+                BrowserImageAction(i18n("应用分享（图片）")) { BrowserHub.shareImage(ctx, m) }
                 Spacer(Modifier.height(6.dp))
-                BrowserImageAction("分享链接") { BrowserHub.shareLink(ctx, m) }
+                BrowserImageAction(i18n("分享链接")) { BrowserHub.shareLink(ctx, m) }
                 Spacer(Modifier.height(6.dp))
-                BrowserImageAction("替换当前参考图") { BrowserHub.useImageAsReference(ctx, m) }
+                BrowserImageAction(i18n("替换当前参考图")) { BrowserHub.useImageAsReference(ctx, m) }
                 Spacer(Modifier.height(6.dp))
-                BrowserImageAction("取消") { BrowserHub.dismissImageMenu() }
+                BrowserImageAction(i18n("取消")) { BrowserHub.dismissImageMenu() }
             }
         }
     }
@@ -1424,9 +1424,9 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
                 ) {
                     Text("🔒", fontSize = 11.sp)
                     Spacer(Modifier.width(6.dp))
-                    Text("图片模式 · 网址已锁定", color = Ep.Sub, fontSize = 11.sp,
+                    Text(i18n("图片模式 · 网址已锁定"), color = Ep.Sub, fontSize = 11.sp,
                         modifier = Modifier.weight(1f))
-                    Text("退出", color = Ep.Accent, fontSize = 11.sp,
+                    Text(i18n("退出"), color = Ep.Accent, fontSize = 11.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             BrowserHub.exitImageMode()
                         })
@@ -1451,7 +1451,7 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
                 )
                 if (addr.text.isEmpty() && !focused) {
-                    Text("搜索或输入网址", color = Ep.Sub, fontSize = 11.sp)
+                    Text(i18n("搜索或输入网址"), color = Ep.Sub, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.width(3.dp))
@@ -1488,14 +1488,14 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 .padding(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("浏览器功能", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("浏览器功能"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier.size(24.dp).clickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
                 ) { Text("×", color = Ep.Sub, fontSize = 16.sp) }
             }
-            PanelLabel("搜索")
+            PanelLabel(i18n("搜索"))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Bing" to 1, "Google" to 2).forEach { (name, i) ->
                     val on = BrowserHub.engine == i
@@ -1513,27 +1513,28 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 }
             }
 
-            PanelLabel("隐私")
+            PanelLabel(i18n("隐私"))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AdChip(Modifier.weight(1f), if (AdBlockHub.enabled) "去广告 开" else "去广告 关", AdBlockHub.enabled) {
+                AdChip(Modifier.weight(1f), if (AdBlockHub.enabled) i18n("去广告 开") else i18n("去广告 关"), AdBlockHub.enabled) {
                     AdBlockHub.setEnabled(ctx, !AdBlockHub.enabled)
                 }
-                AdChip(Modifier.weight(1f), if (AdBlockHub.privacy) "隐私强化 开" else "隐私强化 关", AdBlockHub.privacy) {
+                AdChip(Modifier.weight(1f), if (AdBlockHub.privacy) i18n("隐私强化 开") else i18n("隐私强化 关"), AdBlockHub.privacy) {
                     AdBlockHub.setPrivacy(ctx, !AdBlockHub.privacy, BrowserHub.webView)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AdChip(Modifier.weight(1f), if (AdBlockHub.aggressive) "强力清广告 开" else "强力清广告 关", AdBlockHub.aggressive) {
+                AdChip(Modifier.weight(1f), if (AdBlockHub.aggressive) i18n("强力清广告 开") else i18n("强力清广告 关"), AdBlockHub.aggressive) {
                     AdBlockHub.setAggressive(ctx, !AdBlockHub.aggressive)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "已拦截 ${AdBlockHub.blockedCount} · 规则 ${AdBlockHub.ruleCount}",
+                    i18n("已拦截 ${AdBlockHub.blockedCount} · 规则 ${AdBlockHub.ruleCount}",
+                        "Blocked ${AdBlockHub.blockedCount} · Rules ${AdBlockHub.ruleCount}"),
                     color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f)
                 )
                 Text(
-                    if (AdBlockHub.updating) "更新中…" else "更新规则",
+                    if (AdBlockHub.updating) i18n("更新中…") else i18n("更新规则"),
                     color = Ep.Accent, fontSize = 9.sp,
                     modifier = Modifier.clickable(interactionSource = null, indication = null) {
                         AdBlockHub.update(ctx) { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
@@ -1541,9 +1542,9 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 )
             }
 
-            PanelLabel("翻译")
+            PanelLabel(i18n("翻译"))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AdChip(Modifier.weight(1f), if (TranslateHub.auto) "自动翻译 开" else "自动翻译 关", TranslateHub.auto) {
+                AdChip(Modifier.weight(1f), if (TranslateHub.auto) i18n("自动翻译 开") else i18n("自动翻译 关"), TranslateHub.auto) {
                     TranslateHub.setAuto(ctx, !TranslateHub.auto)
                 }
                 Box(
@@ -1554,7 +1555,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                             BrowserHub.webView?.let { TranslateHub.translateSmart(it, ctx) }
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("翻译此页", color = Ep.Text, fontSize = 10.sp) }
+                ) { Text(i18n("翻译此页"), color = Ep.Text, fontSize = 10.sp) }
             }
             if (TranslateHub.busy || TranslateHub.note.isNotEmpty()) {
                 Text(
@@ -1563,9 +1564,10 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 )
             }
 
-            PanelLabel("网络")
+            PanelLabel(i18n("网络"))
             PanelRow(
-                if (ProxyHub.isProxyActive()) "代理：开 127.0.0.1:${ProxyHub.activePort()}" else "代理（Xray）…",
+                if (ProxyHub.isProxyActive()) i18n("代理：开 127.0.0.1:${ProxyHub.activePort()}",
+                    "Proxy: on 127.0.0.1:${ProxyHub.activePort()}") else i18n("代理（Xray）…"),
                 accent = true
             ) {
                 ProxyHub.init(ctx)
@@ -1573,15 +1575,15 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 onClose()
             }
 
-            PanelLabel("工具")
-            PanelRow("主页") { BrowserHub.goHome(); onClose() }
-            PanelRow("清除缓存") {
+            PanelLabel(i18n("工具"))
+            PanelRow(i18n("主页")) { BrowserHub.goHome(); onClose() }
+            PanelRow(i18n("清除缓存")) {
                 BrowserHub.webView?.clearCache(true)
                 BrowserHub.webView?.clearFormData()
-                Toast.makeText(ctx, "缓存已清除", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, i18n("缓存已清除"), Toast.LENGTH_SHORT).show()
                 onClose()
             }
-            PanelRow("用系统浏览器打开") {
+            PanelRow(i18n("用系统浏览器打开")) {
                 val u = BrowserHub.url
                 if (u.isNotBlank()) {
                     try {
@@ -1592,7 +1594,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 }
                 onClose()
             }
-            PanelRow("关闭浏览器", danger = true) { BrowserHub.close() }
+            PanelRow(i18n("关闭浏览器"), danger = true) { BrowserHub.close() }
         }
     }
 }
@@ -1655,9 +1657,9 @@ private fun PinSearchDialog(
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(14.dp)
         ) {
-            Text("Pinterest 搜图（免翻墙）", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(i18n("Pinterest 搜图（免翻墙）"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
-            Text("经镜像 $host 抓取，图片走镜像代理", color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("经镜像 $host 抓取，图片走镜像代理", "Fetched via mirror $host; images use the mirror proxy"), color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.fillMaxWidth().height(34.dp)
@@ -1675,13 +1677,13 @@ private fun PinSearchDialog(
                     keyboardActions = KeyboardActions(onSearch = { if (q.isNotBlank()) onSearch(q) }),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (q.isEmpty()) Text("关键词，例如 pixel art / 像素画", color = Ep.Sub, fontSize = 11.sp)
+                if (q.isEmpty()) Text(i18n("关键词，例如 pixel art / 像素画"), color = Ep.Sub, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BrowserBtn("取消") { onDismiss() }
+                BrowserBtn(i18n("取消")) { onDismiss() }
                 BrowserBtn("Painterest") { if (q.isNotBlank()) onPainterest(q) }
-                BrowserBtn("搜索") { if (q.isNotBlank()) onSearch(q) }
+                BrowserBtn(i18n("搜索")) { if (q.isNotBlank()) onSearch(q) }
             }
         }
     }

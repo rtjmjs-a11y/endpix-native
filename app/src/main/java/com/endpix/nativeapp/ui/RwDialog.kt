@@ -44,18 +44,19 @@ fun RwMapsDialog() {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("导入游戏地图", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("导入游戏地图"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showRwMaps = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("Rusted Warfare · 共 ${list.size} 张（来自你选择的游戏 APK）",
+                Text(i18n("Rusted Warfare · 共 ${list.size} 张（来自你选择的游戏 APK）",
+                    "Rusted Warfare · ${list.size} maps (from the game APK you selected)"),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
                 if (list.isEmpty()) {
-                    Text("没有找到地图", color = Ep.Sub, fontSize = 10.sp)
+                    Text(i18n("没有找到地图"), color = Ep.Sub, fontSize = 10.sp)
                 } else {
                     LazyColumn(
                         Modifier.fillMaxWidth().heightIn(max = 480.dp),
@@ -87,7 +88,7 @@ fun RwMapsDialog() {
                                             contentScale = ContentScale.Fit
                                         )
                                     } else {
-                                        Text("无预览", color = Ep.Sub, fontSize = 7.sp)
+                                        Text(i18n("无预览"), color = Ep.Sub, fontSize = 7.sp)
                                     }
                                 }
                                 Spacer(Modifier.width(6.dp))
@@ -98,7 +99,7 @@ fun RwMapsDialog() {
                                         color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
                                     )
                                 }
-                                Text("导入", color = Ep.Accent, fontSize = 10.sp)
+                                Text(i18n("导入"), color = Ep.Accent, fontSize = 10.sp)
                             }
                         }
                     }
@@ -113,7 +114,7 @@ fun RwMapsDialog() {
                                 MapHub.showRwMaps = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }
             }
         }
@@ -138,14 +139,15 @@ fun RwApksDialog() {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("选择游戏 APK", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("选择游戏 APK"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showRwApks = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("文件夹里有 ${list.size} 个 APK，选择 Rusted Warfare", color = Ep.Sub, fontSize = 8.5.sp)
+                Text(i18n("文件夹里有 ${list.size} 个 APK，选择 Rusted Warfare",
+                    "Found ${list.size} APKs in the folder. Choose Rusted Warfare"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(6.dp))
                 LazyColumn(
                     Modifier.fillMaxWidth().heightIn(max = 380.dp),
@@ -167,7 +169,7 @@ fun RwApksDialog() {
                                 Text(c.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
                                 Text("%.1f MB".format(c.size / 1048576.0), color = Ep.Sub, fontSize = 7.5.sp)
                             }
-                            Text("选择", color = Ep.Accent, fontSize = 10.sp)
+                            Text(i18n("选择"), color = Ep.Accent, fontSize = 10.sp)
                         }
                     }
                 }
@@ -181,7 +183,7 @@ fun RwApksDialog() {
                                 MapHub.showRwApks = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }
             }
         }

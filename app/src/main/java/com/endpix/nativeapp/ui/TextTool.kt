@@ -14,10 +14,10 @@ object TextTool {
     data class FontSpec(val label: String, val asset: String, val basePx: Int)
 
     val FONTS = listOf(
-        FontSpec("方舟12", "fonts/ArkPixel12.otf", 12),
-        FontSpec("丁卯9", "fonts/DingMao9.ttf", 9),
-        FontSpec("薇望12", "fonts/Vonwaon12.ttf", 12),
-        FontSpec("天王19", "fonts/Tianwang19.ttf", 19),
+        FontSpec(i18n("方舟12"), "fonts/ArkPixel12.otf", 12),
+        FontSpec(i18n("丁卯9"), "fonts/DingMao9.ttf", 9),
+        FontSpec(i18n("薇望12"), "fonts/Vonwaon12.ttf", 12),
+        FontSpec(i18n("天王19"), "fonts/Tianwang19.ttf", 19),
     )
 
     private val typefaces = HashMap<String, Typeface>()

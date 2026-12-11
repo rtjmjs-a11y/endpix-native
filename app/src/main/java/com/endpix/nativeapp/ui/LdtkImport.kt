@@ -82,11 +82,11 @@ object LdtkImport {
                 val r = ins.read(tmp)
                 if (r <= 0) break
                 total += r
-                if (total > 64L * 1024 * 1024) throw IllegalStateException("ldtk 文件过大")
+                if (total > 64L * 1024 * 1024) throw IllegalStateException(i18n("ldtk 文件过大"))
                 buf.write(tmp, 0, r)
             }
             buf.toString("UTF-8")
-        } ?: throw IllegalStateException("无法读取文件")
+        } ?: throw IllegalStateException(i18n("无法读取文件"))
         return parseText(text, fileName)
     }
 
@@ -133,7 +133,7 @@ object LdtkImport {
             if (layerArr == null) {
                 levels.add(
                     LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                        "外部关卡(.ldtkl)暂不支持，请保存为内嵌关卡")
+                        i18n("外部关卡(.ldtkl)暂不支持，请保存为内嵌关卡"))
                 )
                 continue
             }
@@ -159,36 +159,43 @@ object LdtkImport {
                 val grid = o.optInt("__gridSize", 0).let { if (it > 0) it else tsMap[tsUid]?.grid ?: 16 }
                 raws.add(
                     Raw(
-                        o.optString("__identifier", o.optString("identifier", "层${li + 1}")),
+                        o.optString("__identifier",
+                            o.optString("identifier", i18n("层${li + 1}", "Layer ${li + 1}"))),
                         o.optBoolean("visible", true),
                         o.optDouble("__opacity", 1.0).toFloat().coerceIn(0f, 1f),
                         tiles, tsUid, grid
                     )
                 )
             }
-            if (intGridSkipped > 0) warnings.add("$id: 跳过 $intGridSkipped 个 IntGrid 层")
-            if (entitySkipped > 0) warnings.add("$id: 跳过 $entitySkipped 个实体层")
+            if (intGridSkipped > 0) warnings.add(
+                i18n("$id: 跳过 $intGridSkipped 个 IntGrid 层",
+                    "$id: skipped $intGridSkipped IntGrid layers"))
+            if (entitySkipped > 0) warnings.add(
+                i18n("$id: 跳过 $entitySkipped 个实体层",
+                    "$id: skipped $entitySkipped entity layers"))
 
             if (raws.isEmpty()) {
-                levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null, "没有可导入的地块层"))
+                levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null, i18n("没有可导入的地块层")))
                 continue
             }
             val used = raws.map { it.tsUid }.distinct()
             if (used.size > 1) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                    "关卡使用 ${used.size} 个地块集（暂支持单个）"))
+                    i18n("关卡使用 ${used.size} 个地块集（暂支持单个）",
+                        "Level uses ${used.size} tilesets (only one is supported)")))
                 continue
             }
             val def = tsMap[used[0]]
             if (def == null) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                    "地块集定义缺失或为内置图集"))
+                    i18n("地块集定义缺失或为内置图集")))
                 continue
             }
             val badGrid = raws.firstOrNull { it.grid != def.grid }
             if (badGrid != null) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
-                    "层 ${badGrid.name} 的网格 ${badGrid.grid}px 与图集 ${def.grid}px 不一致"))
+                    i18n("层 ${badGrid.name} 的网格 ${badGrid.grid}px 与图集 ${def.grid}px 不一致",
+                        "Layer ${badGrid.name} grid ${badGrid.grid}px does not match atlas ${def.grid}px")))
                 continue
             }
 
@@ -200,7 +207,8 @@ object LdtkImport {
             h = h.coerceIn(1, 8192)
             if (w > MAX_SIDE || h > MAX_SIDE) {
                 levels.add(LdtkLevelData(id, w, h, def.grid, def.grid, emptyList(), null,
-                    "关卡 ${w}×${h} 超过导入上限 ${MAX_SIDE}×${MAX_SIDE}"))
+                    i18n("关卡 ${w}×${h} 超过导入上限 ${MAX_SIDE}×${MAX_SIDE}",
+                        "Level ${w}×${h} exceeds the import limit ${MAX_SIDE}×${MAX_SIDE}")))
                 continue
             }
 
@@ -223,8 +231,12 @@ object LdtkImport {
                 }
                 outLayers.add(LdtkLayerData(r.name, r.visible, r.opacity, ids, 0))
             }
-            if (flippedTotal > 0) warnings.add("$id: $flippedTotal 个翻转地块按未翻转导入")
-            if (outLayers.size > 8) warnings.add("$id: 地块层 ${outLayers.size} 个，只导入前 8 层")
+            if (flippedTotal > 0) warnings.add(
+                i18n("$id: $flippedTotal 个翻转地块按未翻转导入",
+                    "$id: $flippedTotal flipped tiles imported unflipped"))
+            if (outLayers.size > 8) warnings.add(
+                i18n("$id: 地块层 ${outLayers.size} 个，只导入前 8 层",
+                    "$id: ${outLayers.size} tile layers, only the first 8 were imported"))
 
             levels.add(
                 LdtkLevelData(
@@ -233,7 +245,7 @@ object LdtkImport {
                 )
             )
         }
-        if (levels.isEmpty()) throw IllegalStateException("项目里没有关卡")
+        if (levels.isEmpty()) throw IllegalStateException(i18n("项目里没有关卡"))
         return LdtkProjectData(fileName, levels, warnings)
     }
 }

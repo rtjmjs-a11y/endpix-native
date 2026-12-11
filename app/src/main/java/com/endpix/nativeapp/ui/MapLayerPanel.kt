@@ -47,8 +47,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val count = MapHub.layerCount
     val active = MapHub.activeLayer.coerceIn(0, (count - 1).coerceAtLeast(0))
     val activeMeta = MapHub.layerMeta.getOrNull(active)
-    val activeName = activeMeta?.name?.ifBlank { "图层${active + 1}" } ?: "图层${active + 1}"
-    val activeKind = if ((activeMeta?.type ?: 0) == 1) "触发器层" else "地块层"
+    val activeName = activeMeta?.name?.ifBlank { i18n("图层${active + 1}", "Layer ${active + 1}") }
+        ?: i18n("图层${active + 1}", "Layer ${active + 1}")
+    val activeKind = if ((activeMeta?.type ?: 0) == 1) i18n("触发器层") else i18n("地块层")
     val activeObjects = activeMeta?.objects ?: 0
 
     // 内容高度估算: 固定区约 216dp + 每行 43dp(40 行高 + 3 间距);
@@ -68,9 +69,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         // ---- 头部 ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("图层", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(i18n("图层"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text("$count 层", color = Ep.Sub, fontSize = 8.sp,
+            Text(i18n("$count 层", "$count layers"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
             Text("✕", color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
@@ -89,14 +90,15 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("当前：", color = Ep.Sub, fontSize = 9.5.sp, maxLines = 1)
+                    Text(i18n("当前："), color = Ep.Sub, fontSize = 9.5.sp, maxLines = 1)
                     Text(activeName, color = Ep.Text, fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                 }
                 Spacer(Modifier.height(2.dp))
-                Text("$activeKind · $activeObjects 个对象", color = Ep.Sub, fontSize = 8.sp,
+                Text(i18n("$activeKind · $activeObjects 个对象",
+                    "$activeKind · $activeObjects objects"), color = Ep.Sub, fontSize = 8.sp,
                     maxLines = 1, softWrap = false)
             }
         }
@@ -104,24 +106,24 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         // ---- 操作区 ----
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            LayerActionBtn("+地块", icon = 47, enabled = true) {
+            LayerActionBtn(i18n("+地块"), icon = 47, enabled = true) {
                 MapInput.layerAdd?.invoke(0)
             }
-            LayerActionBtn("+触发", icon = 13, enabled = true) {
+            LayerActionBtn(i18n("+触发"), icon = 13, enabled = true) {
                 MapInput.layerAdd?.invoke(1)
             }
-            LayerActionBtn("删除", icon = 35, enabled = count > 1) {
+            LayerActionBtn(i18n("删除"), icon = 35, enabled = count > 1) {
                 MapInput.layerRemove?.invoke(active)
             }
         }
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // 索引越大越靠上: 上移 = active + 1, 已到顶时禁用
-            LayerActionBtn("↑ 上移", icon = null, enabled = count > 1 && active < count - 1) {
+            LayerActionBtn(i18n("↑ 上移"), icon = null, enabled = count > 1 && active < count - 1) {
                 MapInput.layerMove?.invoke(active, active + 1)
             }
             // 下移 = active - 1, 已到底时禁用
-            LayerActionBtn("↓ 下移", icon = null, enabled = count > 1 && active > 0) {
+            LayerActionBtn(i18n("↓ 下移"), icon = null, enabled = count > 1 && active > 0) {
                 MapInput.layerMove?.invoke(active, active - 1)
             }
         }
@@ -130,7 +132,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
         if (count <= 0) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("没有图层", color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
+                Text(i18n("没有图层"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
             }
         } else {
             LazyColumn(
@@ -154,7 +156,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         val op0 = (activeMeta?.opacity ?: 1000) / 1000f
         var opDrag by remember(active, activeMeta?.opacity) { mutableFloatStateOf(op0) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("不透明度", color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+            Text(i18n("不透明度"), color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
             Spacer(Modifier.weight(1f))
             Text("${(opDrag * 100).toInt()}%",
                 color = if (count > 0) Ep.Text else Ep.Sub,
@@ -213,7 +215,8 @@ private fun RowScope.LayerActionBtn(
 private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(index)
     val isObj = (meta?.type ?: 0) == 1
-    val name = meta?.name?.ifBlank { "图层${index + 1}" } ?: "图层${index + 1}"
+    val name = meta?.name?.ifBlank { i18n("图层${index + 1}", "Layer ${index + 1}") }
+        ?: i18n("图层${index + 1}", "Layer ${index + 1}")
     val objects = meta?.objects ?: 0
     val visible = MapHub.layerVisible(index)
     val locked = MapHub.layerLocked(index)
@@ -242,7 +245,8 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
             Text(name, color = mainTint, fontSize = 9.5.sp, lineHeight = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(1.dp))
-            Text("${if (isObj) "触发" else "地块"} · $objects 个对象",
+            val kindLabel = if (isObj) i18n("触发", "Trigger") else i18n("地块", "Tile")
+            Text(i18n("$kindLabel · $objects 个对象", "$kindLabel · $objects objects"),
                 color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
@@ -275,7 +279,10 @@ private fun LayerIconBtn(icon: Int, tint: Color, onClick: () -> Unit) {
 private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(layer)
     var text by remember(layer) {
-        mutableStateOf(meta?.name?.ifBlank { "图层${layer + 1}" } ?: "图层${layer + 1}")
+        mutableStateOf(
+            meta?.name?.ifBlank { i18n("图层${layer + 1}", "Layer ${layer + 1}") }
+                ?: i18n("图层${layer + 1}", "Layer ${layer + 1}")
+        )
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
@@ -286,7 +293,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("重命名图层", color = Ep.Text, fontSize = 14.sp,
+                    Text(i18n("重命名图层"), color = Ep.Text, fontSize = 14.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Sub, fontSize = 14.sp,
@@ -314,19 +321,22 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                             .background(Ep.Accent, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 MapInput.layerRename?.invoke(
-                                    layer, text.ifBlank { "图层${layer + 1}" }
+                                    layer,
+                                    text.ifBlank {
+                                        i18n("图层${layer + 1}", "Layer ${layer + 1}")
+                                    }
                                 )
                                 onClose()
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("确定", color = Ep.Bg, fontSize = 11.sp) }
+                    ) { Text(i18n("确定"), color = Ep.Bg, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) { onClose() },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }
             }
         }

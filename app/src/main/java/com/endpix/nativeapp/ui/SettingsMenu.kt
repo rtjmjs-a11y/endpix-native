@@ -44,23 +44,23 @@ fun SettingsMenu(
                 .padding(5.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            SettingsMenuRow(41, "保存项目") { onSaveProject() }
-            SettingsMenuRow(42, "导出项目", arrow = true) { sub = if (sub == 1) 0 else 1 }
-            SettingsMenuRow(31, "加载文件") { onLoadFile() }
-            SettingsMenuRow(17, "创建画布") { onCreateCanvas() }
-            SettingsMenuRow(43, "调整画布大小") { onResizeCanvas() }
-            SettingsMenuRow(10, "调整设置") { onAdjustSettings() }
+            SettingsMenuRow(41, i18n("保存项目")) { onSaveProject() }
+            SettingsMenuRow(42, i18n("导出项目"), arrow = true) { sub = if (sub == 1) 0 else 1 }
+            SettingsMenuRow(31, i18n("加载文件")) { onLoadFile() }
+            SettingsMenuRow(17, i18n("创建画布")) { onCreateCanvas() }
+            SettingsMenuRow(43, i18n("调整画布大小")) { onResizeCanvas() }
+            SettingsMenuRow(10, i18n("调整设置")) { onAdjustSettings() }
         }
         if (sub == 1) {
             SettingsSubColumn(
                 topPad = 5.dp + (30.dp + 1.dp),
                 items = listOf(
                     // PNG/WebP 合并: 格式在对话框里选(默认 PNG)
-                    SettingsSubItem("导出图像文件", dim = false, onExportPng),
-                    SettingsSubItem("导出项目", dim = false, onExportProject),
-                    SettingsSubItem("导出为缓存项目", dim = false, onExportCache),
-                    SettingsSubItem("导出 PSD", dim = false, onExportPsd),
-                    SettingsSubItem("过程 / 回放", dim = false, onExportReplay),
+                    SettingsSubItem(i18n("导出图像文件"), dim = false, onExportPng),
+                    SettingsSubItem(i18n("导出项目"), dim = false, onExportProject),
+                    SettingsSubItem(i18n("导出为缓存项目"), dim = false, onExportCache),
+                    SettingsSubItem(i18n("导出 PSD"), dim = false, onExportPsd),
+                    SettingsSubItem(i18n("过程 / 回放"), dim = false, onExportReplay),
                 )
             )
         }

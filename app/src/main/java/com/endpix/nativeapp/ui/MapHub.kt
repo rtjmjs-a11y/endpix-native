@@ -175,7 +175,7 @@ object MapHub {
 
     fun addRecentLoad(name: String, uri: String, folder: Boolean) {
         if (uri.isBlank()) return
-        val item = RecentLoad(name.ifBlank { if (folder) "文件夹" else "安装包" }, uri, folder)
+        val item = RecentLoad(name.ifBlank { if (folder) i18n("文件夹") else i18n("安装包") }, uri, folder)
         val list = recentLoads.filterNot { it.uri == uri }.toMutableList()
         list.add(0, item)
         while (list.size > 10) list.removeAt(list.lastIndex)
@@ -208,7 +208,7 @@ object MapHub {
                 val uri = j.optString("uri", "")
                 if (uri.isBlank()) continue
                 out.add(RecentLoad(
-                    j.optString("name", "最近加载"),
+                    j.optString("name", i18n("最近加载")),
                     uri,
                     j.optBoolean("folder", false)
                 ))
@@ -356,7 +356,7 @@ object MapHub {
                 if (id <= 0) continue
                 tabs.add(MapTabInfo(
                     id = id,
-                    name = j.optString("name", "地图$id"),
+                    name = j.optString("name", i18n("地图$id", "Map $id")),
                     wTiles = j.optInt("w", 64),
                     hTiles = j.optInt("h", 64),
                     tileW = j.optInt("tw", 16),

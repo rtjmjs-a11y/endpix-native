@@ -12,7 +12,7 @@ object StatsHub {
     var fpsText by mutableStateOf("--fps")
     var compText by mutableStateOf("--")
     // 右上性能栏模式: 正常 / 2.5D / 正常(蒙版) —— 跟随当前图层(蒙版层)与 2.5D 查看状态
-    var modeText by mutableStateOf("正常")
+    var modeText by mutableStateOf(i18n("正常"))
     var memPct by mutableIntStateOf(-1)
     var autoSaveMin by mutableIntStateOf(0)
     var autoSaveRemain by mutableIntStateOf(-1)

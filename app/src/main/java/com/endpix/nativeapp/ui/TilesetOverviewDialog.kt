@@ -204,24 +204,25 @@ fun TilesetOverviewDialog() {
                     ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        focus.name.ifBlank { "地块集" },
+                        focus.name.ifBlank { i18n("地块集") },
                         color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 120.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "选中自动返回",
+                        i18n("选中自动返回"),
                         color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
-                    Text("地块集总览", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("地块集总览"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(6.dp))
                     if (bmp != null) {
                         Text(
-                            "${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
+                            i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
+                                "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -247,7 +248,7 @@ fun TilesetOverviewDialog() {
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("无地块集", color = Ep.Sub, fontSize = 12.sp)
+                        Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
                     }
                 } else {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -401,11 +402,11 @@ fun TilesetOverviewDialog() {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OverviewToolBtn("导入", 46) { MapHub.onPickTileset?.invoke() }
+                            OverviewToolBtn(i18n("导入"), 46) { MapHub.onPickTileset?.invoke() }
                             OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
-                            OverviewToolBtn("＋地块", 47) { MapInput.appendTiles?.invoke() }
-                            OverviewToolBtn("属性", 44) { MapHub.showTileProp = true }
-                            OverviewToolBtn("换图", 31) { MapHub.onPickTileset?.invoke() }
+                            OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
+                            OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
+                            OverviewToolBtn(i18n("换图"), 31) { MapHub.onPickTileset?.invoke() }
                         }
                     }
                 }

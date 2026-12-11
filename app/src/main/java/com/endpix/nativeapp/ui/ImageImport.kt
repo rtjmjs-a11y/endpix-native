@@ -251,7 +251,7 @@ fun ImageImportDialog() {
                     .padding(12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("导入图像", color = Ep.Text, fontSize = 15.sp,
+                    Text(i18n("导入图像"), color = Ep.Text, fontSize = 15.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(8.dp))
                     Text("${ImageImportHub.name}  ·  ${iw}×${ih}", color = Ep.Sub,
@@ -266,15 +266,15 @@ fun ImageImportDialog() {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ImpChip("单图像", mode == 0) { mode = 0 }
+                    ImpChip(i18n("单图像"), mode == 0) { mode = 0 }
                     if (allowGrid) {
-                        ImpChip("裁剪帧", mode == 1) { mode = 1 }
-                        ImpChip("并列帧", mode == 2) { mode = 2 }
+                        ImpChip(i18n("裁剪帧"), mode == 1) { mode = 1 }
+                        ImpChip(i18n("并列帧"), mode == 2) { mode = 2 }
                     }
                 }
                 if (!allowGrid) {
                     Spacer(Modifier.height(4.dp))
-                    Text("此入口只支持单图像导入", color = Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("此入口只支持单图像导入"), color = Ep.Sub, fontSize = 9.sp)
                 }
                 Spacer(Modifier.height(8.dp))
 
@@ -282,9 +282,9 @@ fun ImageImportDialog() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (mode == 1) "裁剪预览 · 点格切换"
-                            else if (mode == 0 && previewExact) "原图预览 · 拖动框选裁剪"
-                            else "原图预览",
+                            if (mode == 1) i18n("裁剪预览 · 点格切换")
+                            else if (mode == 0 && previewExact) i18n("原图预览 · 拖动框选裁剪")
+                            else i18n("原图预览"),
                             color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
                         Spacer(Modifier.height(3.dp))
                         Canvas(
@@ -409,7 +409,7 @@ fun ImageImportDialog() {
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(if (mode == 2 && layered) "叠层结果预览" else "单帧结果预览",
+                        Text(if (mode == 2 && layered) i18n("叠层结果预览") else i18n("单帧结果预览"),
                             color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
                         Spacer(Modifier.height(3.dp))
                         val stackable = stackPreview
@@ -525,16 +525,16 @@ fun ImageImportDialog() {
                 if (mode != 0) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ImpChip(if (playing) "⏸ 暂停" else "▶ 播放", playing) { playing = !playing }
+                        ImpChip(if (playing) i18n("⏸ 暂停") else i18n("▶ 播放"), playing) { playing = !playing }
                         Spacer(Modifier.width(6.dp))
                         ImpChip("◀", false) { frameIdx = (frameIdx - 1 + frameCount) % frameCount }
                         Spacer(Modifier.width(4.dp))
-                        Text("第 ${frameIdx + 1}/$frameCount 帧", color = Ep.Sub, fontSize = 10.sp)
+                        Text(i18n("第 ${frameIdx + 1}/$frameCount 帧", "Frame ${frameIdx + 1}/$frameCount"), color = Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(4.dp))
                         ImpChip("▶", false) { frameIdx = (frameIdx + 1) % frameCount }
                         Spacer(Modifier.weight(1f))
                         if (mode == 2 && layered) {
-                            ImpChip("自动转", spin) { spin = !spin }
+                            ImpChip(i18n("自动转"), spin) { spin = !spin }
                         }
                     }
                 }
@@ -545,25 +545,26 @@ fun ImageImportDialog() {
                     0 -> {
                         if (previewExact) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                ImpChip("原始", sizeMode == 0) { sizeMode = 0 }
+                                ImpChip(i18n("原始"), sizeMode == 0) { sizeMode = 0 }
                                 Spacer(Modifier.width(5.dp))
-                                ImpChip("按倍率", sizeMode == 1) { sizeMode = 1 }
+                                ImpChip(i18n("按倍率"), sizeMode == 1) { sizeMode = 1 }
                                 Spacer(Modifier.width(5.dp))
-                                ImpChip("按大小", sizeMode == 2) { sizeMode = 2 }
+                                ImpChip(i18n("按大小"), sizeMode == 2) { sizeMode = 2 }
                                 Spacer(Modifier.weight(1f))
-                                Text("结果 ${mode0OutW}×${mode0OutH}",
+                                Text(i18n("结果 ${mode0OutW}×${mode0OutH}",
+                                        "Result ${mode0OutW}×${mode0OutH}"),
                                     color = if (mode0Ok) Ep.Accent else Ep.Danger,
                                     fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             }
                             if (sizeMode == 1) {
                                 EpSliderRow(
-                                    label = "倍率", value = scale, valueRange = 0.1f..8f,
+                                    label = i18n("倍率"), value = scale, valueRange = 0.1f..8f,
                                     valueText = "${(scale * 100).roundToInt()}%",
                                     onChange = { scale = it }
                                 )
                             } else if (sizeMode == 2) {
                                 EpSliderRow(
-                                    label = "宽度", value = tW.toFloat(),
+                                    label = i18n("宽度"), value = tW.toFloat(),
                                     valueRange = 1f..maxTargetW.toFloat(),
                                     valueText = "$tW px",
                                     onChange = { targetW = it.roundToInt().coerceIn(1, maxTargetW) }
@@ -572,20 +573,22 @@ fun ImageImportDialog() {
                             Spacer(Modifier.height(3.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    if (crop == null) "裁剪：全图（在原图上拖动可框选）"
-                                    else "裁剪：${cropIw}×${cropIh} @ " +
+                                    if (crop == null) i18n("裁剪：全图（在原图上拖动可框选）")
+                                    else i18n("裁剪：${cropIw}×${cropIh} @ " +
                                         "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}",
+                                        "Crop: ${cropIw}×${cropIh} @ " +
+                                        "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}"),
                                     color = Ep.Sub, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f), maxLines = 1
                                 )
-                                if (crop != null) ImpChip("清除裁剪", false) { crop = null }
+                                if (crop != null) ImpChip(i18n("清除裁剪"), false) { crop = null }
                             }
                             if (!mode0Ok) {
-                                Text("结果过大（>1600万像素），请减小倍率/宽度",
+                                Text(i18n("结果过大（>1600万像素），请减小倍率/宽度"),
                                     color = Ep.Danger, fontSize = 9.5.sp)
                             }
                         } else {
-                            Text("超大图预览：按原尺寸分块导入，不支持手动裁剪/缩放",
+                            Text(i18n("超大图预览：按原尺寸分块导入，不支持手动裁剪/缩放"),
                                 color = Ep.Sub, fontSize = 9.5.sp)
                         }
                     }
@@ -593,12 +596,12 @@ fun ImageImportDialog() {
                         // 列数/行数在前: 输入后自动算帧宽/帧高; 改帧宽/高也会反算列/行
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("列数", colsText) { t ->
+                            NumField(i18n("列数"), colsText) { t ->
                                 colsText = t; countsEdited = true
                                 cwText = max(1, availW / (t.toIntOrNull() ?: 1)
                                     .coerceIn(1, availW)).toString()
                             }
-                            NumField("行数", rowsText) { t ->
+                            NumField(i18n("行数"), rowsText) { t ->
                                 rowsText = t; countsEdited = true
                                 chText = max(1, availH / (t.toIntOrNull() ?: 1)
                                     .coerceIn(1, availH)).toString()
@@ -607,32 +610,33 @@ fun ImageImportDialog() {
                         Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("帧宽", cwText) { t ->
+                            NumField(i18n("帧宽"), cwText) { t ->
                                 cwText = t; countsEdited = false
                                 colsText = max(1, availW / (t.toIntOrNull() ?: iw)
                                     .coerceIn(1, max(1, iw))).toString()
                             }
-                            NumField("帧高", chText) { t ->
+                            NumField(i18n("帧高"), chText) { t ->
                                 chText = t; countsEdited = false
                                 rowsText = max(1, availH / (t.toIntOrNull() ?: ih)
                                     .coerceIn(1, max(1, ih))).toString()
                             }
-                            NumField("偏移X", offXText) { offXText = it }
-                            NumField("偏移Y", offYText) { offYText = it }
+                            NumField(i18n("偏移X"), offXText) { offXText = it }
+                            NumField(i18n("偏移Y"), offYText) { offYText = it }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("网格 ${cols}×${rows} = $frameCount 帧（按行优先，从偏移点开始）",
+                        Text(i18n("网格 ${cols}×${rows} = $frameCount 帧（按行优先，从偏移点开始）",
+                                "Grid ${cols}×${rows} = $frameCount frames (row-major, starting at offset)"),
                             color = Ep.Sub, fontSize = 9.5.sp)
                     }
                     2 -> {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("列数", colsText) { t ->
+                            NumField(i18n("列数"), colsText) { t ->
                                 colsText = t; countsEdited = true
                                 cwText = max(1, availW / (t.toIntOrNull() ?: 1)
                                     .coerceIn(1, availW)).toString()
                             }
-                            NumField("行数", rowsText) { t ->
+                            NumField(i18n("行数"), rowsText) { t ->
                                 rowsText = t; countsEdited = true
                                 chText = max(1, availH / (t.toIntOrNull() ?: 1)
                                     .coerceIn(1, availH)).toString()
@@ -641,43 +645,44 @@ fun ImageImportDialog() {
                         Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NumField("格宽", cwText) { t ->
+                            NumField(i18n("格宽"), cwText) { t ->
                                 cwText = t; countsEdited = false
                                 colsText = max(1, availW / (t.toIntOrNull() ?: iw)
                                     .coerceIn(1, max(1, iw))).toString()
                             }
-                            NumField("格高", chText) { t ->
+                            NumField(i18n("格高"), chText) { t ->
                                 chText = t; countsEdited = false
                                 rowsText = max(1, availH / (t.toIntOrNull() ?: ih)
                                     .coerceIn(1, max(1, ih))).toString()
                             }
-                            NumField("偏移X", offXText) { offXText = it }
-                            NumField("偏移Y", offYText) { offYText = it }
+                            NumField(i18n("偏移X"), offXText) { offXText = it }
+                            NumField(i18n("偏移Y"), offYText) { offYText = it }
                         }
                         Spacer(Modifier.height(5.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ImpChip("横排帧·竖排层", framesAcross) { framesAcross = true }
-                            ImpChip("横排层·竖排帧", !framesAcross) { framesAcross = false }
+                            ImpChip(i18n("横排帧·竖排层"), framesAcross) { framesAcross = true }
+                            ImpChip(i18n("横排层·竖排帧"), !framesAcross) { framesAcross = false }
                             Spacer(Modifier.width(2.dp))
-                            ImpChip(if (layered) "叠层导入" else "压成单层", layered) { layered = !layered }
+                            ImpChip(if (layered) i18n("叠层导入") else i18n("压成单层"), layered) { layered = !layered }
                         }
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            if (layered) "→ $frameCount 帧 × $layerCount 层"
-                            else "→ $frameCount 帧（单层）",
+                            if (layered) i18n("→ $frameCount 帧 × $layerCount 层",
+                                "→ $frameCount frames × $layerCount layers")
+                            else i18n("→ $frameCount 帧（单层）", "→ $frameCount frames (single layer)"),
                             color = Ep.Sub, fontSize = 9.5.sp
                         )
                         if (layered) {
                             Spacer(Modifier.height(4.dp))
                             EpSliderRow(
-                                label = "叠层高度", value = depth.toFloat(),
+                                label = i18n("叠层高度"), value = depth.toFloat(),
                                 valueRange = 1f..20f, valueText = "$depth px",
                                 onChange = { depth = it.roundToInt().coerceIn(1, 20) }
                             )
                             if (yaw != 0f) {
                                 EpSliderRow(
-                                    label = "预览视角", value = yaw,
+                                    label = i18n("预览视角"), value = yaw,
                                     valueRange = -180f..180f,
                                     valueText = "${yaw.roundToInt()}°",
                                     onChange = { yaw = it }
@@ -688,18 +693,18 @@ fun ImageImportDialog() {
                 }
                 if (!cellsOk) {
                     Spacer(Modifier.height(3.dp))
-                    Text("格子太多（帧≤512、层≤32），请加大格宽/格高或调整偏移",
+                    Text(i18n("格子太多（帧≤512、层≤32），请加大格宽/格高或调整偏移"),
                         color = Ep.Danger, fontSize = 9.5.sp)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (mode == 2 && layered) "叠层预览可左右拖动旋转"
-                        else if (mode != 0) "点裁剪预览切帧，播放可循环"
-                        else "原图拖动框选裁剪，右侧为结果尺寸", color = Ep.Sub, fontSize = 9.sp,
+                    Text(if (mode == 2 && layered) i18n("叠层预览可左右拖动旋转")
+                        else if (mode != 0) i18n("点裁剪预览切帧，播放可循环")
+                        else i18n("原图拖动框选裁剪，右侧为结果尺寸"), color = Ep.Sub, fontSize = 9.sp,
                         modifier = Modifier.weight(1f))
-                    ImpBtn("取消", false, true) { ImageImportHub.close(true) }
+                    ImpBtn(i18n("取消"), false, true) { ImageImportHub.close(true) }
                     Spacer(Modifier.width(8.dp))
-                    ImpBtn("导入", true, canImport) {
+                    ImpBtn(i18n("导入"), true, canImport) {
                         val plan = ImageImportPlan(
                             mode = mode, cellW = cw, cellH = ch, cols = cols, rows = rows,
                             offX = offX, offY = offY,

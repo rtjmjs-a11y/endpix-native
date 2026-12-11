@@ -37,7 +37,7 @@ import java.io.File
 // 「画布」合并对话框: 新建画布 / 创建地图 / 调整画布大小 / 模板库 / 缓存列表 放在同一窗口,
 // 左上角用展开菜单切换; 外部各入口(设置菜单、标签栏 +、调整设置)仍打开各自对应的模式。
 enum class StudioMode(val label: String) {
-    NEW("新建画布"), RESIZE("调整画布大小"), TEMPLATES("模板库"), CACHE("缓存列表"), MAP("创建地图");
+    NEW(i18n("新建画布")), RESIZE(i18n("调整画布大小")), TEMPLATES(i18n("模板库")), CACHE(i18n("缓存列表")), MAP(i18n("创建地图"));
     companion object {
         // 数值顺序与 StudioHub.mode 的既有约定保持一致(0 新建 / 1 调整 / 2 模板 / 3 缓存),
         // MAP 只能从对话框内的模式菜单进入, 不占用外部数字入口。
@@ -76,11 +76,14 @@ fun CanvasStudioDialog(
     var menuOpen by remember { mutableStateOf(false) }
     val dens = LocalDensity.current
     val subtitle = when (mode) {
-        StudioMode.NEW -> "像素尺寸 1 – 16834"
-        StudioMode.RESIZE -> "当前 ${currentW} × ${currentH} · 调整不可撤销"
-        StudioMode.TEMPLATES -> "点击模板创建画布 · 支持导入 / 导出 / 删除"
-        StudioMode.CACHE -> "点击打开缓存项目 · 含画布状态与步骤 · 可删除"
-        StudioMode.MAP -> "地块地图 · 空格不占内存 · 最多 8 层"
+        StudioMode.NEW -> i18n("像素尺寸 1 – 16834")
+        StudioMode.RESIZE -> i18n(
+            "当前 ${currentW} × ${currentH} · 调整不可撤销",
+            "Current ${currentW} × ${currentH} · Cannot be undone"
+        )
+        StudioMode.TEMPLATES -> i18n("点击模板创建画布 · 支持导入 / 导出 / 删除")
+        StudioMode.CACHE -> i18n("点击打开缓存项目 · 含画布状态与步骤 · 可删除")
+        StudioMode.MAP -> i18n("地块地图 · 空格不占内存 · 最多 8 层")
     }
     Dialog(onDismissRequest = { }) {
         Column(
@@ -186,19 +189,19 @@ private fun MapCreatePanel(
     var tw by remember { mutableStateOf("16") }
     var layers by remember { mutableStateOf("2") }
     Column(Modifier.fillMaxWidth()) {
-        MapNumRow("宽（格）", w) { w = it }
-        MapNumRow("高（格）", h) { h = it }
-        MapNumRow("地块（px）", tw) { tw = it }
-        MapNumRow("图层数", layers) { layers = it }
+        MapNumRow(i18n("宽（格）"), w) { w = it }
+        MapNumRow(i18n("高（格）"), h) { h = it }
+        MapNumRow(i18n("地块（px）"), tw) { tw = it }
+        MapNumRow(i18n("图层数"), layers) { layers = it }
         Spacer(Modifier.height(6.dp))
-        Text("上限 8192×8192 格；空格不占内存，地图可以开很大。",
+        Text(i18n("上限 8192×8192 格；空格不占内存，地图可以开很大。"),
             color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            DlgBtn("取消", width = 62.dp) { onDismiss() }
+            DlgBtn(i18n("取消"), width = 62.dp) { onDismiss() }
             Spacer(Modifier.width(8.dp))
-            DlgBtn("创建", accent = true, width = 62.dp) {
+            DlgBtn(i18n("创建"), accent = true, width = 62.dp) {
                 val ww = (w.toIntOrNull() ?: 64).coerceIn(1, 8192)
                 val hh = (h.toIntOrNull() ?: 64).coerceIn(1, 8192)
                 val tt = (tw.toIntOrNull() ?: 16).coerceIn(4, 256)
@@ -269,7 +272,7 @@ fun TemplateGalleryPanel(
                 Spacer(Modifier.height(8.dp))
             }
             if (items.isEmpty()) {
-                Text("还没有模板", color = Ep.Sub, fontSize = 9.sp,
+                Text(i18n("还没有模板"), color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     textAlign = TextAlign.Center)
             }
@@ -283,7 +286,7 @@ fun TemplateGalleryPanel(
                     .clickable(interactionSource = null, indication = null) { onImport() }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("导入模板", color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("导入模板"), color = Ep.Text, fontSize = 10.sp) }
             if (hidden.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
                 Box(
@@ -296,10 +299,10 @@ fun TemplateGalleryPanel(
                         }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("恢复内置", color = Ep.Sub, fontSize = 9.sp) }
+                ) { Text(i18n("恢复内置"), color = Ep.Sub, fontSize = 9.sp) }
             }
             Spacer(Modifier.weight(1f))
-            Text("${items.size} 个", color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("${items.size} 个", "${items.size} templates"), color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
 
@@ -309,19 +312,25 @@ fun TemplateGalleryPanel(
                 Modifier.width(240.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
             ) {
-                Text("删除模板", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(i18n("删除模板"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    if (t.builtin) "「${t.name}」是内置模板，删除后可用「恢复内置」找回。"
-                    else "确定删除「${t.name}」？文件会从模板库移除。",
+                    if (t.builtin) i18n(
+                        "「${t.name}」是内置模板，删除后可用「恢复内置」找回。",
+                        "“${t.name}” is a built-in template. Use “Restore built-in” to recover it."
+                    )
+                    else i18n(
+                        "确定删除「${t.name}」？文件会从模板库移除。",
+                        "Delete “${t.name}”? The file will be removed from the template library."
+                    ),
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    DlgBtn("取消", width = 62.dp) { pendingDelete = null }
+                    DlgBtn(i18n("取消"), width = 62.dp) { pendingDelete = null }
                     Spacer(Modifier.width(8.dp))
-                    DlgBtn("删除", danger = true, width = 62.dp) {
+                    DlgBtn(i18n("删除"), danger = true, width = 62.dp) {
                         pendingDelete = null
                         if (t.builtin) hidden = hidden + t.id
                         onDelete(t.id, t.builtin)
@@ -333,8 +342,8 @@ fun TemplateGalleryPanel(
 
     pendingExport?.let { t ->
         ExportModeDialog(
-            title = "导出「${t.name}」",
-            exportText = "导出模板文件",
+            title = i18n("导出「${t.name}」", "Export “${t.name}”"),
+            exportText = i18n("导出模板文件"),
             onExport = {
                 pendingExport = null
                 onExport(t.id)
@@ -372,7 +381,7 @@ private fun TemplateCard(
                     modifier = Modifier.fillMaxSize().padding(3.dp),
                     contentScale = ContentScale.Fit)
             } else {
-                Text("载入失败", color = Ep.Sub, fontSize = 9.sp,
+                Text(i18n("载入失败"), color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.align(Alignment.Center))
             }
             Row(
@@ -387,7 +396,7 @@ private fun TemplateCard(
                     Modifier.align(Alignment.BottomStart).padding(3.dp)
                         .background(Color(0xAA000000), RoundedCornerShape(2.dp))
                         .padding(horizontal = 3.dp, vertical = 1.dp)
-                ) { Text("内置", color = Ep.Sub, fontSize = 7.sp) }
+                ) { Text(i18n("内置"), color = Ep.Sub, fontSize = 7.sp) }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -425,7 +434,7 @@ private fun loadTemplates(ctx: android.content.Context, hidden: Set<String>): Li
             }
             bmp = ctx.assets.open(path).use { android.graphics.BitmapFactory.decodeStream(it, null, o2) }
         } catch (_: Throwable) { }
-        out += TemplateEntry(id, "模板$i", w, h, true, bmp?.asImageBitmap())
+        out += TemplateEntry(id, i18n("模板$i", "Template $i"), w, h, true, bmp?.asImageBitmap())
     }
     val dir = File(ctx.filesDir, "templates")
     dir.listFiles()?.filter { it.isFile && it.name.startsWith("u_") && it.name.endsWith(".webp") }
@@ -453,7 +462,7 @@ internal fun templateDisplayName(fileName: String): String {
     var n = fileName.removeSuffix(".webp").removePrefix("u_")
     val us = n.indexOf('_')
     if (us >= 0) n = n.substring(us + 1)
-    return n.ifBlank { "自定义模板" }
+    return n.ifBlank { i18n("自定义模板") }
 }
 
 // ---------------- 缓存项目列表(模板库同款卡片, 不显示导入按钮) ----------------
@@ -482,28 +491,28 @@ private fun CacheGalleryPanel() {
         ) {
             if (items.isEmpty()) {
                 Text(
-                    "还没有缓存项目\n关闭画布时选「保留缓存」、设置 → 导出 → 导出为缓存项目，\n或 过程 / 回放 → 导出到缓存；\n地图标签的 .emap 也会列在这里",
+                    i18n("还没有缓存项目\n关闭画布时选「保留缓存」、设置 → 导出 → 导出为缓存项目，\n或 过程 / 回放 → 导出到缓存；\n地图标签的 .emap 也会列在这里"),
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     textAlign = TextAlign.Center
                 )
             } else {
                 if (canvasItems.isNotEmpty()) {
-                    CacheSectionTitle("画布缓存", canvasItems.size)
+                    CacheSectionTitle(i18n("画布缓存"), canvasItems.size)
                     CacheGrid(canvasItems,
                         onOpen = { c -> ProjectCacheHub.open(c.id) },
                         onExport = { c -> pendingExport = c },
                         onDelete = { c -> pendingDelete = c })
                 }
                 if (mapItems.isNotEmpty()) {
-                    CacheSectionTitle("地图缓存", mapItems.size)
+                    CacheSectionTitle(i18n("地图缓存"), mapItems.size)
                     CacheGrid(mapItems,
                         onOpen = { c -> ProjectCacheHub.openMap(c.id) },
                         onExport = { c -> pendingExport = c },
                         onDelete = { c -> pendingDelete = c })
                 }
                 if (replayItems.isNotEmpty()) {
-                    CacheSectionTitle("回放缓存", replayItems.size)
+                    CacheSectionTitle(i18n("回放缓存"), replayItems.size)
                     CacheGrid(replayItems,
                         onOpen = { c -> ProjectCacheHub.openReplay(c.id) },
                         onExport = { c -> pendingExport = c },
@@ -515,9 +524,9 @@ private fun CacheGalleryPanel() {
         if (android.os.Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("重装后保留缓存需允许「所有文件访问」", color = Ep.Sub, fontSize = 8.sp,
+                Text(i18n("重装后保留缓存需允许「所有文件访问」"), color = Ep.Sub, fontSize = 8.sp,
                     lineHeight = 11.sp, modifier = Modifier.weight(1f))
-                CacheDlgBtn("去授权") {
+                CacheDlgBtn(i18n("去授权")) {
                     val pkg = android.net.Uri.parse("package:" + ctx.packageName)
                     try {
                         ctx.startActivity(android.content.Intent(
@@ -530,7 +539,7 @@ private fun CacheGalleryPanel() {
                     }
                 }
                 Spacer(Modifier.width(6.dp))
-                CacheDlgBtn("恢复") {
+                CacheDlgBtn(i18n("恢复")) {
                     scope.launch {
                         val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             CacheBackup.restore(ctx)
@@ -543,7 +552,10 @@ private fun CacheGalleryPanel() {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${items.size} 个 · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
+                i18n(
+                    "${items.size} 个 · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
+                    "${items.size} items · ${formatCacheSize(items.sumOf { it.sizeBytes })}"
+                ),
                 color = Ep.Sub, fontSize = 8.5.sp
             )
             Spacer(Modifier.weight(1f))
@@ -555,22 +567,31 @@ private fun CacheGalleryPanel() {
                 Modifier.width(240.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
             ) {
-                Text("删除缓存项目", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(i18n("删除缓存项目"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     when {
-                        c.isMap -> "确定删除「${c.name}」？地图文件；如果它仍在标签栏，会一并关闭该地图标签。"
-                        c.isReplay -> "确定删除「${c.name}」？回放文件和缩略图会一起删除。"
-                        else -> "确定删除「${c.name}」？缓存快照和缩略图会一起删除。"
+                        c.isMap -> i18n(
+                            "确定删除「${c.name}」？地图文件；如果它仍在标签栏，会一并关闭该地图标签。",
+                            "Delete “${c.name}”? This deletes the map file and closes its tab if it is still open."
+                        )
+                        c.isReplay -> i18n(
+                            "确定删除「${c.name}」？回放文件和缩略图会一起删除。",
+                            "Delete “${c.name}”? The replay file and thumbnail will be deleted too."
+                        )
+                        else -> i18n(
+                            "确定删除「${c.name}」？缓存快照和缩略图会一起删除。",
+                            "Delete “${c.name}”? The cache snapshot and thumbnail will be deleted too."
+                        )
                     },
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    CacheDlgBtn("取消") { pendingDelete = null }
+                    CacheDlgBtn(i18n("取消")) { pendingDelete = null }
                     Spacer(Modifier.width(8.dp))
-                    CacheDlgBtn("删除", danger = true) {
+                    CacheDlgBtn(i18n("删除"), danger = true) {
                         pendingDelete = null
                         ProjectCacheHub.delete(c.id)
                         localRev++
@@ -581,11 +602,11 @@ private fun CacheGalleryPanel() {
     }
     pendingExport?.let { c ->
         ExportModeDialog(
-            title = "导出「${c.name}」",
+            title = i18n("导出「${c.name}」", "Export “${c.name}”"),
             exportText = when {
-                c.isMap -> "导出地图文件"
-                c.isReplay -> "导出回放文件"
-                else -> "导出缓存快照"
+                c.isMap -> i18n("导出地图文件")
+                c.isReplay -> i18n("导出回放文件")
+                else -> i18n("导出缓存快照")
             },
             onExport = {
                 pendingExport = null
@@ -615,16 +636,16 @@ private fun ExportModeDialog(
         ) {
             Text(title, color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("选择导出模式", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("选择导出模式"), color = Ep.Sub, fontSize = 9.sp)
             Spacer(Modifier.height(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportModeRow("导出到文件", "保存到本机或网盘", exportText, onExport)
-                ExportModeRow("分享到应用", "发送到微信 / QQ 等聊天软件", "分享", onShare)
+                ExportModeRow(i18n("导出到文件"), i18n("保存到本机或网盘"), exportText, onExport)
+                ExportModeRow(i18n("分享到应用"), i18n("发送到微信 / QQ 等聊天软件"), i18n("分享"), onShare)
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                DlgBtn("取消", width = 62.dp, onClick = onDismiss)
+                DlgBtn(i18n("取消"), width = 62.dp, onClick = onDismiss)
             }
         }
     }
@@ -663,7 +684,7 @@ private fun CacheDlgBtn(text: String, danger: Boolean = false, onClick: () -> Un
 @Composable
 private fun CacheSectionTitle(text: String, count: Int) {
     Text(
-        "$text（$count）", color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+        i18n("$text（$count）", "$text ($count)"), color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
     )
 }
@@ -726,7 +747,7 @@ private fun CacheCard(
                     modifier = Modifier.fillMaxSize().padding(3.dp),
                     contentScale = ContentScale.Fit)
             } else {
-                Text("无预览", color = Ep.Sub, fontSize = 9.sp,
+                Text(i18n("无预览"), color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.align(Alignment.Center))
             }
             Row(
@@ -741,12 +762,18 @@ private fun CacheCard(
         Text(c.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
         if (c.isReplay) {
             Text(
-                "回放 · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
+                i18n(
+                    "回放 · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
+                    "Replay · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}"
+                ),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
         } else if (c.isMap) {
             Text(
-                "地图 · ${c.w}×${c.h} · ${c.extra.ifBlank { "地图" }} · ${formatCacheSize(c.sizeBytes)}",
+                i18n(
+                    "地图 · ${c.w}×${c.h} · ${c.extra.ifBlank { "地图" }} · ${formatCacheSize(c.sizeBytes)}",
+                    "Map · ${c.w}×${c.h} · ${c.extra.ifBlank { "Map" }} · ${formatCacheSize(c.sizeBytes)}"
+                ),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
         } else {

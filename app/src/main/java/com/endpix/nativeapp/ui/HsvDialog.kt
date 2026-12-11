@@ -188,19 +188,19 @@ fun HsvDialog(
                 Text("HSV", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f))
                 if (landscape && mode == 1) {
-                    ModeChip(if (shape == 0) "□ 方块" else "△ 三角", false) { shape = 1 - shape }
+                    ModeChip(if (shape == 0) i18n("□ 方块") else i18n("△ 三角"), false) { shape = 1 - shape }
                 }
                 if (landscape && mode == 2) {
-                    ModeChip(if (lockL) "锁 L：开" else "锁 L：关", lockL) { lockL = !lockL }
+                    ModeChip(if (lockL) i18n("锁 L：开") else i18n("锁 L：关"), lockL) { lockL = !lockL }
                 }
             }
             Spacer(Modifier.height(if (landscape) 3.dp else 8.dp))
             // 模式: 方块 / 色环（旧 _hsvMode，二选一）
             // 一级: 取色模式三选一(等分)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ModeChip("方块", mode == 0, Modifier.weight(1f)) { mode = 0 }
-                ModeChip("色环", mode == 1, Modifier.weight(1f)) { mode = 1 }
-                ModeChip("藏色", mode == 2, Modifier.weight(1f)) {
+                ModeChip(i18n("方块"), mode == 0, Modifier.weight(1f)) { mode = 0 }
+                ModeChip(i18n("色环"), mode == 1, Modifier.weight(1f)) { mode = 1 }
+                ModeChip(i18n("藏色"), mode == 2, Modifier.weight(1f)) {
                     if (mode != 2) {
                         LabColor.rgbToLab(argb(), tmp)
                         var l = tmp[0]; var aa = tmp[1]; var bb = tmp[2]
@@ -218,17 +218,17 @@ fun HsvDialog(
                 ) {
                     when (mode) {
                         1 -> {
-                            ModeChip(if (shape == 0) "□ 方块" else "△ 三角", false) { shape = 1 - shape }
+                            ModeChip(if (shape == 0) i18n("□ 方块") else i18n("△ 三角"), false) { shape = 1 - shape }
                             Spacer(Modifier.weight(1f))
-                            Text("外环=色相，内部=SV", color = Ep.Sub, fontSize = 8.sp)
+                            Text(i18n("外环=色相，内部=SV"), color = Ep.Sub, fontSize = 8.sp)
                         }
                         2 -> {
-                            ModeChip(if (lockL) "锁 L：开" else "锁 L：关", lockL) { lockL = !lockL }
+                            ModeChip(if (lockL) i18n("锁 L：开") else i18n("锁 L：关"), lockL) { lockL = !lockL }
                             Spacer(Modifier.weight(1f))
-                            Text("锁 L 后只调 a/b（色相/色度）", color = Ep.Sub, fontSize = 8.sp)
+                            Text(i18n("锁 L 后只调 a/b（色相/色度）"), color = Ep.Sub, fontSize = 8.sp)
                         }
                         else -> {
-                            Text("左侧色相条 + 右侧 SV 方块", color = Ep.Sub, fontSize = 8.sp)
+                            Text(i18n("左侧色相条 + 右侧 SV 方块"), color = Ep.Sub, fontSize = 8.sp)
                             Spacer(Modifier.weight(1f))
                         }
                     }
@@ -237,11 +237,11 @@ fun HsvDialog(
             Spacer(Modifier.height(if (landscape) 2.dp else 6.dp))
             // 颜色对比: 放在模式行(右上角藏色按钮)下面
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("原色", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("原色"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(4.dp))
                 Swatch(before, 22.dp, false) { onColor(before) }
                 Spacer(Modifier.width(10.dp))
-                Text("新色", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("新色"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(4.dp))
                 Swatch(cur, 22.dp, false) { }
                 Spacer(Modifier.weight(1f))
@@ -355,7 +355,7 @@ fun HsvDialog(
             Spacer(Modifier.height(if (landscape) 2.dp else 10.dp))
             // H/S/V/A 滑块（旧: 色相/饱和/明度/透明度 + 数值）
             HsvSlider(
-                "色相",
+                i18n("色相"),
                 if (mode == 2) (((Math.toDegrees(atan2(lB.toDouble(), lA.toDouble())).toFloat() + 360f) % 360f) / 360f) else h / 360f,
                 if (mode == 2) "${(Math.toDegrees(atan2(lB.toDouble(), lA.toDouble())).toFloat() + 360f).mod(360f).roundToInt()}°" else "${(h).roundToInt()}°",
                 compact = landscape,
@@ -375,7 +375,7 @@ fun HsvDialog(
                         Color.Blue, Color.Magenta, Color.Red)))
             }
             HsvSlider(
-                "饱和",
+                i18n("饱和"),
                 if (mode == 2) (kotlin.math.sqrt(lA * lA + lB * lB) / 80f).coerceIn(0f, 1f) else s,
                 if (mode == 2) "${(kotlin.math.sqrt(lA * lA + lB * lB) / 80f * 100f).roundToInt()}%" else "${(s * 100).roundToInt()}%",
                 compact = landscape,
@@ -395,7 +395,7 @@ fun HsvDialog(
                         Color(AColor.HSVToColor(floatArrayOf(h, 1f, v))))))
             }
             HsvSlider(
-                "明度",
+                i18n("明度"),
                 if (mode == 2) lL / 100f else v,
                 if (mode == 2) "${lL.roundToInt()}%" else "${(v * 100).roundToInt()}%",
                 compact = landscape,
@@ -413,7 +413,7 @@ fun HsvDialog(
                 drawRect(Brush.horizontalGradient(
                     listOf(Color.Black, Color(AColor.HSVToColor(floatArrayOf(h, s, 1f))))))
             }
-            HsvSlider("透明", a, "${(a * 100).roundToInt()}%",
+            HsvSlider(i18n("透明"), a, "${(a * 100).roundToInt()}%",
                 compact = landscape,
                 { a = it; push() }) {
                 // 整齐的棋盘: 7dp 格(14dp 条高正好两行), 从左上对齐, 右/下由父级 clip 裁齐
@@ -464,7 +464,7 @@ fun HsvDialog(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                SmallBtn("填入") {
+                SmallBtn(i18n("填入")) {
                     val t = clip.getText()?.text?.trim()?.removePrefix("#") ?: return@SmallBtn
                     val t2 = t.uppercase().filter { it.isDigit() || it in 'A'..'F' }
                     if (t2.length >= 6) {
@@ -476,7 +476,7 @@ fun HsvDialog(
                     }
                 }
                 Spacer(Modifier.width(4.dp))
-                SmallBtn("复制") {
+                SmallBtn(i18n("复制")) {
                     clip.setText(androidx.compose.ui.text.AnnotatedString("#" + hexText))
                 }
             }
@@ -484,11 +484,11 @@ fun HsvDialog(
             Spacer(Modifier.height(if (landscape) 2.dp else 10.dp))
             // 确认 / 取消（主人要求：确认在左，取消在右）
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("确认", Ep.Accent, Ep.Bg, Modifier.weight(1f), compact = landscape) {
+                Btn(i18n("确认"), Ep.Accent, Ep.Bg, Modifier.weight(1f), compact = landscape) {
                     onColor(argb())
                     onClose()
                 }
-                Btn("取消", Ep.Panel2, Ep.Text, Modifier.weight(1f), compact = landscape) {
+                Btn(i18n("取消"), Ep.Panel2, Ep.Text, Modifier.weight(1f), compact = landscape) {
                     onColor(before)
                     onClose()
                 }

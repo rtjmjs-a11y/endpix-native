@@ -39,7 +39,7 @@ fun LdtkLevelsDialog() {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("导入 LDtk 关卡", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("导入 LDtk 关卡"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
@@ -51,16 +51,16 @@ fun LdtkLevelsDialog() {
                 val projCount = choices.map { it.project }.distinct().size
                 Text(
                     when {
-                        projCount > 1 -> "共 $projCount 个项目 · ${choices.size} 个关卡"
+                        projCount > 1 -> i18n("共 $projCount 个项目 · ${choices.size} 个关卡", "$projCount projects · ${choices.size} levels")
                         else -> choices.firstOrNull()?.project ?: (proj?.fileName ?: "")
                     },
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
                 )
                 Spacer(Modifier.height(6.dp))
                 if (choices.isEmpty()) {
-                    Text("没有可导入的关卡", color = Ep.Sub, fontSize = 10.sp)
+                    Text(i18n("没有可导入的关卡"), color = Ep.Sub, fontSize = 10.sp)
                 } else {
-                    Text("选择关卡（每关新建一个地图标签；文件夹里的地块集自动匹配）",
+                    Text(i18n("选择关卡（每关新建一个地图标签；文件夹里的地块集自动匹配）"),
                         color = Ep.Sub, fontSize = 8.5.sp)
                     Spacer(Modifier.height(5.dp))
                     Column(
@@ -99,13 +99,14 @@ fun LdtkLevelsDialog() {
                                             val img = ts?.imageName?.takeIf { it.isNotBlank() }
                                                 ?.let { " · $it" } ?: ""
                                             val pre = if (projCount > 1) "${ch.project} · " else ""
-                                            "${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} 层 · 图集 ${ts?.identifier ?: "?"}$img"
+                                            i18n("${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} 层 · 图集 ${ts?.identifier ?: "?"}$img",
+                                                "${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} layers · Tileset ${ts?.identifier ?: "?"}$img")
                                         },
                                         color = if (bad) Color(0xFFE0A050) else Ep.Sub,
                                         fontSize = 8.sp, maxLines = 1
                                     )
                                 }
-                                Text(if (bad) "跳过" else "导入", color = if (bad) Ep.Sub else Ep.Accent,
+                                Text(if (bad) i18n("跳过") else i18n("导入"), color = if (bad) Ep.Sub else Ep.Accent,
                                     fontSize = 10.sp)
                             }
                         }
@@ -113,7 +114,7 @@ fun LdtkLevelsDialog() {
                     val warns = proj?.warnings ?: emptyList()
                     if (warns.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(warns.joinToString("；").take(180),
+                        Text(warns.joinToString(i18n("；", "; ")).take(180),
                             color = Ep.Sub, fontSize = 7.5.sp, maxLines = 3)
                     }
                 }
@@ -127,7 +128,7 @@ fun LdtkLevelsDialog() {
                                 MapHub.showLdtkLevels = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }
             }
         }

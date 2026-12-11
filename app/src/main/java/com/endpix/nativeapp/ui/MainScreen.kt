@@ -66,13 +66,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private fun toolLogName(id: Int): String = when (id) {
-    0 -> "画笔"
-    1 -> "框选"
-    2 -> "橡皮"
-    3 -> "油漆桶"
-    4 -> "图形"
-    5 -> "更多工具"
-    else -> "工具$id"
+    0 -> i18n("画笔")
+    1 -> i18n("框选")
+    2 -> i18n("橡皮")
+    3 -> i18n("油漆桶")
+    4 -> i18n("图形")
+    5 -> i18n("更多工具")
+    else -> i18n("工具$id", "Tool $id")
 }
 
 private class ToolUi(val id: Int, val icon: Int, val enabled: Boolean)
@@ -533,7 +533,7 @@ fun MainScreen(
             shapeType = shapeType,
             selMode = selMode,
             onTool = { t ->
-                ReplayHub.log("切换工具: " + toolLogName(t))
+                ReplayHub.log(i18n("切换工具: ") + toolLogName(t))
                 // [pm143 旧项目] 单指移动中切工具: 立即退出移动模式(更多工具除外)
                 if (panMode && t != 5) onMove()
                 // 记下当前"更多工具"是否已打开: 下面会先清掉所有浮层, 否则再点一次会被当成重新打开
@@ -567,19 +567,19 @@ fun MainScreen(
                 colors = visPalette, brushColor = brushColor, selectedIdx = paletteSelIdx,
                 onColor = { i, c ->
                     paletteSelIdx = i
-                    ReplayHub.log(String.format("选择颜色 #%06X", c and 0xFFFFFF))
+                    ReplayHub.log(String.format(i18n("选择颜色 #%06X"), c and 0xFFFFFF))
                     if (panMode) onMove()
                     onColor(c)
                 },
                 onSelectedTap = {
                     if (panMode) onMove()
                     colorMenu = !colorMenu
-                    if (colorMenu) { toolMenu = -1; ReplayHub.log("打开颜色菜单") }
+                    if (colorMenu) { toolMenu = -1; ReplayHub.log(i18n("打开颜色菜单")) }
                 },
                 onLongPress = {
                     colorMenu = false
                     showPaletteDialog = true
-                    ReplayHub.log("打开调色板")
+                    ReplayHub.log(i18n("打开调色板"))
                 },
                 paletteMaxH = rememberPaletteMaxH(),
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
@@ -595,19 +595,19 @@ fun MainScreen(
             ShapeSubmenu(
                 shapeType = shapeType, filled = shapeFill,
                 onType = { id ->
-                    ReplayHub.log("图形类型 $id")
+                    ReplayHub.log(i18n("图形类型 $id", "Shape type $id"))
                     onShapeType(id)
                     if (id != 4) toolMenu = -1   // 旧项目选完图形即收起子菜单(柳叶留叶宽滑杆)
                 },
-                onFilled = { f -> ReplayHub.log(if (f) "图形填充" else "图形空心"); onShapeFill(f) },
+                onFilled = { f -> ReplayHub.log(if (f) i18n("图形填充") else i18n("图形空心")); onShapeFill(f) },
                 ratio = shapeRatio,
-                onRatio = { v -> ReplayHub.log(if (v) "比例锁 开" else "比例锁 关"); onShapeRatio(v) },
+                onRatio = { v -> ReplayHub.log(if (v) i18n("比例锁 开") else i18n("比例锁 关")); onShapeRatio(v) },
                 leafW = leafW,
-                onLeafW = { v -> ReplayHub.log("叶宽 " + v.roundToInt()); onLeafW(v) },
+                onLeafW = { v -> ReplayHub.log(i18n("叶宽 ") + v.roundToInt()); onLeafW(v) },
                 linePx = shapePx,
-                onLinePx = { v -> ReplayHub.log("图形线宽 " + v.roundToInt()); onShapePx(v) },
+                onLinePx = { v -> ReplayHub.log(i18n("图形线宽 ") + v.roundToInt()); onShapePx(v) },
                 onText = {
-                    ReplayHub.log("打开添加文字")
+                    ReplayHub.log(i18n("打开添加文字"))
                     toolMenu = -1
                     showMore = false
                     SelDrawer.open = true
@@ -671,7 +671,7 @@ fun MainScreen(
             .offset(y = (EpLayout.btn + EpLayout.btnGap) * (-0.5f) + toolYDp), side = -1) {
             BucketSubmenu(
                 erase = eraseMode,
-                onErase = { v -> ReplayHub.log(if (v) "油漆桶 移除像素" else "油漆桶 填充"); onEraseMode(v) },
+                onErase = { v -> ReplayHub.log(if (v) i18n("油漆桶 移除像素") else i18n("油漆桶 填充")); onEraseMode(v) },
                 modifier = Modifier
             )
         }
@@ -687,17 +687,17 @@ fun MainScreen(
                 maxPx = if (pen) brushMax else eraserMax,
                 alpha = brushAlpha,
                 onPx = { v ->
-                    ReplayHub.log((if (pen) "画笔大小 " else "橡皮大小 ") + v.roundToInt())
+                    ReplayHub.log((if (pen) i18n("画笔大小 ") else i18n("橡皮大小 ")) + v.roundToInt())
                     if (pen) onBrushPx(v) else onEraserPx(v)
                 },
-                onMaxPx = { m -> ReplayHub.log("笔刷上限 $m"); if (pen) onBrushMax(m) else onEraserMax(m) },
-                onAlpha = { a -> ReplayHub.log("透明度 $a%"); onBrushAlpha(a) },
+                onMaxPx = { m -> ReplayHub.log(i18n("笔刷上限 $m", "Brush max $m")); if (pen) onBrushMax(m) else onEraserMax(m) },
+                onAlpha = { a -> ReplayHub.log(i18n("透明度 $a%", "Opacity $a%")); onBrushAlpha(a) },
                 perfectLine = perfectLine,
-                onPerfectLine = { v -> ReplayHub.log(if (v) "完美线条 开" else "完美线条 关"); onPerfectLine(v) },
+                onPerfectLine = { v -> ReplayHub.log(if (v) i18n("完美线条 开") else i18n("完美线条 关")); onPerfectLine(v) },
                 alphaLock = alphaLock,
-                onAlphaLock = { v -> ReplayHub.log(if (v) "本层蒙版 开" else "本层蒙版 关"); onAlphaLock(v) },
+                onAlphaLock = { v -> ReplayHub.log(if (v) i18n("本层蒙版 开") else i18n("本层蒙版 关")); onAlphaLock(v) },
                 buildup = buildup,
-                onBuildup = { v -> ReplayHub.log(if (v) "叠色 开" else "叠色 关"); onBuildup(v) },
+                onBuildup = { v -> ReplayHub.log(if (v) i18n("叠色 开") else i18n("叠色 关")); onBuildup(v) },
                 modifier = Modifier
             )
         }
@@ -712,15 +712,15 @@ fun MainScreen(
                 .offset(y = ToolPaletteLayout.colorMenuY(visPalette.size, selIdx)), side = 1) {
             ColorOptionsMenu(
                 modifier = Modifier,
-                onPick = { colorMenu = false; onDeselect(); onPickRequested(); ReplayHub.log("取色器") },
+                onPick = { colorMenu = false; onDeselect(); onPickRequested(); ReplayHub.log(i18n("取色器")) },
                 onMix = {
                     colorMenu = false
                     onDeselect()
                     if (panMode) onMove()
                     MixPickHub.onStart?.invoke()
-                    ReplayHub.log("两色混合")
+                    ReplayHub.log(i18n("两色混合"))
                 },
-                onHsv = { colorMenu = false; onDeselect(); onCancelPick(); hsvStartMode = 0; showHsv = true; ReplayHub.log("打开 HSV") },
+                onHsv = { colorMenu = false; onDeselect(); onCancelPick(); hsvStartMode = 0; showHsv = true; ReplayHub.log(i18n("打开 HSV")) },
             )
             }
         }
@@ -736,22 +736,22 @@ fun MainScreen(
                     val c = it.coerceIn(6, 60)
                     SidePalettePrefs.count.intValue = c
                     PaletteHub.onCountPersist?.invoke(c)
-                    ReplayHub.log("色格数量 $c 色")
+                    ReplayHub.log(i18n("色格数量 $c 色", "Palette slots $c"))
                 },
                 onColor = { i, c ->
                     paletteSelIdx = i
-                    ReplayHub.log(String.format("调色板取色 #%06X", c and 0xFFFFFF))
+                    ReplayHub.log(String.format(i18n("调色板取色 #%06X"), c and 0xFFFFFF))
                     onColor(c)
                 },
                 presets = palettePresets,
                 onPresetSave = { name ->
-                    ReplayHub.log("保存调色板预设 $name")
+                    ReplayHub.log(i18n("保存调色板预设 $name", "Save palette preset $name"))
                     onPresetSave(name)
                 },
-                onPresetApply = { i -> ReplayHub.log("应用调色板预设 $i"); onPresetApply(i) },
-                onPresetDelete = { i -> ReplayHub.log("删除调色板预设 $i"); onPresetDelete(i) },
-                onPresetImport = { ReplayHub.log("导入调色板预设"); onPresetImport() },
-                onPresetExport = { ReplayHub.log("导出调色板预设"); onPresetExport() },
+                onPresetApply = { i -> ReplayHub.log(i18n("应用调色板预设 $i", "Apply palette preset $i")); onPresetApply(i) },
+                onPresetDelete = { i -> ReplayHub.log(i18n("删除调色板预设 $i", "Delete palette preset $i")); onPresetDelete(i) },
+                onPresetImport = { ReplayHub.log(i18n("导入调色板预设")); onPresetImport() },
+                onPresetExport = { ReplayHub.log(i18n("导出调色板预设")); onPresetExport() },
                 onClose = { showPaletteDialog = false },
             )
         }
@@ -788,7 +788,7 @@ fun MainScreen(
                     .background(Color(0xE6161B22), RoundedCornerShape(3.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) { Text("选区过大，上次裁剪未缓存（放大后再裁剪）", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("选区过大，上次裁剪未缓存（放大后再裁剪）"), color = Ep.Text, fontSize = 11.sp) }
         }
 
         if (mskToast) {
@@ -797,7 +797,7 @@ fun MainScreen(
                     .background(Color(0xE6161B22), RoundedCornerShape(3.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) { Text("魔棒/套索区域过大，已取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("魔棒/套索区域过大，已取消"), color = Ep.Text, fontSize = 11.sp) }
         }
 
         if (capToast) {
@@ -807,7 +807,7 @@ fun MainScreen(
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("填充范围过大，已撤销（放大后再试）", color = Ep.Text, fontSize = 11.sp)
+                Text(i18n("填充范围过大，已撤销（放大后再试）"), color = Ep.Text, fontSize = 11.sp)
             }
         }
 
@@ -816,15 +816,15 @@ fun MainScreen(
         SelectionSizeLabel(selRect = selRect, selFlag = selFlag)
         SelectionOpsPanel(
             selRect = selRect, selFlag = selFlag,
-            onCopy = { ReplayHub.log("复制选区"); onCopySel(); subToast = "已复制选区，拖动可放置副本" },
-            onCut = { ReplayHub.log("裁剪选区"); onCrop() },
-            onDelete = { ReplayHub.log("删除选区"); onDeleteSel() },
-            onCancel = { ReplayHub.log("取消选区"); onCancelSel() },
-            onSelectAll = { ReplayHub.log("全选"); onSelectAll() },
-            onRotate = { ReplayHub.log("旋转选区"); onRotateSel(1) },
-            onFlipH = { ReplayHub.log("选区左右翻"); onFlipSel(true) },
-            onFlipV = { ReplayHub.log("选区上下翻"); onFlipSel(false) },
-            onConfirm = { ReplayHub.log("确认选区"); onConfirmSel() }
+            onCopy = { ReplayHub.log(i18n("复制选区")); onCopySel(); subToast = i18n("已复制选区，拖动可放置副本") },
+            onCut = { ReplayHub.log(i18n("裁剪选区")); onCrop() },
+            onDelete = { ReplayHub.log(i18n("删除选区")); onDeleteSel() },
+            onCancel = { ReplayHub.log(i18n("取消选区")); onCancelSel() },
+            onSelectAll = { ReplayHub.log(i18n("全选")); onSelectAll() },
+            onRotate = { ReplayHub.log(i18n("旋转选区")); onRotateSel(1) },
+            onFlipH = { ReplayHub.log(i18n("选区左右翻")); onFlipSel(true) },
+            onFlipV = { ReplayHub.log(i18n("选区上下翻")); onFlipSel(false) },
+            onConfirm = { ReplayHub.log(i18n("确认选区")); onConfirmSel() }
         )
         // 方形/圆形渐变: 拖出形状后显示简化预设 + 应用/取消(裁剪状态)
         MotionPanel(GradHub.active, Modifier.align(Alignment.BottomCenter), side = 0) {
@@ -853,7 +853,7 @@ fun MainScreen(
         // 底部按钮组(预设: 左=设置(含标签)/快捷键/抽屉, 中=单指移动/放大/缩小, 右=时间轴/撤销/重做)
         if (!showTimeline && !mapOn) BottomButtons(
             onTimeline = {
-                ReplayHub.log(if (showTimeline) "关闭时间轴" else "打开时间轴")
+                ReplayHub.log(if (showTimeline) i18n("关闭时间轴") else i18n("打开时间轴"))
                 setTimelineOpen(!showTimeline); showSettings = false; showSettingsMenu = false
             },
             onSettings = {
@@ -868,10 +868,10 @@ fun MainScreen(
                     SelDrawer.open = true
                 }
             },
-            onZoomIn = { ReplayHub.log("放大"); onZoomIn() },
-            onZoomOut = { ReplayHub.log("缩小"); onZoomOut() },
-            onUndo = { ReplayHub.log("撤销"); onUndo() },
-            onRedo = { ReplayHub.log("重做"); onRedo() },
+            onZoomIn = { ReplayHub.log(i18n("放大")); onZoomIn() },
+            onZoomOut = { ReplayHub.log(i18n("缩小")); onZoomOut() },
+            onUndo = { ReplayHub.log(i18n("撤销")); onUndo() },
+            onRedo = { ReplayHub.log(i18n("重做")); onRedo() },
             undoCount = ui.undo, redoCount = ui.redo,
             panMode = panMode, onMove = onMove,
             modifier = Modifier.align(Alignment.BottomStart)
@@ -950,14 +950,14 @@ fun MainScreen(
                 onion = onionOn, playBrush = playBrush,
                 frameThumb = frameThumb, thumbRev = thumbRev,
                 layerMeta = layerMeta,
-                onFrameOp = { op, arg -> ReplayHub.log("帧操作 $op/$arg"); onFrameOp(op, arg) },
-                onLayerOp = { op, arg -> ReplayHub.log("图层操作 $op/$arg"); onLayerOp(op, arg) },
+                onFrameOp = { op, arg -> ReplayHub.log(i18n("帧操作 $op/$arg", "Frame op $op/$arg")); onFrameOp(op, arg) },
+                onLayerOp = { op, arg -> ReplayHub.log(i18n("图层操作 $op/$arg", "Layer op $op/$arg")); onLayerOp(op, arg) },
                 onRenameLayer = onRenameLayer, onLayerOpacity = onLayerOpacity,
                 onLoopRange = onLoopRange,
                 onReorderFrame = onReorderFrame, onSwapFrames = onSwapFrames,
                 onReorderLayer = onReorderLayer,
-                onOnion = { v -> ReplayHub.log(if (v) "洋葱皮 开" else "洋葱皮 关"); onOnion(v) },
-                onPlayBrush = { v -> ReplayHub.log(if (v) "播放画笔 开" else "播放画笔 关"); onPlayBrush(v) },
+                onOnion = { v -> ReplayHub.log(if (v) i18n("洋葱皮 开") else i18n("洋葱皮 关")); onOnion(v) },
+                onPlayBrush = { v -> ReplayHub.log(if (v) i18n("播放画笔 开") else i18n("播放画笔 关")); onPlayBrush(v) },
                 onClose = { setTimelineOpen(false) },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1079,17 +1079,17 @@ fun MainScreen(
                 contentAlignment = Alignment.Center
             ) {
                 StretchDialog(
-                    onApply = { w, h -> ReplayHub.log("拉伸选区 ${w}×${h}"); onStretch(w, h) },
+                    onApply = { w, h -> ReplayHub.log(i18n("拉伸选区 ${w}×${h}", "Stretch selection ${w}×${h}")); onStretch(w, h) },
                     onClose = { showStretch = false },
-                    onRotate = { q -> ReplayHub.log("旋转选区 ${q * 90}°"); onRotateSel(q) },
-                    onFlip = { h -> ReplayHub.log(if (h) "选区左右翻" else "选区上下翻"); onFlipSel(h) }
+                    onRotate = { q -> ReplayHub.log(i18n("旋转选区 ${q * 90}°", "Rotate selection ${q * 90}°")); onRotateSel(q) },
+                    onFlip = { h -> ReplayHub.log(if (h) i18n("选区左右翻") else i18n("选区上下翻")); onFlipSel(h) }
                 )
             }
         }
         MotionPanel(showHsv, Modifier.fillMaxSize(), side = 0) {
             HsvDialog(
                 current = (brushColor and 0x00FFFFFF) or (brushAlpha shl 24),
-                onColor = { c -> ReplayHub.log("HSV 调色"); onHsvColor(c) },
+                onColor = { c -> ReplayHub.log(i18n("HSV 调色")); onHsvColor(c) },
                 onClose = { showHsv = false },
                 startMode = hsvStartMode
             )
@@ -1117,14 +1117,14 @@ fun MainScreen(
                 },
                 tabSize = tabSize,
                 onSelect = { id ->
-                    ReplayHub.log("切换标签 $id")
+                    ReplayHub.log(i18n("切换标签 $id", "Switch tab $id"))
                     ReplayHub.visible = false
                     BrowserHub.close()
                     if (MapHub.visible) MapHub.onExit?.invoke()
                     onTabSelect(id)
                 },
                 onAdd = { w, h ->
-                    ReplayHub.log("新建标签")
+                    ReplayHub.log(i18n("新建标签"))
                     ReplayHub.visible = false
                     BrowserHub.close()
                     onTabAdd(w, h)
@@ -1146,22 +1146,22 @@ fun MainScreen(
                     BrowserHub.open()
                 },
                 onExtraTools = {
-                    ReplayHub.log("打开额外工具")
+                    ReplayHub.log(i18n("打开额外工具"))
                     showExtraTools = true
                 },
-                onRename = { id, n -> ReplayHub.log("重命名标签 $n"); onTabRename(id, n) },
+                onRename = { id, n -> ReplayHub.log(i18n("重命名标签 $n", "Rename tab $n")); onTabRename(id, n) },
                 onLoadProject = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadProject() },
                 onLoadFile = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadFile() },
                 onNewCanvas = {
                     if (MapHub.visible) MapHub.onExit?.invoke()
-                    ReplayHub.log("新建画布")
+                    ReplayHub.log(i18n("新建画布"))
                     ReplayHub.visible = false
                     BrowserHub.close()
                     StudioHub.mode = 0
                 },
                 onTemplate = {
                     if (MapHub.visible) MapHub.onExit?.invoke()
-                    ReplayHub.log("模板库")
+                    ReplayHub.log(i18n("模板库"))
                     ReplayHub.visible = false
                     BrowserHub.close()
                     StudioHub.mode = 2
@@ -1201,7 +1201,7 @@ private fun parseStats(s: String): UiStats {
     val zoomRaw = g(RE_ZOOM)?.toFloatOrNull() ?: 1f
     return UiStats(
         canvas = if (dims != null) "${dims.groupValues[1]}×${dims.groupValues[2]}" else "--",
-        layers = "层${(active.toIntOrNull() ?: 0) + 1}/${layerN}",
+        layers = "${(active.toIntOrNull() ?: 0) + 1}/${layerN}",
         zoom = "${(zoomRaw * 100).toInt()}%",
         fps = (g(RE_FPS) ?: "--") + "fps",
         comp = g(RE_COMP) ?: "--",
@@ -1258,28 +1258,32 @@ private fun InfoPanel(
             val ln = MapHub.layerCount.coerceAtLeast(1)
             val la = (MapHub.activeLayer + 1).coerceIn(1, ln)
             val meta = MapHub.layerMeta.getOrNull(la - 1)
-            val rawName = meta?.name?.ifBlank { "图层$la" } ?: "图层$la"
+            val rawName = meta?.name?.ifBlank { i18n("图层$la", "Layer $la") } ?: i18n("图层$la", "Layer $la")
             // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
             val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
-            val typeName = if ((meta?.type ?: 0) == 1) "触发" else "地块"
+            val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
             listOf(dims,
-                "$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%", time.value)
+                i18n("$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%",
+                    "$shortName·$typeName Layer ${la}/${ln} ${MapHub.viewZoomPct}%"), time.value)
         } else {
-            listOf(ui.canvas, "帧${frIdxNow}/${frCntNow} ${ui.layers} ${ui.zoom}", time.value)
+            listOf(ui.canvas, i18n("帧${frIdxNow}/${frCntNow} 层${ui.layers} ${ui.zoom}",
+                "Frame ${frIdxNow}/${frCntNow} · Layer ${ui.layers} ${ui.zoom}"), time.value)
         }
     else {
         val memPct = StatsHub.memPct
         val autoSaveMin = StatsHub.autoSaveMin
         val autoSaveSaving = StatsHub.autoSaveSaving
         val autoSaveRemain = StatsHub.autoSaveRemain
-        val memTxt = if (memPct in 0..100) "内存:${memPct}%" else "内存:--"
+        val memTxt = if (memPct in 0..100) i18n("内存:${memPct}%", "Mem:${memPct}%") else i18n("内存:--")
         val saveTxt = when {
-            autoSaveMin <= 0 -> "自动保存 关"
-            autoSaveSaving -> "自动保存 保存中"
-            autoSaveRemain < 0 -> "自动保存 --:--"
-            else -> "自动保存 ${autoSaveRemain / 60}:${(autoSaveRemain % 60).toString().padStart(2, '0')}"
+            autoSaveMin <= 0 -> i18n("自动保存 关")
+            autoSaveSaving -> i18n("自动保存 保存中")
+            autoSaveRemain < 0 -> i18n("自动保存 --:--")
+            else -> i18n("自动保存 ${autoSaveRemain / 60}:${(autoSaveRemain % 60).toString().padStart(2, '0')}",
+                "Autosave ${autoSaveRemain / 60}:${(autoSaveRemain % 60).toString().padStart(2, '0')}")
         }
-        listOf("${StatsHub.fpsText} $memTxt", "合成:${StatsHub.compText}ms ${StatsHub.modeText}", saveTxt)
+        listOf("${StatsHub.fpsText} $memTxt", i18n("合成:${StatsHub.compText}ms ${StatsHub.modeText}",
+            "Comp:${StatsHub.compText}ms ${StatsHub.modeText}"), saveTxt)
     }
     Box(modifier.width(panelW).height(EpLayout.infoH).then(grad)) {
         lines.forEachIndexed { i, txt ->
@@ -1404,10 +1408,11 @@ private fun BoxScope.MeasureOverlay(
     val ang = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dy.toDouble()))
     val hx = Math.round(dx * 0.5f)
     val hy = Math.round(dy * 0.5f)
-    val mode = if (measureFixed) "固" else "指"
+    val mode = if (measureFixed) i18n("固") else i18n("指")
     val midPart = if (measureFixed) "" else
-        " 中(${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"})"
-    val pendPart = if (measurePending) " 设起点中" else ""
+        i18n(" 中(${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"})",
+            " mid(${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"})")
+    val pendPart = if (measurePending) i18n(" 设起点中") else ""
     Box(
         Modifier.align(Alignment.TopStart).padding(start = EpLayout.infoX, top = 52.dp)
             .background(Color(0xE6161B22), RoundedCornerShape(3.dp))
@@ -1415,9 +1420,11 @@ private fun BoxScope.MeasureOverlay(
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
         Text(
-            "[$mode]$pendPart 起($mx0,$my0) 终($mx1,$my1)$midPart\n" +
+            "[$mode]$pendPart " +
+                i18n("起($mx0,$my0) 终($mx1,$my1)", "start($mx0,$my0) end($mx1,$my1)") + "$midPart\n" +
                 "Δx${if (dx >= 0) "+$dx" else "$dx"} Δy${if (dy >= 0) "+$dy" else "$dy"} " +
-                "斜${String.format("%.1f", dist)}px ${String.format("%.1f", ang)}°(上0°)",
+                i18n("斜${String.format("%.1f", dist)}px ${String.format("%.1f", ang)}°(上0°)",
+                    "diag ${String.format("%.1f", dist)}px ${String.format("%.1f", ang)}°(up=0°)"),
             color = Ep.Text, fontSize = 10.sp
         )
     }
@@ -1426,11 +1433,13 @@ private fun BoxScope.MeasureOverlay(
     val angle = kotlin.math.round(Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dy.toDouble()))).toInt()
     val midSx = (sx0 + sx1) / 2; val midSy = (sy0 + sy1) / 2
     MeasureTag((sx0 - 120).coerceAtLeast(2), (sy0 - 52).coerceAtLeast(2),
-        "起点\n画布 $mx0,$my0\n测距 0,0")
+        i18n("起点\n画布 $mx0,$my0\n测距 0,0", "Start\nCanvas $mx0,$my0\nDistance 0,0"))
     MeasureTag((sx1 + 8).coerceAtMost(700), (sy1 + 6).coerceAtLeast(2),
-        "终点\n画布 $mx1,$my1\n测距 ${if (dx >= 0) "+$dx" else "$dx"},${if (dy >= 0) "+$dy" else "$dy"}\n$angle°")
+        i18n("终点\n画布 $mx1,$my1\n测距 ${if (dx >= 0) "+$dx" else "$dx"},${if (dy >= 0) "+$dy" else "$dy"}\n$angle°",
+            "End\nCanvas $mx1,$my1\nDistance ${if (dx >= 0) "+$dx" else "$dx"},${if (dy >= 0) "+$dy" else "$dy"}\n$angle°"))
     if (!measureFixed) MeasureTag((midSx - 60).coerceAtLeast(2), (midSy + 10).coerceAtLeast(2),
-        "中心\n画布 $midX,$midY\n测距 ${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"}")
+        i18n("中心\n画布 $midX,$midY\n测距 ${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"}",
+            "Center\nCanvas $midX,$midY\nDistance ${if (hx >= 0) "+$hx" else "$hx"},${if (hy >= 0) "+$hy" else "$hy"}"))
 }
 
 @Composable
@@ -1563,15 +1572,15 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (shape == 0) "方形渐变" else "圆形渐变",
+            Text(if (shape == 0) i18n("方形渐变") else i18n("圆形渐变"),
                 color = Ep.Text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(12.dp))
-            Text("取消", color = Ep.Sub, fontSize = 11.sp,
+            Text(i18n("取消"), color = Ep.Sub, fontSize = 11.sp,
                 modifier = Modifier
                     .clickable(interactionSource = null, indication = null) { GradHub.onCancel() }
                     .padding(horizontal = 9.dp, vertical = 8.dp))
             Spacer(Modifier.width(4.dp))
-            Text("应用", color = Ep.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            Text(i18n("应用"), color = Ep.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .clickable(interactionSource = null, indication = null) { GradHub.onApply() }
                     .padding(horizontal = 9.dp, vertical = 8.dp))
@@ -1583,7 +1592,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(2.dp))
         // 方形渐变角度: 任意旋转(0=→ 90=↓ 180=← 270=↑); 圆形不需要
         if (shape == 0) {
-            SubSlider("角度", (GradHub.angle / 359f).coerceIn(0f, 1f), "${GradHub.angle}°",
+            SubSlider(i18n("角度"), (GradHub.angle / 359f).coerceIn(0f, 1f), "${GradHub.angle}°",
                 { f ->
                     val v = (f * 359f).roundToInt().coerceIn(0, 359)
                     if (v != GradHub.angle) {
@@ -1596,7 +1605,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
             }
         }
         // 透明位置: 淡出起点沿渐变轴移动(0=实色端开始, 50=从中间开始透明)
-        SubSlider("位置", (GradHub.pos / 100f).coerceIn(0f, 1f), "${GradHub.pos}%",
+        SubSlider(i18n("位置"), (GradHub.pos / 100f).coerceIn(0f, 1f), "${GradHub.pos}%",
             { f ->
                 val v = (f * 100f).roundToInt().coerceIn(0, 100)
                 if (v != GradHub.pos) {
@@ -1607,7 +1616,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
             drawRect(Brush.horizontalGradient(listOf(Ep.Accent, Ep.Panel2)))
         }
         // 渐变范围: 过渡带占剩余路径的比例(实色起点不动, 只改淡出长度)
-        SubSlider("范围", ((GradHub.range - 5) / 95f).coerceIn(0f, 1f), "${GradHub.range}%",
+        SubSlider(i18n("范围"), ((GradHub.range - 5) / 95f).coerceIn(0f, 1f), "${GradHub.range}%",
             { f ->
                 val v = (5f + f * 95f).roundToInt().coerceIn(5, 100)
                 if (v != GradHub.range) {
@@ -1776,7 +1785,7 @@ private fun TabBar(modifier: Modifier = Modifier) {
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("画布 1", color = Ep.Text, fontSize = 10.sp)
+            Text(i18n("画布 1"), color = Ep.Text, fontSize = 10.sp)
         }
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(20.dp).clickable { }, contentAlignment = Alignment.Center) {
@@ -2013,7 +2022,7 @@ private fun TimelinePanel(
         modifier.width(EpLayout.layerPanelW).background(Ep.Panel.copy(alpha = 0.94f))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(6.dp)
     ) {
-        Text("时间轴", color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("时间轴"), color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(4.dp))
         // 帧条(旧 AnimBar): 帧号槽位 + 选中高亮; 支持加/复制/删/播放
         Row(
@@ -2035,12 +2044,12 @@ private fun TimelinePanel(
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             FrameBtn(if (playing) "■" else "▶", Modifier.weight(1f)) { onFrameOp(4, 0) }
-            FrameBtn("+帧", Modifier.weight(1f)) { onFrameOp(0, 0) }
-            FrameBtn("复制", Modifier.weight(1f)) { onFrameOp(1, 0) }
-            FrameBtn("删帧", Modifier.weight(1f)) { onFrameOp(2, 0) }
+            FrameBtn(i18n("+帧"), Modifier.weight(1f)) { onFrameOp(0, 0) }
+            FrameBtn(i18n("复制"), Modifier.weight(1f)) { onFrameOp(1, 0) }
+            FrameBtn(i18n("删帧"), Modifier.weight(1f)) { onFrameOp(2, 0) }
         }
         Spacer(Modifier.height(6.dp))
-        Text("图层 ${layers}", color = Ep.Sub, fontSize = 9.sp)
+        Text(i18n("图层 ${layers}", "Layers ${layers}"), color = Ep.Sub, fontSize = 9.sp)
         Spacer(Modifier.height(3.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (i in layers - 1 downTo 0) {
@@ -2063,12 +2072,12 @@ private fun TimelinePanel(
                 Modifier.weight(1f).height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
                 contentAlignment = Alignment.Center
-            ) { Text("+ 层", color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("+ 层"), color = Ep.Text, fontSize = 10.sp) }
             Box(
                 Modifier.weight(1f).height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onLayerOp(1, 0) },
                 contentAlignment = Alignment.Center
-            ) { Text("− 层", color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("− 层"), color = Ep.Text, fontSize = 10.sp) }
         }
     }
 }
@@ -2098,9 +2107,10 @@ private fun TimelineSheet(
                 .padding(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("时间轴", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("时间轴"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
-                Text("帧 ${frameIdx + 1}/$frameCount · 层 $layers", color = Ep.Sub, fontSize = 9.sp,
+                Text(i18n("帧 ${frameIdx + 1}/$frameCount · 层 $layers",
+                    "Frame ${frameIdx + 1}/$frameCount · Layers $layers"), color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
                 Box(
                     Modifier.height(24.dp)
@@ -2108,7 +2118,7 @@ private fun TimelineSheet(
                         .clickable(interactionSource = null, indication = null) { onOnion(!onion) }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("洋葱", color = if (onion) Color.Black else Ep.Text, fontSize = 9.sp) }
+                ) { Text(i18n("洋葱"), color = if (onion) Color.Black else Ep.Text, fontSize = 9.sp) }
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(26.dp).clickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
@@ -2117,11 +2127,11 @@ private fun TimelineSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FrameBtn(if (playing) "■" else "▶", Modifier.width(40.dp)) { onFrameOp(4, 0) }
                 Spacer(Modifier.width(4.dp))
-                FrameBtn("+帧", Modifier.width(44.dp)) { onFrameOp(0, 0) }
+                FrameBtn(i18n("+帧"), Modifier.width(44.dp)) { onFrameOp(0, 0) }
                 Spacer(Modifier.width(4.dp))
-                FrameBtn("复制", Modifier.width(44.dp)) { onFrameOp(1, 0) }
+                FrameBtn(i18n("复制"), Modifier.width(44.dp)) { onFrameOp(1, 0) }
                 Spacer(Modifier.width(4.dp))
-                FrameBtn("删帧", Modifier.width(44.dp)) { onFrameOp(2, 0) }
+                FrameBtn(i18n("删帧"), Modifier.width(44.dp)) { onFrameOp(2, 0) }
                 Spacer(Modifier.width(4.dp))
                 FrameBtn("◀", Modifier.width(26.dp)) { onFrameOp(3, (frameIdx - 1).coerceAtLeast(0)) }
                 Spacer(Modifier.width(3.dp))
@@ -2129,7 +2139,7 @@ private fun TimelineSheet(
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("速度", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("速度"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(6.dp))
                 // 本地跟手 + 50ms 节流下发: 滑块不再被 500ms 的 stats 拉回旧值
                 var dragSpeed by remember { mutableFloatStateOf(speed.toFloat()) }
@@ -2161,8 +2171,8 @@ private fun TimelineSheet(
                 val loopLo = minOf(loopA, loopB)
                 val loopHi = maxOf(loopA, loopB)
                 Text(
-                    if (loopLo <= 0 && loopHi >= frameCount - 1) "循环 全部"
-                    else "循环 ${loopLo + 1}–${loopHi + 1}",
+                    if (loopLo <= 0 && loopHi >= frameCount - 1) i18n("循环 全部")
+                    else i18n("循环 ${loopLo + 1}–${loopHi + 1}", "Loop ${loopLo + 1}–${loopHi + 1}"),
                     color = Ep.Sub, fontSize = 9.sp
                 )
                 Spacer(Modifier.width(6.dp))
@@ -2170,13 +2180,13 @@ private fun TimelineSheet(
                 Spacer(Modifier.width(3.dp))
                 FrameBtn("B", Modifier.width(26.dp)) { onFrameOp(7, 0) }
                 Spacer(Modifier.width(3.dp))
-                FrameBtn("清除", Modifier.width(40.dp)) { onFrameOp(8, 0) }
+                FrameBtn(i18n("清除"), Modifier.width(40.dp)) { onFrameOp(8, 0) }
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.weight(1f)) {
                 Column(Modifier.width(96.dp).fillMaxHeight()) {
                     Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("图层", color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text(i18n("图层"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
                         Box(Modifier.size(20.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
                             .clickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
                             contentAlignment = Alignment.Center) {
@@ -2374,39 +2384,39 @@ fun LandscapeScreen(
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        LandscapeMenuRow((if (wmOn) "● " else "○ ") + "全屏水印") {
+                        LandscapeMenuRow((if (wmOn) "● " else "○ ") + i18n("全屏水印")) {
                             onToggleWm()
                         }
-                        LandscapeMenuRow("截图") {
+                        LandscapeMenuRow(i18n("截图")) {
                             onScreenshot()
                         }
                         // 横屏额外图片: 拖动移动; 大小/旋转在本子菜单用滑条
-                        LandscapeMenuRow("放置图片") {
+                        LandscapeMenuRow(i18n("放置图片")) {
                             com.endpix.nativeapp.ui.LandscapeRefHub.pick()
                         }
                         LandscapeMenuRow(
-                            (if (com.endpix.nativeapp.ui.LandscapeRefHub.visible) "● " else "○ ") + "显示图片"
+                            (if (com.endpix.nativeapp.ui.LandscapeRefHub.visible) "● " else "○ ") + i18n("显示图片")
                         ) {
                             com.endpix.nativeapp.ui.LandscapeRefHub.toggle()
                         }
                         if (com.endpix.nativeapp.ui.LandscapeRefHub.bitmap != null) {
                             val sc = com.endpix.nativeapp.ui.LandscapeRefHub.scale
                             LandscapeMenuSlider(
-                                "大小", sc, 0.2f..12f, "${(sc * 100f).toInt()}%"
+                                i18n("大小"), sc, 0.2f..12f, "${(sc * 100f).toInt()}%"
                             ) { com.endpix.nativeapp.ui.LandscapeRefHub.scale = it }
                             val rot = ((com.endpix.nativeapp.ui.LandscapeRefHub.rotation % 360f) + 360f) % 360f
                             LandscapeMenuSlider(
-                                "旋转", rot, 0f..360f, "${rot.toInt()}°"
+                                i18n("旋转"), rot, 0f..360f, "${rot.toInt()}°"
                             ) { com.endpix.nativeapp.ui.LandscapeRefHub.rotation = it }
                         }
-                        LandscapeMenuRow((if (sigOn) "● " else "○ ") + "个性签名") {
+                        LandscapeMenuRow((if (sigOn) "● " else "○ ") + i18n("个性签名")) {
                             onToggleSig()
                         }
                         // 横屏签名底板内的日期开关(只影响横屏/截图的签名日期)
-                        LandscapeMenuRow((if (sigDate) "● " else "○ ") + "签名日期") {
+                        LandscapeMenuRow((if (sigDate) "● " else "○ ") + i18n("签名日期")) {
                             onToggleSigDate()
                         }
-                        LandscapeMenuRow("签名设置…") {
+                        LandscapeMenuRow(i18n("签名设置…")) {
                             sigSettingsOpen = true
                         }
                     }
@@ -2779,7 +2789,7 @@ private fun MinimapPanel(
                         }
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("⠿ 拖动", color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
+            ) { Text(i18n("⠿ 拖动"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
             Spacer(Modifier.width(2.dp))
             PanelMiniBtn("+", btnS) { onScale((s + 0.2f).coerceIn(0.8f, 1.8f)) }
         }
@@ -2919,7 +2929,7 @@ private fun ReferencePanel(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "📷 添加参考\n\n点击此处选择图片", color = Ep.Sub, fontSize = 11.sp,
+                        i18n("📷 添加参考\n\n点击此处选择图片"), color = Ep.Sub, fontSize = 11.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.padding(4.dp)
                     )
@@ -3048,7 +3058,7 @@ private fun ReferencePanel(
                         }
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("⠿ 拖动", color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
+            ) { Text(i18n("⠿ 拖动"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
             Spacer(Modifier.width(2.dp))
             // 换图: 小缩略图按钮(像小地图底栏小图), 面板缩小时也一直显示当前参考图
             Box(
@@ -3066,7 +3076,7 @@ private fun ReferencePanel(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Text("换", color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
+                    Text(i18n("换"), color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.width(2.dp))
@@ -3089,7 +3099,7 @@ private fun BrandWatermark(
     val lines = remember(settings.sigText) {
         val t = settings.sigText.replace("\r", "")
         val l = t.split("\n").filter { it.isNotEmpty() }.take(2)
-        if (t.isEmpty()) listOf("Immersion technology", "浸没制造") else l
+        if (t.isEmpty()) listOf("Immersion technology", i18n("浸没制造")) else l
     }
     // 竖屏签名: 只显示图标+文字, 不显示日期/时间(横屏与导出的日期在签名底板内)
     // 竖屏不绑定「向中心收拢」: 只按签名位置(四角)贴边; 收拢距离仅用于横屏/导出
@@ -3182,9 +3192,9 @@ private fun MeasurePanel(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MeasureBtn("主动设置起点", pending || fixed, true, onSetStart)
-        MeasureBtn("中心设置起点", false, !fixed && !pending && hasPoints, onCenter)
-        MeasureBtn("回到手指起点", !fixed && !pending, true, onFinger)
+        MeasureBtn(i18n("主动设置起点"), pending || fixed, true, onSetStart)
+        MeasureBtn(i18n("中心设置起点"), false, !fixed && !pending && hasPoints, onCenter)
+        MeasureBtn(i18n("回到手指起点"), !fixed && !pending, true, onFinger)
     }
 }
 
@@ -3202,12 +3212,12 @@ private fun PolyBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("多边形套索 · $verts 点", color = Ep.Text, fontSize = 9.sp,
+        Text(i18n("多边形套索 · $verts 点", "Polygon lasso · $verts points"), color = Ep.Text, fontSize = 9.sp,
             modifier = Modifier.padding(horizontal = 4.dp))
-        MeasureBtn("撤销点", false, verts > 0, onUndo)
-        MeasureBtn("重置点", false, verts > 0, onReset)
-        MeasureBtn("完成", false, verts >= 3, onFinish)
-        MeasureBtn("取消", false, true, onCancel)
+        MeasureBtn(i18n("撤销点"), false, verts > 0, onUndo)
+        MeasureBtn(i18n("重置点"), false, verts > 0, onReset)
+        MeasureBtn(i18n("完成"), false, verts >= 3, onFinish)
+        MeasureBtn(i18n("取消"), false, true, onCancel)
     }
 }
 
@@ -3278,13 +3288,13 @@ private fun SelectOverlay(
         .offset(y = (EpLayout.btn + EpLayout.btnGap) * 0.5f + toolYDp), side = -1) {
     SelectSubmenu(
         mode = mode,
-        onMode = { m -> ReplayHub.log("选区模式 $m"); onMode(m) },
+        onMode = { m -> ReplayHub.log(i18n("选区模式 $m", "Selection mode $m")); onMode(m) },
         selActive = selActive,
-        onSelectAll = { ReplayHub.log("全选"); onSelectAll(); onClose() },
-        onImport = { onToast("请选择要导入的图片…"); onImport(); onClose() },
+        onSelectAll = { ReplayHub.log(i18n("全选")); onSelectAll(); onClose() },
+        onImport = { onToast(i18n("请选择要导入的图片…")); onImport(); onClose() },
         onPasteLastCut = {
-            if (!hasLastCut) onToast("裁剪目标为空（先裁剪一次）")
-            else { onPasteLastCut(); onClose(); onToast("已粘贴上次裁剪") }
+            if (!hasLastCut) onToast(i18n("裁剪目标为空（先裁剪一次）"))
+            else { onPasteLastCut(); onClose(); onToast(i18n("已粘贴上次裁剪")) }
         },
         alphaLock = alphaLock, onAlphaLock = onAlphaLock,
         stretchMode = stretchMode,
@@ -3293,25 +3303,25 @@ private fun SelectOverlay(
         onPerspectiveMode = { on ->
             if (on) onStretchMode(false)
             SelectionPerspectiveHub.set(on)
-            ReplayHub.log(if (on) "透视变形 开" else "透视变形 关")
+            ReplayHub.log(if (on) i18n("透视变形 开") else i18n("透视变形 关"))
             if (on) onClose()
         },
         allLayers = allLayers, onAllLayers = onAllLayers,
         allFrames = allFrames, onAllFrames = onAllFrames,
         onReset = {
-            if (!selActive) onToast("当前没有选区")
+            if (!selActive) onToast(i18n("当前没有选区"))
             else { onReset(); onClose() }
         },
         onStretch = { onClose(); onStretch() },
         onMore = onMore,
         cropReady = cropReady,
         onCropExport = {
-            if (!cropReady) onToast("需要正在框选且已裁剪的目标")
-            else { onClose(); ReplayHub.log("裁剪导出"); com.endpix.nativeapp.ui.CropExportHub.requestExport() }
+            if (!cropReady) onToast(i18n("需要正在框选且已裁剪的目标"))
+            else { onClose(); ReplayHub.log(i18n("裁剪导出")); com.endpix.nativeapp.ui.CropExportHub.requestExport() }
         },
         onCropNewTab = {
-            if (!cropReady) onToast("需要正在框选且已裁剪的目标")
-            else { onClose(); ReplayHub.log("新标签打开裁剪"); com.endpix.nativeapp.ui.CropExportHub.newTab() }
+            if (!cropReady) onToast(i18n("需要正在框选且已裁剪的目标"))
+            else { onClose(); ReplayHub.log(i18n("新标签打开裁剪")); com.endpix.nativeapp.ui.CropExportHub.newTab() }
         },
         modifier = Modifier
     )
@@ -3339,21 +3349,21 @@ private fun MoreToolsOverlay(
         portraitLock = portraitLock, onPortraitLock = onPortraitLock,
         recordOn = recordOn, recordCount = recordCount,
         onRecord = { on ->
-            if (!on) ReplayHub.log("停止记录过程")
+            if (!on) ReplayHub.log(i18n("停止记录过程"))
             onRecord(on)
-            if (on) ReplayHub.log("开始记录过程")
+            if (on) ReplayHub.log(i18n("开始记录过程"))
         },
-        onFit = { ReplayHub.log("重回中心"); onFit(); onClose() },
-        onFlipH = { ReplayHub.log("水平翻转"); onFlipH(); onClose() },
-        onFlipV = { ReplayHub.log("垂直翻转"); onFlipV(); onClose() },
-        onGray = { ReplayHub.log("灰度"); onGray(); onClose() },
+        onFit = { ReplayHub.log(i18n("重回中心")); onFit(); onClose() },
+        onFlipH = { ReplayHub.log(i18n("水平翻转")); onFlipH(); onClose() },
+        onFlipV = { ReplayHub.log(i18n("垂直翻转")); onFlipV(); onClose() },
+        onGray = { ReplayHub.log(i18n("灰度")); onGray(); onClose() },
         onHideColor = { onClose(); onHideColor() },
-        onLevels = { ReplayHub.log("色阶"); onLevels(); onClose() },
+        onLevels = { ReplayHub.log(i18n("色阶")); onLevels(); onClose() },
         minimapOn = minimapOn, onMinimapOn = { on -> onMinimapOn(on); onClose() },
         refOn = refOn, onRefOn = { on -> onRefOn(on); onClose() },
         chkOn = chkOn, onChk = onChk,
         gridOn = gridOn, onGrid = onGrid,
-        onText = { ReplayHub.log("打开添加文字"); onText(); onClose() },
+        onText = { ReplayHub.log(i18n("打开添加文字")); onText(); onClose() },
         modifier = Modifier
     )
     }

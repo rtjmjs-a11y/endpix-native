@@ -70,16 +70,16 @@ object TimelineHub {
 }
 
 private fun tlLayerModeName(m: Int): String = when (m) {
-    1 -> "平铺"
-    2 -> "蒙版"
-    else -> "正常"
+    1 -> i18n("平铺")
+    2 -> i18n("蒙版")
+    else -> i18n("正常")
 }
 
 private fun tlBlendName(b: Int): String = when (b) {
-    1 -> "正片叠底"
-    2 -> "滤色"
-    3 -> "叠加"
-    else -> "正常"
+    1 -> i18n("正片叠底")
+    2 -> i18n("滤色")
+    3 -> i18n("叠加")
+    else -> i18n("正常")
 }
 
 // [pm970 全矩阵时间轴本地化] 帧×层矩阵: 窗口化5×7, 循环条拖动, 长按帧拖拽重排/交换, 长按图层行拖拽排序,
@@ -298,12 +298,15 @@ fun TimelinePanel2(
             }
             // 标题
             Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("时间轴", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("时间轴"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
-                Text("帧 ${frameNow + 1}/$frameCount · 层 ${layerNow + 1}/$layers",
+                Text(i18n(
+                    "帧 ${frameNow + 1}/$frameCount · 层 ${layerNow + 1}/$layers",
+                    "Frame ${frameNow + 1}/$frameCount · Layer ${layerNow + 1}/$layers"
+                ),
                     color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f),
                     maxLines = 1, softWrap = false)
-                if (playingNow) Text("播放中", color = Ep.Accent, fontSize = 9.sp)
+                if (playingNow) Text(i18n("播放中"), color = Ep.Accent, fontSize = 9.sp)
                 Spacer(Modifier.width(6.dp))
                 Text("◀", color = Ep.Sub, fontSize = 10.sp,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -325,7 +328,7 @@ fun TimelinePanel2(
 
             // 循环条(旧 TLLoopDrag1035): 拖两端改起终点, 拖中间整段平移
             Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("循环", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("循环"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(6.dp))
                 TlLoopTrack(
                     loopA = loopA, loopB = loopB, frameCount = frameCount,
@@ -337,7 +340,7 @@ fun TimelinePanel2(
                 Spacer(Modifier.width(6.dp))
                 val all = loopA <= 0 && loopB >= frameCount - 1
                 Text(
-                    if (all) "全部" else "${loopA + 1}–${loopB + 1}",
+                    if (all) i18n("全部") else "${loopA + 1}–${loopB + 1}",
                     color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
                     modifier = Modifier.width(52.dp)
                         .clickable(interactionSource = null, indication = null) { showLoopMenu = true }
@@ -352,23 +355,23 @@ fun TimelinePanel2(
                     onFrameOp(4, 0)
                 }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("+帧", 40.dp, !playingNow) { onFrameOp(0, 0) }
+                TlBtn(i18n("+帧"), 40.dp, !playingNow) { onFrameOp(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("复制", 40.dp, !playingNow) { onFrameOp(1, 0) }
+                TlBtn(i18n("复制"), 40.dp, !playingNow) { onFrameOp(1, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("删帧", 40.dp, !playingNow) { onFrameOp(2, 0) }
+                TlBtn(i18n("删帧"), 40.dp, !playingNow) { onFrameOp(2, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn(if (onion) "洋葱开" else "洋葱", 48.dp, true, selected = onion) { onOnion(!onion) }
+                TlBtn(if (onion) i18n("洋葱开") else i18n("洋葱"), 48.dp, true, selected = onion) { onOnion(!onion) }
                 Spacer(Modifier.weight(1f))
-                TlBtn("+层", 38.dp, !playingNow) { onLayerOp(0, 0) }
+                TlBtn(i18n("+层"), 38.dp, !playingNow) { onLayerOp(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn("−层", 38.dp, !playingNow && layers > 1) { if (layers > 1) onLayerOp(1, 0) }
+                TlBtn(i18n("−层"), 38.dp, !playingNow && layers > 1) { if (layers > 1) onLayerOp(1, 0) }
             }
             Spacer(Modifier.height(3.dp))
 
             // 工具行2: 速度/画笔/重排交换
             Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("速度", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("速度"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.width(4.dp))
                 EpSlider(
                     value = dragSpeed, valueRange = 1f..60f,
@@ -383,11 +386,11 @@ fun TimelinePanel2(
                 Text("${dragSpeed.roundToInt()}fps", color = Ep.Sub, fontSize = 9.sp,
                     modifier = Modifier.width(42.dp))
                 Spacer(Modifier.width(3.dp))
-                TlBtn(if (playBrush) "画笔开" else "播放画笔", 58.dp, true, selected = playBrush) {
+                TlBtn(if (playBrush) i18n("画笔开") else i18n("播放画笔"), 58.dp, true, selected = playBrush) {
                     onPlayBrush(!playBrush)
                 }
                 Spacer(Modifier.width(3.dp))
-                TlBtn(if (swapMode) "交换" else "重排", 40.dp, !playingNow, selected = swapMode) {
+                TlBtn(if (swapMode) i18n("交换") else i18n("重排"), 40.dp, !playingNow, selected = swapMode) {
                     swapMode = !swapMode
                     uiPrefs.edit().putBoolean("uiSwapMode", swapMode).apply()
                 }
@@ -399,7 +402,7 @@ fun TimelinePanel2(
                 // 图层列
                 Column(Modifier.width(layerW).fillMaxHeight()) {
                     Row(Modifier.fillMaxWidth().height(headH), verticalAlignment = Alignment.CenterVertically) {
-                        Text("图层", color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text(i18n("图层"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
                         TlSmall("+") { onLayerOp(0, 0) }
                         Spacer(Modifier.width(2.dp))
                         TlSmall("−", enabled = layers > 1) { if (layers > 1) onLayerOp(1, 0) }
@@ -464,7 +467,7 @@ fun TimelinePanel2(
                                                             val lNow = layersLatest.value - 1 -
                                                                 (winLLatest.value + r)
                                                             if (lNow in 0 until layersLatest.value)
-                                                                beginDrag(2, lNow, "图层 ${lNow + 1}",
+                                                                beginDrag(2, lNow, i18n("图层 ${lNow + 1}", "Layer ${lNow + 1}"),
                                                                     "row:$lNow", p)
                                                         }
                                                     },
@@ -508,7 +511,8 @@ fun TimelinePanel2(
                                         verticalArrangement = Arrangement.Top
                                     ) {
                                         val meta = layerMeta.getOrNull(l)
-                                        val nm = meta?.first?.ifBlank { "图层 ${l + 1}" } ?: "图层 ${l + 1}"
+                                        val nm = meta?.first?.ifBlank { i18n("图层 ${l + 1}", "Layer ${l + 1}") }
+                                            ?: i18n("图层 ${l + 1}", "Layer ${l + 1}")
                                         val op = meta?.second ?: 1000
                                         // 名称行整体上移一点, 状态行放在下面, 全部落在当前图层的框内
                                         Row(
@@ -616,7 +620,7 @@ fun TimelinePanel2(
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { p ->
                                                         total = Offset.Zero
-                                                        beginDrag(1, f, "帧 ${f + 1}", "head:$f", p)
+                                                        beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}"), "head:$f", p)
                                                     },
                                                     onDrag = { ch, delta ->
                                                         if (dragKind == 1) {
@@ -666,7 +670,7 @@ fun TimelinePanel2(
                                                 onFrameOp(3, f); onLayerOp(2, l)
                                             },
                                             onDragStart = { p ->
-                                                beginDrag(1, f, "帧 ${f + 1}", "cell:$f:$l", p)
+                                                beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}"), "cell:$f:$l", p)
                                             },
                                             onDrag = { dx, dy ->
                                                 if (dragKind == 1) {
@@ -751,7 +755,8 @@ fun TimelinePanel2(
             val meta = layerMeta.getOrNull(sl)
             LayerSettingsOverlay(
                 layer = sl,
-                initialName = meta?.first?.ifBlank { "图层 ${sl + 1}" } ?: "图层 ${sl + 1}",
+                initialName = meta?.first?.ifBlank { i18n("图层 ${sl + 1}", "Layer ${sl + 1}") }
+                    ?: i18n("图层 ${sl + 1}", "Layer ${sl + 1}"),
                 initialOpacity = settingsLayerOp0,
                 onRename = onRenameLayer,
                 onOpacity = onLayerOpacity,
@@ -816,10 +821,10 @@ private fun LayerSettingsOverlay(
                 .padding(12.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            Text("图层设置", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(i18n("图层设置"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("名称", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(40.dp))
+                Text(i18n("名称"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(40.dp))
                 androidx.compose.foundation.text.BasicTextField(
                     value = name,
                     onValueChange = { name = it.take(24) },   // 粘贴超长名字时截断
@@ -831,7 +836,7 @@ private fun LayerSettingsOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text("不透明度 ${(op * 100).roundToInt()}%", color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("不透明度 ${(op * 100).roundToInt()}%", "Opacity ${(op * 100).roundToInt()}%"), color = Ep.Sub, fontSize = 10.sp)
             EpSlider(
                 value = op,
                 onChange = {
@@ -849,20 +854,20 @@ private fun LayerSettingsOverlay(
             )
             // ---- 图层模式 ----
             LpSep()
-            Text("图层模式", color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("图层模式"), color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LpChip("正常", mode == 0) { mode = 0 }
-                LpChip("平铺", mode == 1) { mode = 1 }
-                LpChip("蒙版", mode == 2) { mode = 2 }
+                LpChip(i18n("正常"), mode == 0) { mode = 0 }
+                LpChip(i18n("平铺"), mode == 1) { mode = 1 }
+                LpChip(i18n("蒙版"), mode == 2) { mode = 2 }
             }
             if (mode == 2) {
                 Spacer(Modifier.height(3.dp))
-                Text("蒙版层不显示, 用自身 alpha 裁剪紧邻下方图层", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("蒙版层不显示, 用自身 alpha 裁剪紧邻下方图层"), color = Ep.Sub, fontSize = 9.sp)
             }
             // ---- 混合模式(与正常/平铺/蒙版互不冲突) ----
             Spacer(Modifier.height(8.dp))
-            Text("混合模式", color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("混合模式"), color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
             for (row in LP_BLEND_ROWS) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -872,21 +877,21 @@ private fun LayerSettingsOverlay(
             }
             if (mode == 1) {
                 Spacer(Modifier.height(6.dp))
-                Text("网格大小", color = Ep.Sub, fontSize = 10.sp)
-                NumRow("宽", tw, 1, 512) { tw = it }
-                NumRow("高", th, 1, 512) { th = it }
+                Text(i18n("网格大小"), color = Ep.Sub, fontSize = 10.sp)
+                NumRow(i18n("宽"), tw, 1, 512) { tw = it }
+                NumRow(i18n("高"), th, 1, 512) { th = it }
                 Spacer(Modifier.height(4.dp))
-                Text("网格偏移", color = Ep.Sub, fontSize = 10.sp)
+                Text(i18n("网格偏移"), color = Ep.Sub, fontSize = 10.sp)
                 NumRow("X", offX, -2048, 2048) { offX = it }
                 NumRow("Y", offY, -2048, 2048) { offY = it }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("显示网格", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                    LpChip(if (showGrid) "开" else "关", showGrid) { showGrid = !showGrid }
+                    Text(i18n("显示网格"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    LpChip(if (showGrid) i18n("开") else i18n("关"), showGrid) { showGrid = !showGrid }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("网格颜色", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    Text(i18n("网格颜色"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
                     for (c in LP_GRID_COLORS) {
                         Box(
                             Modifier.padding(end = 5.dp).size(18.dp)
@@ -902,7 +907,7 @@ private fun LayerSettingsOverlay(
             LpSep()
             val tooBig25 = maxOf(TimelineHub.canvasW, TimelineHub.canvasH) > 500
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("2.5D 叠层", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text(i18n("2.5D 叠层"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 if (tooBig25) {
                     // 大画布不支持: 开关不可启用, 点击只提示
                     Box(
@@ -911,19 +916,19 @@ private fun LayerSettingsOverlay(
                             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 android.widget.Toast.makeText(uiCtx,
-                                    "画布当前大小不支持 2.5D（最大 500×500）",
+                                    i18n("画布当前大小不支持 2.5D（最大 500×500）"),
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
                             .padding(horizontal = 9.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("不支持", color = Ep.Sub, fontSize = 10.sp) }
+                    ) { Text(i18n("不支持"), color = Ep.Sub, fontSize = 10.sp) }
                 } else {
-                    LpChip(if (on25) "开" else "关", on25) { on25 = !on25 }
+                    LpChip(if (on25) i18n("开") else i18n("关"), on25) { on25 = !on25 }
                 }
             }
             if (on25 && !tooBig25) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("叠层高度 $dep25", color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
+                    Text(i18n("叠层高度 $dep25", "Stack height $dep25"), color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
                     EpSlider(
                         value = dep25.toFloat(),
                         onChange = { dep25 = it.roundToInt().coerceIn(1, 20) },
@@ -934,16 +939,16 @@ private fun LayerSettingsOverlay(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("旋转视角", color = Ep.Sub, fontSize = 9.sp)
-                    LpChip("复位", false) { LayerOps.reset25DView?.invoke() }
-                    Text("单指拖动画布可环绕查看", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("旋转视角"), color = Ep.Sub, fontSize = 9.sp)
+                    LpChip(i18n("复位"), false) { LayerOps.reset25DView?.invoke() }
+                    Text(i18n("单指拖动画布可环绕查看"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(30.dp), horizontalArrangement = Arrangement.End) {
-                TlBtn("取消", 52.dp, true) { cancel() }
+                TlBtn(i18n("取消"), 52.dp, true) { cancel() }
                 Spacer(Modifier.width(6.dp))
-                TlBtn("确认", 52.dp, true) { apply() }
+                TlBtn(i18n("确认"), 52.dp, true) { apply() }
             }
         }
     }
@@ -951,9 +956,9 @@ private fun LayerSettingsOverlay(
 
 // 混合模式预设: 索引与 native raster::blendPixel 对齐
 private val LP_BLEND_ROWS = listOf(
-    listOf(0 to "正常", 1 to "正片叠底", 2 to "滤色", 3 to "叠加"),
-    listOf(4 to "变暗", 5 to "变亮", 6 to "差值", 7 to "相加"),
-    listOf(8 to "柔光", 9 to "强光")
+    listOf(0 to i18n("正常"), 1 to i18n("正片叠底"), 2 to i18n("滤色"), 3 to i18n("叠加")),
+    listOf(4 to i18n("变暗"), 5 to i18n("变亮"), 6 to i18n("差值"), 7 to i18n("相加")),
+    listOf(8 to i18n("柔光"), 9 to i18n("强光"))
 )
 
 // 平铺网格颜色预设(native ABGR, 半透明预乘)
@@ -1273,7 +1278,7 @@ private fun TlLoopMenu(
                 .padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("循环区间", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                Text(i18n("循环区间"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f))
                 Text("✕", color = Ep.Sub, fontSize = 13.sp,
                     modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() })
@@ -1282,8 +1287,11 @@ private fun TlLoopMenu(
             for (isStart in listOf(true, false)) {
                 val value = if (isStart) loopA else loopB
                 Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isStart) "起点 ${value + 1}" else "终点 ${value + 1}",
-                        color = Ep.Text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        if (isStart) i18n("起点 ${value + 1}", "Start ${value + 1}")
+                        else i18n("终点 ${value + 1}", "End ${value + 1}"),
+                        color = Ep.Text, fontSize = 11.sp, modifier = Modifier.weight(1f)
+                    )
                     TlSmall("−") {
                         if (isStart) onChange((loopA - 1).coerceIn(0, loopB), loopB)
                         else onChange(loopA, (loopB - 1).coerceIn(loopA, frameCount - 1))
@@ -1301,10 +1309,10 @@ private fun TlLoopMenu(
                 .clickable(interactionSource = null, indication = null) {
                     onChange(0, frameCount - 1)
                 }, contentAlignment = Alignment.Center) {
-                Text("重置为全部帧", color = Ep.Text, fontSize = 11.sp)
+                Text(i18n("重置为全部帧"), color = Ep.Text, fontSize = 11.sp)
             }
             Spacer(Modifier.height(6.dp))
-            Text("导出与播放只针对这个区间", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("导出与播放只针对这个区间"), color = Ep.Sub, fontSize = 9.sp)
         }
     }
 }

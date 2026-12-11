@@ -45,10 +45,10 @@ object ExportHub {
     }
 
     fun previewBgName(): String = when (previewBg) {
-        1 -> "棋盘A"
-        2 -> "棋盘B"
-        3 -> "深色"
-        else -> "棋盘格"
+        1 -> i18n("棋盘A")
+        2 -> i18n("棋盘B")
+        3 -> i18n("深色")
+        else -> i18n("棋盘格")
     }
 }
 

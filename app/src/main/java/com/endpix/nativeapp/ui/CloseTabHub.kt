@@ -57,30 +57,36 @@ fun CloseTabDialogHost() {
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
         ) {
             val isMap = CloseTabHub.mapMode
-            Text(if (isMap) "关闭地图" else "关闭画布",
+            Text(if (isMap) i18n("关闭地图") else i18n("关闭画布"),
                 color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
                 if (isMap)
-                    "「${CloseTabHub.pendingName}」关闭后标签会移除，地图文件保留在地图缓存列表，可随时重新打开。"
+                    i18n(
+                        "「${CloseTabHub.pendingName}」关闭后标签会移除，地图文件保留在地图缓存列表，可随时重新打开。",
+                        "“${CloseTabHub.pendingName}” will be closed and its tab removed. The map file stays in the map cache list and can be reopened anytime."
+                    )
                 else
-                    "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
+                    i18n(
+                        "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
+                        "“${CloseTabHub.pendingName}” will be deleted when closed. Export the project first, or keep it in the cache list (with all canvas state and steps)."
+                    ),
                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CloseTabBtn("取消") { CloseTabHub.pendingId = -1 }
-                CloseTabBtn("关闭") {
+                CloseTabBtn(i18n("取消")) { CloseTabHub.pendingId = -1 }
+                CloseTabBtn(i18n("关闭", "Close")) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.closeMap(id) else CloseTabHub.close(id)
                 }
                 if (!isMap) {
                     Spacer(Modifier.weight(1f))
-                    CloseTabBtn("导出") {
+                    CloseTabBtn(i18n("导出")) {
                         CloseTabHub.pendingId = -1
                         CloseTabHub.export()
                     }
-                    CloseTabBtn("保留缓存", accent = true) {
+                    CloseTabBtn(i18n("保留缓存"), accent = true) {
                         CloseTabHub.pendingId = -1
                         CloseTabHub.keep(id)
                     }

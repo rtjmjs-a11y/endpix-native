@@ -208,7 +208,7 @@ fun HideColorPanel(
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("藏色", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            Text(i18n("藏色"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f))
             Text(hexOf(cur), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.size(22.dp).clickable(interactionSource = null, indication = null) { onClose() },
@@ -224,7 +224,7 @@ fun HideColorPanel(
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (mode == 0) "藏色盘" else "色环", color = Ep.Text, fontSize = 9.sp)
+                Text(if (mode == 0) i18n("藏色盘") else i18n("色环"), color = Ep.Text, fontSize = 9.sp)
             }
             Spacer(Modifier.width(6.dp))
             if (mode == 0) {
@@ -235,7 +235,7 @@ fun HideColorPanel(
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("锁 L", color = if (lockL) Ep.Bg else Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("锁 L"), color = if (lockL) Ep.Bg else Ep.Sub, fontSize = 9.sp)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -316,7 +316,7 @@ fun HideColorPanel(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (lockL) "锁 L：拖盘只改色相/色度" else "未锁：盘=明度×色度，L 条联动",
+                if (lockL) i18n("锁 L：拖盘只改色相/色度") else i18n("未锁：盘=明度×色度，L 条联动"),
                 color = Ep.Sub, fontSize = 8.sp
             )
         } else {
@@ -399,14 +399,14 @@ fun HideColorPanel(
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (mode == 0) "藏色盘" else "色环", color = Ep.Sub, fontSize = 9.sp)
+            Text(if (mode == 0) i18n("藏色盘") else i18n("色环"), color = Ep.Sub, fontSize = 9.sp)
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.height(24.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onClose() }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("完成", color = Ep.Accent, fontSize = 10.sp) }
+            ) { Text(i18n("完成"), color = Ep.Accent, fontSize = 10.sp) }
         }
     }
 }

@@ -116,7 +116,7 @@ object ProxyHub {
     private var vpnWatchStarted = false
     var busy by mutableStateOf(false)
         private set
-    var status by mutableStateOf("未启动")
+    var status by mutableStateOf(i18n("未启动", "Not started"))
         private set
     var dialogOpen by mutableStateOf(false)
     // 首次解锁条件: 长按代理按钮 10 秒; 解锁后写入 prefs, 之后不再拦
@@ -340,7 +340,8 @@ object ProxyHub {
         if (busy) return
         autoSources.clear()
         persistAutoSources()
-        status = "已清空自动源（内置源仍保留）"
+        status = i18n("已清空自动源（内置源仍保留）",
+            "Auto sources cleared (built-in sources kept)")
     }
 
     private fun httpGetShort(u: String, ct: Int, rt: Int): String {
@@ -429,10 +430,12 @@ object ProxyHub {
             } catch (_: Throwable) { }
         }
         if (repos.isEmpty()) {
-            statusCb("搜索不到新机场仓库（网络被拦？）")
+            statusCb(i18n("搜索不到新机场仓库（网络被拦？）",
+                "No new airport repositories found (network blocked?)"))
             return 0
         }
-        statusCb("找到 ${repos.size} 个候选仓库，检查订阅链接…")
+        statusCb(i18n("找到 ${repos.size} 个候选仓库，检查订阅链接…",
+            "Found ${repos.size} candidate repositories; checking subscription links…"))
         val cands = LinkedHashSet<String>()
         var checked = 0
         for ((full, br) in repos) {
@@ -455,10 +458,11 @@ object ProxyHub {
             }
         }
         if (cands.isEmpty()) {
-            statusCb("仓库里没有发现订阅链接")
+            statusCb(i18n("仓库里没有发现订阅链接", "No subscription links found in the repositories"))
             return 0
         }
-        statusCb("验证 ${cands.size} 个候选订阅…")
+        statusCb(i18n("验证 ${cands.size} 个候选订阅…",
+            "Verifying ${cands.size} candidate subscriptions…"))
         val valid = ArrayList<Pair<String, Int>>()
         for (u in cands) {
             if (System.currentTimeMillis() > deadlineMs) break
@@ -488,7 +492,8 @@ object ProxyHub {
             added++
         }
         if (added > 0) {
-            statusCb("验证通过 ${valid.size} 个，取节点最多的 $added 个加入自动源")
+            statusCb(i18n("验证通过 ${valid.size} 个，取节点最多的 $added 个加入自动源",
+                "Verified ${valid.size}; adding the $added with the most nodes to auto sources"))
             persistAutoSources()
             lastDiscoveryMs = System.currentTimeMillis()
             host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)
@@ -502,7 +507,7 @@ object ProxyHub {
         if (busy) return
         busy = true
         discovering = true
-        status = "正在自动寻找新机场…"
+        status = i18n("正在自动寻找新机场…", "Searching for new airports…")
         Thread {
             try {
                 val added = discoverSourcesBlocking(ctx, System.currentTimeMillis() + 150_000) { m ->
@@ -517,13 +522,16 @@ object ProxyHub {
                     selected = -1
                     autoSourceCount = autoSources.size
                     status = when {
-                        added > 0 -> "自动找到 $added 个新机场，共 ${list.size} 个节点"
-                        list.isNotEmpty() -> "没找到新机场，订阅刷新为 ${list.size} 个节点"
-                        else -> "自动寻找失败：网络不可达"
+                        added > 0 -> i18n("自动找到 $added 个新机场，共 ${list.size} 个节点",
+                            "Auto-found $added new airports, ${list.size} nodes total")
+                        list.isNotEmpty() -> i18n("没找到新机场，订阅刷新为 ${list.size} 个节点",
+                            "No new airports found; subscription refreshed with ${list.size} nodes")
+                        else -> i18n("自动寻找失败：网络不可达", "Auto-discovery failed: network unreachable")
                     }
                 }
             } catch (t: Throwable) {
-                mainExec.execute { status = "自动寻找失败：${t.message}".take(120) }
+                mainExec.execute { status = i18n("自动寻找失败：${t.message}",
+                    "Auto-discovery failed: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { discovering = false; busy = false }
             }
@@ -535,7 +543,8 @@ object ProxyHub {
         if (busy) return
         busy = true
         discovering = true
-        mainExec.execute { status = "没有可用节点，自动寻找新机场…" }
+        mainExec.execute { status = i18n("没有可用节点，自动寻找新机场…",
+            "No usable nodes; auto-searching for new airports…") }
         try {
             val added = discoverSourcesBlocking(ctx, System.currentTimeMillis() + 90_000) { m ->
                 mainExec.execute { status = m }
@@ -549,13 +558,16 @@ object ProxyHub {
                 selected = -1
                 autoSourceCount = autoSources.size
                 status = when {
-                    added > 0 -> "自动补充 $added 个新机场，共 ${list.size} 个节点"
-                    list.isNotEmpty() -> "订阅已刷新 ${list.size} 个节点"
-                    else -> "自动寻找失败：网络不可达"
+                    added > 0 -> i18n("自动补充 $added 个新机场，共 ${list.size} 个节点",
+                        "Auto-added $added new airports, ${list.size} nodes total")
+                    list.isNotEmpty() -> i18n("订阅已刷新 ${list.size} 个节点",
+                        "Subscription refreshed: ${list.size} nodes")
+                    else -> i18n("自动寻找失败：网络不可达", "Auto-discovery failed: network unreachable")
                 }
             }
         } catch (t: Throwable) {
-            mainExec.execute { status = "自动寻找失败：${t.message}".take(120) }
+                mainExec.execute { status = i18n("自动寻找失败：${t.message}",
+                    "Auto-discovery failed: ${t.message}").take(120) }
         } finally {
             mainExec.execute { discovering = false; busy = false }
         }
@@ -579,7 +591,7 @@ object ProxyHub {
     fun fetchAll(ctx: Context) {
         if (busy) return
         busy = true
-        status = "更新订阅中…"
+        status = i18n("更新订阅中…", "Updating subscription…")
         Thread {
             val list = try { fetchSync(ctx, fresh = true) } catch (_: Throwable) { emptyList() }
             persistNodes(ctx, list)
@@ -588,7 +600,9 @@ object ProxyHub {
                 pings = emptyMap()
                 goodIdx = emptySet()
                 selected = -1
-                status = if (list.isEmpty()) "订阅为空或网络不可达" else "已更新 ${list.size} 个节点"
+                status = if (list.isEmpty()) i18n("订阅为空或网络不可达",
+                    "Subscription empty or network unreachable")
+                else i18n("已更新 ${list.size} 个节点", "Updated ${list.size} nodes")
                 busy = false
             }
         }.start()
@@ -599,7 +613,7 @@ object ProxyHub {
         if (unlocked) return
         unlocked = true
         unlockHoldMs = 0L
-        status = "代理已解锁"
+        status = i18n("代理已解锁", "Proxy unlocked")
         try {
             ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
                 .putBoolean("proxyUnlocked", true).apply()
@@ -609,7 +623,8 @@ object ProxyHub {
     // 一键连接: 没节点就先抓订阅 -> 起内核 -> 真实 HTTPS 测速 -> 自动选最快 -> 开浏览器代理
     // 一批全死就自动换一批再试一次, 不用手动选节点
     fun connectAuto(ctx: Context, target: String? = null) {
-        if (!unlocked) { status = "请先长按「长按 10 秒解锁代理」"; return }
+        if (!unlocked) { status = i18n("请先长按「长按 10 秒解锁代理」",
+            "Long-press “Hold 10s to unlock proxy” first"); return }
         if (target != null) pendingNav = target
         if (busy) return
         busy = true
@@ -633,7 +648,8 @@ object ProxyHub {
                     mainExec.execute { status = msg }
                     var l = fetchSync(ctx, fresh = true, exclude = triedKeys)
                     if (l.isEmpty() && triedKeys.isNotEmpty()) {
-                        mainExec.execute { status = "订阅池已试完，重新拉取最新订阅…" }
+                        mainExec.execute { status = i18n("订阅池已试完，重新拉取最新订阅…",
+                            "Subscription pool exhausted; fetching the latest subscription…") }
                         l = fetchSync(ctx, fresh = true)
                     }
                     if (l.isNotEmpty()) {
@@ -644,37 +660,45 @@ object ProxyHub {
                 }
                 remember(list)
                 while (!connected && batchNo < 4) {
-                    if (list.isEmpty()) list = nextBatch("获取订阅…")
+                    if (list.isEmpty()) list = nextBatch(i18n("获取订阅…", "Fetching subscription…"))
                     if (list.isEmpty()) {
                         if (!triedDiscover && autoDiscoverOn) {
                             triedDiscover = true
-                            mainExec.execute { status = "订阅不可达，自动寻找新机场…" }
+                            mainExec.execute { status = i18n("订阅不可达，自动寻找新机场…",
+                                "Subscription unreachable; auto-searching for new airports…") }
                             discoverSourcesBlocking(ctx, System.currentTimeMillis() + 75_000) { m ->
                                 mainExec.execute { status = m }
                             }
-                            list = nextBatch("新机场已加入，拉取订阅…")
+                            list = nextBatch(i18n("新机场已加入，拉取订阅…",
+                                "New airports added; fetching subscription…"))
                             continue
                         }
-                        mainExec.execute { status = "订阅不可达，检查网络后重试" }
+                        mainExec.execute { status = i18n("订阅不可达，检查网络后重试",
+                            "Subscription unreachable; check the network and retry") }
                         break
                     }
-                    mainExec.execute { status = if (batchNo <= 1) "启动内核（第1批）…" else "启动内核（第${batchNo}批）…" }
+                    mainExec.execute { status = if (batchNo <= 1) i18n("启动内核（第1批）…",
+                        "Starting core (batch 1)…") else i18n("启动内核（第${batchNo}批）…",
+                        "Starting core (batch ${batchNo})…") }
                     if (startCore(ctx, list)) {
                         val usable = runTest(list, fast = true)
                         if (usable > 0) { connected = true; break }
                     }
                     if (!triedFresh) {
                         triedFresh = true
-                        list = nextBatch("这批节点都不可用，刷新订阅并换下一批…")
+                        list = nextBatch(i18n("这批节点都不可用，刷新订阅并换下一批…",
+                            "All nodes in this batch are unusable; refreshing and switching batch…"))
                         continue
                     }
                     if (!triedDiscover && autoDiscoverOn) {
                         triedDiscover = true
-                        mainExec.execute { status = "节点全失效，自动寻找新机场…" }
+                        mainExec.execute { status = i18n("节点全失效，自动寻找新机场…",
+                            "All nodes failed; auto-searching for new airports…") }
                         discoverSourcesBlocking(ctx, System.currentTimeMillis() + 75_000) { m ->
                             mainExec.execute { status = m }
                         }
-                        list = nextBatch("新机场已加入，刷新订阅换下一批…")
+                        list = nextBatch(i18n("新机场已加入，刷新订阅换下一批…",
+                            "New airports added; refreshing subscription for the next batch…"))
                         continue
                     }
                     break
@@ -685,19 +709,22 @@ object ProxyHub {
                 if (!connected) {
                     val wasAuto = pendingNav != null
                     mainExec.execute {
-                        status = "暂时没有可用节点，稍后再试一键连接"
+                        status = i18n("暂时没有可用节点，稍后再试一键连接",
+                            "No usable nodes right now; try one-tap connect later")
                         if (wasAuto) {
                             dialogOpen = false
                             try {
                                 android.widget.Toast.makeText(
-                                    host, "自动连接失败：没有可用节点，稍后再试", android.widget.Toast.LENGTH_SHORT
+                                    host, i18n("自动连接失败：没有可用节点，稍后再试",
+                                        "Auto-connect failed: no usable nodes. Try again later."), android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             } catch (_: Throwable) { }
                         }
                     }
                 }
             } catch (t: Throwable) {
-                mainExec.execute { status = "连接失败：${t.message}".take(120) }
+                mainExec.execute { status = i18n("连接失败：${t.message}",
+                    "Connection failed: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1020,7 +1047,7 @@ object ProxyHub {
         stopCore()
         if (list.isEmpty()) return false
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libxray.so")
-        if (!bin.exists()) { mainExec.execute { status = "缺少 Xray 内核" }; return false }
+        if (!bin.exists()) { mainExec.execute { status = i18n("缺少 Xray 内核", "Missing Xray core") }; return false }
         val cfg = File(ctx.filesDir, "xray_cfg.json")
         val working = list.toMutableList()
         var attempt = 0
@@ -1029,7 +1056,8 @@ object ProxyHub {
             try {
                 cfg.writeText(buildConfig(working))
             } catch (t: Throwable) {
-                mainExec.execute { status = "配置生成失败：${t.message}".take(120) }
+                mainExec.execute { status = i18n("配置生成失败：${t.message}",
+                    "Failed to generate config: ${t.message}").take(120) }
                 return false
             }
             try {
@@ -1069,15 +1097,19 @@ object ProxyHub {
                 stopCore()
                 if (bad != null && bad in working.indices) {
                     working.removeAt(bad)
-                    mainExec.execute { status = "跳过不兼容节点 #$bad，重试…" }
+                    mainExec.execute { status = i18n("跳过不兼容节点 #$bad，重试…",
+                        "Skipping incompatible node #$bad; retrying…") }
                     continue
                 }
-                val err = log.lines().firstOrNull { it.contains("Failed") || it.contains("failed") } ?: "未知错误"
-                mainExec.execute { status = ("内核启动失败：" + err).take(160); running = false }
+                val err = log.lines().firstOrNull { it.contains("Failed") || it.contains("failed") }
+                    ?: i18n("未知错误", "Unknown error")
+                mainExec.execute { status = i18n("内核启动失败：" + err,
+                    "Core start failed: " + err).take(160); running = false }
                 return false
             } catch (t: Throwable) {
                 stopCore()
-                mainExec.execute { status = "内核启动异常：${t.message}" }
+                mainExec.execute { status = i18n("内核启动异常：${t.message}",
+                    "Core start error: ${t.message}") }
                 return false
             }
         }
@@ -1162,7 +1194,7 @@ object ProxyHub {
     fun isSpeedTesting(uri: String): Boolean = speedTesting.contains(uri)
 
     fun testSpeed(ctx: Context, idx: Int) {
-        if (busy) { status = "正在连接，稍后再测速"; return }
+        if (busy) { status = i18n("正在连接，稍后再测速", "Connecting; test speed later"); return }
         val n = nodes.getOrNull(idx) ?: return
         if (speedTesting.contains(n.uri) || speedTesting.size >= 2) return
         Thread { testSpeedInternal(ctx, idx) }.start()
@@ -1175,7 +1207,7 @@ object ProxyHub {
         mainExec.execute { speedTesting = speedTesting + n.uri }
         try {
             if (!running) {
-                mainExec.execute { status = "启动内核测速…" }
+                mainExec.execute { status = i18n("启动内核测速…", "Starting core for speed test…") }
                 if (!startCore(ctx, nodes)) return
             }
             val port = BASE_PORT + idx
@@ -1265,15 +1297,16 @@ object ProxyHub {
     fun startAndTest(ctx: Context) {
         if (busy) return
         val list = nodes
-        if (list.isEmpty()) { status = "先更新订阅"; return }
+        if (list.isEmpty()) { status = i18n("先更新订阅", "Update the subscription first"); return }
         busy = true
-        status = "启动内核…"
+        status = i18n("启动内核…", "Starting core…")
         Thread {
             try {
                 if (!startCore(ctx, list)) { mainExec.execute { busy = false }; return@Thread }
                 runTest(list)
             } catch (t: Throwable) {
-                mainExec.execute { status = "测速异常：${t.message}".take(120) }
+                mainExec.execute { status = i18n("测速异常：${t.message}",
+                    "Speed test error: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1294,7 +1327,9 @@ object ProxyHub {
     // fast=true: 24 路并发, 找到 3 个可用节点就停, 给自动连接快速出结果;
     // 找到的节点会带"最后可用时间"保存, 超过 7 天没再可用的会在读写时被移除。
     private fun runTest(list: List<Node>, fast: Boolean = false): Int {
-        mainExec.execute { status = if (fast) "快速检测中 0/${list.size}" else "测速中 0/${list.size}" }
+        mainExec.execute { status = if (fast) i18n("快速检测中 0/${list.size}",
+            "Quick check 0/${list.size}") else i18n("测速中 0/${list.size}",
+            "Speed testing 0/${list.size}") }
         val results = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         val queue = java.util.concurrent.ConcurrentLinkedQueue<Int>()
         for (i in list.indices) queue.add(i)
@@ -1316,8 +1351,10 @@ object ProxyHub {
                         val usable = snapshot.values.count { it > 0 }
                         mainExec.execute {
                             pings = snapshot
-                            status = (if (fast) "快速检测 " else "测速中 ") +
-                                "$d/${list.size}（可用 $usable）"
+                            status = if (fast) i18n("快速检测 $d/${list.size}（可用 $usable）",
+                                "Quick check $d/${list.size} ($usable usable)")
+                            else i18n("测速中 $d/${list.size}（可用 $usable）",
+                                "Speed testing $d/${list.size} ($usable usable)")
                         }
                     }
                 }
@@ -1341,7 +1378,8 @@ object ProxyHub {
             mainExec.execute {
                 goodIdx = goodSet
                 pings = snapshot.filterKeys { it in goodSet }
-                status = "可用 $usable 个（已保存），已选最快：${list[best].name}"
+                status = i18n("可用 $usable 个（已保存），已选最快：${list[best].name}",
+                    "Usable: $usable (saved); fastest selected: ${list[best].name}")
             }
             applyBrowserProxy(true, BASE_PORT + best)
             // 自动测一次选中节点的实测上下行(结果缓存并显示在节点行)
@@ -1352,26 +1390,29 @@ object ProxyHub {
             }.start()
             return usable
         } else {
-            mainExec.execute { status = "全部超时：免费公共节点已被墙，换订阅源或稍后再试" }
+            mainExec.execute { status = i18n("全部超时：免费公共节点已被墙，换订阅源或稍后再试",
+                "All timed out: free public nodes are blocked. Change subscription source or try later") }
             applyBrowserProxy(false, 0)
             return 0
         }
     }
 
     fun selectAndUse(ctx: Context, idx: Int) {
-        if (!unlocked) { status = "请先长按解锁代理"; return }
+        if (!unlocked) { status = i18n("请先长按解锁代理", "Long-press to unlock the proxy first"); return }
         if (idx !in nodes.indices) return
         selected = idx
         host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)?.edit()?.putInt("proxySel", idx)?.apply()
-        if (!running) { status = "已选 ${nodes[idx].name}，点“启动并测速”"; return }
+        if (!running) { status = i18n("已选 ${nodes[idx].name}，点“启动并测速”",
+            "Selected ${nodes[idx].name}. Tap “Start and test”"); return }
         val ms = pings[idx] ?: probe(BASE_PORT + idx)
         pings = pings + (idx to ms)
         if (ms > 0) {
             applyBrowserProxy(true, BASE_PORT + idx)
-            status = "已切换到 ${nodes[idx].name}（${ms}ms）"
+            status = i18n("已切换到 ${nodes[idx].name}（${ms}ms）",
+                "Switched to ${nodes[idx].name} (${ms}ms)")
         } else {
             applyBrowserProxy(false, 0)
-            status = "该节点不可用"
+            status = i18n("该节点不可用", "This node is unavailable")
         }
     }
 
@@ -1408,12 +1449,14 @@ object ProxyHub {
                         if (now) {
                             if (isProxyActive() || running) {
                                 stop(app)
-                                status = "系统 VPN 已连通，代理订阅已自动关闭"
+                                status = i18n("系统 VPN 已连通，代理订阅已自动关闭",
+                                    "System VPN connected; subscription proxy turned off automatically")
                             }
                         } else if (changed && BrowserHub.visible && !isProxyActive() &&
                             BrowserHub.url.isNotBlank() && BrowserHub.currentUrlNeedsProxy()
                         ) {
-                            status = "系统 VPN 已断开，自动开启代理订阅…"
+                            status = i18n("系统 VPN 已断开，自动开启代理订阅…",
+                                "System VPN disconnected; turning subscription proxy on…")
                             connectAuto(app, BrowserHub.url)
                         }
                     }
@@ -1426,7 +1469,7 @@ object ProxyHub {
     fun stop(ctx: Context) {
         applyBrowserProxy(false, 0)
         stopCore()
-        status = "已停止"
+        status = i18n("已停止", "Stopped")
     }
 
     fun testAgain(ctx: Context) {
@@ -1437,7 +1480,8 @@ object ProxyHub {
             try {
                 runTest(nodes)
             } catch (t: Throwable) {
-                mainExec.execute { status = "测速异常：${t.message}".take(120) }
+                mainExec.execute { status = i18n("测速异常：${t.message}",
+                    "Speed test error: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1448,7 +1492,8 @@ object ProxyHub {
 
     fun applyBrowserProxy(on: Boolean, port: Int) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            status = "当前 WebView 不支持代理覆盖"
+            status = i18n("当前 WebView 不支持代理覆盖",
+                "The current WebView does not support proxy override")
             return
         }
         try {
@@ -1458,7 +1503,8 @@ object ProxyHub {
                     .build()
                 ProxyController.getInstance().setProxyOverride(cfg, mainExec) {
                     enabled = true
-                    status = "浏览器已走代理 127.0.0.1:$port"
+                    status = i18n("浏览器已走代理 127.0.0.1:$port",
+                        "Browser now uses proxy 127.0.0.1:$port")
                     val t = pendingNav
                     pendingNav = null
                     if (t != null) dialogOpen = false   // 自动连接不占着窗口
@@ -1470,7 +1516,7 @@ object ProxyHub {
                 }
             }
         } catch (t: Throwable) {
-            status = "设置代理失败：${t.message}"
+            status = i18n("设置代理失败：${t.message}", "Failed to set proxy: ${t.message}")
         }
     }
 
@@ -1494,10 +1540,10 @@ fun ProxyDialog(ctx: Context) {
                 .padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Pinterest 代理", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("Pinterest 代理", "Pinterest Proxy"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (ProxyHub.running) "内核运行中" else "未启动",
+                    if (ProxyHub.running) i18n("内核运行中", "Core running") else i18n("未启动", "Not started"),
                     color = if (ProxyHub.running) Ep.Accent else Ep.Sub, fontSize = 10.sp
                 )
                 Spacer(Modifier.weight(1f))
@@ -1548,13 +1594,15 @@ fun ProxyDialog(ctx: Context) {
                     )
                     Text(
                         if (ProxyHub.unlockHoldMs > 0L)
-                            "继续长按解锁 ${(frac * 100).toInt()}%"
-                        else "长按 10 秒解锁代理",
+                            i18n("继续长按解锁 ${(frac * 100).toInt()}%",
+                                "Keep holding to unlock ${(frac * 100).toInt()}%")
+                        else i18n("长按 10 秒解锁代理", "Hold 10s to unlock proxy"),
                         color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("首次使用需解锁；解锁后自动连接和手动选节点可用",
+                Text(i18n("首次使用需解锁；解锁后自动连接和手动选节点可用",
+                    "Unlock on first use; auto-connect and manual node selection become available"),
                     color = Ep.Sub, fontSize = 8.5.sp)
             } else Box(
                 Modifier.fillMaxWidth().height(46.dp)
@@ -1565,18 +1613,18 @@ fun ProxyDialog(ctx: Context) {
             ) {
                 Text(
                     when {
-                        ProxyHub.discovering -> "正在搜索新机场…"
-                        ProxyHub.busy -> "正在自动连接…"
-                        else -> "自动连接"
+                        ProxyHub.discovering -> i18n("正在搜索新机场…", "Searching for new airports…")
+                        ProxyHub.busy -> i18n("正在自动连接…", "Auto-connecting…")
+                        else -> i18n("自动连接", "Auto connect")
                     },
                     color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
                 )
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("节点（${vis.size}）", color = Ep.Text, fontSize = 11.sp)
+                Text(i18n("节点（${vis.size}）", "Nodes (${vis.size})"), color = Ep.Text, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
-                Text("延迟 / 实测 ↓↑", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("延迟 / 实测 ↓↑", "Latency / speed ↓↑"), color = Ep.Sub, fontSize = 9.sp)
             }
             Spacer(Modifier.height(5.dp))
             LazyColumn(
@@ -1588,7 +1636,8 @@ fun ProxyDialog(ctx: Context) {
                 if (vis.isEmpty()) {
                     item {
                         Text(
-                            "点「自动连接」自动找可用节点",
+                            i18n("点「自动连接」自动找可用节点",
+                                "Tap “Auto connect” to find usable nodes"),
                             color = Ep.Sub, fontSize = 9.sp,
                             modifier = Modifier.fillMaxWidth().padding(10.dp)
                         )
@@ -1622,9 +1671,9 @@ fun ProxyDialog(ctx: Context) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     when {
-                                        ms == null -> "延迟 —"
-                                        ms > 0 -> "延迟 ${ms}ms"
-                                        else -> "延迟 超时"
+                                        ms == null -> i18n("延迟 —", "Latency —")
+                                        ms > 0 -> i18n("延迟 ${ms}ms", "Latency ${ms}ms")
+                                        else -> i18n("延迟 超时", "Latency timeout")
                                     },
                                     color = when {
                                         ms != null && ms > 0 -> Ep.Accent
@@ -1643,7 +1692,7 @@ fun ProxyDialog(ctx: Context) {
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (testing) "测速中…" else "测速",
+                            if (testing) i18n("测速中…", "Testing…") else i18n("测速", "Test"),
                             color = if (testing) Ep.Sub else Ep.Accent,
                             fontSize = 9.sp,
                             modifier = Modifier.clickable(
@@ -1655,9 +1704,9 @@ fun ProxyDialog(ctx: Context) {
                         Spacer(Modifier.width(9.dp))
                         Text(
                             when {
-                                !ProxyHub.unlocked -> "未解锁"
-                                sel -> "使用中"
-                                else -> "连接"
+                                !ProxyHub.unlocked -> i18n("未解锁", "Locked")
+                                sel -> i18n("使用中", "In use")
+                                else -> i18n("连接", "Connect")
                             },
                             color = if (sel) Ep.Accent else Ep.Sub,
                             fontSize = 9.sp

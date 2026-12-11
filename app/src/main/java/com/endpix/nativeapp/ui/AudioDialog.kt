@@ -27,6 +27,9 @@ fun AudioDialog() {
     if (!AudioHub.open) return
     // 游戏音效模式下超过 1MB 解码上限时禁止转换; 通用模式不受影响
     val rwOver = AudioHub.rwMode && AudioHub.rwOverLimit()
+    // "未知" 是 AudioConvert 的返回哨兵; 仅在显示时翻译, 不改变数据本身
+    val srcContainerText = if (AudioHub.srcContainer == "未知") i18n("未知") else AudioHub.srcContainer
+    val srcCodecText = if (AudioHub.srcCodec == "未知") i18n("未知") else AudioHub.srcCodec
     Dialog(
         onDismissRequest = { if (!AudioHub.busy) AudioHub.open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -41,14 +44,14 @@ fun AudioDialog() {
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("音效转换器", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("音效转换器"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = if (AudioHub.busy) Ep.Sub else Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             if (!AudioHub.busy) AudioHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("按文件头识别真实格式，扩展名不符也能纠正后转换", color = Ep.Sub, fontSize = 8.5.sp)
+                Text(i18n("按文件头识别真实格式，扩展名不符也能纠正后转换"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
 
                 // 源文件
@@ -60,27 +63,29 @@ fun AudioDialog() {
                 ) {
                     Column {
                         Text(
-                            if (AudioHub.hasSrc) AudioHub.srcName else "未选择音频文件",
+                            if (AudioHub.hasSrc) AudioHub.srcName else i18n("未选择音频文件"),
                             color = if (AudioHub.hasSrc) Ep.Text else Ep.Sub,
                             fontSize = 10.sp, maxLines = 1
                         )
                         if (AudioHub.hasSrc) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "实际格式 ${AudioHub.srcContainer} · ${AudioHub.srcCodec}",
+                                i18n("实际格式 $srcContainerText · $srcCodecText",
+                                    "Actual format $srcContainerText · $srcCodecText"),
                                 color = Ep.Accent, fontSize = 9.sp
                             )
                             Text(AudioHub.describeSource(), color = Ep.Sub, fontSize = 8.5.sp)
                             if (AudioHub.srcMismatch) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    "扩展名 .${AudioHub.srcExt} 与实际格式不符，将按 ${AudioHub.srcContainer} 纠正转换",
+                                    i18n("扩展名 .${AudioHub.srcExt} 与实际格式不符，将按 $srcContainerText 纠正转换",
+                                        "Extension .${AudioHub.srcExt} does not match the actual format; converting as $srcContainerText"),
                                     color = Color(0xFFE0A050), fontSize = 8.sp
                                 )
                             }
                         } else {
                             Spacer(Modifier.height(2.dp))
-                            Text("支持 MP3 / M4A / AAC / FLAC / OGG / WAV / AMR 等", color = Ep.Sub, fontSize = 8.sp)
+                            Text(i18n("支持 MP3 / M4A / AAC / FLAC / OGG / WAV / AMR 等"), color = Ep.Sub, fontSize = 8.sp)
                         }
                     }
                 }
@@ -94,18 +99,18 @@ fun AudioDialog() {
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (AudioHub.hasSrc) "重新选择音频" else "选择音频文件",
+                    Text(if (AudioHub.hasSrc) i18n("重新选择音频") else i18n("选择音频文件"),
                         color = Ep.Text, fontSize = 11.sp)
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("导出模式", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("导出模式"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AudioFmtChip("通用", "OGG / WAV", !AudioHub.rwMode) {
+                    AudioFmtChip(i18n("通用"), "OGG / WAV", !AudioHub.rwMode) {
                         if (!AudioHub.busy) AudioHub.rwMode = false
                     }
-                    AudioFmtChip("游戏音效", "≤ 1MB 解码 PCM", AudioHub.rwMode) {
+                    AudioFmtChip(i18n("游戏音效"), i18n("≤ 1MB 解码 PCM"), AudioHub.rwMode) {
                         if (!AudioHub.busy) {
                             AudioHub.rwMode = true
                             AudioHub.outFormat = "WAV"
@@ -114,19 +119,19 @@ fun AudioDialog() {
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("导出格式", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("导出格式"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AudioFmtChip("OGG", "Opus 高压缩", AudioHub.outFormat == "OGG") {
+                    AudioFmtChip("OGG", i18n("Opus 高压缩"), AudioHub.outFormat == "OGG") {
                         if (!AudioHub.busy) AudioHub.outFormat = "OGG"
                     }
-                    AudioFmtChip("WAV", "无损 PCM16", AudioHub.outFormat == "WAV") {
+                    AudioFmtChip("WAV", i18n("无损 PCM16"), AudioHub.outFormat == "WAV") {
                         if (!AudioHub.busy) AudioHub.outFormat = "WAV"
                     }
                 }
                 if (AudioHub.outFormat == "OGG") {
                     Spacer(Modifier.height(8.dp))
-                    Text("Opus 码率（越高音质越好、文件越大）", color = Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("Opus 码率（越高音质越好、文件越大）"), color = Ep.Sub, fontSize = 9.sp)
                     Spacer(Modifier.height(3.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(128, 192, 256, 320).forEach { br ->
@@ -146,15 +151,15 @@ fun AudioDialog() {
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        if (AudioHub.rwMode) "码率只影响 OGG 文件体积，不影响 1MB 解码 PCM 上限"
-                        else "OGG 会重采样到 48kHz；码率 320k 接近透明。",
+                        if (AudioHub.rwMode) i18n("码率只影响 OGG 文件体积，不影响 1MB 解码 PCM 上限")
+                        else i18n("OGG 会重采样到 48kHz；码率 320k 接近透明。"),
                         color = Ep.Sub, fontSize = 8.sp
                     )
                 } else {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (AudioHub.rwMode) "WAV 按所选采样率/声道导出 16-bit PCM。"
-                        else "WAV 保留源采样率/声道，无压缩、体积最大。",
+                        if (AudioHub.rwMode) i18n("WAV 按所选采样率/声道导出 16-bit PCM。")
+                        else i18n("WAV 保留源采样率/声道，无压缩、体积最大。"),
                         color = Ep.Sub, fontSize = 8.sp
                     )
                 }
@@ -168,10 +173,10 @@ fun AudioDialog() {
                             .padding(8.dp)
                     ) {
                         Column {
-                            Text("游戏单条解码 PCM 上限 1,000,000 字节",
+                            Text(i18n("游戏单条解码 PCM 上限 1,000,000 字节"),
                                 color = Ep.Sub, fontSize = 8.5.sp)
                             Spacer(Modifier.height(6.dp))
-                            Text("采样率", color = Ep.Sub, fontSize = 9.sp)
+                            Text(i18n("采样率"), color = Ep.Sub, fontSize = 9.sp)
                             Spacer(Modifier.height(3.dp))
                             if (AudioHub.outFormat == "OGG") {
                                 Box(
@@ -180,7 +185,7 @@ fun AudioDialog() {
                                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("48kHz（OGG 固定）", color = Ep.Disabled, fontSize = 9.5.sp)
+                                    Text(i18n("48kHz（OGG 固定）"), color = Ep.Disabled, fontSize = 9.5.sp)
                                 }
                             } else {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -193,13 +198,13 @@ fun AudioDialog() {
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("声道", color = Ep.Sub, fontSize = 9.sp)
+                            Text(i18n("声道"), color = Ep.Sub, fontSize = 9.sp)
                             Spacer(Modifier.height(3.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AudioOptChip("单声道", AudioHub.rwChannels == 1) {
+                                AudioOptChip(i18n("单声道"), AudioHub.rwChannels == 1) {
                                     if (!AudioHub.busy) AudioHub.rwChannels = 1
                                 }
-                                AudioOptChip("立体声", AudioHub.rwChannels == 2) {
+                                AudioOptChip(i18n("立体声"), AudioHub.rwChannels == 2) {
                                     if (!AudioHub.busy) AudioHub.rwChannels = 2
                                 }
                             }
@@ -208,21 +213,22 @@ fun AudioDialog() {
                                 val pcmKb = AudioHub.rwPcmBytes() / 1024
                                 val maxSec = "%.1f".format(AudioHub.rwMaxDurationMs() / 1000.0)
                                 Text(
-                                    "解码 PCM ${pcmKb}KB / 1000KB · 上限 ${maxSec}s",
+                                    i18n("解码 PCM ${pcmKb}KB / 1000KB · 上限 ${maxSec}s",
+                                        "Decoded PCM ${pcmKb}KB / 1000KB · limit ${maxSec}s"),
                                     color = if (rwOver) Color(0xFFE07070) else Ep.Sub,
                                     fontSize = 8.5.sp
                                 )
                             } else {
-                                Text("选择音频后计算", color = Ep.Sub, fontSize = 8.5.sp)
+                                Text(i18n("选择音频后计算"), color = Ep.Sub, fontSize = 8.5.sp)
                             }
                             if (rwOver) {
                                 Spacer(Modifier.height(2.dp))
-                                Text("超过 1MB：请改单声道/44.1kHz 或裁剪音频",
+                                Text(i18n("超过 1MB：请改单声道/44.1kHz 或裁剪音频"),
                                     color = Color(0xFFE07070), fontSize = 8.5.sp)
                             }
                             if (AudioHub.outFormat == "OGG") {
                                 Spacer(Modifier.height(3.dp))
-                                Text("游戏通常使用 OGG Vorbis；本机 OGG 是 Opus，可能不识别，优先用 WAV",
+                                Text(i18n("游戏通常使用 OGG Vorbis；本机 OGG 是 Opus，可能不识别，优先用 WAV"),
                                     color = Color(0xFFE0A050), fontSize = 8.sp)
                             }
                         }
@@ -242,7 +248,7 @@ fun AudioDialog() {
                         )
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text("转换中 ${p}%", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("转换中 $p%", "Converting $p%"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 if (AudioHub.error.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -259,7 +265,7 @@ fun AudioDialog() {
                                 if (!AudioHub.busy) AudioHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("关闭", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(
@@ -276,7 +282,7 @@ fun AudioDialog() {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            if (AudioHub.busy) "转换中…" else "开始转换",
+                            if (AudioHub.busy) i18n("转换中…") else i18n("开始转换"),
                             color = if (!AudioHub.hasSrc || AudioHub.busy || rwOver) Ep.Sub else Ep.Bg,
                             fontSize = 11.sp, fontWeight = FontWeight.Medium
                         )

@@ -37,22 +37,22 @@ fun LoadFileDialog() {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("加载文件", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("加载文件"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showLoadFile = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("图像 / PSD / ASE / 项目 / 缓存 / 回放 / APK / ZIP",
+                Text(i18n("图像 / PSD / ASE / 项目 / 缓存 / 回放 / APK / ZIP"),
                     color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
-                LoadRow("选择文件", "图像、PSD/ASE、项目快照、缓存、回放、APK / ZIP") {
+                LoadRow(i18n("选择文件"), i18n("图像、PSD/ASE、项目快照、缓存、回放、APK / ZIP")) {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePick?.invoke()
                 }
                 Spacer(Modifier.height(4.dp))
-                LoadRow("加载文件夹", "自动识别项目 / 地图 / 图像 / 图层") {
+                LoadRow(i18n("加载文件夹"), i18n("自动识别项目 / 地图 / 图像 / 图层")) {
                     MapHub.showLoadFile = false
                     MapHub.onLoadFilePickFolder?.invoke()
                 }
@@ -66,10 +66,10 @@ fun LoadFileDialog() {
                         Modifier.fillMaxWidth().height(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("最近加载", color = Ep.Text, fontSize = 10.sp,
+                        Text(i18n("最近加载"), color = Ep.Text, fontSize = 10.sp,
                             fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        Text("清空", color = Ep.Sub, fontSize = 8.sp,
+                        Text(i18n("清空"), color = Ep.Sub, fontSize = 8.sp,
                             modifier = Modifier
                                 .clickable(interactionSource = null, indication = null) {
                                     MapHub.clearRecentLoads()
@@ -99,7 +99,7 @@ fun LoadFileDialog() {
                                 MapHub.showLoadFile = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }
             }
         }
@@ -142,13 +142,13 @@ private fun RecentLoadRow(item: RecentLoad) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                (if (item.folder) "文件夹" else "文件") + " · " + recentUriTail(item.uri),
+                (if (item.folder) i18n("文件夹") else i18n("文件")) + " · " + recentUriTail(item.uri),
                 color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(Modifier.width(6.dp))
-        Text("打开", color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
+        Text(i18n("打开"), color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
     }
 }
 
@@ -178,7 +178,7 @@ fun MapImportInfoDialog() {
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("确认加载项目", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("确认加载项目"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Text, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
@@ -186,15 +186,16 @@ fun MapImportInfoDialog() {
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 Spacer(Modifier.height(6.dp))
-                InfoLine("名称", info.name)
-                InfoLine("来源", info.source.ifBlank { "—" })
-                InfoLine("地图尺寸", "${info.wTiles}×${info.hTiles} 格 · " +
-                    "${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px")
-                InfoLine("地块", "${info.tileW}×${info.tileH}px")
-                InfoLine("图层", "${info.layers} 层")
+                InfoLine(i18n("名称"), info.name)
+                InfoLine(i18n("来源"), info.source.ifBlank { "—" })
+                InfoLine(i18n("地图尺寸"),
+                    i18n("${info.wTiles}×${info.hTiles} 格 · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px",
+                        "${info.wTiles}×${info.hTiles} tiles · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px"))
+                InfoLine(i18n("地块"), "${info.tileW}×${info.tileH}px")
+                InfoLine(i18n("图层"), i18n("${info.layers} 层", "${info.layers} layers"))
                 if (info.atlasW > 0 && info.atlasH > 0)
-                    InfoLine("图集", "${info.atlasW}×${info.atlasH}px")
-                if (info.extra.isNotBlank()) InfoLine("备注", info.extra)
+                    InfoLine(i18n("图集"), "${info.atlasW}×${info.atlasH}px")
+                if (info.extra.isNotBlank()) InfoLine(i18n("备注"), info.extra)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -205,7 +206,7 @@ fun MapImportInfoDialog() {
                                 MapHub.showImportInfo = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(Ep.Accent, RoundedCornerShape(4.dp))
@@ -216,7 +217,7 @@ fun MapImportInfoDialog() {
                                 cb?.invoke()
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("加载", color = Ep.Bg, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text(i18n("加载"), color = Ep.Bg, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                 }
             }
         }

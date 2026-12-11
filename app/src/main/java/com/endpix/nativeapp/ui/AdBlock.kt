@@ -178,9 +178,9 @@ try{
                 File(ctx.filesDir, "adhosts_user.txt")
                     .writeText(added.joinToString("" + 10.toChar()))
                 loadRules(ctx)
-                "规则已更新：${added.size} 条"
+                i18n("规则已更新：${added.size} 条", "Rules updated: ${added.size}")
             } catch (t: Throwable) {
-                "更新失败：${t.message}"
+                i18n("更新失败：${t.message}", "Update failed: ${t.message}")
             }
             updating = false
             done(msg)

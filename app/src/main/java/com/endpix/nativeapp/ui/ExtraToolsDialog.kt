@@ -37,7 +37,7 @@ fun ExtraToolsDialog(
                 .padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("额外工具", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                Text(i18n("额外工具"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 Text("✕", color = Ep.Sub, fontSize = 13.sp,
@@ -45,14 +45,14 @@ fun ExtraToolsDialog(
                         .clickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Text("SAM · 白噪音 · 音效转换", color = Ep.Sub, fontSize = 8.5.sp,
+            Text(i18n("SAM · 白噪音 · 音效转换"), color = Ep.Sub, fontSize = 8.5.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
-            ExtraToolCard("S", "SAM 复古语音", "本地合成，可调音高/速度并导出 WAV", onSam)
+            ExtraToolCard("S", i18n("SAM 复古语音"), i18n("本地合成，可调音高/速度并导出 WAV"), onSam)
             Spacer(Modifier.height(6.dp))
-            ExtraToolCard("≈", "白噪音", "雨 / 风 / 浪 / 火 混音与环境声", onNoise)
+            ExtraToolCard("≈", i18n("白噪音"), i18n("雨 / 风 / 浪 / 火 混音与环境声"), onNoise)
             Spacer(Modifier.height(6.dp))
-            ExtraToolCard("⇄", "音效转换", "按真实格式纠正并转 OGG / WAV", onAudio)
+            ExtraToolCard("⇄", i18n("音效转换"), i18n("按真实格式纠正并转 OGG / WAV"), onAudio)
         }
     }
 }

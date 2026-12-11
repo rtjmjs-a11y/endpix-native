@@ -103,7 +103,7 @@ try{
         busy = true
         progress = 0
         total = 0
-        note = "正在提取文本…"
+        note = i18n("正在提取文本…")
         wv.evaluateJavascript(COLLECT_JS) { raw ->
             val arr = try {
                 val decoded = org.json.JSONTokener(raw).nextValue() as? String ?: ""
@@ -114,11 +114,11 @@ try{
             } catch (_: Throwable) { emptyList() }
             if (arr.isEmpty()) {
                 busy = false
-                note = "没有需要翻译的文本"
+                note = i18n("没有需要翻译的文本")
                 return@evaluateJavascript
             }
             total = arr.size
-            note = "翻译中 0/$total"
+            note = i18n("翻译中 0/$total", "Translating 0/$total")
             Thread {
                 val useGoogle = ProxyHub.isProxyActive()
                 val res = arrayOfNulls<String>(arr.size)
@@ -135,7 +135,8 @@ try{
                         if (tr.isNotBlank()) okCount.incrementAndGet()
                         val d = done.incrementAndGet()
                         progress = d
-                        note = "翻译中 $d/$total${if (useGoogle) "（谷歌）" else ""}"
+                        note = if (useGoogle) i18n("翻译中 $d/$total（谷歌）", "Translating $d/$total (Google)")
+                        else i18n("翻译中 $d/$total", "Translating $d/$total")
                     }
                 }
                 pool.shutdown()
@@ -145,7 +146,8 @@ try{
                 wv.post {
                     wv.evaluateJavascript(js, null)
                     busy = false
-                    note = if (okCount.get() == 0) "翻译失败（接口限流？）" else "已翻译 ${okCount.get()} 段"
+                    note = if (okCount.get() == 0) i18n("翻译失败（接口限流？）")
+                    else i18n("已翻译 ${okCount.get()} 段", "Translated ${okCount.get()} paragraphs")
                 }
             }.start()
         }

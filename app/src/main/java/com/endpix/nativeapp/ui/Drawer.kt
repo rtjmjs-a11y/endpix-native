@@ -118,19 +118,19 @@ fun SelectionDrawer(
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("抽屉", color = Ep.Text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            Text(i18n("抽屉"), color = Ep.Text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(10.dp))
             if (textMode) {
-                DrawerTab("添加文字", true) {}
+                DrawerTab(i18n("添加文字"), true) {}
             } else {
-                DrawerTab("颜色", curTab == 0) {
+                DrawerTab(i18n("颜色"), curTab == 0) {
                     if (SelDrawer.tab != 0) {
                         SelOps.cancelPreview?.invoke(); SelDrawer.dirty = false
                     }
                     SelDrawer.open = true; SelDrawer.tab = 0
                 }
                 Spacer(Modifier.width(5.dp))
-                DrawerTab("描边", curTab == 1) {
+                DrawerTab(i18n("描边"), curTab == 1) {
                     if (SelDrawer.tab != 1) {
                         SelOps.cancelPreview?.invoke(); SelDrawer.dirty = false
                     }
@@ -198,26 +198,26 @@ private fun AdjustTab() {
             .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
-        SliderRow("色相", h, -180f, 180f, "${h.toInt()}°") { touched = true; h = it; preview(h2 = it) }
-        SliderRow("饱和", s, 0f, 2f, String.format("%.2f", s)) { touched = true; s = it; preview(s2 = it) }
-        SliderRow("亮度", b, 0f, 2f, String.format("%.2f", b)) { touched = true; b = it; preview(b2 = it) }
-        SliderRow("透明", a, 0f, 1f, "${(a * 100).toInt()}%") { touched = true; a = it; preview(a2 = it) }
-        SliderRow("模糊", blur, 0f, 1f, String.format("%.2f", blur)) { touched = true; blur = it; preview(blur2 = it) }
+        SliderRow(i18n("色相"), h, -180f, 180f, "${h.toInt()}°") { touched = true; h = it; preview(h2 = it) }
+        SliderRow(i18n("饱和"), s, 0f, 2f, String.format("%.2f", s)) { touched = true; s = it; preview(s2 = it) }
+        SliderRow(i18n("亮度"), b, 0f, 2f, String.format("%.2f", b)) { touched = true; b = it; preview(b2 = it) }
+        SliderRow(i18n("透明"), a, 0f, 1f, "${(a * 100).toInt()}%") { touched = true; a = it; preview(a2 = it) }
+        SliderRow(i18n("模糊"), blur, 0f, 1f, String.format("%.2f", blur)) { touched = true; blur = it; preview(blur2 = it) }
     }
     Spacer(Modifier.height(7.dp))
     Divider()
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("重置", color = Ep.Sub, fontSize = 9.5.sp,
+        Text(i18n("重置"), color = Ep.Sub, fontSize = 9.5.sp,
             modifier = Modifier.clickable(interactionSource = null, indication = null) {
                 touched = true
                 h = 0f; s = 1f; b = 1f; a = 1f; blur = 0f
                 preview(0f, 1f, 1f, 1f, 0f)
             }.padding(horizontal = 2.dp, vertical = 5.dp))
         Spacer(Modifier.weight(1f))
-        OutlineBtn("取消还原") { cancelRestore() }
+        OutlineBtn(i18n("取消还原")) { cancelRestore() }
         Spacer(Modifier.width(6.dp))
-        AccentBtn("确认应用") {
+        AccentBtn(i18n("确认应用")) {
             SelOps.adjust?.invoke(h, s, b, a, blur, true)
             SelDrawer.dirty = false
             SelDrawer.open = false
@@ -243,27 +243,27 @@ private fun StrokeTab(brushColor: Int) {
 
     Spacer(Modifier.height(7.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-        StrokeModeCard("无", 0, mode == 0, size, color, Modifier.weight(1f)) {
+        StrokeModeCard(i18n("无"), 0, mode == 0, size, color, Modifier.weight(1f)) {
             mode = 0; push(m = 0)
         }
-        StrokeModeCard("通用", 1, mode == 1, size, color, Modifier.weight(1f)) {
+        StrokeModeCard(i18n("通用"), 1, mode == 1, size, color, Modifier.weight(1f)) {
             mode = 1; push(m = 1)
         }
-        StrokeModeCard("彩色", 2, mode == 2, size, color, Modifier.weight(1f)) {
+        StrokeModeCard(i18n("彩色"), 2, mode == 2, size, color, Modifier.weight(1f)) {
             mode = 2; push(m = 2)
         }
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            SectionLabel("描边位置")
+            SectionLabel(i18n("描边位置"))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MiniChip("内", !outer) { outer = false; push(o = false) }
-                MiniChip("外", outer) { outer = true; push(o = true) }
+                MiniChip(i18n("内"), !outer) { outer = false; push(o = false) }
+                MiniChip(i18n("外"), outer) { outer = true; push(o = true) }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("线宽", Modifier.weight(1f))
+                SectionLabel(i18n("线宽"), Modifier.weight(1f))
                 ValuePill("$size")
             }
             EpSlider(size.toFloat(), 1f, 10f, snapInt = true) { v ->
@@ -273,7 +273,7 @@ private fun StrokeTab(brushColor: Int) {
         }
         Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            SectionLabel("方向")
+            SectionLabel(i18n("方向"))
             DirectionPad(dir) { nd -> dir = nd; push(d = nd) }
         }
     }
@@ -282,7 +282,7 @@ private fun StrokeTab(brushColor: Int) {
         Divider()
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("描边颜色", Modifier.weight(1f))
+            SectionLabel(i18n("描边颜色"), Modifier.weight(1f))
             BrushColorChip(brushColor, color == brushColor) { color = brushColor; push(col = brushColor) }
         }
         Spacer(Modifier.height(4.dp))
@@ -301,7 +301,7 @@ private fun StrokeTab(brushColor: Int) {
         Divider()
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("深度", Modifier.width(30.dp))
+            SectionLabel(i18n("深度"), Modifier.width(30.dp))
             EpSlider(depth, 0f, 1f, Modifier.weight(1f)) { depth = it; push(dp = it) }
             Spacer(Modifier.width(6.dp))
             ValuePill(String.format("%.2f", depth))
@@ -314,7 +314,7 @@ private fun StrokeTab(brushColor: Int) {
                 .background(Ep.Panel2.copy(alpha = 0.28f), RoundedCornerShape(5.dp))
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Text("选择通用或彩色后，边框沿内容边缘生成",
+            Text(i18n("选择通用或彩色后，边框沿内容边缘生成"),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
@@ -323,9 +323,9 @@ private fun StrokeTab(brushColor: Int) {
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
-        OutlineBtn("取消还原") { cancelRestore() }
+        OutlineBtn(i18n("取消还原")) { cancelRestore() }
         Spacer(Modifier.width(6.dp))
-        AccentBtn("确认应用") {
+        AccentBtn(i18n("确认应用")) {
             push(commit = true)
             SelDrawer.dirty = false
             SelDrawer.open = false
@@ -409,7 +409,7 @@ private fun DirectionPad(dir: Int, onChange: (Int) -> Unit) {
                 if (n != 0) onChange(n)
             }
             Spacer(Modifier.width(2.dp))
-            DirBtn("全", dir == 15) { onChange(15) }
+            DirBtn(i18n("全"), dir == 15) { onChange(15) }
             Spacer(Modifier.width(2.dp))
             DirBtn("→", dir and 2 != 0) {
                 val n = dir xor 2
@@ -446,7 +446,7 @@ private fun BrushColorChip(c: Int, on: Boolean, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(12.dp).background(Color(c), CircleShape).border(1.dp, Ep.Line, CircleShape))
         Spacer(Modifier.width(4.dp))
-        Text("画笔", color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("画笔"), color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
     }
 }
 
@@ -599,7 +599,7 @@ private fun TextTab(
         decorationBox = { inner ->
             Box {
                 if (text.isEmpty()) {
-                    Text("输入文字…", color = Ep.Sub, fontSize = 10.sp)
+                    Text(i18n("输入文字…"), color = Ep.Sub, fontSize = 10.sp)
                 }
                 inner()
             }
@@ -621,23 +621,24 @@ private fun TextTab(
     Spacer(Modifier.height(3.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "输出字号 ${TextTool.FONTS[fontIdx].basePx * mult}px" +
+            i18n("输出字号 ${TextTool.FONTS[fontIdx].basePx * mult}px",
+                "Output size ${TextTool.FONTS[fontIdx].basePx * mult}px") +
                 (preview?.let { " · ${it.width}×${it.height}px" } ?: ""),
             color = Ep.Sub, fontSize = 8.5.sp, modifier = Modifier.weight(1f)
         )
-        Text("预览底", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("预览底"), color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.width(4.dp))
-        BgChip("棋盘", bgMode == 0) { focusMgr.clearFocus(); bgMode = 0 }
+        BgChip(i18n("棋盘"), bgMode == 0) { focusMgr.clearFocus(); bgMode = 0 }
         Spacer(Modifier.width(3.dp))
-        BgChip("浅", bgMode == 1) { focusMgr.clearFocus(); bgMode = 1 }
+        BgChip(i18n("浅"), bgMode == 1) { focusMgr.clearFocus(); bgMode = 1 }
         Spacer(Modifier.width(3.dp))
-        BgChip("深", bgMode == 2) { focusMgr.clearFocus(); bgMode = 2 }
+        BgChip(i18n("深"), bgMode == 2) { focusMgr.clearFocus(); bgMode = 2 }
     }
     Spacer(Modifier.height(6.dp))
     Divider()
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionLabel("颜色", Modifier.width(30.dp))
+        SectionLabel(i18n("颜色"), Modifier.width(30.dp))
         Box(
             Modifier.size(20.dp).background(Color(brushColor), CircleShape)
                 .border(1.dp, Ep.Line, CircleShape)
@@ -653,18 +654,18 @@ private fun TextTab(
             focusMgr.clearFocus(); onBrushColor(alphaBits or 0xFFFFFF)
         }
         Spacer(Modifier.width(7.dp))
-        Text("画笔颜色", color = Ep.Sub, fontSize = 9.sp)
+        Text(i18n("画笔颜色"), color = Ep.Sub, fontSize = 9.sp)
     }
     Spacer(Modifier.height(6.dp))
     // 添加文字专用: 本层蒙版开关(和选区/裁剪同一套语义)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionLabel("蒙版", Modifier.width(30.dp))
-        TextChip(if (alphaLock) "本层蒙版 开" else "本层蒙版 关", alphaLock) {
+        SectionLabel(i18n("蒙版"), Modifier.width(30.dp))
+        TextChip(if (alphaLock) i18n("本层蒙版 开") else i18n("本层蒙版 关"), alphaLock) {
             focusMgr.clearFocus()
             onAlphaLock(!alphaLock)
         }
         Spacer(Modifier.width(7.dp))
-        Text("只落在已有像素上", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("只落在已有像素上"), color = Ep.Sub, fontSize = 8.sp)
     }
     Spacer(Modifier.height(6.dp))
     BoxWithConstraints(Modifier.fillMaxWidth().height(66.dp), contentAlignment = Alignment.Center) {
@@ -710,13 +711,13 @@ private fun TextTab(
                 )
             }
         } else {
-            Text("预览", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("预览"), color = Ep.Sub, fontSize = 9.sp)
         }
     }
     Spacer(Modifier.height(7.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
-        OutlineBtn("取消") { cancelRestore() }
+        OutlineBtn(i18n("取消")) { cancelRestore() }
         Spacer(Modifier.width(6.dp))
         val enabled = text.isNotBlank()
         Box(
@@ -732,7 +733,7 @@ private fun TextTab(
                 .padding(horizontal = 13.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("添加到画布", color = if (enabled) Color(0xFF0B1016) else Ep.Sub,
+            Text(i18n("添加到画布"), color = if (enabled) Color(0xFF0B1016) else Ep.Sub,
                 fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
         }
     }

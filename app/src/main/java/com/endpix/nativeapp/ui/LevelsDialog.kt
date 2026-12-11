@@ -113,8 +113,8 @@ fun LevelsDialog(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("色阶", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("当前图层 · 可撤销", color = Ep.Sub, fontSize = 8.sp)
+                    Text(i18n("色阶"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("当前图层 · 可撤销"), color = Ep.Sub, fontSize = 8.sp)
                 }
                 Box(
                     Modifier.size(24.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -260,8 +260,12 @@ fun LevelsDialog(
 
             Spacer(Modifier.height(3.dp))
             Text(
-                "黑 ${blacks[channel]}  中 ${String.format(Locale.US, "%.2f", gammas[channel])}  白 ${whites[channel]}" +
-                "    ·    输出 ${outBlacks[channel]} / ${outWhites[channel]}",
+                i18n(
+                    "黑 ${blacks[channel]}  中 ${String.format(Locale.US, "%.2f", gammas[channel])}  白 ${whites[channel]}" +
+                        "    ·    输出 ${outBlacks[channel]} / ${outWhites[channel]}",
+                    "B ${blacks[channel]}  M ${String.format(Locale.US, "%.2f", gammas[channel])}  W ${whites[channel]}" +
+                        "    ·    Out ${outBlacks[channel]} / ${outWhites[channel]}"
+                ),
                 color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
             )
             Spacer(Modifier.height(6.dp))
@@ -274,11 +278,11 @@ fun LevelsDialog(
                         }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("重置当前通道", color = Ep.Sub, fontSize = 9.sp) }
+                ) { Text(i18n("重置当前通道"), color = Ep.Sub, fontSize = 9.sp) }
                 Spacer(Modifier.weight(1f))
-                DlgBtn("取消", width = 64.dp) { onDismiss() }
+                DlgBtn(i18n("取消"), width = 64.dp) { onDismiss() }
                 Spacer(Modifier.width(8.dp))
-                DlgBtn("应用", accent = true, width = 64.dp) {
+                DlgBtn(i18n("应用"), accent = true, width = 64.dp) {
                     onApplyAll(buildLuts())
                     onDismiss()
                 }

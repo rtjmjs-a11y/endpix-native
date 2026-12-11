@@ -76,7 +76,7 @@ object RwImport {
         val tmp = File(ctx.cacheDir, "rw_game.apk.tmp")
         ctx.contentResolver.openInputStream(uri)?.use { ins ->
             FileOutputStream(tmp).use { out -> ins.copyTo(out, 1 shl 16) }
-        } ?: throw IllegalStateException("无法读取 APK")
+        } ?: throw IllegalStateException(i18n("无法读取 APK"))
         if (dst.exists()) dst.delete()
         if (!tmp.renameTo(dst)) {
             tmp.copyTo(dst, true)
@@ -145,11 +145,11 @@ object RwImport {
 
     fun loadLevel(apk: File, entry: RwMapEntry): RwLevelData {
         val bytes = ZipFile(apk).use { zip ->
-            val e = zip.getEntry(entry.path) ?: throw IllegalStateException("地图不存在")
+            val e = zip.getEntry(entry.path) ?: throw IllegalStateException(i18n("地图不存在"))
             zip.getInputStream(e).use { it.readBytes() }
         }
         val xml = String(bytes, Charsets.UTF_8)
-        val mapTag = Regex("<map\\b[^>]*>").find(xml)?.value ?: throw IllegalStateException("不是 TMX 地图")
+        val mapTag = Regex("<map\\b[^>]*>").find(xml)?.value ?: throw IllegalStateException(i18n("不是 TMX 地图"))
         val ma = attrs(mapTag)
         val mapW = ma["width"]?.toIntOrNull() ?: entry.w
         val mapH = ma["height"]?.toIntOrNull() ?: entry.h
@@ -177,7 +177,7 @@ object RwImport {
             }
             if (ts != null) tsList.add(ts)
         }
-        if (tsList.isEmpty()) throw IllegalStateException("没有地块集定义")
+        if (tsList.isEmpty()) throw IllegalStateException(i18n("没有地块集定义"))
 
         // 读图层
         val rawLayers = ArrayList<RwLayerData>()
@@ -217,13 +217,19 @@ object RwImport {
                 )
             )
         }
-        if (rawLayers.isEmpty()) throw IllegalStateException("没有地块层")
+        if (rawLayers.isEmpty()) throw IllegalStateException(i18n("没有地块层"))
         if (rawLayers.size > 8) {
-            warnings.add("地块层 ${rawLayers.size} 个，只导入前 8 层")
+            warnings.add(i18n("地块层 ${rawLayers.size} 个，只导入前 8 层",
+                "${rawLayers.size} tile layers, only the first 8 were imported"))
             while (rawLayers.size > 8) rawLayers.removeAt(rawLayers.size - 1)
         }
-        if (flips > 0) warnings.add("$flips 个翻转地块按未翻转导入")
-        rawLayers.forEach { if (it.opacity < 0.99f) warnings.add("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略") }
+        if (flips > 0) warnings.add(
+            i18n("$flips 个翻转地块按未翻转导入", "$flips flipped tiles imported unflipped"))
+        rawLayers.forEach {
+            if (it.opacity < 0.99f) warnings.add(
+                i18n("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略",
+                    "Layer ${it.name} opacity ${(it.opacity * 100).toInt()}% ignored"))
+        }
 
         // 只保留用到的 gid 范围, 拼图集
         val used = BooleanArray(1 shl 21)
@@ -237,7 +243,7 @@ object RwImport {
             else next - 1
             (ts.firstgid..hi).any { it <= maxGid && it < used.size && used[it] }
         }
-        if (usedTs.isEmpty()) throw IllegalStateException("没有用到的地块集")
+        if (usedTs.isEmpty()) throw IllegalStateException(i18n("没有用到的地块集"))
 
         // 计算图集布局
         val blocks = ArrayList<Block>()
@@ -246,11 +252,14 @@ object RwImport {
         for (ts in usedTs) {
             val src = loadTilesetBitmap(apk, ts)
             if (src == null) {
-                warnings.add("缺少图集图片 ${ts.image}")
+                warnings.add(i18n("缺少图集图片 ${ts.image}",
+                    "Missing atlas image ${ts.image}"))
                 continue
             }
             if (ts.tw != tileW || ts.th != tileH) {
-                warnings.add("图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与地图 ${tileW}x${tileH} 不一致，已跳过")
+                warnings.add(i18n(
+                    "图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与地图 ${tileW}x${tileH} 不一致，已跳过",
+                    "Atlas ${ts.name} size ${ts.tw}x${ts.th} does not match map ${tileW}x${tileH}, skipped"))
                 src.recycle()
                 continue
             }
@@ -262,12 +271,14 @@ object RwImport {
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
-        if (blocks.isEmpty()) throw IllegalStateException("没有可用的地块集图片")
+        if (blocks.isEmpty()) throw IllegalStateException(i18n("没有可用的地块集图片"))
         val atlasW = atlasCols * tileW
         val atlasH = totalRows * tileH
         if (atlasW > 16383 || atlasH > 16383) {
             blocks.forEach { it.bmp.recycle() }
-            throw IllegalStateException("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限")
+            throw IllegalStateException(
+                i18n("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限",
+                    "Stitched atlas ${atlasW}x${atlasH} exceeds the texture limit"))
         }
         // 每张源地块集在拼好的 atlas 里保留一整块像素矩形(含最后一行/列, 不裁剪)
         val rwBlocks = blocks.mapIndexed { i, b ->

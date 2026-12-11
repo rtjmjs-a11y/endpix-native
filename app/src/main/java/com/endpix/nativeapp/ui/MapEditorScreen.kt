@@ -318,10 +318,11 @@ fun MapEditorScreen() {
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("触发器 ${o.name}", color = Ep.Text, fontSize = 9.sp, maxLines = 1)
+                    Text(i18n("触发器 ${o.name}", "Trigger ${o.name}"),
+                        color = Ep.Text, fontSize = 9.sp, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
-                    MapTextBtn("编辑", true) { editObj = true }
-                    MapTextBtn("删除", true) { MapInput.objRemove?.invoke(o.layer, o.id) }
+                    MapTextBtn(i18n("编辑"), true) { editObj = true }
+                    MapTextBtn(i18n("删除"), true) { MapInput.objRemove?.invoke(o.layer, o.id) }
                 }
             }
         }
@@ -343,15 +344,16 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
     var name by remember(o.layer, o.id) { mutableStateOf(o.name) }
     var type by remember(o.layer, o.id) { mutableStateOf(o.type) }
     var props by remember(o.layer, o.id) { mutableStateOf(o.props) }
-    MapDialogFrame("触发器属性", onClose) {
-        DialogField("名称", name) { name = it }
+    MapDialogFrame(i18n("触发器属性"), onClose) {
+        DialogField(i18n("名称"), name) { name = it }
         Spacer(Modifier.height(4.dp))
-        Text("当前类型：" + type.ifBlank { "未设置" },
+        val typeShown = type.ifBlank { i18n("未设置", "Not set") }
+        Text(i18n("当前类型：$typeShown", "Current type: $typeShown"),
             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
         Spacer(Modifier.height(3.dp))
-        DialogField("类型", type) { type = it }
+        DialogField(i18n("类型"), type) { type = it }
         Spacer(Modifier.height(4.dp))
-        Text("属性（key=value，每行一条）", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("属性（key=value，每行一条）"), color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(3.dp))
         Box(
             Modifier.fillMaxWidth().height(74.dp)
@@ -375,13 +377,13 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
                         onClose()
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("保存", color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(i18n("保存"), color = Ep.Bg, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
     }
 }
@@ -422,20 +424,23 @@ private fun TilePropDialog() {
         }
         loaded = true
     }
-    MapDialogFrame("地块属性 #$id", { MapHub.showTileProp = false }) {
+    MapDialogFrame(i18n("地块属性 #$id", "Tile Properties #$id"),
+        { MapHub.showTileProp = false }) {
         if (!loaded) {
-            Text("读取中…", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("读取中…"), color = Ep.Sub, fontSize = 9.sp)
         } else {
-            DialogField("名称", name) { name = it }
+            DialogField(i18n("名称"), name) { name = it }
             Spacer(Modifier.height(4.dp))
-            DialogField("标签", tags) { tags = it }
+            DialogField(i18n("标签"), tags) { tags = it }
             Spacer(Modifier.height(4.dp))
-            val flagDefs = listOf(1 to "实心", 2 to "水", 4 to "危险")
+            val flagDefs = listOf(1 to i18n("实心"), 2 to i18n("水"), 4 to i18n("危险"))
             val flagText = flagDefs.filter { (bit, _) -> (flags and bit) != 0 }
                 .map { it.second }
-                .joinToString(" · ").ifEmpty { "无" }
-            Text("当前属性类型：$flagText",
-                color = if (flagText == "无") Ep.Sub else Ep.Accent,
+                .joinToString(" · ")
+            val isNone = flagText.isEmpty()
+            val shownFlags = if (isNone) i18n("无", "None") else flagText
+            Text(i18n("当前属性类型：$shownFlags", "Current property types: $shownFlags"),
+                color = if (isNone) Ep.Sub else Ep.Accent,
                 fontSize = 8.5.sp, maxLines = 1)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,7 +467,7 @@ private fun TilePropDialog() {
                             MapHub.showTileProp = false
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("保存", color = Ep.Bg, fontSize = 11.sp) }
+                ) { Text(i18n("保存"), color = Ep.Bg, fontSize = 11.sp) }
                 Box(
                     Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
@@ -470,7 +475,7 @@ private fun TilePropDialog() {
                             MapHub.showTileProp = false
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+                ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
             }
         }
     }
@@ -713,7 +718,7 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
                         }
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("⠿ 拖动", color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
+            ) { Text(i18n("⠿ 拖动"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
             Spacer(Modifier.width(2.dp))
             MapMiniBtn("+", btnS) {
                 scale = (scale + 0.2f).coerceIn(0.8f, 1.8f)
@@ -809,16 +814,16 @@ private fun MapNewDialog() {
     var h by remember { mutableStateOf("64") }
     var tw by remember { mutableStateOf("16") }
     var layers by remember { mutableStateOf("2") }
-    MapDialogFrame("新建地图", { MapHub.showNew = false }) {
-        MapNumField("宽（格）", w) { w = it }
+    MapDialogFrame(i18n("新建地图"), { MapHub.showNew = false }) {
+        MapNumField(i18n("宽（格）"), w) { w = it }
         Spacer(Modifier.height(3.dp))
-        MapNumField("高（格）", h) { h = it }
+        MapNumField(i18n("高（格）"), h) { h = it }
         Spacer(Modifier.height(3.dp))
-        MapNumField("地块（px）", tw) { tw = it }
+        MapNumField(i18n("地块（px）"), tw) { tw = it }
         Spacer(Modifier.height(3.dp))
-        MapNumField("图层数", layers) { layers = it }
+        MapNumField(i18n("图层数"), layers) { layers = it }
         Spacer(Modifier.height(4.dp))
-        Text("上限 8192×8192 格；空格不占内存，地图可以开很大。", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("上限 8192×8192 格；空格不占内存，地图可以开很大。"), color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
@@ -832,13 +837,13 @@ private fun MapNewDialog() {
                         MapHub.onCreate?.invoke(ww, hh, tt, tt, ll)
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("创建", color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(i18n("创建"), color = Ep.Bg, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { MapHub.showNew = false },
                 contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
     }
 }
@@ -850,8 +855,8 @@ private fun MapBase64Dialog() {
     val scope = rememberCoroutineScope()
     val text = MapHub.base64Text
     var busy by remember { mutableStateOf(false) }
-    MapDialogFrame("Base64 导入地块集", { if (!busy) MapHub.showBase64 = false }) {
-        Text("粘贴 base64 图片文本（可带 data:image/png;base64, 前缀）",
+    MapDialogFrame(i18n("Base64 导入地块集"), { if (!busy) MapHub.showBase64 = false }) {
+        Text(i18n("粘贴 base64 图片文本（可带 data:image/png;base64, 前缀）"),
             color = Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.height(4.dp))
         Box(
@@ -870,11 +875,12 @@ private fun MapBase64Dialog() {
         }
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MapTextBtn("从 .txt 读取", true) { MapHub.onPickBase64File?.invoke() }
+            MapTextBtn(i18n("从 .txt 读取"), true) { MapHub.onPickBase64File?.invoke() }
             Spacer(Modifier.width(6.dp))
-            MapTextBtn("清空", text.isNotEmpty()) { MapHub.base64Text = "" }
+            MapTextBtn(i18n("清空"), text.isNotEmpty()) { MapHub.base64Text = "" }
             Spacer(Modifier.weight(1f))
-            Text("共 ${text.length} 字符", color = Ep.Sub, fontSize = 8.sp)
+            Text(i18n("共 ${text.length} 字符", "${text.length} characters"),
+                color = Ep.Sub, fontSize = 8.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -903,13 +909,13 @@ private fun MapBase64Dialog() {
                                 MapHub.pendingTileset = bmp
                                 MapHub.showTileset = true
                             } else {
-                                Toast.makeText(ctx, "Base64 解码失败或不是图片", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, i18n("Base64 解码失败或不是图片"), Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (busy) "解码中…" else "解码并载入",
+                Text(if (busy) i18n("解码中…") else i18n("解码并载入"),
                     color = if (busy || text.isBlank()) Ep.Sub else Ep.Bg, fontSize = 11.sp)
             }
             Box(
@@ -919,7 +925,7 @@ private fun MapBase64Dialog() {
                         if (!busy) MapHub.showBase64 = false
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
     }
 }
@@ -931,7 +937,7 @@ private fun MapTilesetDialog() {
     val fixedTh = MapHub.activeTab()?.tileH ?: fixedTw
     var margin by remember(bmp) { mutableStateOf("0") }
     var spacing by remember(bmp) { mutableStateOf("0") }
-    MapDialogFrame("导入地块集", { MapHub.showTileset = false; MapHub.pendingTileset = null }) {
+    MapDialogFrame(i18n("导入地块集"), { MapHub.showTileset = false; MapHub.pendingTileset = null }) {
         val img = remember(bmp) { bmp.asImageBitmap() }
         Canvas(
             Modifier.fillMaxWidth().height(120.dp)
@@ -951,13 +957,15 @@ private fun MapTilesetDialog() {
         Spacer(Modifier.height(4.dp))
         Text("${bmp.width}×${bmp.height}px", color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(4.dp))
-        Text("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）",
+            "Tile size ${fixedTw}×${fixedTh}px (same as map)"),
+            color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(3.dp))
-        MapNumField("外边距", margin) { margin = it }
+        MapNumField(i18n("外边距"), margin) { margin = it }
         Spacer(Modifier.height(3.dp))
-        MapNumField("间隔", spacing) { spacing = it }
+        MapNumField(i18n("间隔"), spacing) { spacing = it }
         Spacer(Modifier.height(3.dp))
-        Text("按正方形地块切分；确定后自动计算列数。", color = Ep.Sub, fontSize = 8.sp)
+        Text(i18n("按正方形地块切分；确定后自动计算列数。"), color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
@@ -971,7 +979,7 @@ private fun MapTilesetDialog() {
                         MapHub.pendingTileset = null
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("使用", color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(i18n("使用"), color = Ep.Bg, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
@@ -979,7 +987,7 @@ private fun MapTilesetDialog() {
                         MapHub.showTileset = false; MapHub.pendingTileset = null
                     },
                 contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
     }
 }

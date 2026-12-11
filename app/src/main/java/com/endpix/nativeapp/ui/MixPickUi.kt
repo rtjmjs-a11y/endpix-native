@@ -80,7 +80,7 @@ fun PickHintBanner(picking: Boolean, modifier: Modifier = Modifier) {
                 .background(Color(0xE6161B22), RoundedCornerShape(3.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) { Text("取色器：点击画布取色", color = Ep.Text, fontSize = 11.sp) }
+        ) { Text(i18n("取色器：点击画布取色"), color = Ep.Text, fontSize = 11.sp) }
     }
 }
 
@@ -104,7 +104,7 @@ fun MixPickBanner(stage: Int, colorA: Int, modifier: Modifier = Modifier) {
             )
             val hex = (colorA and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
             Text(
-                "已吸 #$hex · 再吸第 2 色",
+                i18n("已吸 #$hex · 再吸第 2 色", "Picked #$hex · pick 2nd color"),
                 color = Ep.Text,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -112,7 +112,7 @@ fun MixPickBanner(stage: Int, colorA: Int, modifier: Modifier = Modifier) {
             )
         } else {
             Text(
-                "两色混合：点击画布吸取第 1 色",
+                i18n("两色混合：点击画布吸取第 1 色"),
                 color = Ep.Text,
                 fontSize = 11.sp,
                 maxLines = 1,

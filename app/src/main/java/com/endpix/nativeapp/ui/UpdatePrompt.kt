@@ -63,16 +63,17 @@ fun UpdatePromptHost() {
         ) {
             Text(
                 when {
-                    ready -> "更新已下载"
-                    downloading -> "正在下载更新"
-                    partial -> "更新下载已中断"
-                    else -> "发现新版本"
+                    ready -> i18n("更新已下载")
+                    downloading -> i18n("正在下载更新")
+                    partial -> i18n("更新下载已中断")
+                    else -> i18n("发现新版本")
                 },
                 color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                "最新 ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }}（当前 ${UpdatePromptHub.current}）",
+                i18n("最新 ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }}（当前 ${UpdatePromptHub.current}）",
+                    "Latest ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }} (current ${UpdatePromptHub.current})"),
                 color = Ep.Text, fontSize = 10.sp
             )
             Spacer(Modifier.height(3.dp))
@@ -95,12 +96,12 @@ fun UpdatePromptHost() {
                             UpdatePromptHub.hide()
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("稍后", color = Ep.Text, fontSize = 10.sp) }
+                ) { Text(i18n("稍后"), color = Ep.Text, fontSize = 10.sp) }
                 val primaryText = when {
-                    ready -> "立即安装"
-                    downloading -> "后台下载 $pct%"
-                    partial -> if (pct > 0) "继续下载 $pct%" else "继续下载"
-                    else -> "立即更新"
+                    ready -> i18n("立即安装")
+                    downloading -> i18n("后台下载 $pct%", "Download in background $pct%")
+                    partial -> if (pct > 0) i18n("继续下载 $pct%", "Resume $pct%") else i18n("继续下载")
+                    else -> i18n("立即更新")
                 }
                 Box(
                     Modifier.weight(1.3f).height(30.dp)
@@ -121,7 +122,7 @@ fun UpdatePromptHost() {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "下载状态会被保存；退出应用再回来可继续下载或直接安装",
+                i18n("下载状态会被保存；退出应用再回来可继续下载或直接安装"),
                 color = Ep.Sub, fontSize = 7.5.sp, lineHeight = 10.sp
             )
         }

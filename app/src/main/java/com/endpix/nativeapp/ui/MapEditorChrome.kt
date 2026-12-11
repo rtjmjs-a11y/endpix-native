@@ -112,9 +112,9 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                         } else {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
                             if (t.id == 0 && MapHub.tileset == null) {
-                                Toast.makeText(ctx, "先导入地块集：点右侧空地块槽", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
-                                Toast.makeText(ctx, "当前地图没有触发器层：图层面板 → +触发", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
                             }
                             MapHub.chooseTool(t.id)
                             MapHub.showMoreTools = false
@@ -178,7 +178,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                 ) {
                     if (i == 0 && shortcutIds.isEmpty()) {
                         Text(
-                            "无地块集", color = Ep.Sub, fontSize = 7.sp, lineHeight = 8.sp,
+                            i18n("无地块集"), color = Ep.Sub, fontSize = 7.sp, lineHeight = 8.sp,
                             textAlign = TextAlign.Center, maxLines = 2
                         )
                     }

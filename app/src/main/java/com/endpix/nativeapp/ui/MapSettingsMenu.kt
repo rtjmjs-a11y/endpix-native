@@ -37,8 +37,8 @@ fun MapSettingsMenu(
             .padding(5.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
-        MapSettingsMenuRow(10, "调整设置", onAdjust)
-        MapSettingsMenuRow(41, "保存", onSave)
+        MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
+        MapSettingsMenuRow(41, i18n("保存"), onSave)
     }
 }
 
@@ -72,7 +72,7 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "更多工具", color = Ep.Text, fontSize = 12.sp,
+                i18n("更多工具"), color = Ep.Text, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, maxLines = 1
             )
             Spacer(Modifier.weight(1f))
@@ -84,12 +84,12 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             ) { Text("✕", color = Ep.Sub, fontSize = 11.sp) }
         }
         Spacer(Modifier.height(6.dp))
-        Text("地图显示", color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        Text(i18n("地图显示"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
         Spacer(Modifier.height(5.dp))
         SquareGrid(listOf(
-            MenuBtn(74, "棋盘格", 0, selected = MapViewPrefs.chkOn),
-            MenuBtn(73, "网格线", 1, selected = MapViewPrefs.gridOn),
-            MenuBtn(13, "地图边界", 2, selected = MapViewPrefs.borderOn),
+            MenuBtn(74, i18n("棋盘格"), 0, selected = MapViewPrefs.chkOn),
+            MenuBtn(73, i18n("网格线"), 1, selected = MapViewPrefs.gridOn),
+            MenuBtn(13, i18n("地图边界"), 2, selected = MapViewPrefs.borderOn),
         )) { id ->
             when (id) {
                 0 -> MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
@@ -98,7 +98,7 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("颜色/尺寸：⚙ → 调整设置", color = Ep.Sub, fontSize = 8.sp,
+        Text(i18n("颜色/尺寸：⚙ → 调整设置"), color = Ep.Sub, fontSize = 8.sp,
             maxLines = 1, softWrap = false)
     }
 }

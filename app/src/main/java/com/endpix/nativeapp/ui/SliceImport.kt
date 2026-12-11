@@ -93,23 +93,29 @@ fun SliceImportDialog() {
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(16.dp)
         ) {
-            Text("叠层切片导入", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(i18n("叠层切片导入"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
             Text(
-                "${names.size} 层 · 画布 ${SliceImportHub.maxW}×$fh · $totalFrames 帧",
+                i18n(
+                    "${names.size} 层 · 画布 ${SliceImportHub.maxW}×$fh · $totalFrames 帧",
+                    "${names.size} layers · canvas ${SliceImportHub.maxW}×$fh · $totalFrames frames"
+                ),
                 color = Ep.Sub, fontSize = 11.sp
             )
             Spacer(Modifier.height(6.dp))
             for (i in 0 until minOf(names.size, 5)) {
                 Text(
-                    "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} 帧",
+                    i18n(
+                        "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} 帧",
+                        "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} frames"
+                    ),
                     color = Ep.Sub, fontSize = 10.sp
                 )
             }
             if (names.size > 5) Text("…", color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("每帧高度", color = Ep.Text, fontSize = 12.sp)
+                Text(i18n("每帧高度"), color = Ep.Text, fontSize = 12.sp)
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = txt,
@@ -126,13 +132,13 @@ fun SliceImportDialog() {
                 Text("1–$minH", color = Ep.Sub, fontSize = 10.sp)
             }
             Spacer(Modifier.height(6.dp))
-            Text("第 0 层=第一张切片；层内纵向按帧高切帧，帧数不足保持最后一帧。",
+            Text(i18n("第 0 层=第一张切片；层内纵向按帧高切帧，帧数不足保持最后一帧。"),
                 color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SliceBtn("取消", false) { SliceImportHub.close(true) }
+                SliceBtn(i18n("取消"), false) { SliceImportHub.close(true) }
                 Spacer(Modifier.width(8.dp))
-                SliceBtn("导入", true) {
+                SliceBtn(i18n("导入"), true) {
                     val cb = SliceImportHub.onConfirm
                     SliceImportHub.close(true)
                     cb?.invoke(fh)

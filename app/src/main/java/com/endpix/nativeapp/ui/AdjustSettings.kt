@@ -131,7 +131,7 @@ fun CanvasTabBar(
                                 fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false
                             )
                             Text(
-                                if (on && NetPing.ms >= 0) "延迟 ${NetPing.ms}ms" else "网页",
+                                if (on && NetPing.ms >= 0) i18n("延迟 ${NetPing.ms}ms", "Latency ${NetPing.ms}ms") else i18n("网页"),
                                 color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                                 fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
                             )
@@ -237,9 +237,9 @@ fun CanvasTabBar(
                         fontSize = 9.sp)
                     Spacer(Modifier.width(4.dp))
                     Column(verticalArrangement = Arrangement.Center) {
-                        Text("回放", color = if (replaySelected) Color.Black else Ep.Text,
+                        Text(i18n("回放"), color = if (replaySelected) Color.Black else Ep.Text,
                             fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)
-                        Text("过程回放",
+                        Text(i18n("过程回放"),
                             color = if (replaySelected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                             fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
                     }
@@ -283,7 +283,7 @@ fun CanvasTabBar(
                             modifier = Modifier.padding(start = 5.dp, end = 2.dp)
                                 .pointerInput(tab.id) {
                                     detectTapGestures(onTap = {
-                                        ReplayHub.log("关闭标签 ${tab.id}")
+                                        ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}"))
                                         CloseTabHub.request(tab.id, tab.name)
                                     })
                                 })
@@ -333,27 +333,27 @@ fun CanvasTabBar(
                             .border(1.dp, Ep.Line, RoundedCornerShape(7.dp))
                             .padding(4.dp)
                     ) {
-                        TabMenuRow(46, "加载文件", "项目 / 图片 / PSD / ASE") {
+                        TabMenuRow(46, i18n("加载文件"), i18n("项目 / 图片 / PSD / ASE")) {
                             addMenu = false; onLoadFile()
                         }
-                        TabMenuRow(47, "创建画布", "输入尺寸新建空白画布") {
+                        TabMenuRow(47, i18n("创建画布"), i18n("输入尺寸新建空白画布")) {
                             addMenu = false; onNewCanvas()
                         }
-                        TabMenuRow(88, "浏览器", "新建网页标签") {
+                        TabMenuRow(88, i18n("浏览器"), i18n("新建网页标签")) {
                             addMenu = false
                             // 打开浏览器: 有保存的标签就恢复, 不覆盖成一张新标签
                             BrowserHub.open(tabCtx)
                             onBrowserSelect()
                         }
                         // 额外工具(SAM / 白噪音 / 音效转换): 每项最多一个独立面板
-                        TabMenuRow(90, "额外工具", "SAM / 白噪音 / 音效转换") {
+                        TabMenuRow(90, i18n("额外工具"), i18n("SAM / 白噪音 / 音效转换")) {
                             addMenu = false
                             onExtraTools()
                         }
-                        TabMenuRow(48, "加载模板库", "从预置模板快速开始") {
+                        TabMenuRow(48, i18n("加载模板库"), i18n("从预置模板快速开始")) {
                             addMenu = false; onTemplate()
                         }
-                        TabMenuRow(42, "缓存列表", "已保留的完整画布与步骤") {
+                        TabMenuRow(42, i18n("缓存列表"), i18n("已保留的完整画布与步骤")) {
                             addMenu = false; StudioHub.mode = 3
                         }
                     }
@@ -461,8 +461,8 @@ private fun RenameTabDialog(tab: UiTab, onDismiss: () -> Unit, onOk: (String) ->
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("画布信息", color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("长按画布标签打开 · 可重命名", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("画布信息"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("长按画布标签打开 · 可重命名"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 DlgClose(onDismiss)
             }
@@ -486,17 +486,17 @@ private fun RenameTabDialog(tab: UiTab, onDismiss: () -> Unit, onOk: (String) ->
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Text("名称（最多 12 个字）", color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("名称（最多 12 个字）"), color = Ep.Sub, fontSize = 8.5.sp)
             Spacer(Modifier.height(5.dp))
             // 粘贴/输入超过 12 字时截断而不是整段丢弃(否则从剪贴板粘贴长名字会看起来"没反应")
             DialogField(name, { name = it.take(12) }, numeric = false, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DlgBtn("关闭标签", danger = true, width = 84.dp) { onCloseTab() }
+                DlgBtn(i18n("关闭标签"), danger = true, width = 84.dp) { onCloseTab() }
                 Spacer(Modifier.weight(1f))
-                DlgBtn("取消", width = 62.dp) { onDismiss() }
+                DlgBtn(i18n("取消"), width = 62.dp) { onDismiss() }
                 Spacer(Modifier.width(8.dp))
-                DlgBtn("确定", accent = true, width = 62.dp) { onOk(name) }
+                DlgBtn(i18n("确定"), accent = true, width = 62.dp) { onOk(name) }
             }
         }
     }
@@ -511,10 +511,10 @@ fun NewCanvasPanel(defaultW: Int, defaultH: Int, onDismiss: () -> Unit,
     val presets = listOf(64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384)
     Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Text("宽度", color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
+                Text(i18n("宽度"), color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.width(96.dp))
                 Spacer(Modifier.width(28.dp))
-                Text("高度", color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
+                Text(i18n("高度"), color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.width(96.dp))
             }
             Spacer(Modifier.height(4.dp))
@@ -531,7 +531,7 @@ fun NewCanvasPanel(defaultW: Int, defaultH: Int, onDismiss: () -> Unit,
                     modifier = Modifier.width(96.dp))
             }
             Spacer(Modifier.height(12.dp))
-            Text("快捷尺寸", color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("快捷尺寸"), color = Ep.Sub, fontSize = 8.5.sp)
             Spacer(Modifier.height(4.dp))
             val sel = w.toIntOrNull()
             val selH = h.toIntOrNull()
@@ -548,9 +548,9 @@ fun NewCanvasPanel(defaultW: Int, defaultH: Int, onDismiss: () -> Unit,
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                DlgBtn("取消", width = 62.dp) { onDismiss() }
+                DlgBtn(i18n("取消"), width = 62.dp) { onDismiss() }
                 Spacer(Modifier.width(8.dp))
-                DlgBtn("创建", accent = true, width = 62.dp) {
+                DlgBtn(i18n("创建"), accent = true, width = 62.dp) {
                     val ww = (w.toIntOrNull() ?: defaultW).coerceIn(1, 16834)
                     val hh = (h.toIntOrNull() ?: defaultH).coerceIn(1, 16834)
                     onCreate(ww, hh)
@@ -726,21 +726,25 @@ fun AdjustSettingsDialog(
         ))
     }
     fun cancelColors() { restoreColors(); onClose() }
-    val cats = listOf("导出与保存", "绘画与操作", "文件与抽屉", "画布外观", "水印与横屏", "软件声明") +
-        if (showMapCategory) listOf("地图") else emptyList()
+    val cats = listOf(i18n("导出与保存"), i18n("绘画与操作"), i18n("文件与抽屉"), i18n("画布外观"), i18n("水印与横屏"), i18n("软件声明")) +
+        (if (showMapCategory) listOf(i18n("地图")) else emptyList()) +
+        listOf(i18n("语言", "Language"))
     val catIcons = listOf(41, 0, 31, 13, 37, 44) +
-        if (showMapCategory) listOf(71) else emptyList()
+        (if (showMapCategory) listOf(71) else emptyList()) + listOf(88)
     val catDescs = listOf(
-        "自动保存、导出与项目文件",
-        "界面操作、画笔与输入反馈",
-        "外部文件与底部抽屉",
-        "网格线、棋盘格与画布背景",
-        "横屏水印、方向与画布签名",
-        "版本、权限与免责声明"
-    ) + if (showMapCategory) listOf("地图背景与地图边界") else emptyList()
-    // 画布保留原五个功能大纲; 地图模式作为额外大纲出现
+        i18n("自动保存、导出与项目文件"),
+        i18n("界面操作、画笔与输入反馈"),
+        i18n("外部文件与底部抽屉"),
+        i18n("网格线、棋盘格与画布背景"),
+        i18n("横屏水印、方向与画布签名"),
+        i18n("版本、权限与免责声明")
+    ) + (if (showMapCategory) listOf(i18n("地图背景与地图边界")) else emptyList()) +
+        listOf(i18n("中文 / English / 跟随设备", "Chinese / English / follow device"))
+    // 画布保留原五个功能大纲; 地图模式作为额外大纲; 语言始终排在最后
+    // 索引: 无地图=0..5, 6=语言; 有地图=0..5, 6=地图, 7=语言
+    val langCat = cats.lastIndex
     val catOrder = listOf(1, 3, 0, 2, 4, 5) +
-        if (showMapCategory) listOf(6) else emptyList()
+        (if (showMapCategory) listOf(6) else emptyList()) + listOf(langCat)
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
             // 点面板外不关闭: 只能点 ✕ / 关闭 / 保存更改; 这里只吃点击防止误触画布
@@ -785,7 +789,8 @@ fun AdjustSettingsDialog(
                             EpIcon(catIcons[i], if (on) Color.Black else Color.White, size = 18.dp)
                             Spacer(Modifier.height(2.dp))
                             Text(cats[i], color = if (on) Color.Black else Ep.Text,
-                                fontSize = 9.sp, maxLines = 1, softWrap = false)
+                                fontSize = 9.sp, lineHeight = 10.sp, maxLines = 2,
+                                softWrap = true, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -794,45 +799,47 @@ fun AdjustSettingsDialog(
                     .verticalScroll(rememberScrollState()).padding(12.dp)) {
                     when (cat) {
                         0 -> {
-                            SetRow("定时保存", "自动缓存当前标签") {
+                            SetRow(i18n("定时保存"), i18n("自动缓存当前标签")) {
                                 SetCycle(autoSaveLabel(autoSaveMin)) {
                                     val opts = listOf(0, 1, 5, 10, 30)
                                     val i = opts.indexOf(autoSaveMin).coerceAtLeast(0)
                                     onAutoSaveMin(opts[(i + 1) % opts.size])
                                 }
                             }
-                            SetRow("PNG 压缩", "导出文件大小与质量（保存时生效）") {
-                                val names = listOf("关闭", "无损最大", "量化压缩")
+                            SetRow(i18n("PNG 压缩"), i18n("导出文件大小与质量（保存时生效）")) {
+                                val names = listOf(i18n("关闭"), i18n("无损最大"), i18n("量化压缩"))
                                 SetCycle(names[pngCompress.coerceIn(0, 2)]) {
                                     onPngCompress((pngCompress + 1) % 3)
                                 }
                             }
-                            SetRow("项目文件夹",
-                                if (projectFolder.isBlank()) "默认（系统上次位置）"
-                                else "加载/导出项目时直接打开：$projectFolder") {
+                            SetRow(i18n("项目文件夹"),
+                                if (projectFolder.isBlank()) i18n("默认（系统上次位置）")
+                                else i18n("加载/导出项目时直接打开：$projectFolder",
+                                    "Open directly when loading/exporting projects: $projectFolder")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SetAction("选择") { onPickProjectFolder() }
+                                    SetAction(i18n("选择")) { onPickProjectFolder() }
                                     if (projectFolder.isNotBlank()) {
                                         Spacer(Modifier.width(4.dp))
-                                        SetAction("清除") { onClearProjectFolder() }
+                                        SetAction(i18n("清除")) { onClearProjectFolder() }
                                     }
                                 }
                             }
-                            Text("缓存位置: 应用私有 files/ 目录", color = Ep.Sub, fontSize = 9.sp,
+                            Text(i18n("缓存位置: 应用私有 files/ 目录"), color = Ep.Sub, fontSize = 9.sp,
                                 modifier = Modifier.padding(top = 8.dp))
                         }
                         1 -> {
                             // 旧项目同款入口: 绘画与操作里直接改左下角快捷键
                             SetRow(
-                                "快捷键",
-                                "短按 ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · 长按 ${ShortcutPrefs.label(ShortcutPrefs.longId)}"
+                                i18n("快捷键"),
+                                i18n("短按 ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · 长按 ${ShortcutPrefs.label(ShortcutPrefs.longId)}",
+                                    "Tap ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · Hold ${ShortcutPrefs.label(ShortcutPrefs.longId)}")
                             ) {
-                                SetAction("更改") { ShortcutPrefs.dialogOpen = true }
+                                SetAction(i18n("更改")) { ShortcutPrefs.dialogOpen = true }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("界面", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("界面"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("UI 大小", "整体放大缩小界面（80~125%）") {
+                            SetRow(i18n("UI 大小"), i18n("整体放大缩小界面（80~125%）")) {
                                 Row(
                                     Modifier.height(26.dp)
                                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -858,12 +865,12 @@ fun AdjustSettingsDialog(
                                     ) { Text("+", color = Ep.Accent, fontSize = 14.sp) }
                                 }
                             }
-                            SetRow("工具栏高度", "上下位置；6 色调色盘同步移动，随界面缩放保持比例") {
+                            SetRow(i18n("工具栏高度"), i18n("上下位置；6 色调色盘同步移动，随界面缩放保持比例")) {
                                 Text(
                                     when {
-                                        toolYOffset == 0 -> "居中"
-                                        toolYOffset > 0 -> "下移${toolYOffset}%"
-                                        else -> "上移${-toolYOffset}%"
+                                        toolYOffset == 0 -> i18n("居中")
+                                        toolYOffset > 0 -> i18n("下移${toolYOffset}%", "Down ${toolYOffset}%")
+                                        else -> i18n("上移${-toolYOffset}%", "Up ${-toolYOffset}%")
                                     },
                                     color = Ep.Accent, fontSize = 10.sp
                                 )
@@ -877,7 +884,7 @@ fun AdjustSettingsDialog(
                                     .padding(horizontal = 2.dp)
                             )
                             Spacer(Modifier.height(4.dp))
-                            SetRow("单指移动按钮", "显示底部中间的移动键（与屏幕按钮联动）") {
+                            SetRow(i18n("单指移动按钮"), i18n("显示底部中间的移动键（与屏幕按钮联动）")) {
                                 SetToggle(BottomBarPrefs.showMove.value) {
                                     val v = !BottomBarPrefs.showMove.value
                                     BottomBarPrefs.showMove.value = v
@@ -885,7 +892,7 @@ fun AdjustSettingsDialog(
                                         .edit().putBoolean("uiShowMove", v).apply()
                                 }
                             }
-                            SetRow("缩放按钮", "显示底部中间的放大/缩小键") {
+                            SetRow(i18n("缩放按钮"), i18n("显示底部中间的放大/缩小键")) {
                                 SetToggle(BottomBarPrefs.showZoom.value) {
                                     val v = !BottomBarPrefs.showZoom.value
                                     BottomBarPrefs.showZoom.value = v
@@ -893,13 +900,13 @@ fun AdjustSettingsDialog(
                                         .edit().putBoolean("uiShowZoom", v).apply()
                                 }
                             }
-                            SetRow("时间轴适应全画布", "打开时间轴时立即缩放视角看全画布（关闭=保持当前视角）") {
+                            SetRow(i18n("时间轴适应全画布"), i18n("打开时间轴时立即缩放视角看全画布（关闭=保持当前视角）")) {
                                 SetToggle(TimelineHub.fitOnOpen) {
                                     TimelineHub.setFit(!TimelineHub.fitOnOpen)
                                 }
                             }
                             // 旧项目「信息栏高度」: TopBarCenterY, 0=自动(挖孔高*0.66), 10..320=手动像素
-                            SetRow("信息栏高度", "0=自动按前摄比例，或输入像素手动微调") {
+                            SetRow(i18n("信息栏高度"), i18n("0=自动按前摄比例，或输入像素手动微调")) {
                                 var yTxt by remember {
                                     mutableStateOf(if (TopBarPrefs.centerY > 0) TopBarPrefs.centerY.toString() else "")
                                 }
@@ -910,7 +917,7 @@ fun AdjustSettingsDialog(
                                         .padding(horizontal = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (yTxt.isEmpty()) Text("自动", color = Ep.Accent, fontSize = 10.sp)
+                                    if (yTxt.isEmpty()) Text(i18n("自动"), color = Ep.Accent, fontSize = 10.sp)
                                     BasicTextField(
                                         value = yTxt,
                                         onValueChange = { s ->
@@ -936,14 +943,14 @@ fun AdjustSettingsDialog(
                                     )
                                 }
                             }
-                            SetRow("性能栏", "隐藏顶部左右信息板") {
+                            SetRow(i18n("性能栏"), i18n("隐藏顶部左右信息板")) {
                                 SetToggle(TopBarPrefs.hidePerf) {
                                     val v = !TopBarPrefs.hidePerf
                                     TopBarPrefs.hidePerf = v
                                     TopBarPrefs.onHidePerf(v)
                                 }
                             }
-                            SetRow("电量显示", "前摄挖孔电量环") {
+                            SetRow(i18n("电量显示"), i18n("前摄挖孔电量环")) {
                                 SetToggle(TopBarPrefs.hideBattery) {
                                     val v = !TopBarPrefs.hideBattery
                                     TopBarPrefs.hideBattery = v
@@ -951,34 +958,35 @@ fun AdjustSettingsDialog(
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("输入与反馈", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("输入与反馈"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("UI 音效", "按钮点击的合成音") {
+                            SetRow(i18n("UI 音效"), i18n("按钮点击的合成音")) {
                                 SetToggle(sfxOn) { onSfxOn(!sfxOn) }
                             }
-                            SetRow("双指回滚", "第二指落下时回滚首指笔画的时限") {
-                                val label = if (pinchUndoMs <= 0) "关闭" else "${pinchUndoMs / 1000}秒"
+                            SetRow(i18n("双指回滚"), i18n("第二指落下时回滚首指笔画的时限")) {
+                                val label = if (pinchUndoMs <= 0) i18n("关闭")
+                                    else i18n("${pinchUndoMs / 1000}秒", "${pinchUndoMs / 1000}s")
                                 SetCycle(label) {
                                     val opts = listOf(0, 1000, 2000, 3000, 5000)
                                     val i = opts.indexOf(pinchUndoMs).coerceAtLeast(0)
                                     onPinchUndoMs(opts[(i + 1) % opts.size])
                                 }
                             }
-                            SetRow("绘制防误触", "画笔/橡皮/图形画到一半落下的第二根手指不再触发缩放") {
+                            SetRow(i18n("绘制防误触"), i18n("画笔/橡皮/图形画到一半落下的第二根手指不再触发缩放")) {
                                 SetToggle(TouchPrefs.ignoreExtra) {
                                     TouchPrefs.update(!TouchPrefs.ignoreExtra)
                                 }
                             }
-                            SetRow("快速合成", "开=图层合成走快路(默认,大画布明显更快)；关=通用合成,仅排查画面问题时用") {
+                            SetRow(i18n("快速合成"), i18n("开=图层合成走快路(默认,大画布明显更快)；关=通用合成,仅排查画面问题时用")) {
                                 SetToggle(PerfPrefs.extreme) {
                                     PerfPrefs.update(!PerfPrefs.extreme)
                                 }
                             }
                             val holdOpts = listOf(200, 300, 500, 800, 1000, 1500, 2000, 3000)
                             val holdMs = SelectionPrefs.holdMs
-                            val holdLabel = if (holdMs % 1000 == 0) "${holdMs / 1000}秒"
-                                            else String.format(Locale.US, "%.1f秒", holdMs / 1000f)
-                            SetRow("长按裁剪", "选区内按住多久浮起裁剪（0.2–3 秒）") {
+                            val holdLabel = if (holdMs % 1000 == 0) i18n("${holdMs / 1000}秒", "${holdMs / 1000}s")
+                                            else String.format(Locale.US, i18n("%.1f秒"), holdMs / 1000f)
+                            SetRow(i18n("长按裁剪"), i18n("选区内按住多久浮起裁剪（0.2–3 秒）")) {
                                 SetCycle(holdLabel) {
                                     val i = holdOpts.indexOf(holdMs)
                                     SelectionPrefs.set(
@@ -986,76 +994,77 @@ fun AdjustSettingsDialog(
                                     )
                                 }
                             }
-                            Text("画笔大小与透明度仍在左侧工具子菜单里调整。",
+                            Text(i18n("画笔大小与透明度仍在左侧工具子菜单里调整。"),
                                 color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.padding(top = 8.dp))
                             Spacer(Modifier.height(4.dp))
-                            Text("选取手势：选区内长按 $holdLabel 裁剪拖动（上方可调）；选区外长按 1 秒瞬移；双指缩放会取消未完成框选。",
+                            Text(i18n("选取手势：选区内长按 $holdLabel 裁剪拖动（上方可调）；选区外长按 1 秒瞬移；双指缩放会取消未完成框选。",
+                                    "Selection gestures: hold inside the selection for $holdLabel to lift and drag the crop (adjustable above); hold outside for 1 s to jump the cursor; pinch-zoom cancels an unfinished marquee."),
                                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp)
                         }
                         2 -> {
-                            Text("抽屉", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("抽屉"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("抽屉内容", "原生版固定底部工具栏") {
-                                Text("固定", color = Ep.Accent, fontSize = 10.sp)
+                            SetRow(i18n("抽屉内容"), i18n("原生版固定底部工具栏")) {
+                                Text(i18n("固定"), color = Ep.Accent, fontSize = 10.sp)
                             }
-                            SetRow("文件管理器", "使用系统文件选择器（SAF）") {
-                                Text("系统", color = Ep.Accent, fontSize = 10.sp)
+                            SetRow(i18n("文件管理器"), i18n("使用系统文件选择器（SAF）")) {
+                                Text(i18n("系统"), color = Ep.Accent, fontSize = 10.sp)
                             }
-                            SetRow("单项目模式", "打开/新建/模板/缓存都替换当前画布，不新增标签") {
+                            SetRow(i18n("单项目模式"), i18n("打开/新建/模板/缓存都替换当前画布，不新增标签")) {
                                 SetToggle(SingleProjectPrefs.on) {
                                     val v = !SingleProjectPrefs.on
                                     SingleProjectPrefs.set(v)
                                     android.widget.Toast.makeText(settingsCtx,
-                                        if (v) "单项目模式：打开和新建会覆盖当前画布" else "已关闭单项目模式",
+                                        if (v) i18n("单项目模式：打开和新建会覆盖当前画布") else i18n("已关闭单项目模式"),
                                         android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("抽屉内容固定在底部工具栏；标签栏最多 8 个画布；单项目模式下始终只在当前标签替换。",
+                            Text(i18n("抽屉内容固定在底部工具栏；标签栏最多 8 个画布；单项目模式下始终只在当前标签替换。"),
                                 color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.padding(top = 8.dp))
                         }
                         3 -> {
                             val cs = canvasStyle
-                            Text("网格线", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("网格线"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("网格宽度", "横向间距（画布像素）") {
+                            SetRow(i18n("网格宽度"), i18n("横向间距（画布像素）")) {
                                 SetAction("${cs.gridW}") { editNum = 1 }
                             }
-                            SetRow("网格高度", "纵向间距（画布像素）") {
+                            SetRow(i18n("网格高度"), i18n("纵向间距（画布像素）")) {
                                 SetAction("${cs.gridH}") { editNum = 2 }
                             }
-                            SetRow("网格颜色", "画布网格线颜色") {
+                            SetRow(i18n("网格颜色"), i18n("画布网格线颜色")) {
                                 ColorAction(cs.gridColor, wmColorName(cs.gridColor)) { colorTarget = 3 }
                             }
-                            SetRow("淡化度", "网格线不透明度") {
+                            SetRow(i18n("淡化度"), i18n("网格线不透明度")) {
                                 val opts = listOf(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
                                 SetCycle("${cs.gridAlphaPct}%") {
                                     val i = opts.indexOf(cs.gridAlphaPct).coerceAtLeast(0)
                                     onCanvasStyle(cs.copy(gridAlphaPct = opts[(i + 1) % opts.size]))
                                 }
                             }
-                            SetRow("线宽", "网格线粗细（屏幕px）") {
+                            SetRow(i18n("线宽"), i18n("网格线粗细（屏幕px）")) {
                                 SetAction(String.format(Locale.US, "%.2f", cs.gridLineW)) { editNum = 4 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("棋盘格", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("棋盘格"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("网格大小", "棋盘格格子边长（1–64）") {
+                            SetRow(i18n("网格大小"), i18n("棋盘格格子边长（1–64）")) {
                                 SetAction("${cs.chkTile}") { editNum = 3 }
                             }
-                            SetRow("网格颜色 A", "棋盘格第一色") {
+                            SetRow(i18n("网格颜色 A"), i18n("棋盘格第一色")) {
                                 ColorAction(cs.chkA, wmColorName(cs.chkA)) { colorTarget = 4 }
                             }
-                            SetRow("网格颜色 B", "棋盘格第二色") {
+                            SetRow(i18n("网格颜色 B"), i18n("棋盘格第二色")) {
                                 ColorAction(cs.chkB, wmColorName(cs.chkB)) { colorTarget = 5 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("其他", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("其他"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("画布外背景色", "画布外围区域颜色") {
+                            SetRow(i18n("画布外背景色"), i18n("画布外围区域颜色")) {
                                 ColorAction(cs.outsideBg, wmColorName(cs.outsideBg)) { colorTarget = 6 }
                             }
-                            SetRow("屏幕放大镜", "测距/HSV 时手指旁放大窗") {
+                            SetRow(i18n("屏幕放大镜"), i18n("测距/HSV 时手指旁放大窗")) {
                                 SetToggle(cs.magnifier) {
                                     onCanvasStyle(cs.copy(magnifier = !cs.magnifier))
                                 }
@@ -1063,60 +1072,61 @@ fun AdjustSettingsDialog(
                         }
                         4 -> {
                             val wm = watermark
-                            Text("横屏水印", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("横屏水印"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("水印名称", "横屏铺满水印文字（当前: ${wm.wmText.replace("\n", " / ").take(16)}）") {
-                                SetAction("编辑") { editWmText = true }
+                            SetRow(i18n("水印名称"), i18n("横屏铺满水印文字（当前: ${wm.wmText.replace("\n", " / ").take(16)}）",
+                                "Full-screen watermark text (current: ${wm.wmText.replace("\n", " / ").take(16)})")) {
+                                SetAction(i18n("编辑")) { editWmText = true }
                             }
-                            SetRow("水印透明度", "5% – 30%") {
+                            SetRow(i18n("水印透明度"), "5% – 30%") {
                                 SetCycle("${wm.wmAlpha}%") {
                                     val vals = listOf(5, 10, 15, 20, 25, 30)
                                     val i = vals.indexOf(wm.wmAlpha).coerceAtLeast(0)
                                     onWatermark(wm.copy(wmAlpha = vals[(i + 1) % vals.size]))
                                 }
                             }
-                            SetRow("水印颜色", "横屏水印文字颜色") {
+                            SetRow(i18n("水印颜色"), i18n("横屏水印文字颜色")) {
                                 ColorAction(wm.wmColor, wmColorName(wm.wmColor)) { colorTarget = 1 }
                             }
-                            SetRow("水印大小", "水印文字字号（像素 12–72）") {
+                            SetRow(i18n("水印大小"), i18n("水印文字字号（像素 12–72）")) {
                                 SetAction("${wm.wmSize}px") { editNum = 5 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("画布签名", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("画布签名"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow("签名大小", "签名文字字号（像素 8–48）") {
+                            SetRow(i18n("签名大小"), i18n("签名文字字号（像素 8–48）")) {
                                 SetAction("${wm.sigSize}px") { editNum = 6 }
                             }
-                            SetRow("签名位置", cornerName(wm.sigCorner)) {
+                            SetRow(i18n("签名位置"), cornerName(wm.sigCorner)) {
                                 SetCycle(cornerName(wm.sigCorner)) {
                                     onWatermark(wm.copy(sigCorner = (wm.sigCorner + 1) % 4))
                                 }
                             }
-                            SetRow("签名向中心收拢", "横屏/导出生效：距屏幕中心 0–100%（0=贴角，100=居中）") {
+                            SetRow(i18n("签名向中心收拢"), i18n("横屏/导出生效：距屏幕中心 0–100%（0=贴角，100=居中）")) {
                                 SetAction("${wm.sigDistPct.coerceIn(0, 100)}%") { editNum = 7 }
                             }
-                            SetRow("签名背景颜色", "签名底板颜色") {
+                            SetRow(i18n("签名背景颜色"), i18n("签名底板颜色")) {
                                 ColorAction(wm.sigBg, sigBgName(wm.sigBg)) { colorTarget = 2 }
                             }
-                            SetRow("签名图标", if (sigIcon != null) "自定义图标（按文本高度适配）" else "内置品牌图标") {
+                            SetRow(i18n("签名图标"), if (sigIcon != null) i18n("自定义图标（按文本高度适配）") else i18n("内置品牌图标")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     SigIconThumb(sigIcon, 24.dp)
                                     Spacer(Modifier.width(5.dp))
-                                    SetAction("选择") { onPickSigIcon() }
+                                    SetAction(i18n("选择")) { onPickSigIcon() }
                                 }
                             }
                             if (sigIcon != null) {
-                                SetRow("恢复内置图标", "移除自定义签名图标") {
-                                    SetAction("清除") { onClearSigIcon() }
+                                SetRow(i18n("恢复内置图标"), i18n("移除自定义签名图标")) {
+                                    SetAction(i18n("清除")) { onClearSigIcon() }
                                 }
                             }
                                         val sigLineCount = if (wm.sigText.isEmpty()) 1 else
                                 wm.sigText.replace("\r", "").split("\n").count { it.isNotEmpty() }.coerceIn(1, 2)
-                            SetRow("签名文字", "最多两行（当前 $sigLineCount 行）") {
-                                SetAction("编辑") { editSigText = true }
+                            SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)")) {
+                                SetAction(i18n("编辑")) { editSigText = true }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("签名预览", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("签名预览"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(5.dp))
                             Box(Modifier.fillMaxWidth().height(96.dp)
@@ -1125,12 +1135,12 @@ fun AdjustSettingsDialog(
                                 SignaturePreviewRow(wm, sigIcon,
                                     Modifier.align(Alignment.TopStart).padding(10.dp))
                             }
-                            Text("竖屏：品牌签名在右下角，可用上方开关隐藏，不显示日期时间；横屏与导出由左下角 ☰ 的「个性签名」开关控制，日期只到天并位于签名底板内。",
+                            Text(i18n("竖屏：品牌签名在右下角，可用上方开关隐藏，不显示日期时间；横屏与导出由左下角 ☰ 的「个性签名」开关控制，日期只到天并位于签名底板内。"),
                                 color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         }
                         5 -> {
-                            Text("版本", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("版本"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
                             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -1139,7 +1149,7 @@ fun AdjustSettingsDialog(
                                 Text(versionName, color = Ep.Accent, fontSize = 11.sp)
                             }
                             // 自动检查更新: 每次进入应用查 GitHub Releases, 有更新弹提示(可关)
-                            SetRow("自动检查更新", "进入应用时检查新版本并弹提示") {
+                            SetRow(i18n("自动检查更新"), i18n("进入应用时检查新版本并弹提示")) {
                                 SetToggle(UpdatePrefs.autoCheck) {
                                     val v = !UpdatePrefs.autoCheck
                                     UpdatePrefs.autoCheck = v
@@ -1153,11 +1163,12 @@ fun AdjustSettingsDialog(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         when {
-                                            UpdateHub.downloading -> "正在下载更新"
-                                            UpdateHub.readyToInstall -> "更新已下载"
-                                            UpdateHub.pausedPartial -> "更新下载已中断"
-                                            UpdateHub.hasUpdate -> "发现新版本 ${UpdateHub.latestTag}"
-                                            else -> "软件更新"
+                                            UpdateHub.downloading -> i18n("正在下载更新")
+                                            UpdateHub.readyToInstall -> i18n("更新已下载")
+                                            UpdateHub.pausedPartial -> i18n("更新下载已中断")
+                                            UpdateHub.hasUpdate -> i18n("发现新版本 ${UpdateHub.latestTag}",
+                                                "New version ${UpdateHub.latestTag} found")
+                                            else -> i18n("软件更新")
                                         },
                                         color = Ep.Text, fontSize = 12.sp
                                     )
@@ -1202,17 +1213,17 @@ fun AdjustSettingsDialog(
                                         when {
                                             UpdateHub.downloading ->
                                                 "${UpdateHub.progress.coerceAtLeast(0)}%"
-                                            UpdateHub.readyToInstall -> "立即安装"
-                                            UpdateHub.pausedPartial -> "继续下载"
-                                            UpdateHub.hasUpdate -> "下载更新"
-                                            else -> "检查更新"
+                                            UpdateHub.readyToInstall -> i18n("立即安装")
+                                            UpdateHub.pausedPartial -> i18n("继续下载")
+                                            UpdateHub.hasUpdate -> i18n("下载更新")
+                                            else -> i18n("检查更新")
                                         },
                                         color = if (busy) Ep.Sub else Ep.Bg,
                                         fontSize = 10.sp
                                     )
                                 }
                             }
-                            Text("引擎", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("引擎"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
                             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -1220,35 +1231,36 @@ fun AdjustSettingsDialog(
                                     modifier = Modifier.weight(1f))
                                 Text("v2", color = Ep.Accent, fontSize = 11.sp)
                             }
-                            Text("权限", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("权限"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            Text("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；不申请网络、存储、相机、麦克风等运行时权限。",
+                            Text(i18n("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；不申请网络、存储、相机、麦克风等运行时权限。"),
                                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
                                 modifier = Modifier.padding(top = 5.dp))
                             Spacer(Modifier.height(10.dp))
-                            Text("免责声明", color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                            Text(i18n("免责声明"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            Text("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、设备损坏或其他问题，开发者不承担任何责任。\n使用本应用即表示您已阅读并同意以上条款。",
+                            Text(i18n("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、设备损坏或其他问题，开发者不承担任何责任。\n使用本应用即表示您已阅读并同意以上条款。"),
                                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
                                 modifier = Modifier.padding(top = 5.dp))
                         }
-                        6 -> MapSettingsCategory(
+                        6 -> if (showMapCategory) MapSettingsCategory(
                             onPickBg = { colorTarget = 7 },
                             onPickBorder = { colorTarget = 8 }
-                        )
+                        ) else LanguageSettingsCategory(settingsCtx)
+                        else -> LanguageSettingsCategory(settingsCtx)
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
             Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("颜色实时预览；点保存后保留", color = Ep.Sub, fontSize = 8.5.sp)
+                Text(i18n("颜色实时预览；点保存后保留"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.width(112.dp).height(30.dp)
                     .background(Ep.Accent, RoundedCornerShape(4.dp))
                     .clickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center) {
-                    Text("保存更改", color = Ep.Bg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("保存更改"), color = Ep.Bg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -1287,13 +1299,13 @@ fun AdjustSettingsDialog(
         if (editNum != 0) {
             val target = editNum
             val (title, init, maxLen) = when (target) {
-                1 -> Triple("网格宽度", "${canvasStyle.gridW}", 4)
-                2 -> Triple("网格高度", "${canvasStyle.gridH}", 4)
-                3 -> Triple("棋盘格大小", "${canvasStyle.chkTile}", 2)
-                5 -> Triple("水印大小", "${watermark.wmSize}", 2)
-                6 -> Triple("签名大小", "${watermark.sigSize}", 2)
-                7 -> Triple("签名向中心收拢", "${watermark.sigDistPct.coerceIn(0, 100)}", 3)
-                else -> Triple("网格线宽", String.format(Locale.US, "%.2f", canvasStyle.gridLineW), 5)
+                1 -> Triple(i18n("网格宽度"), "${canvasStyle.gridW}", 4)
+                2 -> Triple(i18n("网格高度"), "${canvasStyle.gridH}", 4)
+                3 -> Triple(i18n("棋盘格大小"), "${canvasStyle.chkTile}", 2)
+                5 -> Triple(i18n("水印大小"), "${watermark.wmSize}", 2)
+                6 -> Triple(i18n("签名大小"), "${watermark.sigSize}", 2)
+                7 -> Triple(i18n("签名向中心收拢"), "${watermark.sigDistPct.coerceIn(0, 100)}", 3)
+                else -> Triple(i18n("网格线宽"), String.format(Locale.US, "%.2f", canvasStyle.gridLineW), 5)
             }
             TextEditDialog(title, init, maxLen,
                 onDismiss = { editNum = 0 },
@@ -1318,12 +1330,12 @@ fun AdjustSettingsDialog(
                 })
         }
         if (editWmText) {
-            TextEditDialog("水印文字", watermark.wmText, 40, multiline = false,
+            TextEditDialog(i18n("水印文字"), watermark.wmText, 40, multiline = false,
                 onDismiss = { editWmText = false },
                 onOk = { onWatermark(watermark.copy(wmText = it)); editWmText = false })
         }
         if (editSigText) {
-            TextEditDialog("签名文字（最多两行）", watermark.sigText, 80, multiline = true,
+            TextEditDialog(i18n("签名文字（最多两行）"), watermark.sigText, 80, multiline = true,
                 onDismiss = { editSigText = false },
                 onOk = { onWatermark(watermark.copy(sigText = it)); editSigText = false })
         }
@@ -1339,7 +1351,7 @@ private fun SignaturePreviewRow(
     val lines = remember(wm.sigText) {
         val t = wm.sigText.replace("\r", "")
         val l = t.split("\n").filter { it.isNotEmpty() }.take(2)
-        if (t.isEmpty()) listOf("Immersion technology", "浸没制造") else l
+        if (t.isEmpty()) listOf("Immersion technology", i18n("浸没制造")) else l
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
@@ -1380,10 +1392,10 @@ fun ResizeCanvasPanel(
         ResizePreview(currentW, currentH, w, h, ax, ay, thumbImg)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Text("宽度", color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
+            Text(i18n("宽度"), color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.width(96.dp))
             Spacer(Modifier.width(28.dp))
-            Text("高度", color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
+            Text(i18n("高度"), color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.width(96.dp))
         }
         Spacer(Modifier.height(4.dp))
@@ -1400,7 +1412,7 @@ fun ResizeCanvasPanel(
                 modifier = Modifier.width(96.dp))
         }
         Spacer(Modifier.height(12.dp))
-        Text("快捷尺寸", color = Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("快捷尺寸"), color = Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.height(4.dp))
         val sel = w.toIntOrNull()
         val selH = h.toIntOrNull()
@@ -1415,7 +1427,7 @@ fun ResizeCanvasPanel(
             Spacer(Modifier.height(4.dp))
         }
         Spacer(Modifier.height(10.dp))
-        Text("锚点", color = Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("锚点"), color = Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column {
@@ -1442,18 +1454,18 @@ fun ResizeCanvasPanel(
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("内容对齐", color = Ep.Sub, fontSize = 8.5.sp)
+                Text(i18n("内容对齐"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(3.dp))
                 Text(anchorName(ax, ay), color = Ep.Accent, fontSize = 11.sp)
-                Text("超出部分裁切，新增区域透明", color = Ep.Sub, fontSize = 8.sp)
+                Text(i18n("超出部分裁切，新增区域透明"), color = Ep.Sub, fontSize = 8.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            DlgBtn("取消", width = 62.dp) { onDismiss() }
+            DlgBtn(i18n("取消"), width = 62.dp) { onDismiss() }
             Spacer(Modifier.width(8.dp))
-            DlgBtn("应用", accent = true, width = 62.dp) {
+            DlgBtn(i18n("应用"), accent = true, width = 62.dp) {
                 val ww = (w.toIntOrNull() ?: currentW).coerceIn(4, 16834)
                 val hh = (h.toIntOrNull() ?: currentH).coerceIn(4, 16834)
                 onApply(ww, hh, ax, ay)
@@ -1527,9 +1539,9 @@ private fun ResizePreview(
 }
 
 private fun anchorName(ax: Int, ay: Int): String {
-    if (ax == 1 && ay == 1) return "居中"
-    val v = when (ay) { 0 -> "上"; 1 -> ""; else -> "下" }
-    val h = when (ax) { 0 -> "左"; 1 -> ""; else -> "右" }
+    if (ax == 1 && ay == 1) return i18n("居中")
+    val v = when (ay) { 0 -> i18n("上"); 1 -> ""; else -> i18n("下") }
+    val h = when (ax) { 0 -> i18n("左"); 1 -> ""; else -> i18n("右") }
     return v + h
 }
 
@@ -1547,30 +1559,30 @@ private fun wmColorName(c: Int): String {
     if (hsl[1] < 0.12f) {
         val gray = (r + g + b) / 3
         return when {
-            gray >= 240 -> "白色"
-            gray <= 25 -> "黑色"
-            gray >= 150 -> "浅灰"
-            else -> "灰色"
+            gray >= 240 -> i18n("白色")
+            gray <= 25 -> i18n("黑色")
+            gray >= 150 -> i18n("浅灰")
+            else -> i18n("灰色")
         }
     }
     return when (hsl[0]) {
-        in 0f..14f, in 345f..360f -> "红色"
-        in 15f..44f -> "橙色"
-        in 45f..69f -> "黄色"
-        in 70f..164f -> "绿色"
-        in 165f..194f -> "青色"
-        in 195f..254f -> "蓝色"
-        in 255f..284f -> "紫色"
-        else -> "品红"
+        in 0f..14f, in 345f..360f -> i18n("红色")
+        in 15f..44f -> i18n("橙色")
+        in 45f..69f -> i18n("黄色")
+        in 70f..164f -> i18n("绿色")
+        in 165f..194f -> i18n("青色")
+        in 195f..254f -> i18n("蓝色")
+        in 255f..284f -> i18n("紫色")
+        else -> i18n("品红")
     }
 }
 
 private fun sigBgName(c: Int): String {
     return when (c and 0x00FFFFFF) {
-        0x1A1A1A -> "深灰 70%"
-        0x000000 -> "黑色 70%"
-        0xFFFFFF -> "白色 70%"
-        else -> "自定义 70%"
+        0x1A1A1A -> i18n("深灰 70%")
+        0x000000 -> i18n("黑色 70%")
+        0xFFFFFF -> i18n("白色 70%")
+        else -> i18n("自定义 70%")
     }
 }
 
@@ -1617,7 +1629,7 @@ private fun TextEditDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("最多 $maxLen 字", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("最多 $maxLen 字", "Up to $maxLen characters"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 DlgClose(onDismiss)
             }
@@ -1627,35 +1639,84 @@ private fun TextEditDialog(
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                DlgBtn("取消", width = 62.dp) { onDismiss() }
+                DlgBtn(i18n("取消"), width = 62.dp) { onDismiss() }
                 Spacer(Modifier.width(8.dp))
-                DlgBtn("确定", accent = true, width = 62.dp) { onOk(text) }
+                DlgBtn(i18n("确定"), accent = true, width = 62.dp) { onOk(text) }
             }
         }
     }
 }
 
 private fun autoSaveLabel(min: Int): String = when (min) {
-    0 -> "关闭"
-    1 -> "1分钟"
-    5 -> "5分钟"
-    10 -> "10分钟"
-    30 -> "30分钟"
-    else -> "${min}分钟"
+    0 -> i18n("关闭")
+    1 -> i18n("1分钟")
+    5 -> i18n("5分钟")
+    10 -> i18n("10分钟")
+    30 -> i18n("30分钟")
+    else -> i18n("${min}分钟", "$min min")
+}
+
+// 语言分类(画布调整设置/地图调整设置共用): 三行扁平选项, 当前项高亮+对勾; 切换立即生效并持久化
+@Composable
+internal fun LanguageSettingsCategory(ctx: android.content.Context) {
+    val cur = I18n.language
+    Text(i18n("界面语言", "Interface language"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+        fontWeight = FontWeight.Bold)
+    Text(i18n("切换后界面立即更新，并自动记住选择。",
+            "The interface updates immediately and your choice is remembered."),
+        color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
+        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+    LangPickRow(AppLanguage.AUTO, cur == AppLanguage.AUTO) { I18n.set(ctx, AppLanguage.AUTO) }
+    Spacer(Modifier.height(5.dp))
+    LangPickRow(AppLanguage.ZH, cur == AppLanguage.ZH) { I18n.set(ctx, AppLanguage.ZH) }
+    Spacer(Modifier.height(5.dp))
+    LangPickRow(AppLanguage.EN, cur == AppLanguage.EN) { I18n.set(ctx, AppLanguage.EN) }
+    Spacer(Modifier.height(8.dp))
+    Text(i18n("「自动匹配设备」按系统语言选择中文或英文；中文 / English 可强制切换。",
+            "\"Follow device\" picks Chinese or English from the system language; Chinese / English force a language."),
+        color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp)
+}
+
+@Composable
+private fun LangPickRow(lang: AppLanguage, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(46.dp)
+            .background(if (selected) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2,
+                RoundedCornerShape(4.dp))
+            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(I18n.label(lang), color = if (selected) Ep.Accent else Ep.Text, fontSize = 12.sp)
+            Text(I18n.desc(lang), color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        // 自绘选中标记: 扁平方框 + 对勾
+        Box(
+            Modifier.size(18.dp)
+                .background(if (selected) Ep.Accent else Color.Transparent, RoundedCornerShape(3.dp))
+                .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) Text("✓", color = Ep.Bg, fontSize = 11.sp)
+        }
+    }
 }
 
 // 地图场景设置: 背景纯色(无棋盘格) + 地图边界; 只影响地图编辑器
 @Composable
 private fun MapSettingsCategory(onPickBg: () -> Unit, onPickBorder: () -> Unit) {
-    Text("地图场景", color = Color(0xFF8CA6D9), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-    Text("以下设置只作用于地图编辑器，不改变画布的棋盘格、网格与背景。",
+    Text(i18n("地图场景"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+    Text(i18n("以下设置只作用于地图编辑器，不改变画布的棋盘格、网格与背景。"),
         color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
         modifier = Modifier.padding(top = 4.dp))
     Spacer(Modifier.height(4.dp))
-    SetRow("背景颜色", "地图外区域使用纯色背景（不显示棋盘格）") {
+    SetRow(i18n("背景颜色"), i18n("地图外区域使用纯色背景（不显示棋盘格）")) {
         ColorAction(MapViewPrefs.bgColor, wmColorName(MapViewPrefs.bgColor)) { onPickBg() }
     }
-    Text("常用背景", color = Ep.Sub, fontSize = 8.5.sp)
+    Text(i18n("常用背景"), color = Ep.Sub, fontSize = 8.5.sp)
     MapSwatches(
         listOf(
             0xFF14181E.toInt(), 0xFF000000.toInt(), 0xFF2A2F38.toInt(),
@@ -1667,13 +1728,13 @@ private fun MapSettingsCategory(onPickBg: () -> Unit, onPickBorder: () -> Unit) 
     Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
     Spacer(Modifier.height(8.dp))
-    SetRow("显示地图边界", "在可绘制地块区域四周画一圈边界") {
+    SetRow(i18n("显示地图边界"), i18n("在可绘制地块区域四周画一圈边界")) {
         SetToggle(MapViewPrefs.borderOn) { MapViewPrefs.setBorder(!MapViewPrefs.borderOn) }
     }
-    SetRow("边界颜色", "屏幕固定 2px 宽，缩放时保持清晰") {
+    SetRow(i18n("边界颜色"), i18n("屏幕固定 2px 宽，缩放时保持清晰")) {
         ColorAction(MapViewPrefs.borderColor, wmColorName(MapViewPrefs.borderColor)) { onPickBorder() }
     }
-    Text("常用边界", color = Ep.Sub, fontSize = 8.5.sp)
+    Text(i18n("常用边界"), color = Ep.Sub, fontSize = 8.5.sp)
     MapSwatches(
         listOf(
             0xFFFF8A3D.toInt(), 0xFFFFFFFF.toInt(), 0xFF4FC3F7.toInt(),
@@ -1682,7 +1743,7 @@ private fun MapSettingsCategory(onPickBg: () -> Unit, onPickBorder: () -> Unit) 
         MapViewPrefs.borderColor
     ) { MapViewPrefs.applyBorderColor(it) }
     Spacer(Modifier.height(12.dp))
-    SetAction("恢复地图默认") {
+    SetAction(i18n("恢复地图默认")) {
         MapViewPrefs.setBg(0xFF14181E.toInt())
         MapViewPrefs.setBorder(true)
         MapViewPrefs.applyBorderColor(0xFFFF8A3D.toInt())
@@ -1803,8 +1864,8 @@ fun SignatureSettingsDialog(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("画布签名", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("与调整设置里的签名设置相同", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("画布签名"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("与调整设置里的签名设置相同"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 DlgClose(onDismiss)
             }
@@ -1813,41 +1874,41 @@ fun SignatureSettingsDialog(
                 Modifier.fillMaxWidth().heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                SetRow("签名大小", "签名文字字号（像素 8–48）") {
+                SetRow(i18n("签名大小"), i18n("签名文字字号（像素 8–48）")) {
                     SetAction("${wm.sigSize}px") { editNum = 6 }
                 }
-                SetRow("签名位置", cornerName(wm.sigCorner)) {
+                SetRow(i18n("签名位置"), cornerName(wm.sigCorner)) {
                     SetCycle(cornerName(wm.sigCorner)) {
                         onWatermark(latestWm.copy(sigCorner = (wm.sigCorner + 1) % 4))
                     }
                 }
-                SetRow("签名向中心收拢", "横屏/导出生效：距屏幕中心 0–100%（0=贴角，100=居中）") {
+                SetRow(i18n("签名向中心收拢"), i18n("横屏/导出生效：距屏幕中心 0–100%（0=贴角，100=居中）")) {
                     SetAction("${wm.sigDistPct.coerceIn(0, 100)}%") { editNum = 7 }
                 }
-                SetRow("签名背景颜色", "签名底板颜色") {
+                SetRow(i18n("签名背景颜色"), i18n("签名底板颜色")) {
                     ColorAction(wm.sigBg, sigBgName(wm.sigBg)) { colorOpen = true }
                 }
-                SetRow("签名图标", if (sigIcon != null) "自定义图标（按文本高度适配）" else "内置品牌图标") {
+                SetRow(i18n("签名图标"), if (sigIcon != null) i18n("自定义图标（按文本高度适配）") else i18n("内置品牌图标")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SigIconThumb(sigIcon, 24.dp)
                         Spacer(Modifier.width(5.dp))
-                        SetAction("选择") { onPickSigIcon() }
+                        SetAction(i18n("选择")) { onPickSigIcon() }
                     }
                 }
                 if (sigIcon != null) {
-                    SetRow("恢复内置图标", "移除自定义签名图标") {
-                        SetAction("清除") { onClearSigIcon() }
+                    SetRow(i18n("恢复内置图标"), i18n("移除自定义签名图标")) {
+                        SetAction(i18n("清除")) { onClearSigIcon() }
                     }
                 }
-                SetRow("签名日期", "横屏/导出签名底板内显示日期") {
+                SetRow(i18n("签名日期"), i18n("横屏/导出签名底板内显示日期")) {
                     SetToggle(wm.sigDate) {
                         onWatermark(latestWm.copy(sigDate = !wm.sigDate))
                     }
                 }
                 val sigLineCount = if (wm.sigText.isEmpty()) 1 else
                     wm.sigText.replace("\r", "").split("\n").count { it.isNotEmpty() }.coerceIn(1, 2)
-                SetRow("签名文字", "最多两行（当前 $sigLineCount 行）") {
-                    SetAction("编辑") { editText = true }
+                SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)")) {
+                    SetAction(i18n("编辑")) { editText = true }
                 }
             }
         }
@@ -1864,8 +1925,8 @@ fun SignatureSettingsDialog(
     if (editNum != 0) {
         val target = editNum
         val (title, init, maxLen) = when (target) {
-            6 -> Triple("签名大小", "${wm.sigSize}", 2)
-            else -> Triple("签名向中心收拢", "${wm.sigDistPct.coerceIn(0, 100)}", 3)
+            6 -> Triple(i18n("签名大小"), "${wm.sigSize}", 2)
+            else -> Triple(i18n("签名向中心收拢"), "${wm.sigDistPct.coerceIn(0, 100)}", 3)
         }
         TextEditDialog(title, init, maxLen,
             onDismiss = { editNum = 0 },
@@ -1880,7 +1941,7 @@ fun SignatureSettingsDialog(
             })
     }
     if (editText) {
-        TextEditDialog("签名文字（最多两行）", wm.sigText, 80, multiline = true,
+        TextEditDialog(i18n("签名文字（最多两行）"), wm.sigText, 80, multiline = true,
             onDismiss = { editText = false },
             onOk = { onWatermark(latestWm.copy(sigText = it)); editText = false })
     }
@@ -1909,9 +1970,9 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
                 val bmp = ctx.assets.open(path).use {
                     android.graphics.BitmapFactory.decodeStream(it, null, o2)
                 }
-                TemplateItem(i, "模板$i", w, h, bmp?.asImageBitmap())
+                TemplateItem(i, i18n("模板$i", "Template $i"), w, h, bmp?.asImageBitmap())
             } catch (_: Throwable) {
-                TemplateItem(i, "模板$i", 0, 0, null)
+                TemplateItem(i, i18n("模板$i", "Template $i"), 0, 0, null)
             }
         }
     }
@@ -1922,8 +1983,8 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("模板库", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("内置模板 · 点击创建对应尺寸的新画布", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("模板库"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("内置模板 · 点击创建对应尺寸的新画布"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 DlgClose(onDismiss)
             }
@@ -1950,7 +2011,7 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
                                         modifier = Modifier.fillMaxSize().padding(3.dp),
                                         contentScale = ContentScale.Fit)
                                 } else {
-                                    Text("载入失败", color = Ep.Sub, fontSize = 9.sp)
+                                    Text(i18n("载入失败"), color = Ep.Sub, fontSize = 9.sp)
                                 }
                             }
                             Spacer(Modifier.height(4.dp))

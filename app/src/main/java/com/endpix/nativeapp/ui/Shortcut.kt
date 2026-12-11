@@ -46,25 +46,25 @@ import androidx.compose.ui.window.Dialog
 data class ShortcutAction(val id: String, val label: String)
 
 val SHORTCUT_ACTIONS = listOf(
-    ShortcutAction("grid", "显示/隐藏网格线"),
-    ShortcutAction("recenter", "重回中心"),
-    ShortcutAction("fit", "适配画布"),
-    ShortcutAction("brush", "画笔"),
-    ShortcutAction("eraser", "橡皮"),
-    ShortcutAction("select", "框选"),
-    ShortcutAction("bucket", "油漆桶"),
-    ShortcutAction("shape", "图形"),
-    ShortcutAction("undo", "撤销"),
-    ShortcutAction("redo", "重做"),
-    ShortcutAction("frame_add", "加一帧"),
-    ShortcutAction("frame_copy", "复制当前帧"),
-    ShortcutAction("layer_add", "添加图层"),
-    ShortcutAction("save", "保存项目"),
-    ShortcutAction("minimap", "小地图开关"),
-    ShortcutAction("ref", "参考图开关"),
-    ShortcutAction("play", "播放/暂停"),
-    ShortcutAction("zoom_in", "放大"),
-    ShortcutAction("zoom_out", "缩小"),
+    ShortcutAction("grid", i18n("显示/隐藏网格线")),
+    ShortcutAction("recenter", i18n("重回中心")),
+    ShortcutAction("fit", i18n("适配画布")),
+    ShortcutAction("brush", i18n("画笔")),
+    ShortcutAction("eraser", i18n("橡皮")),
+    ShortcutAction("select", i18n("框选")),
+    ShortcutAction("bucket", i18n("油漆桶")),
+    ShortcutAction("shape", i18n("图形")),
+    ShortcutAction("undo", i18n("撤销")),
+    ShortcutAction("redo", i18n("重做")),
+    ShortcutAction("frame_add", i18n("加一帧")),
+    ShortcutAction("frame_copy", i18n("复制当前帧")),
+    ShortcutAction("layer_add", i18n("添加图层")),
+    ShortcutAction("save", i18n("保存项目")),
+    ShortcutAction("minimap", i18n("小地图开关")),
+    ShortcutAction("ref", i18n("参考图开关")),
+    ShortcutAction("play", i18n("播放/暂停")),
+    ShortcutAction("zoom_in", i18n("放大")),
+    ShortcutAction("zoom_out", i18n("缩小")),
 )
 
 object ShortcutPrefs {
@@ -178,8 +178,8 @@ fun ShortcutSettingsDialogHost() {
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("快捷键设置", color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("点「短按/长按」再选功能，确认后保存", color = Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("快捷键设置"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(i18n("点「短按/长按」再选功能，确认后保存"), color = Ep.Sub, fontSize = 9.sp)
                 }
                 Box(Modifier.size(28.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
@@ -192,12 +192,12 @@ fun ShortcutSettingsDialogHost() {
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BindButton("短按", ShortcutPrefs.label(shortTmp), target == 0) { target = 0 }
-                BindButton("长按", ShortcutPrefs.label(longTmp), target == 1) { target = 1 }
+                BindButton(i18n("短按"), ShortcutPrefs.label(shortTmp), target == 0) { target = 0 }
+                BindButton(i18n("长按"), ShortcutPrefs.label(longTmp), target == 1) { target = 1 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (target == 0) "为「短按」选择功能" else "为「长按」选择功能",
+                if (target == 0) i18n("为「短按」选择功能") else i18n("为「长按」选择功能"),
                 color = Ep.Accent, fontSize = 9.5.sp
             )
             Spacer(Modifier.height(5.dp))
@@ -226,7 +226,7 @@ fun ShortcutSettingsDialogHost() {
                                 Text(a.label, color = if (on) Color.Black else Ep.Text,
                                     fontSize = 9.5.sp, maxLines = 1)
                                 if (boundShort || boundLong) {
-                                    Text(if (boundShort && boundLong) "短/长" else if (boundShort) "短" else "长",
+                                    Text(if (boundShort && boundLong) i18n("短/长") else if (boundShort) i18n("短") else i18n("长"),
                                         color = if (on) Color.Black.copy(alpha = 0.65f) else Ep.Accent,
                                         fontSize = 7.sp,
                                         modifier = Modifier.align(Alignment.TopEnd).padding(2.dp))
@@ -247,7 +247,7 @@ fun ShortcutSettingsDialogHost() {
                     }
                     .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("恢复默认", color = Ep.Text, fontSize = 9.5.sp)
+                    Text(i18n("恢复默认"), color = Ep.Text, fontSize = 9.5.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.height(28.dp)
@@ -258,7 +258,7 @@ fun ShortcutSettingsDialogHost() {
                     }
                     .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("取消", color = Ep.Text, fontSize = 10.sp)
+                    Text(i18n("取消"), color = Ep.Text, fontSize = 10.sp)
                 }
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.height(28.dp)
@@ -270,7 +270,7 @@ fun ShortcutSettingsDialogHost() {
                     }
                     .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("确认", color = Ep.Bg, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("确认"), color = Ep.Bg, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

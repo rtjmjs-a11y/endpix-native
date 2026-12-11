@@ -38,7 +38,7 @@ object UpdateHub {
         private set
     var progress by mutableIntStateOf(-1)
         private set
-    var status by mutableStateOf("点「检查更新」获取最新版本")
+    var status by mutableStateOf(i18n("点「检查更新」获取最新版本"))
         private set
     var latestTag by mutableStateOf("")
         private set
@@ -221,20 +221,23 @@ object UpdateHub {
                 hasUpdate = true
                 readyToInstall = true
                 progress = 100
-                status = "更新 $latestTag 已下载完成，点「立即安装」"
+                status = i18n("更新 $latestTag 已下载完成，点「立即安装」",
+                    "Update $latestTag downloaded. Tap “Install now”")
                 persist(app, "ready")
             } else if (latestTag.isNotBlank()) {
                 hasUpdate = true
                 pausedPartial = true
                 val total = if (expectedSize > 0) expectedSize else f.length()
                 progress = if (total > 0) ((f.length() * 100) / total).toInt().coerceIn(0, 99) else 0
-                status = "更新下载中断（$progress%），点「继续下载」"
+                status = i18n("更新下载中断（$progress%），点「继续下载」",
+                    "Update download paused ($progress%). Tap “Resume”")
             } else {
                 try { f.delete() } catch (_: Throwable) { }
             }
         } else if (newer) {
             hasUpdate = true
-            status = "发现新版本 $latestTag（当前 $cur）"
+            status = i18n("发现新版本 $latestTag（当前 $cur）",
+                "New version $latestTag found (current $cur)")
         }
     }
 
@@ -242,7 +245,7 @@ object UpdateHub {
         if (checking || downloading) return
         val app = ctx.applicationContext
         checking = true
-        status = "正在检查更新…"
+        status = i18n("正在检查更新…")
         Thread {
             val tag = try { findLatestTag() } catch (_: Throwable) { "" }
             val cur = currentVersion(app)
@@ -261,7 +264,7 @@ object UpdateHub {
                 latestTag = tag
                 var found = false
                 if (tag.isBlank()) {
-                    status = "检查失败：请检查网络或代理"
+                    status = i18n("检查失败：请检查网络或代理")
                 } else if (tagNumber(tag) > tagNumber(cur)) {
                     found = true
                     hasUpdate = true
@@ -283,17 +286,20 @@ object UpdateHub {
                         readyToInstall = true
                         pausedPartial = false
                         progress = 100
-                        status = "更新 $tag 已下载完成，点「立即安装」"
+                        status = i18n("更新 $tag 已下载完成，点「立即安装」",
+                            "Update $tag downloaded. Tap “Install now”")
                     } else if (f.exists() && f.length() > 0) {
                         pausedPartial = true
                         val total = if (expectedSize > 0) expectedSize else f.length()
                         progress = if (total > 0) ((f.length() * 100) / total).toInt().coerceIn(0, 99) else 0
-                        status = "更新下载中断（$progress%），点「继续下载」"
+                        status = i18n("更新下载中断（$progress%），点「继续下载」",
+                            "Update download paused ($progress%). Tap “Resume”")
                     } else {
                         readyToInstall = false
                         pausedPartial = false
                         progress = -1
-                        status = "发现新版本 $tag（当前 $cur）"
+                        status = i18n("发现新版本 $tag（当前 $cur）",
+                            "New version $tag found (current $cur)")
                     }
                     persist(app, "idle")
                 } else {
@@ -304,7 +310,7 @@ object UpdateHub {
                     val f = apkFile(app)
                     if (f.exists()) { try { f.delete() } catch (_: Throwable) { } }
                     persist(app, "idle")
-                    status = "已是最新版本 $cur"
+                    status = i18n("已是最新版本 $cur", "Already up to date ($cur)")
                 }
                 onResult?.invoke(found)
             }
@@ -318,7 +324,7 @@ object UpdateHub {
         if (!packageOk(app, f)) {
             readyToInstall = false
             pausedPartial = f.exists() && f.length() > 0
-            status = "安装包不存在或校验失败，请重新下载"
+            status = i18n("安装包不存在或校验失败，请重新下载")
             return
         }
         install(app, f)
@@ -332,7 +338,7 @@ object UpdateHub {
             return
         }
         if (apkUrl.isBlank()) {
-            status = "请先检查更新"
+            status = i18n("请先检查更新")
             return
         }
         downloading = true
@@ -340,7 +346,7 @@ object UpdateHub {
         val f0 = apkFile(app)
         if (progress < 0) progress = if (f0.exists() && expectedSize > 0)
             ((f0.length() * 100) / expectedSize).toInt().coerceIn(0, 99) else 0
-        status = if (f0.exists() && f0.length() > 0) "正在继续下载更新…" else "正在下载更新…"
+        status = if (f0.exists() && f0.length() > 0) i18n("正在继续下载更新…") else i18n("正在下载更新…")
         Thread { runDownload(app) }.start()
     }
 
@@ -356,7 +362,7 @@ object UpdateHub {
                     readyToInstall = true
                     pausedPartial = false
                     downloading = false
-                    status = "更新已下载完成，点「立即安装」"
+                    status = i18n("更新已下载完成，点「立即安装」")
                 }
                 persist(ctx, "ready")
                 install(ctx, f)
@@ -373,7 +379,7 @@ object UpdateHub {
             "https://ghfast.top/$apkUrl",
             "https://gh-proxy.com/$apkUrl"
         ).distinct()
-        var lastErr = "网络错误"
+        var lastErr = i18n("网络错误")
         // VPN/线路切换时连接会中途断: 每次尝试都从**文件真实长度**续传(Range),
         // 连续多次 0 进度就停下报错, 不再无限换线路。
         var zeroProgressStreak = 0
@@ -383,15 +389,16 @@ object UpdateHub {
             if (ok) break
             ui {
                 status = when {
-                    idx > 0 -> "正在下载更新（备用线路 ${idx + 1}/${urls.size}）…"
-                    else -> if (start > 0) "正在继续下载更新…" else "正在下载更新…"
+                    idx > 0 -> i18n("正在下载更新（备用线路 ${idx + 1}/${urls.size}）…",
+                        "Downloading update (mirror ${idx + 1}/${urls.size})…")
+                    else -> if (start > 0) i18n("正在继续下载更新…") else i18n("正在下载更新…")
                 }
             }
             val order = if (u == apkUrl && port > 0) listOf(true, false) else listOf(false)
             for (p in order) {
                 if (ok) break
                 if (System.currentTimeMillis() - lastProgressMs > 120_000L) {
-                    lastErr = "连续 2 分钟没有下载进度"
+                    lastErr = i18n("连续 2 分钟没有下载进度")
                     break@outer
                 }
                 // 续传点 = 当前文件长度; 已到预期大小则先校验, 通过就直接完成, 坏了清掉重来
@@ -408,7 +415,7 @@ object UpdateHub {
                     if (start > 0) h.setRequestProperty("Range", "bytes=$start-")
                     val code = h.responseCode
                     if (code !in 200..299) {
-                        lastErr = "线路返回 HTTP $code"
+                        lastErr = i18n("线路返回 HTTP $code", "Mirror returned HTTP $code")
                     } else {
                         var append = start > 0 && code == 206
                         if (append && expectedSize > 0) {
@@ -457,10 +464,12 @@ object UpdateHub {
                             break
                         }
                         lastErr = if (expectedSize > 0 && f.length() < expectedSize)
-                            "线路中断（已下 ${f.length() * 100 / expectedSize}%）" else "下载文件不完整"
+                            i18n("线路中断（已下 ${f.length() * 100 / expectedSize}%）",
+                                "Mirror dropped (${f.length() * 100 / expectedSize}% downloaded)")
+                        else i18n("下载文件不完整")
                     }
                 } catch (e: Throwable) {
-                    lastErr = e.message ?: "网络错误"
+                    lastErr = e.message ?: i18n("网络错误")
                 } finally {
                     try { h?.disconnect() } catch (_: Throwable) { }
                 }
@@ -473,7 +482,8 @@ object UpdateHub {
                 }
                 if (wrote > 0) zeroProgressStreak = 0 else zeroProgressStreak++
                 if (zeroProgressStreak >= 3) {
-                    lastErr = "连续 ${zeroProgressStreak} 次线路无响应或中断"
+                    lastErr = i18n("连续 ${zeroProgressStreak} 次线路无响应或中断",
+                        "No response or dropped $zeroProgressStreak times in a row")
                     break@outer
                 }
             }
@@ -485,7 +495,7 @@ object UpdateHub {
                 readyToInstall = true
                 pausedPartial = false
                 downloading = false
-                status = "下载完成，正在打开安装器…"
+                status = i18n("下载完成，正在打开安装器…")
             }
             install(ctx, f)
         } else {
@@ -498,8 +508,9 @@ object UpdateHub {
                     progress = ((f.length() * 100) / expectedSize).toInt().coerceIn(0, 99)
                 }
                 status = if (pausedPartial)
-                    "下载中断（$progress%）：$lastErr，可点「继续下载」"
-                else "下载失败：$lastErr"
+                    i18n("下载中断（$progress%）：$lastErr，可点「继续下载」",
+                        "Download paused ($progress%): $lastErr. Tap “Resume”")
+                else i18n("下载失败：$lastErr", "Download failed: $lastErr")
             }
         }
     }
@@ -513,9 +524,10 @@ object UpdateHub {
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(i)
-            ui { status = "已打开系统安装器，请确认安装" }
+            ui { status = i18n("已打开系统安装器，请确认安装") }
         } catch (e: Throwable) {
-            ui { status = "无法打开安装器：${e.message ?: "请允许安装未知应用"}" }
+            ui { status = i18n("无法打开安装器：${e.message ?: "请允许安装未知应用"}",
+                "Cannot open installer: ${e.message ?: "Allow installing unknown apps"}") }
         }
     }
 }

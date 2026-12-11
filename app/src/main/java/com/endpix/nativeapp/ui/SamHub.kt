@@ -14,7 +14,7 @@ data class SamPreset(val name: String, val pitch: Int, val speed: Int, val mouth
  */
 object SamHub {
     var open by mutableStateOf(false)
-    var text by mutableStateOf("你好，我是萨姆。Hello, I am Sam.")
+    var text by mutableStateOf(i18n("你好，我是萨姆。Hello, I am Sam."))
     var pitch by mutableIntStateOf(64)
     var speed by mutableIntStateOf(72)
     var mouth by mutableIntStateOf(128)
@@ -36,13 +36,13 @@ object SamHub {
         SamPreset("Mike", 54, 78, 120, 112),
         SamPreset("Mary", 82, 76, 150, 145),
         SamPreset("BonziBUDDY", 72, 92, 175, 165),
-        SamPreset("女声 1", 76, 82, 145, 140),
-        SamPreset("女声 2", 88, 86, 155, 150),
-        SamPreset("男声 1", 56, 82, 116, 112),
-        SamPreset("男声 2", 48, 74, 110, 105),
-        SamPreset("男声 3", 60, 88, 130, 118),
-        SamPreset("男声 4", 52, 64, 118, 108),
-        SamPreset("男声 5", 66, 96, 138, 122),
+        SamPreset(i18n("女声 1"), 76, 82, 145, 140),
+        SamPreset(i18n("女声 2"), 88, 86, 155, 150),
+        SamPreset(i18n("男声 1"), 56, 82, 116, 112),
+        SamPreset(i18n("男声 2"), 48, 74, 110, 105),
+        SamPreset(i18n("男声 3"), 60, 88, 130, 118),
+        SamPreset(i18n("男声 4"), 52, 64, 118, 108),
+        SamPreset(i18n("男声 5"), 66, 96, 138, 122),
     )
 
     fun applyPreset(i: Int) {

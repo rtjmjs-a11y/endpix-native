@@ -60,12 +60,12 @@ object AudioHub {
     var onConvert: (() -> Unit)? = null
 
     fun describeSource(): String {
-        if (!hasSrc) return "未选择音频文件"
+        if (!hasSrc) return i18n("未选择音频文件")
         val sr = if (sampleRate > 0) "${sampleRate}Hz" else "?Hz"
         val ch = when (channels) {
-            1 -> "单声道"
-            2 -> "立体声"
-            else -> if (channels > 0) "${channels}声道" else "?声道"
+            1 -> i18n("单声道")
+            2 -> i18n("立体声")
+            else -> if (channels > 0) i18n("${channels}声道", "${channels}ch") else i18n("?声道")
         }
         val dur = durationMs / 1000
         val durTxt = if (durationMs > 0) "%d:%02d".format(dur / 60, dur % 60) else "--:--"

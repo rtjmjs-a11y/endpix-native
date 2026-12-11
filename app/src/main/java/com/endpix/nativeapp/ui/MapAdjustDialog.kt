@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 
 /**
  * 地图专属「调整设置」对话框:
- * 左分类只有「地图设置 / 软件声明」, 右侧内容可滚动, 颜色统一走 HsvDialog.
+ * 左分类为「地图设置 / 软件声明 / 语言」, 右侧内容可滚动, 颜色统一走 HsvDialog.
  * 全屏 Dialog, 点遮罩/返回都不关闭, 只能点自己的 ✕ 或底部「关闭」.
  * 不提供任何预设色块.
  */
@@ -58,9 +58,10 @@ fun MapAdjustDialog(onClose: () -> Unit) {
             "pn"
         }
     }
-    val cats = listOf("地图设置", "软件声明")
-    val catIcons = listOf(71, 44)
-    val catDescs = listOf("背景、棋盘格、网格线与边界", "版本、权限与免责声明")
+    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language"))
+    val catIcons = listOf(71, 44, 88)
+    val catDescs = listOf(i18n("背景、棋盘格、网格线与边界"), i18n("版本、权限与免责声明"),
+        i18n("中文 / English / 跟随设备", "Chinese / English / follow device"))
 
     Dialog(
         onDismissRequest = { },
@@ -111,7 +112,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
                     Row(Modifier.weight(1f)) {
-                        // 左侧 72dp 分类列: 只有地图设置/软件声明
+                        // 左侧 72dp 分类列: 地图设置/软件声明/语言(语言排最后)
                         Column(
                             Modifier.width(72.dp).fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
@@ -146,7 +147,8 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         cats[i], color = if (on) Color.Black else Ep.Text,
-                                        fontSize = 9.sp, maxLines = 1, softWrap = false
+                                        fontSize = 9.sp, lineHeight = 10.sp, maxLines = 2,
+                                        softWrap = true, textAlign = TextAlign.Center
                                     )
                                 }
                             }
@@ -160,10 +162,10 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (cat == 0) {
-                                MapAdjustMapSettings { colorTarget = it }
-                            } else {
-                                MapAdjustAbout(versionName)
+                            when (cat) {
+                                0 -> MapAdjustMapSettings { colorTarget = it }
+                                1 -> MapAdjustAbout(versionName)
+                                else -> LanguageSettingsCategory(ctx)
                             }
                         }
                     }
@@ -174,7 +176,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("颜色改动即时生效", color = Ep.Sub, fontSize = 8.5.sp)
+                        Text(i18n("颜色改动即时生效"), color = Ep.Sub, fontSize = 8.5.sp)
                         Spacer(Modifier.weight(1f))
                         Box(
                             Modifier.width(112.dp).height(30.dp)
@@ -185,7 +187,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "关闭", color = Ep.Bg, fontSize = 11.sp,
+                                i18n("关闭", "Close"), color = Ep.Bg, fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -230,34 +232,34 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     val borderCol = MapViewPrefs.borderColor
 
     // 地图背景
-    MapAdjustSection("地图背景")
+    MapAdjustSection(i18n("地图背景"))
     MapColorControl(bg) { onPickColor(1) }
     MapAdjustDivider()
 
     // 棋盘格
-    MapAdjustSection("棋盘格")
-    MapAdjustToggleRow("显示棋盘格", MapViewPrefs.chkOn) {
+    MapAdjustSection(i18n("棋盘格"))
+    MapAdjustToggleRow(i18n("显示棋盘格"), MapViewPrefs.chkOn) {
         MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
     }
     MapCellSizeRow()
-    MapLabeledColorRow("颜色 A", chkA) { onPickColor(2) }
-    MapLabeledColorRow("颜色 B", chkB) { onPickColor(3) }
+    MapLabeledColorRow(i18n("颜色 A"), chkA) { onPickColor(2) }
+    MapLabeledColorRow(i18n("颜色 B"), chkB) { onPickColor(3) }
     MapAdjustDivider()
 
     // 网格线(= 地块边界)
-    MapAdjustSection("网格线")
-    MapAdjustToggleRow("显示网格线", MapViewPrefs.gridOn) {
+    MapAdjustSection(i18n("网格线"))
+    MapAdjustToggleRow(i18n("显示网格线"), MapViewPrefs.gridOn) {
         MapViewPrefs.setGridOn(!MapViewPrefs.gridOn)
     }
-    MapLabeledColorRow("颜色", gridCol) { onPickColor(4) }
+    MapLabeledColorRow(i18n("颜色"), gridCol) { onPickColor(4) }
     MapAdjustSliderRow(
-        label = "透明度",
+        label = i18n("透明度"),
         value = MapViewPrefs.gridAlpha,
         valueText = "${(MapViewPrefs.gridAlpha * 100f).roundToInt()}%",
         valueRange = 0.05f..1f
     ) { MapViewPrefs.setGridAlpha(it) }
     MapAdjustSliderRow(
-        label = "线宽",
+        label = i18n("线宽"),
         value = MapViewPrefs.gridLineW,
         valueText = String.format(Locale.US, "%.1fpx", MapViewPrefs.gridLineW),
         valueRange = 0.5f..4f
@@ -265,11 +267,11 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     MapAdjustDivider()
 
     // 地图边界
-    MapAdjustSection("地图边界")
-    MapAdjustToggleRow("显示地图边界", MapViewPrefs.borderOn) {
+    MapAdjustSection(i18n("地图边界"))
+    MapAdjustToggleRow(i18n("显示地图边界"), MapViewPrefs.borderOn) {
         MapViewPrefs.setBorder(!MapViewPrefs.borderOn)
     }
-    MapLabeledColorRow("颜色", borderCol) { onPickColor(5) }
+    MapLabeledColorRow(i18n("颜色"), borderCol) { onPickColor(5) }
     Spacer(Modifier.height(6.dp))
     Box(
         Modifier.fillMaxWidth().height(28.dp)
@@ -280,25 +282,25 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
             },
         contentAlignment = Alignment.Center
     ) {
-        Text("恢复地图默认", color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+        Text(i18n("恢复地图默认"), color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
     }
 }
 
 @Composable
 private fun MapAdjustAbout(versionName: String) {
-    MapAdjustSection("版本")
+    MapAdjustSection(i18n("版本"))
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "当前版本", color = Ep.Text, fontSize = 11.sp,
+            i18n("当前版本"), color = Ep.Text, fontSize = 11.sp,
             modifier = Modifier.weight(1f)
         )
         Text(versionName, color = Ep.Accent, fontSize = 11.sp, maxLines = 1)
     }
 
-    MapAdjustSection("引擎")
+    MapAdjustSection(i18n("引擎"))
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -310,21 +312,21 @@ private fun MapAdjustAbout(versionName: String) {
         Text("v2", color = Ep.Accent, fontSize = 11.sp)
     }
 
-    MapAdjustSection("权限")
+    MapAdjustSection(i18n("权限"))
     Text(
-        "文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；" +
-            "不申请网络、存储、相机、麦克风等运行时权限。",
+        i18n("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；") +
+            i18n("不申请网络、存储、相机、麦克风等运行时权限。"),
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
         modifier = Modifier.padding(top = 5.dp)
     )
 
     Spacer(Modifier.height(10.dp))
-    MapAdjustSection("免责声明")
+    MapAdjustSection(i18n("免责声明"))
     Text(
-        "本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n" +
-            "本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、" +
-            "设备损坏或其他问题，开发者不承担任何责任。\n" +
-            "使用本应用即表示您已阅读并同意以上条款。",
+        i18n("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n") +
+            i18n("本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、") +
+            i18n("设备损坏或其他问题，开发者不承担任何责任。\n") +
+            i18n("使用本应用即表示您已阅读并同意以上条款。"),
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
         modifier = Modifier.padding(top = 5.dp)
     )
@@ -357,7 +359,7 @@ private fun MapColorControl(color: Int, onAdjust: () -> Unit) {
             color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
         )
         Spacer(Modifier.weight(1f))
-        MapSettingSmallButton("调整", onAdjust)
+        MapSettingSmallButton(i18n("调整"), onAdjust)
     }
 }
 
@@ -379,7 +381,7 @@ private fun MapLabeledColorRow(label: String, color: Int, onAdjust: () -> Unit) 
             color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
         )
         Spacer(Modifier.weight(1f))
-        MapSettingSmallButton("调整", onAdjust)
+        MapSettingSmallButton(i18n("调整"), onAdjust)
     }
 }
 
@@ -407,7 +409,7 @@ private fun MapCellSizeRow() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "格子大小", color = Ep.Text, fontSize = 9.5.sp,
+            i18n("格子大小"), color = Ep.Text, fontSize = 9.5.sp,
             modifier = Modifier.weight(1f), maxLines = 1
         )
         MapStepButton("−", cell > 2) {

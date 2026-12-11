@@ -69,7 +69,7 @@ fun PenSubmenu(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (isPen) "画笔" else "橡皮",
+                if (isPen) i18n("画笔") else i18n("橡皮"),
                 color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
@@ -115,7 +115,7 @@ fun PenSubmenu(
         }
         Spacer(Modifier.height(8.dp))
         val denom = (maxPx - 1).coerceAtLeast(1).toFloat()
-        SubSlider("像素", ((px - 1f) / denom).coerceIn(0f, 1f), "${px.roundToInt()}px",
+        SubSlider(i18n("像素"), ((px - 1f) / denom).coerceIn(0f, 1f), "${px.roundToInt()}px",
             { f ->
                 var v = (1f + f * denom).roundToInt().toFloat()
                 if (v < 1f) v = 1f
@@ -128,7 +128,7 @@ fun PenSubmenu(
             drawRect(Brush.horizontalGradient(listOf(Ep.Panel2, Ep.Accent)))
         }
         if (isPen) {
-            SubSlider("透明", alpha / 255f, "${(alpha * 100f / 255f).roundToInt()}%",
+            SubSlider(i18n("透明"), alpha / 255f, "${(alpha * 100f / 255f).roundToInt()}%",
                 { f -> onAlpha((f * 255f).roundToInt().coerceIn(0, 255)) }
             ) {
                 val cell = 6.dp.toPx()
@@ -149,11 +149,11 @@ fun PenSubmenu(
         if (isPen && BrushHub.enabled) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("笔刷预设", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("笔刷预设"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.weight(1f))
-                BrushChip("圆", BrushHub.shape == 0) { BrushHub.updateParam(0, 0) }
+                BrushChip(i18n("圆"), BrushHub.shape == 0) { BrushHub.updateParam(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                BrushChip("方", BrushHub.shape == 1) { BrushHub.updateParam(0, 1) }
+                BrushChip(i18n("方"), BrushHub.shape == 1) { BrushHub.updateParam(0, 1) }
             }
             Spacer(Modifier.height(3.dp))
             BrushHub.presets.chunked(4).forEach { row ->
@@ -166,38 +166,38 @@ fun PenSubmenu(
                 Spacer(Modifier.height(4.dp))
             }
             Spacer(Modifier.height(2.dp))
-            Text("笔刷参数", color = Ep.Sub, fontSize = 9.sp)
-            SubSlider("硬度", BrushHub.hardness / 100f, "${BrushHub.hardness}%",
+            Text(i18n("笔刷参数"), color = Ep.Sub, fontSize = 9.sp)
+            SubSlider(i18n("硬度"), BrushHub.hardness / 100f, "${BrushHub.hardness}%",
                 { f -> BrushHub.updateParam(1, (f * 100f).roundToInt()) },
                 gestureKey = "brushHardness") {
                 drawRect(Color(0xFF30363D))
                 drawRect(Brush.horizontalGradient(listOf(Color(0xFF8A93A0), Color.White)))
             }
-            SubSlider("间距", (BrushHub.spacing - 1) / 99f, "${BrushHub.spacing}%",
+            SubSlider(i18n("间距"), (BrushHub.spacing - 1) / 99f, "${BrushHub.spacing}%",
                 { f -> BrushHub.updateParam(2, 1 + (f * 99f).roundToInt()) },
                 gestureKey = "brushSpacing") {
                 drawRect(Color(0xFF30363D))
                 drawRect(Brush.horizontalGradient(listOf(Ep.Accent, Ep.Accent.copy(alpha = 0.25f))))
             }
-            SubSlider("散射", BrushHub.scatter / 100f, "${BrushHub.scatter}%",
+            SubSlider(i18n("散射"), BrushHub.scatter / 100f, "${BrushHub.scatter}%",
                 { f -> BrushHub.updateParam(3, (f * 100f).roundToInt()) },
                 gestureKey = "brushScatter") {
                 drawRect(Color(0xFF30363D))
                 drawRect(Brush.horizontalGradient(listOf(Ep.Accent.copy(alpha = 0.25f), Ep.Accent)))
             }
-            SubSlider("长宽比", (BrushHub.aspect - 5) / 95f, "${BrushHub.aspect}%",
+            SubSlider(i18n("长宽比"), (BrushHub.aspect - 5) / 95f, "${BrushHub.aspect}%",
                 { f -> BrushHub.updateParam(4, 5 + (f * 95f).roundToInt()) },
                 gestureKey = "brushAspect") {
                 drawRect(Color(0xFF30363D))
                 drawRect(Brush.horizontalGradient(listOf(Ep.Accent, Color(0xFF9B7BFF))))
             }
-            SubSlider("角度", BrushHub.angle / 359f, "${BrushHub.angle}°",
+            SubSlider(i18n("角度"), BrushHub.angle / 359f, "${BrushHub.angle}°",
                 { f -> BrushHub.updateParam(5, (f * 359f).roundToInt()) },
                 gestureKey = "brushAngle") {
                 drawRect(Color(0xFF30363D))
                 drawRect(Brush.horizontalGradient(listOf(Color(0xFF9B7BFF), Ep.Accent)))
             }
-            SubSlider("流量", BrushHub.flow / 100f, "${BrushHub.flow}%",
+            SubSlider(i18n("流量"), BrushHub.flow / 100f, "${BrushHub.flow}%",
                 { f -> BrushHub.updateParam(6, (f * 100f).roundToInt()) },
                 gestureKey = "brushFlow") {
                 drawRect(Color(0xFF30363D))
@@ -208,9 +208,9 @@ fun PenSubmenu(
             // 完美线条/本层蒙版/叠色与笔刷高级系统无关, 不启用笔刷也始终显示
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SquareBtn(67, "完美线条", { onPerfectLine(!perfectLine) }, selected = perfectLine)
-                SquareBtn(57, "本层蒙版", { onAlphaLock(!alphaLock) }, selected = alphaLock)
-                SquareBtn(70, "叠色", { onBuildup(!buildup) }, selected = buildup)
+                SquareBtn(67, i18n("完美线条"), { onPerfectLine(!perfectLine) }, selected = perfectLine)
+                SquareBtn(57, i18n("本层蒙版"), { onAlphaLock(!alphaLock) }, selected = alphaLock)
+                SquareBtn(70, i18n("叠色"), { onBuildup(!buildup) }, selected = buildup)
             }
         }
     }
@@ -226,10 +226,10 @@ fun BucketSubmenu(
         modifier.width(210.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
     ) {
-        Text("油漆桶", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("油漆桶"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SquareBtn(1, "移除像素", { onErase(!erase) }, selected = erase)
+            SquareBtn(1, i18n("移除像素"), { onErase(!erase) }, selected = erase)
         }
     }
 }
@@ -249,31 +249,31 @@ fun ShapeSubmenu(
         modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
-        Text("图形", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("图形"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         SquareGrid(listOf(
-            MenuBtn(50, "直线", 0, selected = shapeType == 0),
-            MenuBtn(51, "矩形", 1, selected = shapeType == 1),
-            MenuBtn(52, "椭圆", 2, selected = shapeType == 2),
-            MenuBtn(53, "套索填充", 3, selected = shapeType == 3),
-            MenuBtn(54, "柳叶", 4, selected = shapeType == 4),
-            MenuBtn(55, "测距", 6, selected = shapeType == 6),
-            MenuBtn(56, "多边形套索", 7, selected = shapeType == 7),
-            MenuBtn(76, "文字", 8),
-            MenuBtn(77, "方形渐变", 9, selected = shapeType == 9),
-            MenuBtn(78, "圆形渐变", 10, selected = shapeType == 10),
+            MenuBtn(50, i18n("直线"), 0, selected = shapeType == 0),
+            MenuBtn(51, i18n("矩形"), 1, selected = shapeType == 1),
+            MenuBtn(52, i18n("椭圆"), 2, selected = shapeType == 2),
+            MenuBtn(53, i18n("套索填充"), 3, selected = shapeType == 3),
+            MenuBtn(54, i18n("柳叶"), 4, selected = shapeType == 4),
+            MenuBtn(55, i18n("测距"), 6, selected = shapeType == 6),
+            MenuBtn(56, i18n("多边形套索"), 7, selected = shapeType == 7),
+            MenuBtn(76, i18n("文字"), 8),
+            MenuBtn(77, i18n("方形渐变"), 9, selected = shapeType == 9),
+            MenuBtn(78, i18n("圆形渐变"), 10, selected = shapeType == 10),
         )) { id -> if (id == 8) onText() else onType(id) }
         if (shapeType >= 9) {
             Spacer(Modifier.height(6.dp))
-            Text("拖出形状后换预设，预览满意再应用", color = Ep.Sub, fontSize = 9.sp)
+            Text(i18n("拖出形状后换预设，预览满意再应用"), color = Ep.Sub, fontSize = 9.sp)
         } else {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SquareBtn(68, "填充", { onFilled(!filled) }, selected = filled)
-                SquareBtn(69, "比例锁", { onRatio(!ratio) }, selected = ratio)
+                SquareBtn(68, i18n("填充"), { onFilled(!filled) }, selected = filled)
+                SquareBtn(69, i18n("比例锁"), { onRatio(!ratio) }, selected = ratio)
             }
             Spacer(Modifier.height(4.dp))
-            SubSlider("线宽", ((linePx - 1f) / 59f).coerceIn(0f, 1f), "${linePx.roundToInt()}px",
+            SubSlider(i18n("线宽"), ((linePx - 1f) / 59f).coerceIn(0f, 1f), "${linePx.roundToInt()}px",
                 { f ->
                     var v = (1f + f * 59f).roundToInt().toFloat()
                     if (v < 1f) v = 1f
@@ -286,7 +286,7 @@ fun ShapeSubmenu(
             }
             if (shapeType == 4) {
                 Spacer(Modifier.height(4.dp))
-                SubSlider("叶宽", ((leafW - 0.05f) / 0.95f).coerceIn(0f, 1f),
+                SubSlider(i18n("叶宽"), ((leafW - 0.05f) / 0.95f).coerceIn(0f, 1f),
                     "${(leafW * 100f).toInt()}%",
                     { f -> onLeafW(0.05f + f * 0.95f) }
                 ) {
@@ -299,7 +299,7 @@ fun ShapeSubmenu(
 }
 
 @Composable
-private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: String = "移除像素") {
+private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: String = i18n("移除像素")) {
     Row(
         Modifier.fillMaxWidth().height(26.dp)
             .clip(RoundedCornerShape(3.dp))
@@ -439,18 +439,18 @@ fun SelectSubmenu(
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(6.dp)
     ) {
         SquareGrid(listOf(
-            MenuBtn(5, "方框选择", 0, selected = mode == 0),
-            MenuBtn(4, "套索选择", 1, selected = mode == 1),
-            MenuBtn(3, "魔棒选择", 2, selected = mode == 2),
+            MenuBtn(5, i18n("方框选择"), 0, selected = mode == 0),
+            MenuBtn(4, i18n("套索选择"), 1, selected = mode == 1),
+            MenuBtn(3, i18n("魔棒选择"), 2, selected = mode == 2),
         )) { onMode(it) }
         Spacer(Modifier.height(6.dp))
         SquareGrid(listOf(
-            MenuBtn(30, "框选画布", 0),
-            MenuBtn(31, "汇入图像", 1),
-            MenuBtn(32, "上次裁剪", 2),
-            MenuBtn(33, "复原变换", 3, dim = !selActive),
-            MenuBtn(80, "裁剪导出", 4, dim = !cropReady),
-            MenuBtn(81, "新标签打开", 5, dim = !cropReady),
+            MenuBtn(30, i18n("框选画布"), 0),
+            MenuBtn(31, i18n("汇入图像"), 1),
+            MenuBtn(32, i18n("上次裁剪"), 2),
+            MenuBtn(33, i18n("复原变换"), 3, dim = !selActive),
+            MenuBtn(80, i18n("裁剪导出"), 4, dim = !cropReady),
+            MenuBtn(81, i18n("新标签打开"), 5, dim = !cropReady),
         )) { id ->
             when (id) {
                 0 -> onSelectAll()
@@ -463,13 +463,13 @@ fun SelectSubmenu(
         }
         Spacer(Modifier.height(6.dp))
         SquareGrid(listOf(
-            MenuBtn(57, "本层蒙版", 0, selected = alphaLock),
-            MenuBtn(60, "拉伸旋转", 1, selected = stretchMode),
-            MenuBtn(83, "透视变形", 2, selected = perspectiveMode),
-            MenuBtn(58, "全部层", 3, selected = allLayers),
-            MenuBtn(59, "全部帧", 4, selected = allFrames),
+            MenuBtn(57, i18n("本层蒙版"), 0, selected = alphaLock),
+            MenuBtn(60, i18n("拉伸旋转"), 1, selected = stretchMode),
+            MenuBtn(83, i18n("透视变形"), 2, selected = perspectiveMode),
+            MenuBtn(58, i18n("全部层"), 3, selected = allLayers),
+            MenuBtn(59, i18n("全部帧"), 4, selected = allFrames),
             // 透明叠加(默认关): 关=半透明像素落定直接覆盖; 开=over 混合
-            MenuBtn(82, "透明叠加", 5, selected = SelectionBlendHub.alphaOverlay),
+            MenuBtn(82, i18n("透明叠加"), 5, selected = SelectionBlendHub.alphaOverlay),
         )) { id ->
             when (id) {
                 0 -> onAlphaLock(!alphaLock)
@@ -484,7 +484,7 @@ fun SelectSubmenu(
                 else -> {
                     SelectionBlendHub.toggle()
                     ReplayHub.log(
-                        if (SelectionBlendHub.alphaOverlay) "透明叠加 开" else "透明叠加 关"
+                        if (SelectionBlendHub.alphaOverlay) i18n("透明叠加 开") else i18n("透明叠加 关")
                     )
                 }
             }
@@ -546,23 +546,23 @@ fun StretchDialog(
         Modifier.width(300.dp).background(Ep.Bg, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(14.dp)
     ) {
-        Text("拉伸旋转", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("拉伸旋转"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
-        SubSlider("宽", (wPct - 10f) / 390f, "${wPct.roundToInt()}%",
+        SubSlider(i18n("宽"), (wPct - 10f) / 390f, "${wPct.roundToInt()}%",
             { f -> wPct = (10f + f * 390f).roundToInt().toFloat() }) {
             drawRect(Color(0xFF30363D)); drawRect(Brush.horizontalGradient(listOf(Ep.Panel2, Ep.Accent)))
         }
         Spacer(Modifier.height(6.dp))
-        SubSlider("高", (hPct - 10f) / 390f, "${hPct.roundToInt()}%",
+        SubSlider(i18n("高"), (hPct - 10f) / 390f, "${hPct.roundToInt()}%",
             { f -> hPct = (10f + f * 390f).roundToInt().toFloat() }) {
             drawRect(Color(0xFF30363D)); drawRect(Brush.horizontalGradient(listOf(Ep.Panel2, Ep.Accent)))
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DialogBtn("左转90°", Modifier.weight(1f)) { onRotate(3) }
-            DialogBtn("右转90°", Modifier.weight(1f)) { onRotate(1) }
-            DialogBtn("左右翻", Modifier.weight(1f)) { onFlip(true) }
-            DialogBtn("上下翻", Modifier.weight(1f)) { onFlip(false) }
+            DialogBtn(i18n("左转90°"), Modifier.weight(1f)) { onRotate(3) }
+            DialogBtn(i18n("右转90°"), Modifier.weight(1f)) { onRotate(1) }
+            DialogBtn(i18n("左右翻"), Modifier.weight(1f)) { onFlip(true) }
+            DialogBtn(i18n("上下翻"), Modifier.weight(1f)) { onFlip(false) }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -570,12 +570,12 @@ fun StretchDialog(
                 Modifier.weight(1f).height(34.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
-            ) { Text("取消", color = Ep.Text, fontSize = 11.sp) }
+            ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(34.dp).background(Ep.Accent, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onApply(wPct.roundToInt(), hPct.roundToInt()); onClose() },
                 contentAlignment = Alignment.Center
-            ) { Text("确认", color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(i18n("确认"), color = Ep.Bg, fontSize = 11.sp) }
         }
     }
 }
@@ -608,21 +608,21 @@ fun MoreToolsMenu(
         modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
-        Text("更多工具", color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(i18n("更多工具"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         SquareGrid(listOf(
-            MenuBtn(61, "重回中心", 0),
-            MenuBtn(63, "翻转横向", 1),
-            MenuBtn(64, "翻转纵向", 2),
-            MenuBtn(62, "灰度", 3, selected = GrayViewPrefs.on),
-            MenuBtn(65, "藏色", 4),
-            MenuBtn(52, if (recordOn) "记录中" else "记录过程", 5, selected = recordOn),
-            MenuBtn(45, "色阶", 6),
-            MenuBtn(71, "小地图", 7, selected = minimapOn),
-            MenuBtn(72, "参考图", 8, selected = refOn),
-            MenuBtn(74, "棋盘格", 9, selected = chkOn),
-            MenuBtn(73, "网格", 10, selected = gridOn),
-            MenuBtn(91, "音效转换", 12),
+            MenuBtn(61, i18n("重回中心"), 0),
+            MenuBtn(63, i18n("翻转横向"), 1),
+            MenuBtn(64, i18n("翻转纵向"), 2),
+            MenuBtn(62, i18n("灰度"), 3, selected = GrayViewPrefs.on),
+            MenuBtn(65, i18n("藏色"), 4),
+            MenuBtn(52, if (recordOn) i18n("记录中") else i18n("记录过程"), 5, selected = recordOn),
+            MenuBtn(45, i18n("色阶"), 6),
+            MenuBtn(71, i18n("小地图"), 7, selected = minimapOn),
+            MenuBtn(72, i18n("参考图"), 8, selected = refOn),
+            MenuBtn(74, i18n("棋盘格"), 9, selected = chkOn),
+            MenuBtn(73, i18n("网格"), 10, selected = gridOn),
+            MenuBtn(91, i18n("音效转换"), 12),
         )) { id ->
             when (id) {
                 0 -> onFit()
@@ -641,9 +641,9 @@ fun MoreToolsMenu(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SquareBtn(66, "竖屏锁", { onPortraitLock(!portraitLock) }, selected = portraitLock)
+            SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
             // 标签栏显示开关(默认打开), 直接改全局 TabBarPrefs, 由 MainActivity 持久化
-            SquareBtn(79, "标签栏", { TabBarPrefs.toggle() }, selected = TabBarPrefs.visible)
+            SquareBtn(79, i18n("标签栏"), { TabBarPrefs.toggle() }, selected = TabBarPrefs.visible)
         }
     }
 }

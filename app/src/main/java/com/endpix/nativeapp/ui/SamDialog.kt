@@ -54,7 +54,7 @@ fun SamDialog() {
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("SAM 语音", color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(i18n("SAM 语音"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text("✕", color = Ep.Sub, fontSize = 15.sp,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
@@ -62,7 +62,7 @@ fun SamDialog() {
                             SamHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
-                Text("复古机器人语音（本地合成；中文按拼音+声调，数字读中文，长度不限）", color = Ep.Sub, fontSize = 8.5.sp)
+                Text(i18n("复古机器人语音（本地合成；中文按拼音+声调，数字读中文，长度不限）"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))
                 // 文本框
                 Box(
@@ -78,14 +78,14 @@ fun SamDialog() {
                         modifier = Modifier.fillMaxSize()
                     )
                     if (SamHub.text.isEmpty()) {
-                        Text("输入中文 / 英文文本…", color = Ep.Sub, fontSize = 11.sp)
+                        Text(i18n("输入中文 / 英文文本…"), color = Ep.Sub, fontSize = 11.sp)
                     }
                 }
-                Text("共 ${SamHub.text.length} 字", color = Ep.Sub, fontSize = 8.sp,
+                Text(i18n("共 ${SamHub.text.length} 字", "${SamHub.text.length} characters"), color = Ep.Sub, fontSize = 8.sp,
                     modifier = Modifier.align(Alignment.End))
                 // 预设
                 Spacer(Modifier.height(4.dp))
-                Text("预设", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("预设"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(3.dp))
                 SamHub.presets.chunked(4).forEachIndexed { rowIdx, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -114,20 +114,20 @@ fun SamDialog() {
                 Spacer(Modifier.height(2.dp))
                 // 音轨(女声 = 基频/共振峰整体上移)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("音轨", color = Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("音轨"), color = Ep.Sub, fontSize = 9.sp)
                     Spacer(Modifier.weight(1f))
-                    Text("女声：基频/共振峰上移", color = Ep.Sub, fontSize = 7.sp,
+                    Text(i18n("女声：基频/共振峰上移"), color = Ep.Sub, fontSize = 7.sp,
                         maxLines = 1, softWrap = false)
                 }
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SamChoice("标准", null, SamHub.voiceTrack == 0, 24.dp) {
+                    SamChoice(i18n("标准"), null, SamHub.voiceTrack == 0, 24.dp) {
                         if (SamHub.voiceTrack != 0) {
                             SamHub.voiceTrack = 0
                             SamHub.onTune?.invoke()
                         }
                     }
-                    SamChoice("女声", null, SamHub.voiceTrack == 1, 24.dp) {
+                    SamChoice(i18n("女声"), null, SamHub.voiceTrack == 1, 24.dp) {
                         if (SamHub.voiceTrack != 1) {
                             SamHub.voiceTrack = 1
                             SamHub.onTune?.invoke()
@@ -135,16 +135,16 @@ fun SamDialog() {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                SamSlider("音高", SamHub.pitch, 0..255) {
+                SamSlider(i18n("音高"), SamHub.pitch, 0..255) {
                     SamHub.pitch = it; SamHub.preset = -1; SamHub.onTune?.invoke()
                 }
-                SamSlider("速度", SamHub.speed, 0..255) {
+                SamSlider(i18n("速度"), SamHub.speed, 0..255) {
                     SamHub.speed = it; SamHub.preset = -1; SamHub.onTune?.invoke()
                 }
-                SamSlider("嘴型", SamHub.mouth, 0..255) {
+                SamSlider(i18n("嘴型"), SamHub.mouth, 0..255) {
                     SamHub.mouth = it; SamHub.preset = -1; SamHub.onTune?.invoke()
                 }
-                SamSlider("喉音", SamHub.throat, 0..255) {
+                SamSlider(i18n("喉音"), SamHub.throat, 0..255) {
                     SamHub.throat = it; SamHub.preset = -1; SamHub.onTune?.invoke()
                 }
                 if (SamHub.error.isNotEmpty()) {
@@ -153,13 +153,13 @@ fun SamDialog() {
                 }
                 Spacer(Modifier.height(4.dp))
                 // 导出格式(只影响保存, 不触发动态合成)
-                Text("导出格式", color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("导出格式"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SamChoice("OGG", "Opus 高压缩", SamHub.outFormat == "OGG", 34.dp) {
+                    SamChoice("OGG", i18n("Opus 高压缩"), SamHub.outFormat == "OGG", 34.dp) {
                         SamHub.outFormat = "OGG"
                     }
-                    SamChoice("WAV", "无损 PCM16", SamHub.outFormat == "WAV", 34.dp) {
+                    SamChoice("WAV", i18n("无损 PCM16"), SamHub.outFormat == "WAV", 34.dp) {
                         SamHub.outFormat = "WAV"
                     }
                 }
@@ -176,9 +176,9 @@ fun SamDialog() {
                     ) {
                         Text(
                             when {
-                                SamHub.busy -> "合成中…"
-                                SamHub.playing -> "停止"
-                                else -> "播放"
+                                SamHub.busy -> i18n("合成中…")
+                                SamHub.playing -> i18n("停止")
+                                else -> i18n("播放")
                             },
                             color = if (SamHub.busy) Ep.Sub else Ep.Bg, fontSize = 11.sp
                         )
@@ -189,7 +189,7 @@ fun SamDialog() {
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(enabled = !SamHub.busy) { SamHub.onSave?.invoke() },
                         contentAlignment = Alignment.Center
-                    ) { Text("保存 ${SamHub.outFormat}", color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text(i18n("保存 ${SamHub.outFormat}", "Save ${SamHub.outFormat}"), color = Ep.Text, fontSize = 10.sp) }
                     Box(
                         Modifier.weight(0.8f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -199,10 +199,10 @@ fun SamDialog() {
                                 SamHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text("关闭", color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("SAM © 1982 Don't Ask Software / SoftVoice；C 版移植 S. Macke。仅供非商业使用。",
+                Text(i18n("SAM © 1982 Don't Ask Software / SoftVoice；C 版移植 S. Macke。仅供非商业使用。"),
                     color = Ep.Sub, fontSize = 7.sp, lineHeight = 9.sp)
             }
         }

@@ -376,13 +376,13 @@ object ReplayIO {
     }
 
     private fun toolName(tool: Int): String = when (tool) {
-        0 -> "画笔"
-        1 -> "框选"
-        2 -> "橡皮"
-        3 -> "油漆桶"
-        4 -> "图形"
-        5 -> "工具"
-        else -> "工具$tool"
+        0 -> i18n("画笔")
+        1 -> i18n("框选")
+        2 -> i18n("橡皮")
+        3 -> i18n("油漆桶")
+        4 -> i18n("图形")
+        5 -> i18n("工具")
+        else -> i18n("工具$tool", "Tool $tool")
     }
 
     // 把 files/timelapse 的 r_*.png + meta.csv 打包成旧版可读的 .replay
@@ -391,7 +391,7 @@ object ReplayIO {
             val pngs = dir.listFiles { f ->
                 f.isFile && f.name.startsWith("r_") && f.name.endsWith(".png")
             }?.sortedBy { it.name } ?: emptyList()
-            if (pngs.isEmpty()) return false to "没有录制帧，请先在更多工具里开启记录过程并绘制"
+            if (pngs.isEmpty()) return false to i18n("没有录制帧，请先在更多工具里开启记录过程并绘制")
             val metaMap = HashMap<Int, LongArray>()
             val ptsMap = HashMap<Int, IntArray>()
             val metaFile = File(dir, "meta.csv")
@@ -420,7 +420,7 @@ object ReplayIO {
                 if (f.length() <= 0 || f.length() > 512L * 1024 * 1024) continue
                 frames.add(Triple(seq, f, m))
             }
-            if (frames.isEmpty()) return false to "回放帧文件缺失或损坏"
+            if (frames.isEmpty()) return false to i18n("回放帧文件缺失或损坏")
             val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(frames[0].second.absolutePath, opt)
             val w0 = if (opt.outWidth > 0) opt.outWidth else 512
@@ -606,9 +606,9 @@ object ReplayIO {
                 }
                 for (p in payloads) os.write(p)
             }
-            true to "已生成 ${frames.size} 帧回放"
+            true to i18n("已生成 ${frames.size} 帧回放", "Replay generated with ${frames.size} frames")
         } catch (e: Throwable) {
-            false to "生成回放失败: ${e.message}"
+            false to i18n("生成回放失败: ${e.message}", "Failed to generate replay: ${e.message}")
         }
     }
 
@@ -935,7 +935,7 @@ fun ReplayPlayer(
                 },
             contentAlignment = Alignment.Center
         ) {
-            if (bmp == null) Text("正在读取回放…", color = Ep.Sub, fontSize = 11.sp)
+            if (bmp == null) Text(i18n("正在读取回放…"), color = Ep.Sub, fontSize = 11.sp)
         }
 
         // 回放模式(左上, 避开标签栏)
@@ -943,9 +943,9 @@ fun ReplayPlayer(
             Modifier.align(Alignment.TopStart)
                 .padding(start = 10.dp, top = if (landscape) 60.dp else 86.dp)
         ) {
-            RpChip("步骤", mode == 0) { ReplayHub.mode = 0 }
+            RpChip(i18n("步骤"), mode == 0) { ReplayHub.mode = 0 }
             Spacer(Modifier.width(4.dp))
-            RpChip("轨迹", mode == 1) { ReplayHub.mode = 1 }
+            RpChip(i18n("轨迹"), mode == 1) { ReplayHub.mode = 1 }
         }
 
         // 画布内只保留移动/缩放; 横屏放右侧, 竖屏放左侧
@@ -955,7 +955,7 @@ fun ReplayPlayer(
                     end = if (landscape) 10.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            RpChip("移动", oneFingerMove) { oneFingerMove = !oneFingerMove }
+            RpChip(i18n("移动"), oneFingerMove) { oneFingerMove = !oneFingerMove }
             RpBtn("+") {
                 val z = ReplayViewOps.zoom
                 if (z != null) z(1.5f, zoomCx, zoomCy)
@@ -985,13 +985,13 @@ fun ReplayPlayer(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (actLabel.isNotEmpty()) "操作 · $actLabel"
-                    else (curEv?.toolName ?: "回放"),
+                    if (actLabel.isNotEmpty()) i18n("操作 · $actLabel", "Action · $actLabel")
+                    else (curEv?.toolName ?: i18n("回放")),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    if (mode == 0) "步骤回放" else "轨迹回放",
+                    if (mode == 0) i18n("步骤回放") else i18n("轨迹回放"),
                     color = Ep.Accent, fontSize = 8.5.sp
                 )
             }
@@ -1033,7 +1033,7 @@ fun ReplayPlayer(
             }
             if (mode == 0 && !landscape) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("步延迟", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("步延迟"), color = Ep.Sub, fontSize = 8.5.sp)
                     Spacer(Modifier.width(6.dp))
                     EpSlider(
                         value = stepDelay.toFloat(),
@@ -1058,10 +1058,10 @@ fun ReplayPlayer(
                 Spacer(Modifier.width(4.dp))
                 RpBtn("⏭") { playing = false; idx = (idx + 1).coerceAtMost(last); seekGen++ }
                 Spacer(Modifier.width(10.dp))
-                Text("步 ${idx + 1}/${session.frameCount}", color = Ep.Text, fontSize = 9.sp)
+                Text(i18n("步 ${idx + 1}/${session.frameCount}", "Step ${idx + 1}/${session.frameCount}"), color = Ep.Text, fontSize = 9.sp)
                 if (mode == 0 && landscape) {
                     Spacer(Modifier.width(12.dp))
-                    Text("步延迟", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("步延迟"), color = Ep.Sub, fontSize = 8.5.sp)
                     EpSlider(
                         value = stepDelay.toFloat(),
                         onChange = { ReplayHub.setStepDelay(it.roundToInt(), persist = false) },
@@ -1144,8 +1144,8 @@ fun ProcessDialog(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("过程 / 回放", color = Ep.Text, fontSize = 14.sp)
-                    Text("记录绘画过程并导出 .replay 回放文件", color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("过程 / 回放"), color = Ep.Text, fontSize = 14.sp)
+                    Text(i18n("记录绘画过程并导出 .replay 回放文件"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 Box(
                     Modifier.size(26.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
@@ -1165,15 +1165,16 @@ fun ProcessDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (recordOn) "录制中 · 已记录 $frameCount 帧" else "未录制 · 已记录 $frameCount 帧",
+                    if (recordOn) i18n("录制中 · 已记录 $frameCount 帧", "Recording · $frameCount frames")
+                    else i18n("未录制 · 已记录 $frameCount 帧", "Not recording · $frameCount frames"),
                     color = Ep.Text, fontSize = 10.sp
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "开启后每笔/每次操作自动存一帧（工具、颜色、笔刷、层、时间）。\n" +
-                    "导出为 EPREPLAY 回放；系统文件管理器可能显示为 .replay.txt。\n" +
-                    "「预览」直接在画布上回放当前录制；外部回放文件用「加载文件」打开。",
+                i18n("开启后每笔/每次操作自动存一帧（工具、颜色、笔刷、层、时间）。\n") +
+                    i18n("导出为 EPREPLAY 回放；系统文件管理器可能显示为 .replay.txt。\n") +
+                    i18n("「预览」直接在画布上回放当前录制；外部回放文件用「加载文件」打开。"),
                 color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp
             )
             Spacer(Modifier.height(12.dp))
@@ -1186,7 +1187,7 @@ fun ProcessDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (recordOn) "停止录制" else "开始新录制", color = Ep.Text, fontSize = 10.sp)
+                    Text(if (recordOn) i18n("停止录制") else i18n("开始新录制"), color = Ep.Text, fontSize = 10.sp)
                 }
                 Box(
                     Modifier.weight(1f).height(32.dp)
@@ -1197,7 +1198,7 @@ fun ProcessDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("保存过程 (.replay)",
+                    Text(i18n("保存过程 (.replay)"),
                         color = if (frameCount > 0) Color.Black else Ep.Sub, fontSize = 10.sp)
                 }
             }
@@ -1211,7 +1212,7 @@ fun ProcessDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("预览当前录制（画布回放）",
+                Text(i18n("预览当前录制（画布回放）"),
                     color = if (frameCount > 0) Ep.Text else Ep.Sub, fontSize = 10.sp)
             }
             Spacer(Modifier.height(6.dp))
@@ -1224,12 +1225,12 @@ fun ProcessDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("导出到缓存（缓存列表可立即打开）",
+                Text(i18n("导出到缓存（缓存列表可立即打开）"),
                     color = if (frameCount > 0) Ep.Text else Ep.Sub, fontSize = 10.sp)
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                if (recordOn) "重新开始会清空本轮已记录帧" else "开始新录制会清空上一轮已记录帧",
+                if (recordOn) i18n("重新开始会清空本轮已记录帧") else i18n("开始新录制会清空上一轮已记录帧"),
                 color = Ep.Sub, fontSize = 8.sp
             )
         }

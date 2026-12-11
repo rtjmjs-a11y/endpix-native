@@ -235,7 +235,7 @@ fun ExportPngDialog(
                         }
                     }
                 } else {
-                    Text("无预览", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.align(Alignment.Center))
+                    Text(i18n("无预览"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.align(Alignment.Center))
                 }
                 // 预览底切换(仿小地图: 棋盘格/A/B/深色), 点按循环
                 Row(
@@ -265,7 +265,7 @@ fun ExportPngDialog(
                         }
                     }
                     Spacer(Modifier.width(4.dp))
-                    Text("预览底: " + ExportHub.previewBgName(), color = Ep.Text, fontSize = 9.sp)
+                    Text(i18n("预览底: ") + ExportHub.previewBgName(), color = Ep.Text, fontSize = 9.sp)
                 }
             }
             // ---- 选项区(下 58%) ----
@@ -275,12 +275,12 @@ fun ExportPngDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             ) {
-                Text(if (allowMultiModes) "导出图像文件" else "导出 $format", color = Ep.Text, fontSize = 14.sp,
+                Text(if (allowMultiModes) i18n("导出图像文件") else i18n("导出 $format", "Export $format"), color = Ep.Text, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 if (allowMultiModes) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("文件格式", color = Ep.Sub, fontSize = 11.sp)
+                        Text(i18n("文件格式"), color = Ep.Sub, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
                         ExpFmtChip("PNG", fmt == "PNG") { fmt = "PNG" }
                         Spacer(Modifier.width(4.dp))
@@ -290,18 +290,18 @@ fun ExportPngDialog(
                     }
                     if (fmt == "WebP") {
                         Spacer(Modifier.height(2.dp))
-                        Text("WebP 仅支持单帧图像（无损、保留透明）。",
+                        Text(i18n("WebP 仅支持单帧图像（无损、保留透明）。"),
                             color = Ep.Sub, fontSize = 8.sp)
                     }
                     if (fmt == "Base64") {
                         Spacer(Modifier.height(2.dp))
-                        Text("Base64 仅支持单帧：把 PNG 编码成 base64 文本文件（.txt）。",
+                        Text(i18n("Base64 仅支持单帧：把 PNG 编码成 base64 文本文件（.txt）。"),
                             color = Ep.Sub, fontSize = 8.sp)
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("放大倍率", color = Ep.Sub, fontSize = 11.sp)
+                    Text(i18n("放大倍率"), color = Ep.Sub, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
                     Text("${scale}x", color = Ep.Text, fontSize = 13.sp)
                 }
@@ -318,10 +318,10 @@ fun ExportPngDialog(
                     ExpStepBtn("+", enabled = scale < 10) { if (scale < 10) scale++ }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("导出模式", color = Ep.Sub, fontSize = 11.sp)
+                Text(i18n("导出模式"), color = Ep.Sub, fontSize = 11.sp)
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val names = listOf("单帧", "精灵图", "逐帧", "GIF", "叠层图")
+                    val names = listOf(i18n("单帧"), i18n("精灵图"), i18n("逐帧"), "GIF", i18n("叠层图"))
                     for (i in names.indices) {
                         ExpModeChip(names[i], on = mode == i, enabled = multiEnabled) {
                             if (multiEnabled) mode = i
@@ -332,9 +332,9 @@ fun ExportPngDialog(
                 if (allowMultiModes) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("隐藏图层不导出", color = Ep.Sub, fontSize = 11.sp)
+                        Text(i18n("隐藏图层不导出"), color = Ep.Sub, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
-                        Text(if (ExportHub.hideHidden) "开" else "关",
+                        Text(if (ExportHub.hideHidden) i18n("开") else i18n("关"),
                             color = if (ExportHub.hideHidden) Ep.Accent else Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(6.dp))
                         Box(
@@ -361,7 +361,7 @@ fun ExportPngDialog(
                     1 -> {
                         Spacer(Modifier.height(4.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("每行帧数", color = Ep.Sub, fontSize = 11.sp)
+                            Text(i18n("每行帧数"), color = Ep.Sub, fontSize = 11.sp)
                             Spacer(Modifier.weight(1f))
                             ExpStepBtn("−", enabled = cols > 1) { cols = (cols - 1).coerceAtLeast(1) }
                             Text("$cols", color = Ep.Text, fontSize = 12.sp,
@@ -372,7 +372,7 @@ fun ExportPngDialog(
                     3 -> {
                         Spacer(Modifier.height(4.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("帧延迟", color = Ep.Sub, fontSize = 11.sp)
+                            Text(i18n("帧延迟"), color = Ep.Sub, fontSize = 11.sp)
                             Spacer(Modifier.weight(1f))
                             Box(
                                 Modifier.width(92.dp).height(30.dp)
@@ -408,17 +408,17 @@ fun ExportPngDialog(
                         // 叠层图排列方向(与导入叠层列表一致): 默认横排图层·竖排帧, 可切成横排帧
                         Spacer(Modifier.height(5.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ExpModeChip("横排图层·竖排帧", on = !ExportHub.overlayFramesAcross,
+                            ExpModeChip(i18n("横排图层·竖排帧"), on = !ExportHub.overlayFramesAcross,
                                 enabled = true) {
                                 ExportOps.setOverlayDir?.invoke(false)
                                 ExportHub.overlayFramesAcross = false
                             }
-                            ExpModeChip("横排帧·竖排图层", on = ExportHub.overlayFramesAcross,
+                            ExpModeChip(i18n("横排帧·竖排图层"), on = ExportHub.overlayFramesAcross,
                                 enabled = true) {
                                 ExportOps.setOverlayDir?.invoke(true)
                                 ExportHub.overlayFramesAcross = true
                             }
-                            ExpModeChip("反序", on = ExportHub.overlayReverse,
+                            ExpModeChip(i18n("反序"), on = ExportHub.overlayReverse,
                                 enabled = true) {
                                 val v = !ExportHub.overlayReverse
                                 // 先同步原生再改状态, 预览重算才读得到
@@ -432,15 +432,18 @@ fun ExportPngDialog(
                 if (multiEnabled && mode >= 1 && !cropMode) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("按循环帧导出", color = Ep.Sub, fontSize = 11.sp)
+                        Text(i18n("按循环帧导出"), color = Ep.Sub, fontSize = 11.sp)
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (ExportHub.loopOnly) "第 ${loopA + 1}–${loopB + 1} 帧 / 共 $frameCount 帧"
-                            else "全部 $frameCount 帧",
+                            if (ExportHub.loopOnly) i18n(
+                                "第 ${loopA + 1}–${loopB + 1} 帧 / 共 $frameCount 帧",
+                                "Frames ${loopA + 1}–${loopB + 1} / $frameCount"
+                            )
+                            else i18n("全部 $frameCount 帧", "All $frameCount frames"),
                             color = Ep.Sub, fontSize = 8.5.sp
                         )
                         Spacer(Modifier.weight(1f))
-                        Text(if (ExportHub.loopOnly) "开" else "关",
+                        Text(if (ExportHub.loopOnly) i18n("开") else i18n("关"),
                             color = if (ExportHub.loopOnly) Ep.Accent else Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(6.dp))
                         Box(
@@ -466,50 +469,74 @@ fun ExportPngDialog(
                 val outDesc = when (mode) {
                     1 -> {
                         val rows = (frames + cols - 1) / cols
-                        "输出: ${cellW * cols}×${cellH * rows}（${cols}列 × ${rows}行，共${frames}帧）"
+                        i18n(
+                            "输出: ${cellW * cols}×${cellH * rows}（${cols}列 × ${rows}行，共${frames}帧）",
+                            "Output: ${cellW * cols}×${cellH * rows} (${cols} cols × ${rows} rows, ${frames} frames total)"
+                        )
                     }
-                    2 -> "输出: ${cellW}×${cellH} × ${frames} 张 PNG（打包为 zip）"
-                    3 -> "输出: ${cellW}×${cellH} GIF（${delayMs}ms/帧，共${frames}帧）"
+                    2 -> i18n(
+                        "输出: ${cellW}×${cellH} × ${frames} 张 PNG（打包为 zip）",
+                        "Output: ${cellW}×${cellH} × ${frames} PNG files (zipped)"
+                    )
+                    3 -> i18n(
+                        "输出: ${cellW}×${cellH} GIF（${delayMs}ms/帧，共${frames}帧）",
+                        "Output: ${cellW}×${cellH} GIF (${delayMs}ms/frame, ${frames} frames total)"
+                    )
                     4 -> if (ExportHub.overlayFramesAcross)
-                        "输出: ${cellW * frames}×${cellH * layers}（${frames}帧 × ${layers}层，横排帧）"
+                        i18n(
+                            "输出: ${cellW * frames}×${cellH * layers}（${frames}帧 × ${layers}层，横排帧）",
+                            "Output: ${cellW * frames}×${cellH * layers} (${frames} frames × ${layers} layers, frames across)"
+                        )
                     else
-                        "输出: ${cellW * layers}×${cellH * frames}（${layers}层 × ${frames}帧，横排层）"
-                    else -> "输出: ${cellW}×${cellH}"
+                        i18n(
+                            "输出: ${cellW * layers}×${cellH * frames}（${layers}层 × ${frames}帧，横排层）",
+                            "Output: ${cellW * layers}×${cellH * frames} (${layers} layers × ${frames} frames, layers across)"
+                        )
+                    else -> i18n("输出: ${cellW}×${cellH}", "Output: ${cellW}×${cellH}")
                 }
                 Text(
-                    "画布: ${w}×${h}  帧: ${frames}/${frameCount}  图层: ${layers}\n$outDesc",
+                    i18n(
+                        "画布: ${w}×${h}  帧: ${frames}/${frameCount}  图层: ${layers}\n$outDesc",
+                        "Canvas: ${w}×${h}  Frames: ${frames}/${frameCount}  Layers: ${layers}\n$outDesc"
+                    ),
                     color = Ep.Sub, fontSize = 9.5.sp, lineHeight = 13.sp
                 )
                 Text(
                     when (mode) {
-                        1 -> "精灵图: 按当前循环区间逐帧铺进一张 PNG，透明区保留。"
-                        2 -> "逐帧: 每帧一张 PNG，全部打包成一个 zip 保存。"
-                        3 -> "GIF: 每帧独立 256 色量化 + LZW，透明背景保留；帧延迟可直接输入 20–60000ms。"
+                        1 -> i18n("精灵图: 按当前循环区间逐帧铺进一张 PNG，透明区保留。")
+                        2 -> i18n("逐帧: 每帧一张 PNG，全部打包成一个 zip 保存。")
+                        3 -> i18n("GIF: 每帧独立 256 色量化 + LZW，透明背景保留；帧延迟可直接输入 20–60000ms。")
                         4 -> {
-                            val dir = if (ExportHub.overlayFramesAcross) "左右按帧、上下按图层（第0层在最下）"
-                                      else "左右按图层、上下按帧"
-                            val rev = if (ExportHub.overlayReverse) "；反序" else ""
-                            if (d25) "叠层图: $dir$rev；已按当前 2.5D 叠层高度/视角错位导出。"
-                            else "叠层图: $dir$rev，每格是该层原始像素。"
+                            val dir = if (ExportHub.overlayFramesAcross) i18n("左右按帧、上下按图层（第0层在最下）")
+                                      else i18n("左右按图层、上下按帧")
+                            val rev = if (ExportHub.overlayReverse) i18n("；反序") else ""
+                            if (d25) i18n(
+                                "叠层图: $dir$rev；已按当前 2.5D 叠层高度/视角错位导出。",
+                                "Overlay: $dir$rev; exported with the current 2.5D stack height and view offset."
+                            )
+                            else i18n(
+                                "叠层图: $dir$rev，每格是该层原始像素。",
+                                "Overlay: $dir$rev; each cell holds that layer's raw pixels."
+                            )
                         }
-                        else -> if (cropMode) "按裁剪目标区域导出 PNG（保留透明像素）。"
-                        else if (fmt == "WebP") "无损 WebP（保留透明）；上限 16383×16383。"
-                        else if (fmt == "Base64") "单帧 PNG 转 base64 文本（不含 data URI 前缀）。"
-                        else "按完整画布、实际尺寸导出 PNG（不裁剪透明边）。"
+                        else -> if (cropMode) i18n("按裁剪目标区域导出 PNG（保留透明像素）。")
+                        else if (fmt == "WebP") i18n("无损 WebP（保留透明）；上限 16383×16383。")
+                        else if (fmt == "Base64") i18n("单帧 PNG 转 base64 文本（不含 data URI 前缀）。")
+                        else i18n("按完整画布、实际尺寸导出 PNG（不裁剪透明边）。")
                     },
                     color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 if (mode == 3 && !gifOk) {
-                    Text("单帧超过 6400 万像素，GIF 内存不足，请降低倍率。",
+                    Text(i18n("单帧超过 6400 万像素，GIF 内存不足，请降低倍率。"),
                         color = Color(0xFFE07070), fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
                 }
                 // ---- 导出水印: 只在本次导出生效(不写回画布/项目) ----
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("导出水印", color = Ep.Sub, fontSize = 11.sp)
+                    Text(i18n("导出水印"), color = Ep.Sub, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
-                    Text(if (ExportHub.wmOn) "开" else "关",
+                    Text(if (ExportHub.wmOn) i18n("开") else i18n("关"),
                         color = if (ExportHub.wmOn) Ep.Accent else Ep.Sub, fontSize = 10.sp)
                     Spacer(Modifier.width(6.dp))
                     Box(
@@ -538,7 +565,7 @@ fun ExportPngDialog(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (ExportHub.wmText.isEmpty()) {
-                            Text("水印文字（默认 Endpix）", color = Ep.Sub, fontSize = 9.sp)
+                            Text(i18n("水印文字（默认 Endpix）"), color = Ep.Sub, fontSize = 9.sp)
                         }
                         BasicTextField(
                             value = ExportHub.wmText,
@@ -549,7 +576,7 @@ fun ExportPngDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    SubSlider("透明", (ExportHub.wmAlpha / 100f).coerceIn(0f, 1f),
+                    SubSlider(i18n("透明"), (ExportHub.wmAlpha / 100f).coerceIn(0f, 1f),
                         "${ExportHub.wmAlpha}%",
                         { f ->
                             val v = (f * 100f).roundToInt().coerceIn(0, 100)
@@ -558,7 +585,7 @@ fun ExportPngDialog(
                         drawRect(Color(0xFF30363D))
                         drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Ep.Accent)))
                     }
-                    SubSlider("大小", ((ExportHub.wmSize - 8) / 88f).coerceIn(0f, 1f),
+                    SubSlider(i18n("大小"), ((ExportHub.wmSize - 8) / 88f).coerceIn(0f, 1f),
                         "${ExportHub.wmSize}px",
                         { f ->
                             val v = (8f + f * 88f).roundToInt().coerceIn(8, 96)
@@ -568,7 +595,7 @@ fun ExportPngDialog(
                         drawRect(Brush.horizontalGradient(
                             listOf(Ep.Accent.copy(alpha = 0.35f), Ep.Accent)))
                     }
-                    SubSlider("密度", ((ExportHub.wmDensity - 20) / 280f).coerceIn(0f, 1f),
+                    SubSlider(i18n("密度"), ((ExportHub.wmDensity - 20) / 280f).coerceIn(0f, 1f),
                         "${ExportHub.wmDensity}%",
                         { f ->
                             val v = (20f + f * 280f).roundToInt().coerceIn(20, 300)
@@ -579,11 +606,11 @@ fun ExportPngDialog(
                             listOf(Ep.Accent.copy(alpha = 0.25f), Ep.Accent)))
                     }
                     if (mode == 3) {
-                        Text("GIF 导出暂不支持水印（其余模式生效）",
+                        Text(i18n("GIF 导出暂不支持水印（其余模式生效）"),
                             color = Ep.Sub, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
                     }
                     if (mode == 2) {
-                        Text("逐帧导出时每帧图片各自带水印（预览里不叠加）",
+                        Text(i18n("逐帧导出时每帧图片各自带水印（预览里不叠加）"),
                             color = Ep.Sub, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
@@ -606,7 +633,7 @@ fun ExportPngDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("导出", color = if (mode == 3 && !gifOk) Ep.Sub else Ep.Bg,
+                        Text(i18n("导出"), color = if (mode == 3 && !gifOk) Ep.Sub else Ep.Bg,
                             fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -616,7 +643,7 @@ fun ExportPngDialog(
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) { onDismiss() },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", color = Ep.Text, fontSize = 13.sp) }
+                    ) { Text(i18n("取消"), color = Ep.Text, fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
                 }
             }

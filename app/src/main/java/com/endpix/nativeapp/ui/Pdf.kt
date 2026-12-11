@@ -178,7 +178,7 @@ object PdfHub {
                 conn.disconnect()
                 if (!f.exists() || f.length() < 1000 || !looksLikePdf(f)) {
                     try { f.delete() } catch (_: Throwable) { }
-                    throw IllegalStateException("下载到的不是 PDF（可能是网页错误页）")
+                    throw IllegalStateException(i18n("下载到的不是 PDF（可能是网页错误页）"))
                 }
                 savedPath = f.absolutePath
                 lastUrl = url
@@ -187,7 +187,7 @@ object PdfHub {
                         .edit().putString("pdfTitle", title).apply()
                 } catch (_: Throwable) { }
                 openRenderer(f)
-                if (pageCount <= 0) throw IllegalStateException("不是有效的 PDF")
+                if (pageCount <= 0) throw IllegalStateException(i18n("不是有效的 PDF"))
                 // 只留最新一份, 避免蓝奏云每次签名不同导致缓存堆积
                 try {
                     File(ctx.filesDir, "pdf").listFiles()?.forEach { old ->
@@ -195,7 +195,7 @@ object PdfHub {
                     }
                 } catch (_: Throwable) { }
             } catch (t: Throwable) {
-                error = "PDF 打开失败：${t.message}"
+                error = i18n("PDF 打开失败：${t.message}", "Failed to open PDF: ${t.message}")
             } finally {
                 loading = false
             }
@@ -289,7 +289,7 @@ fun PdfViewer(ctx: Context) {
             ) {
                 Text(PdfHub.title, color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f), maxLines = 1)
-                Text("${PdfHub.pageCount} 页", color = Ep.Sub, fontSize = 10.sp)
+                Text(i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages"), color = Ep.Sub, fontSize = 10.sp)
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -297,7 +297,7 @@ fun PdfViewer(ctx: Context) {
                         .clickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("重新下载", color = Ep.Sub, fontSize = 10.sp) }
+                ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -305,11 +305,11 @@ fun PdfViewer(ctx: Context) {
                         .clickable(interactionSource = null, indication = null) { PdfHub.close() }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("关闭", color = Ep.Text, fontSize = 10.sp) }
+                ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
             }
             when {
                 PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("下载中…", color = Ep.Sub, fontSize = 12.sp)
+                    Text(i18n("下载中…"), color = Ep.Sub, fontSize = 12.sp)
                 }
                 PdfHub.error.isNotEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(PdfHub.error, color = ComposeColor(0xFFE5534B), fontSize = 11.sp)
@@ -331,7 +331,7 @@ fun PdfInTab(ctx: Context) {
             Text(PdfHub.title, color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f), maxLines = 1)
             Text(
-                if (PdfHub.loading) "下载中…" else "${PdfHub.pageCount} 页",
+                if (PdfHub.loading) i18n("下载中…") else i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages"),
                 color = Ep.Sub, fontSize = 10.sp
             )
             Spacer(Modifier.width(8.dp))
@@ -341,7 +341,7 @@ fun PdfInTab(ctx: Context) {
                     .clickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("重新下载", color = Ep.Sub, fontSize = 10.sp) }
+            ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -352,11 +352,11 @@ fun PdfInTab(ctx: Context) {
                     }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("关闭", color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
         }
         when {
             PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("下载中…", color = Ep.Sub, fontSize = 12.sp)
+                Text(i18n("下载中…"), color = Ep.Sub, fontSize = 12.sp)
             }
             PdfHub.error.isNotEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(PdfHub.error, color = ComposeColor(0xFFE5534B), fontSize = 11.sp)

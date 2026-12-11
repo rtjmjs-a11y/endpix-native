@@ -86,7 +86,7 @@ fun NoisePanel(
             Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("白噪音", color = Ep.Text, fontSize = 14.sp,
+                        Text(i18n("白噪音"), color = Ep.Text, fontSize = 14.sp,
                             fontWeight = FontWeight.Bold)
                     }
                     Box(Modifier.size(28.dp)
@@ -108,32 +108,32 @@ fun NoisePanel(
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (mix.on) "停止" else "播放", color = if (mix.on) Ep.Bg else Ep.Text,
+                        Text(if (mix.on) i18n("停止") else i18n("播放"), color = if (mix.on) Ep.Bg else Ep.Text,
                             fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text(if (mix.on) "播放中" else "已停止", color = Ep.Sub, fontSize = 9.sp)
+                    Text(if (mix.on) i18n("播放中") else i18n("已停止"), color = Ep.Sub, fontSize = 9.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                MixSlider("总音量", mix.master) { onChange(clean(mix.copy(master = it))) }
+                MixSlider(i18n("总音量"), mix.master) { onChange(clean(mix.copy(master = it))) }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
                 Spacer(Modifier.height(6.dp))
 
                 // ---- 五条轨道 ----
-                MixSlider("雨", mix.rain) { onChange(clean(mix.copy(rain = it))) }
-                MixSlider("风", mix.wind) { onChange(clean(mix.copy(wind = it))) }
-                MixSlider("海浪", mix.waves) { onChange(clean(mix.copy(waves = it))) }
-                MixSlider("篝火", mix.fire) { onChange(clean(mix.copy(fire = it))) }
-                MixSlider("基础噪声", mix.colorLevel) { onChange(clean(mix.copy(colorLevel = it))) }
+                MixSlider(i18n("雨"), mix.rain) { onChange(clean(mix.copy(rain = it))) }
+                MixSlider(i18n("风"), mix.wind) { onChange(clean(mix.copy(wind = it))) }
+                MixSlider(i18n("海浪"), mix.waves) { onChange(clean(mix.copy(waves = it))) }
+                MixSlider(i18n("篝火"), mix.fire) { onChange(clean(mix.copy(fire = it))) }
+                MixSlider(i18n("基础噪声"), mix.colorLevel) { onChange(clean(mix.copy(colorLevel = it))) }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
                 Spacer(Modifier.height(6.dp))
 
                 // ---- 频谱 + 动效 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("频谱", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                    Text(if (mix.animOn) "动效中 · 上下拖动" else "60Hz–8kHz · 上下拖动",
+                    Text(i18n("频谱"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Text(if (mix.animOn) i18n("动效中 · 上下拖动") else i18n("60Hz–8kHz · 上下拖动"),
                         color = Ep.Sub, fontSize = 8.sp)
                 }
                 BandBars(if (mix.animOn) dispBands else mix.bands) { i, v ->
@@ -142,14 +142,14 @@ fun NoisePanel(
                     onChange(clean(mix.copy(bands = nb)))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("动效", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    NoiseChip(if (mix.animOn) "开" else "关", mix.animOn) {
+                    Text(i18n("动效"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    NoiseChip(if (mix.animOn) i18n("开") else i18n("关"), mix.animOn) {
                         onChange(clean(mix.copy(animOn = !mix.animOn)))
                     }
                     if (mix.animOn) {
                         Spacer(Modifier.width(5.dp))
-                        NoiseChip("柔和", mix.animMode == 0) { onChange(clean(mix.copy(animMode = 0))) }
-                        NoiseChip("硬切", mix.animMode == 1) { onChange(clean(mix.copy(animMode = 1))) }
+                        NoiseChip(i18n("柔和"), mix.animMode == 0) { onChange(clean(mix.copy(animMode = 0))) }
+                        NoiseChip(i18n("硬切"), mix.animMode == 1) { onChange(clean(mix.copy(animMode = 1))) }
                     }
                 }
                 Spacer(Modifier.height(5.dp))
@@ -158,11 +158,11 @@ fun NoisePanel(
 
                 // ---- 带速 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("带速", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    NoiseChip("慢", mix.speed == 0) { onChange(clean(mix.copy(speed = 0))) }
-                    NoiseChip("标准", mix.speed == 1) { onChange(clean(mix.copy(speed = 1))) }
-                    NoiseChip("快", mix.speed == 2) { onChange(clean(mix.copy(speed = 2))) }
-                    NoiseChip("交替", mix.speed == 3) { onChange(clean(mix.copy(speed = 3))) }
+                    Text(i18n("带速"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    NoiseChip(i18n("慢"), mix.speed == 0) { onChange(clean(mix.copy(speed = 0))) }
+                    NoiseChip(i18n("标准"), mix.speed == 1) { onChange(clean(mix.copy(speed = 1))) }
+                    NoiseChip(i18n("快"), mix.speed == 2) { onChange(clean(mix.copy(speed = 2))) }
+                    NoiseChip(i18n("交替"), mix.speed == 3) { onChange(clean(mix.copy(speed = 3))) }
                 }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
@@ -170,26 +170,26 @@ fun NoisePanel(
 
                 // ---- 差频(双耳/等时) ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("差频", color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    NoiseChip("关", mix.binaural == 0) { onChange(clean(mix.copy(binaural = 0))) }
-                    NoiseChip("双耳", mix.binaural == 1) { onChange(clean(mix.copy(binaural = 1))) }
-                    NoiseChip("等时", mix.binaural == 2) { onChange(clean(mix.copy(binaural = 2))) }
+                    Text(i18n("差频"), color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    NoiseChip(i18n("关"), mix.binaural == 0) { onChange(clean(mix.copy(binaural = 0))) }
+                    NoiseChip(i18n("双耳"), mix.binaural == 1) { onChange(clean(mix.copy(binaural = 1))) }
+                    NoiseChip(i18n("等时"), mix.binaural == 2) { onChange(clean(mix.copy(binaural = 2))) }
                     if (mix.binaural != 0) {
                         Spacer(Modifier.width(4.dp))
-                        Text(if (mix.binaural == 1) "需耳机" else "可外放",
+                        Text(if (mix.binaural == 1) i18n("需耳机") else i18n("可外放"),
                             color = Ep.Sub, fontSize = 7.5.sp)
                     }
                 }
                 if (mix.binaural != 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("频率", color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(52.dp))
+                        Text(i18n("频率"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(52.dp))
                         for (hz in intArrayOf(2, 6, 10, 18, 40)) {
                             NoiseChip("${hz}Hz", mix.beatHz == hz) {
                                 onChange(clean(mix.copy(beatHz = hz)))
                             }
                         }
                     }
-                    MixSlider("节拍音量", mix.binauralLevel) {
+                    MixSlider(i18n("节拍音量"), mix.binauralLevel) {
                         onChange(clean(mix.copy(binauralLevel = it)))
                     }
                 }

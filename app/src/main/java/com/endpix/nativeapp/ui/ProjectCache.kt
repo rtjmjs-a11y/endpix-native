@@ -104,11 +104,11 @@ private fun loadMapCaches(ctx: Context): List<CacheProject> {
         val id = f.name.removeSuffix(".emap")
         val num = id.removePrefix("map_").toIntOrNull() ?: 0
         val tab = MapHub.tabs.firstOrNull { it.id == num }
-        val name = tab?.name ?: "地图 $num"
+        val name = tab?.name ?: i18n("地图 $num", "Map $num")
         val w = meta[0]; val h = meta[1]; val layers = meta[4]
         val thumb = File(dir, "$id.webp").takeIf { it.exists() }
         out.add(CacheProject(id, name, w, h, f.lastModified(), f, thumb, f.length(), 2,
-            if (layers > 0) "$layers 层" else "", meta[2], meta[3]))
+            if (layers > 0) i18n("$layers 层", if (layers == 1) "1 layer" else "$layers layers") else "", meta[2], meta[3]))
     }
     return out
 }
@@ -139,7 +139,7 @@ fun loadCacheProjects(ctx: Context): List<CacheProject> {
                 }
             } catch (_: Throwable) { }
             if (name.isBlank()) name =
-                (if (kind == 1) "回放 " else "缓存 ") + id.removePrefix("c_").removePrefix("r_")
+                (if (kind == 1) i18n("回放 ") else i18n("缓存 ")) + id.removePrefix("c_").removePrefix("r_")
             val thumb = File(dir, "$id.webp").takeIf { it.exists() }
             CacheProject(id, name, w, h, if (t > 0) t else f.lastModified(), f, thumb,
                 f.length(), kind, extra)

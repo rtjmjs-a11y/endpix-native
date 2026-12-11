@@ -21,22 +21,22 @@ object BrushHub {
     // 参考 MyPaint/libmypaint(ISC) 与 mypaint-brushes(CC0) 的预设概念。
     // 启用「笔刷系统」后可选；关闭时走引擎的默认硬圆笔。
     val presets = listOf(
-        BrushPreset("像素", 0, 100, 10, 0, 100, 0, 100),
-        BrushPreset("圆笔", 0, 60, 15, 0, 100, 0, 100),
-        BrushPreset("软笔", 0, 25, 12, 0, 100, 0, 100),
-        BrushPreset("马克", 1, 100, 25, 0, 35, 0, 100),
-        BrushPreset("喷枪", 0, 15, 18, 0, 100, 0, 100),
-        BrushPreset("铅笔", 0, 90, 18, 18, 100, 25, 80),
-        BrushPreset("书法", 1, 100, 10, 0, 22, 45, 100),
-        BrushPreset("干笔", 0, 70, 35, 38, 100, 12, 72),
-        BrushPreset("粉笔", 0, 45, 42, 55, 100, 8, 58),
-        BrushPreset("水墨", 0, 12, 9, 4, 70, 30, 42),
-        BrushPreset("网点", 0, 100, 55, 0, 100, 0, 65),
-        BrushPreset("霓虹", 0, 8, 14, 0, 100, 0, 34),
-        BrushPreset("木刻", 1, 100, 12, 0, 18, 8, 100),
-        BrushPreset("大刷", 0, 55, 20, 0, 100, 0, 78),
-        BrushPreset("细线", 0, 100, 8, 0, 100, 0, 92),
-        BrushPreset("点画", 0, 100, 70, 26, 100, 0, 100),
+        BrushPreset(i18n("像素"), 0, 100, 10, 0, 100, 0, 100),
+        BrushPreset(i18n("圆笔"), 0, 60, 15, 0, 100, 0, 100),
+        BrushPreset(i18n("软笔"), 0, 25, 12, 0, 100, 0, 100),
+        BrushPreset(i18n("马克"), 1, 100, 25, 0, 35, 0, 100),
+        BrushPreset(i18n("喷枪"), 0, 15, 18, 0, 100, 0, 100),
+        BrushPreset(i18n("铅笔"), 0, 90, 18, 18, 100, 25, 80),
+        BrushPreset(i18n("书法"), 1, 100, 10, 0, 22, 45, 100),
+        BrushPreset(i18n("干笔"), 0, 70, 35, 38, 100, 12, 72),
+        BrushPreset(i18n("粉笔"), 0, 45, 42, 55, 100, 8, 58),
+        BrushPreset(i18n("水墨"), 0, 12, 9, 4, 70, 30, 42),
+        BrushPreset(i18n("网点"), 0, 100, 55, 0, 100, 0, 65),
+        BrushPreset(i18n("霓虹"), 0, 8, 14, 0, 100, 0, 34),
+        BrushPreset(i18n("木刻"), 1, 100, 12, 0, 18, 8, 100),
+        BrushPreset(i18n("大刷"), 0, 55, 20, 0, 100, 0, 78),
+        BrushPreset(i18n("细线"), 0, 100, 8, 0, 100, 0, 92),
+        BrushPreset(i18n("点画"), 0, 100, 70, 26, 100, 0, 100),
     )
 
     var enabled by mutableStateOf(false)   // 子菜单「启用笔刷」; 关=默认硬圆笔
@@ -54,7 +54,7 @@ object BrushHub {
     var onApply: () -> Unit = {}
 
     fun current(): BrushPreset {
-        if (!enabled) return BrushPreset("像素", 0, 100, 10, 0, 100, 0, 100)
+        if (!enabled) return BrushPreset(i18n("像素"), 0, 100, 10, 0, 100, 0, 100)
         return BrushPreset(presets[index.coerceIn(0, presets.size - 1)].name,
             shape, hardness, spacing, scatter, aspect, angle, flow)
     }
