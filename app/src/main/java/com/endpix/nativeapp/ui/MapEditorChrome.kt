@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * 布局基准(与画布编辑器的 ToolColumn / ColorColumn / BottomButtons 对齐):
  *  - 左侧: EpLayout.btn 宽工具列, EpLayout.btnGap 间距, 垂直居中, 左缘 EpLayout.edge
  *  - 右侧: EpLayout.swatch 宽色板式快捷列, 垂直居中, 右缘 EpLayout.edge;
- *          只放 3 个最近使用地块 + 1 个「地块集」入口(打开 TilesetOverviewDialog)
+ *          只放 3 个固定非空地块快捷片(点当前选中片打开 TilesetOverviewDialog)
  *  - 底部: EpLayout.bottomY1/bottomY2 两排, 41dp 方块
  *
  * 顶部不画任何命令条: 留给外部 CanvasTabBar 与性能栏.
@@ -55,7 +55,7 @@ fun MapEditorChrome(
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧 3 个最近使用地块 + 1 个「地块集」入口(同画布 ColorColumn, 垂直居中)
+        // 右侧 3 个固定非空地块快捷片(同画布 ColorColumn, 垂直居中)
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
@@ -69,7 +69,7 @@ fun MapEditorChrome(
     }
 }
 
-// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 5 触发器(子菜单图标 92)
+// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取地块(图形拾取: 打开地块集总览) 5 触发器(子菜单图标 92)
 // 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央。
 private data class MapChromeTool(val id: Int, val icon: Int, val subIcon: Boolean = false)
 
@@ -109,6 +109,13 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showLayers = false
                                 MapHub.showAdjust = false
                             }
+                        } else if (t.id == 3) {
+                            // 取地块改为图形拾取: 直接打开地块集总览, 不切换画笔工具
+                            MapHub.showTilesetOverview = true
+                            MapHub.showMoreTools = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showLayers = false
+                            MapHub.showAdjust = false
                         } else {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
                             if (t.id == 0 && MapHub.tileset == null) {
@@ -141,10 +148,9 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
     val margin = MapHub.tsMargin.coerceAtLeast(0)
 
-    // 画布色板式快捷片: 最近使用最多 3 片, 不足时用图集前几个非空地块补齐
-    val recent = MapHub.recentTiles.toList()
-    val shortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing, recent) {
-        mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, recent, 3)
+    // 画布色板式快捷片: 固定前 3 个非空地块, 不随当前选择/最近使用变化
+    val shortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing) {
+        mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, emptyList(), 3)
     }
 
     Column(
@@ -189,8 +195,9 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
 }
 
 /**
- * 右侧快捷片候选:
- * 1) 先放最近使用且当前图集里仍有效、非空的片;
+ * 右侧快捷片候选: 当前调用固定传 recent = emptyList(), 即固定前 [want] 个非空地块,
+ * 不随选择/最近使用变化; 函数本身仍支持「最近使用优先」的前缀逻辑.
+ * 1) 先放 recent 中当前图集里仍有效、非空的片;
  * 2) 不足 [want] 片时, 从图集前部按行优先补非空片.
  * 只返回完整落在 Bitmap 内的 id(1-based).
  */

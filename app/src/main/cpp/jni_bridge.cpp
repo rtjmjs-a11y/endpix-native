@@ -1353,6 +1353,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTile(JNIEnv*, jobject, jint i
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetBrushSize(JNIEnv*, jobject, jint size) {
+    if (gEngine) gEngine->mapSetBrushSize((int)size);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetEraseSize(JNIEnv*, jobject, jint size) {
+    if (gEngine) gEngine->mapSetEraseSize((int)size);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOp(JNIEnv*, jobject, jint op, jint layer, jint value) {
     if (gEngine) gEngine->requestMapLayer((int)op, (int)layer, (int)value);
 }

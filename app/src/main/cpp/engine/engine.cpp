@@ -775,7 +775,19 @@ void Engine::mapPaintTile(int tx, int ty) {
     uint32_t id = tool == 1 ? 0u : mapTileId_.load();
     if (tool == 0 && id == 0) return;
     if (tool == 0 && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
-    if (mapDoc_.set(l, tx, ty, id)) {
+    // 画笔/橡皮支持方形大小(1..16 格), 以落点为中心; 1 格时与原行为完全一致
+    int size = 1;
+    if (tool == 0) size = mapBrushSize_.load();
+    else if (tool == 1) size = mapEraseSize_.load();
+    size = size < 1 ? 1 : (size > 16 ? 16 : size);
+    const int off = size / 2;
+    bool any = false;
+    for (int yy = 0; yy < size; yy++) {
+        for (int xx = 0; xx < size; xx++) {
+            if (mapDoc_.set(l, tx - off + xx, ty - off + yy, id)) any = true;
+        }
+    }
+    if (any) {
         mapDocDirty_ = true;
         mapUnsaved_.store(true);
         mapViewDirty_ = true;
@@ -939,7 +951,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
             if (l >= 0 && l < mapDoc_.layerCount) {
                 const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
                 if (lay.visible && !lay.locked) {
-                    if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, mapTileId_.load())) {
+                    // 油漆桶改为「区域消除」: 点按清除连通的同种地块区域
+                    if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, 0)) {
                         mapDocDirty_ = true;
                         mapUnsaved_.store(true);
                         mapViewDirty_ = true;

@@ -80,6 +80,9 @@ object MapHub {
     var lastDrawTool by mutableIntStateOf(0)
     var selectedTile by mutableIntStateOf(0)
     var pickedTile by mutableIntStateOf(0)
+    // 画笔/橡皮方形大小(格): 1..8, 只作用于地图画笔/橡皮
+    var brushSize by mutableIntStateOf(1)
+    var eraseSize by mutableIntStateOf(1)
 
     // 地块集(UI 显示用; 原生另有图集像素)
     var tileset by mutableStateOf<Bitmap?>(null)
@@ -157,6 +160,8 @@ object MapHub {
     var onImportRw: (() -> Unit)? = null
     var onToolChanged: ((Int) -> Unit)? = null
     var onTileChanged: ((Int) -> Unit)? = null
+    var onBrushSizeChanged: ((Int) -> Unit)? = null
+    var onEraseSizeChanged: ((Int) -> Unit)? = null
     var onRefresh: (() -> Unit)? = null
     var persist: ((String) -> Unit)? = null
 
@@ -165,6 +170,16 @@ object MapHub {
 
     fun layerVisible(i: Int): Boolean = ((visMask shr i) and 1) == 1
     fun layerLocked(i: Int): Boolean = ((lockMask shr i) and 1) == 1
+
+    fun changeBrushSize(v: Int) {
+        brushSize = v.coerceIn(1, 8)
+        onBrushSizeChanged?.invoke(brushSize)
+    }
+
+    fun changeEraseSize(v: Int) {
+        eraseSize = v.coerceIn(1, 8)
+        onEraseSizeChanged?.invoke(eraseSize)
+    }
 
     fun chooseTool(t: Int) {
         val v = t.coerceIn(0, 5)

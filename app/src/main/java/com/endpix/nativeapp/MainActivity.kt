@@ -1410,6 +1410,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         reloadMapAtlas()
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
+        try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
         if (!ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
     }
 
@@ -1497,6 +1498,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try {
             nativeMapNew(w, h, tw, th, layers)
             nativeMapSetScene(1)
+            nativeMapSetBrushSize(hub.brushSize)
+            nativeMapSetEraseSize(hub.eraseSize)
             refreshMapInfo()
             nativeMapSave(mapFile(id).absolutePath)
             hub.dirty = false
@@ -1585,6 +1588,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onToolChanged = { t -> if (started) nativeMapSetTool(t) }
         hub.onTileChanged = { tid -> if (started) nativeMapSetTile(tid) }
+        hub.onBrushSizeChanged = { v ->
+            prefs?.edit()?.putInt("mapBrushSize", v)?.apply()
+            if (started) nativeMapSetBrushSize(v)
+        }
+        hub.onEraseSizeChanged = { v ->
+            prefs?.edit()?.putInt("mapEraseSize", v)?.apply()
+            if (started) nativeMapSetEraseSize(v)
+        }
         hub.onRefresh = { refreshMapInfo() }
         com.endpix.nativeapp.ui.MapInput.down = { x, y ->
             if (started) nativeTouch(0, x, y, android.os.SystemClock.uptimeMillis())
@@ -5174,6 +5185,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.gridColor = prefs?.getInt("mapGridColor", 0xFFFF3B30u.toInt()) ?: 0xFFFF3B30u.toInt()
         mvp.gridAlpha = prefs?.getFloat("mapGridAlpha", 0.55f) ?: 0.55f
         mvp.gridLineW = prefs?.getFloat("mapGridLineW", 1f) ?: 1f
+        com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
+        com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
             try { if (started) applyMapStyleNative() } catch (_: Throwable) { }
         }
@@ -8076,6 +8089,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapAtlasPng(): ByteArray?
     private external fun nativeMapSetTool(tool: Int)
     private external fun nativeMapSetTile(id: Int)
+    private external fun nativeMapSetBrushSize(size: Int)
+    private external fun nativeMapSetEraseSize(size: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

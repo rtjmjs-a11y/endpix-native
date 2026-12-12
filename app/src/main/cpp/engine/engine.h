@@ -225,6 +225,8 @@ public:
     }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
+    void mapSetBrushSize(int s) { mapBrushSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
+    void mapSetEraseSize(int s) { mapEraseSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
     int mapPickedTile() const { return mapPicked_.load(); }
     bool mapUnsaved() const { return mapUnsaved_.load(); }
     int mapThumbRev() const { return (int)mapThumbRev_.load(); }
@@ -643,8 +645,10 @@ private:
     bool mapViewDirty_ = true;
     bool mapDocDirty_ = false;
     std::atomic<bool> mapUnsaved_{false};
-    std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶 3取色
+    std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶(区域消除) 3取色
     std::atomic<uint32_t> mapTileId_{0};     // 1-based 图集 tile id, 0=空
+    std::atomic<int> mapBrushSize_{1};       // 画笔边长(格): 1..16
+    std::atomic<int> mapEraseSize_{1};       // 橡皮边长(格): 1..16
     std::atomic<int> mapPicked_{0};
     std::atomic<int> mapUndoN_{0}, mapRedoN_{0};
     std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};

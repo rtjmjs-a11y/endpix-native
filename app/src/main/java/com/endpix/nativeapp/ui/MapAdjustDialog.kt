@@ -272,6 +272,28 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
         MapViewPrefs.setBorder(!MapViewPrefs.borderOn)
     }
     MapLabeledColorRow(i18n("颜色"), borderCol) { onPickColor(5) }
+
+    // 画笔/橡皮方块大小(1..8 格) + 油漆桶说明
+    MapAdjustDivider()
+    MapAdjustSection(i18n("工具", "Tools", "Alat"))
+    MapToolSizeRow(
+        i18n("画笔大小", "Brush size", "Ukuran kuas"),
+        MapHub.brushSize
+    ) { MapHub.changeBrushSize(it) }
+    MapToolSizeRow(
+        i18n("橡皮大小", "Eraser size", "Ukuran penghapus"),
+        MapHub.eraseSize
+    ) { MapHub.changeEraseSize(it) }
+    Text(
+        i18n(
+            "油漆桶：点按清除连通的同种地块区域",
+            "Bucket: tap to clear a connected region of the same tile.",
+            "Ember: ketuk untuk menghapus area ubin sejenis yang terhubung."
+        ),
+        color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
+        modifier = Modifier.padding(top = 2.dp)
+    )
+
     Spacer(Modifier.height(6.dp))
     Box(
         Modifier.fillMaxWidth().height(28.dp)
@@ -426,6 +448,34 @@ private fun MapCellSizeRow() {
         MapStepButton("+", cell < 64) {
             MapViewPrefs.setChkCell((cell + 2).coerceAtMost(64))
         }
+    }
+}
+
+// 画笔/橡皮方形大小步进: 1..8 格, 与「格子大小」同款行高/按钮/数值框
+@Composable
+private fun MapToolSizeRow(label: String, value: Int, onStep: (Int) -> Unit) {
+    val v = value.coerceIn(1, 8)
+    Row(
+        Modifier.fillMaxWidth().height(30.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label, color = Ep.Text, fontSize = 9.5.sp,
+            modifier = Modifier.weight(1f), maxLines = 1
+        )
+        MapStepButton("−", v > 1) { onStep((v - 1).coerceAtLeast(1)) }
+        Box(
+            Modifier.width(46.dp).height(22.dp)
+                .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                i18n("$v 格", "$v tiles", "$v ubin"),
+                color = Ep.Text, fontSize = 9.sp, maxLines = 1
+            )
+        }
+        MapStepButton("+", v < 8) { onStep((v + 1).coerceAtMost(8)) }
     }
 }
 
