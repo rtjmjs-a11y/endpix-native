@@ -109,6 +109,14 @@ fun TilesetOverviewDialog() {
             }
         }
     }
+    // 选中地块后立即回总览(不做 220ms 缩回动画), 方便连续选片
+    val returnNow: () -> Unit = {
+        zoomJob?.cancel()
+        zoomJob = null
+        zoomP = 0f
+        transitioning = false
+        focused = null
+    }
     // 打开 0→1 与关闭 0→1 叠加: 遮罩 0→0.68→0, 内容 alpha 1→0, 关闭时 scale 轻缩到 0.98
     val appear = openProgress * (1f - closeProgress)
     val contentScale = 0.96f + 0.04f * openProgress - 0.02f * closeProgress
@@ -184,63 +192,71 @@ fun TilesetOverviewDialog() {
                 }
         ) {
             // 标题条: 52dp 深色条, 无边框; 总览态显示标题/图集信息, 放大态显示返回/块名/提示
-            Row(
+            // 两行布局: 第一行只放左右控件(中间留空给前摄充电环), 第二行文字在前摄环下方
+            Column(
                 Modifier.fillMaxWidth().height(52.dp)
                     // 半透明标题条: 从屏幕顶端开始盖住性能栏文字, 不画边框
                     .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp)
                     // 标题行吃点击, 避免点标题旁空白误关总览
-                    .clickable(interactionSource = null, indication = null) { },
-                verticalAlignment = Alignment.CenterVertically
+                    .clickable(interactionSource = null, indication = null) { }
             ) {
-                if (focus != null) {
-                    // 30dp 半透明方钮: 回总览
+                Row(
+                    Modifier.fillMaxWidth().height(32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (focus != null) {
+                        // 30dp 半透明方钮: 回总览
+                        Box(
+                            Modifier.size(30.dp)
+                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                .clickable(interactionSource = null, indication = null) { exitFocus() },
+                            contentAlignment = Alignment.Center
+                        ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            focus.name.ifBlank { i18n("地块集") },
+                            color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 110.dp)
+                        )
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        Text(i18n("地块集总览"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.weight(1f))
+                    }
+                    // 30dp 半透明方钮: 关闭整个总览(先播放淡出)
                     Box(
                         Modifier.size(30.dp)
                             .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { exitFocus() },
+                            .clickable(interactionSource = null, indication = null) { requestClose() },
                         contentAlignment = Alignment.Center
-                    ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        focus.name.ifBlank { i18n("地块集") },
-                        color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 120.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        i18n("选中自动返回"),
-                        color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    Text(i18n("地块集总览"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(6.dp))
-                    if (bmp != null) {
+                    ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (focus != null) {
+                        Text(
+                            i18n("选中自动返回"),
+                            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (bmp != null) {
                         Text(
                             i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
                                 "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px",
                                 "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
-                        Spacer(Modifier.weight(1f))
                     }
                 }
-                Spacer(Modifier.width(6.dp))
-                // 30dp 半透明方钮: 关闭整个总览(先播放淡出)
-                Box(
-                    Modifier.size(30.dp)
-                        .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                        .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) { requestClose() },
-                    contentAlignment = Alignment.Center
-                ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
             }
 
             Spacer(Modifier.height(4.dp))
@@ -374,7 +390,7 @@ fun TilesetOverviewDialog() {
                                         .height(viewH.dp)
                                         .graphicsLayer { alpha = focusAlpha },
                                     interactive = settled,
-                                    onPicked = { exitFocus() }
+                                    onPicked = { returnNow() }
                                 )
                             }
                         }
