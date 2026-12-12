@@ -733,8 +733,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val f = mapActiveFile() ?: return
         try {
             nativeMapSave(f.absolutePath)
-            // 撤销/重做历史随地图一起落盘(带 rev 校验, 过期历史 load 时会丢弃)
-            try { nativeMapSaveHistory(f.absolutePath + ".hist") } catch (_: Throwable) { }
+            // 撤销/重做历史异步落盘: 8MB 历史 + fsync 同步等待会阻塞 UI 5s 以上,
+            // 打开/关闭设置、切标签等触摸回调里直接 ANR。地图本体已同步存好。
+            try { nativeMapSaveHistoryAsync(f.absolutePath + ".hist") } catch (_: Throwable) { }
             com.endpix.nativeapp.ui.MapHub.dirty = false
             writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId)
         } catch (_: Throwable) { }
@@ -7515,12 +7516,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // 快速切到别的应用时, onPause 可能晚到; 失焦先存一次
+        // 快速切到别的应用时, onPause 可能晚到; 失焦先存一次。
+        // 但应用内对话框(设置等)也会抢走窗口焦点而 Activity 仍是 RESUMED:
+        // 此时同步存地图/历史/快照会卡住焦点回调 >5s 直接 ANR, 必须跳过;
+        // 真正退后台由 onPause/onStop 负责保存。
         if (!hasFocus && started) {
-            try {
-                if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
-                saveTabPrefs(); saveMapPrefs()
-            } catch (_: Throwable) { }
+            val stillResumed = lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.RESUMED
+            )
+            if (!stillResumed) {
+                try {
+                    if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
+                } catch (_: Throwable) { }
+            }
+            try { saveTabPrefs(); saveMapPrefs() } catch (_: Throwable) { }
             lastDurableSaveMs = android.os.SystemClock.elapsedRealtime()
         }
     }
@@ -8180,6 +8189,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSave(path: String): Boolean
     private external fun nativeMapLoad(path: String): Boolean
     private external fun nativeMapSaveHistory(path: String): Boolean
+    private external fun nativeMapSaveHistoryAsync(path: String)
     private external fun nativeMapDirty(): Boolean
     private external fun nativeMapPicked(): Int
     private external fun nativeMapUndoCount(): Int

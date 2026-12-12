@@ -593,6 +593,15 @@ bool Engine::mapLoadSync(const std::string& path) {
     return ok;
 }
 
+void Engine::requestMapSaveHistory(std::string path) {
+    {
+        std::lock_guard<std::mutex> lk(mapHistMu_);
+        mapHistPath_ = std::move(path);
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({144, 0.0f, 0.0f, 0.0f});
+}
+
 bool Engine::mapSaveHistorySync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -1423,7 +1432,14 @@ void Engine::handleMapAction(const Ev& e) {
                 break;
             default: break;
         }
-        if (layerStruct) { mapR_.invalidateAll(); mapMarkAllDirty(); }
+        if (layerStruct) {
+            // 图层增删/重排会让选中层号失效: 清掉选择, 否则 activeWork 会因
+            // selId>0 永远为真而 120fps 空转(引擎烧 CPU, 存盘同步也被拖慢)
+            mapSelObjLayer_.store(-1);
+            mapSelObjId_.store(0);
+            mapR_.invalidateAll();
+            mapMarkAllDirty();
+        }
         mapDocDirty_ = true;
         mapUnsaved_.store(true);
         mapViewDirty_ = true;
@@ -1500,6 +1516,16 @@ void Engine::handleMapAction(const Ev& e) {
         }
         mapSyncCv_.notify_all();
         if (ok) mapUnsaved_.store(false);
+        return;
+    }
+    if (e.action == 144) {   // 异步撤销/重做历史落盘(不等待, 不阻塞 UI)
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapHistMu_);
+            path = mapHistPath_;
+            mapHistPath_.clear();
+        }
+        if (!path.empty()) mapDoc_.saveHistory(path);
         return;
     }
     if (e.action == 143) {   // 撤销/重做历史落盘(与 .emap 同一 rev)

@@ -1471,6 +1471,14 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapTilePropRemove(JNIEnv*, jobject, jint id) {
     if (gEngine) gEngine->requestMapTilePropRemove((uint32_t)id);
 }
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSaveHistoryAsync(JNIEnv* env, jobject, jstring path) {
+    if (!gEngine || !path) return;
+    const char* c = env->GetStringUTFChars(path, nullptr);
+    std::string s = c ? c : "";
+    if (c) env->ReleaseStringUTFChars(path, c);
+    gEngine->requestMapSaveHistory(std::move(s));
+}
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLayerProps(JNIEnv* env, jobject) {
     if (!gEngine) return nullptr;

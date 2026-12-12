@@ -164,6 +164,8 @@ public:
     bool mapSaveSync(const std::string& path);
     bool mapLoadSync(const std::string& path);
     bool mapSaveHistorySync(const std::string& path);
+    // 异步落盘撤销/重做历史(不阻塞 UI; 引擎线程写)
+    void requestMapSaveHistory(std::string path);
     std::vector<uint8_t> mapAtlasPngSync();
     // 小地图缩略图(同步): 返回 ARGB 宽高
     bool mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh);
@@ -724,6 +726,8 @@ private:
     std::atomic<int> mapObjsRev_{0};
     std::mutex mapStrMu_;
     std::mutex mapSyncMu_;
+    std::mutex mapHistMu_;
+    std::string mapHistPath_;
     std::condition_variable mapSyncCv_;
     bool mapSyncDone_ = false, mapSyncOk_ = false, mapSyncWait_ = false, mapSyncPng_ = false;
     bool mapSyncThumb_ = false;
