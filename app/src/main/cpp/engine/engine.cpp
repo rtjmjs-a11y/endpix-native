@@ -3277,7 +3277,7 @@ void Engine::requestSliceImport(int canvasW, int frameH, int layers, int frames,
         sliceImpPending_ = true;
     }
     std::lock_guard<std::mutex> lk(mu_);
-    if (queue_.size() < 4096) queue_.push_back({86, 0.0f, 0.0f, 0.0f});
+    if (queue_.size() < 4096) queue_.push_back({141, 0.0f, 0.0f, 0.0f});
 }
 
 void Engine::requestSheetImport(int sheetW, int sheetH, int cellW, int cellH, int cols, int rows,
@@ -3306,7 +3306,7 @@ void Engine::requestSheetImport(int sheetW, int sheetH, int cellW, int cellH, in
         sheetImpPending_ = true;
     }
     std::lock_guard<std::mutex> lk(mu_);
-    if (queue_.size() < 4096) queue_.push_back({87, 0.0f, 0.0f, 0.0f});
+    if (queue_.size() < 4096) queue_.push_back({142, 0.0f, 0.0f, 0.0f});
 }
 
 void Engine::setImportTextImage(int w, int h, const std::vector<uint32_t>& px) {
@@ -5394,11 +5394,11 @@ void Engine::drainInput() {
             }
             continue;
         }
-        if (e.action == 86) {   // 叠层切片导入: 一次性替换为多图层/多帧工程
+        if (e.action == 141) {  // 叠层切片导入: 一次性替换为多图层/多帧工程
             doSliceImport();
             continue;
         }
-        if (e.action == 87) {   // 单张 sheet 导入: 裁剪帧/并列帧/叠层
+        if (e.action == 142) {  // 单张 sheet 导入: 裁剪帧/并列帧/叠层
             doSheetImport();
             continue;
         }

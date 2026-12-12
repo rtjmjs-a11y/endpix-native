@@ -252,18 +252,24 @@ private fun StrokeTab(brushColor: Int) {
         StrokeModeCard(i18n("彩色"), 2, mode == 2, size, color, Modifier.weight(1f)) {
             mode = 2; push(m = 2)
         }
+        StrokeModeCard(i18n("发光", "Glow", "Cahaya"), 3, mode == 3, size, color, Modifier.weight(1f)) {
+            mode = 3; push(m = 3)
+        }
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            SectionLabel(i18n("描边位置"))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MiniChip(i18n("内"), !outer) { outer = false; push(o = false) }
-                MiniChip(i18n("外"), outer) { outer = true; push(o = true) }
+            if (mode != 3) {
+                SectionLabel(i18n("描边位置"))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MiniChip(i18n("内"), !outer) { outer = false; push(o = false) }
+                    MiniChip(i18n("外"), outer) { outer = true; push(o = true) }
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(i18n("线宽"), Modifier.weight(1f))
+                SectionLabel(if (mode == 3) i18n("发光范围", "Glow radius", "Radius cahaya")
+                             else i18n("线宽"), Modifier.weight(1f))
                 ValuePill("$size")
             }
             EpSlider(size.toFloat(), 1f, 10f, snapInt = true) { v ->
@@ -271,18 +277,21 @@ private fun StrokeTab(brushColor: Int) {
                 if (nv != size) { size = nv; push(sz = nv) }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            SectionLabel(i18n("方向"))
-            DirectionPad(dir) { nd -> dir = nd; push(d = nd) }
+        if (mode != 3) {
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SectionLabel(i18n("方向"))
+                DirectionPad(dir) { nd -> dir = nd; push(d = nd) }
+            }
         }
     }
-    if (mode == 1) {
+    if (mode == 1 || mode == 3) {
         Spacer(Modifier.height(8.dp))
         Divider()
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(i18n("描边颜色"), Modifier.weight(1f))
+            SectionLabel(if (mode == 3) i18n("发光颜色", "Glow color", "Warna cahaya")
+                         else i18n("描边颜色"), Modifier.weight(1f))
             BrushColorChip(brushColor, color == brushColor) { color = brushColor; push(col = brushColor) }
         }
         Spacer(Modifier.height(4.dp))
@@ -314,7 +323,9 @@ private fun StrokeTab(brushColor: Int) {
                 .background(Ep.Panel2.copy(alpha = 0.28f), RoundedCornerShape(5.dp))
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Text(i18n("选择通用或彩色后，边框沿内容边缘生成"),
+            Text(i18n("选择通用、彩色或发光后，效果沿内容边缘生成",
+                    "Pick Solid, Color or Glow to generate the effect along content edges.",
+                    "Pilih Solid, Warna, atau Cahaya untuk membuat efek di tepi konten."),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
@@ -366,6 +377,17 @@ private fun StrokeSample(mode: Int, size: Int, color: Int, modifier: Modifier) {
                 Color(color), topLeft = Offset(pad, pad), size = Size(w, h),
                 cornerRadius = r, style = Stroke((1.1f + size * 0.2f).dp.toPx())
             )
+            3 -> {
+                drawRoundRect(
+                    Color(color).copy(alpha = 0.35f),
+                    topLeft = Offset(pad, pad), size = Size(w, h), cornerRadius = r,
+                    style = Stroke((2.6f + size * 0.35f).dp.toPx())
+                )
+                drawRoundRect(
+                    Color(color), topLeft = Offset(pad, pad), size = Size(w, h),
+                    cornerRadius = r, style = Stroke(1.2.dp.toPx())
+                )
+            }
             else -> drawRoundRect(
                 Brush.sweepGradient(
                     listOf(Color(0xFFFF5252), Color(0xFFFFD740), Color(0xFF69F0AE),

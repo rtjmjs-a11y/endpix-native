@@ -2527,6 +2527,60 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
         }
         return color;
     };
+    if (mode == 3) {
+        // 发光: 从内容边缘向外按距离衰减, 生成一圈柔和光晕(只加在透明区域)
+        const int INF = 1 << 20;
+        std::vector<int> dist((size_t)w * h, INF);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if ((src[(size_t)y * w + x] >> 24) != 0) dist[(size_t)y * w + x] = 0;
+            }
+        }
+        auto at = [&](int x, int y) -> int& { return dist[(size_t)y * w + x]; };
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int d = at(x, y);
+                if (x > 0) d = std::min(d, at(x - 1, y) + 1);
+                if (y > 0) {
+                    d = std::min(d, at(x, y - 1) + 1);
+                    if (x > 0) d = std::min(d, at(x - 1, y - 1) + 1);
+                    if (x + 1 < w) d = std::min(d, at(x + 1, y - 1) + 1);
+                }
+                at(x, y) = d;
+            }
+        }
+        for (int y = h - 1; y >= 0; y--) {
+            for (int x = w - 1; x >= 0; x--) {
+                int d = at(x, y);
+                if (x + 1 < w) d = std::min(d, at(x + 1, y) + 1);
+                if (y + 1 < h) {
+                    d = std::min(d, at(x, y + 1) + 1);
+                    if (x > 0) d = std::min(d, at(x - 1, y + 1) + 1);
+                    if (x + 1 < w) d = std::min(d, at(x + 1, y + 1) + 1);
+                }
+                at(x, y) = d;
+            }
+        }
+        const uint32_t cr = color & 0xFF;
+        const uint32_t cg = (color >> 8) & 0xFF;
+        const uint32_t cb = (color >> 16) & 0xFF;
+        const float inv = 1.f / (float)(size + 1);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const int d = at(x, y);
+                if (d <= 0 || d > size) continue;
+                const float t = 1.f - (float)d * inv;
+                float a = t * t;                       // 二次衰减, 靠近边缘最亮
+                if (a <= 0.f) continue;
+                const uint32_t aa = (uint32_t)std::lround(std::min(1.f, a) * 255.f);
+                dst[(size_t)y * w + x] = (aa << 24) |
+                    ((cb * aa / 255u) << 16) | ((cg * aa / 255u) << 8) | (cr * aa / 255u);
+            }
+        }
+        ext_ = dst;
+        markExtDirty();
+        return;
+    }
     if (outer) {
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
