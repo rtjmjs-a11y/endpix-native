@@ -29,29 +29,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
-import kotlin.math.roundToLong
 
 /**
  * 画布/地图边缘坐标标尺(纯绘制层).
  *
- * - 顶部基线 y=76dp(标签栏下方, 本机标签栏底边约 69dp)、左侧基线 x=64dp(左工具栏右侧),
- *   两条细线延伸到屏幕右/下边.
- * - 顶部刻度沿 X 画短竖线, 左侧刻度沿 Y 画短横线; 数字用原生 Canvas 文本 + 半透明黑底.
- * - 单位: 画布 = 像素; 地图 = 格(tileW/tileH).
- * - 间隔: RulerPrefs.step=0 自动 1/2/5×10^k; >0 固定值按 1/2/5/10/…× 放大到可读.
- * - 视口每 50ms 轮询一次(20Hz), 不用 withFrameNanos 120fps 常驻重绘.
- * - 纯 Canvas, 无 pointerInput/clickable, 不拦截触摸.
+ * 标尺固定画在屏幕左上边缘(顶部基线 y=76dp、左侧基线 x=64dp, 在标签栏/左工具栏之外),
+ * 数值仍是内容坐标(原点 = 画布/地图左上角): sx = (v*unitW - panX)*zoom + inL.
+ * - 只画 0..内容宽/高 内、且当前屏幕可见区间内的数字; 固定 RulerPrefs.step 的整数倍.
+ * - 低缩放下与上一个已画标签重叠的直接跳过(值仍是 step 的整数倍, 不改进隔).
+ * - 0 = 内容原点: 略出屏/贴角时也画, 标签框夹到标尺起点内侧.
+ * - 单位: 画布 = 像素(canvasW/H); 地图 = 格(wTiles/hTiles, tileW/H 像素).
+ * - 视口每 50ms 轮询一次(20Hz); 纯 Canvas, 无 pointerInput/clickable, 不拦截触摸.
  */
 
-/** 画布标尺: 2.5D/地图/回放/浏览器场景下整层不组合. */
+/** 画布标尺: 内容尺寸由 [canvasW]/[canvasH](画布像素) 传入. */
 @Composable
-fun CanvasRulerOverlay(modifier: Modifier = Modifier) {
+fun CanvasRulerOverlay(
+    canvasW: Int = 0,
+    canvasH: Int = 0,
+    modifier: Modifier = Modifier,
+) {
     if (!RulerPrefs.on) return
     // 2.5D 旋转后坐标轴不可信, 不画
     if (MinimapNavHub.mode25On) return
@@ -59,7 +57,12 @@ fun CanvasRulerOverlay(modifier: Modifier = Modifier) {
     if (MapHub.visible) return
     if (ReplayHub.visible) return
     if (BrowserHub.visible) return
-    RulerOverlay(viewProvider = CanvasInput.getView, mapMode = false, modifier = modifier)
+    RulerOverlay(
+        viewProvider = CanvasInput.getView,
+        unitW = 1f, unitH = 1f,
+        contentW = canvasW, contentH = canvasH,
+        modifier = modifier
+    )
 }
 
 /** 地图标尺: 单位 = 格; 没有活动地图/tileW<=0 时整层不组合. */
@@ -68,35 +71,43 @@ fun MapRulerOverlay(modifier: Modifier = Modifier) {
     if (!RulerPrefs.on) return
     val tab = MapHub.activeTab() ?: return
     if (tab.tileW <= 0 || tab.tileH <= 0) return
-    RulerOverlay(viewProvider = MapInput.view, mapMode = true, modifier = modifier)
+    if (tab.wTiles <= 0 || tab.hTiles <= 0) return
+    RulerOverlay(
+        viewProvider = MapInput.view,
+        unitW = tab.tileW.toFloat(), unitH = tab.tileH.toFloat(),
+        contentW = tab.wTiles, contentH = tab.hTiles,
+        modifier = modifier
+    )
 }
 
 /**
  * 共用标尺绘制.
  * [viewProvider] 返回 [zoom,panX,panY,vw,vh,inL,inT];
- * 变换: screen = (canvasPx - pan) * zoom + inset.
+ * 变换: screen = (canvasPx - pan) * zoom + inset; 单位换算见 [unitW]/[unitH].
  */
 @Composable
 private fun RulerOverlay(
     viewProvider: (() -> FloatArray?)?,
-    mapMode: Boolean,
+    unitW: Float,
+    unitH: Float,
+    contentW: Int,
+    contentH: Int,
     modifier: Modifier,
 ) {
+    // 固定间隔; 旧持久化值可能是 0, 回退到预设首项(100), 与设置行显示保持一致
+    val step = if (RulerPrefs.step > 0) RulerPrefs.step else 100
+    if (contentW <= 0 || contentH <= 0 || unitW <= 0f || unitH <= 0f) return
+
     val density = LocalDensity.current
-    val minGapPx = with(density) { 56.dp.toPx() }
-    val topY = with(density) { 76.dp.toPx() }
-    val leftX = with(density) { 64.dp.toPx() }
+    val topY = with(density) { 76.dp.toPx() }     // 顶部基线: 标签栏下方
+    val leftX = with(density) { 64.dp.toPx() }    // 左侧基线: 左工具栏右侧
     val textPx = with(density) { 9.sp.toPx() }
     val padPx = with(density) { 2.dp.toPx() }
     val gapPx = with(density) { 3.dp.toPx() }
+    val labelGapPx = with(density) { 3.dp.toPx() }
     val tickPx = with(density) { 2.dp.toPx() }
     val strokePx = with(density) { 1.dp.toPx() }
     val cornerPx = with(density) { 2.dp.toPx() }
-
-    // 地图模式: 每格像素(X/Y 可不同); 画布模式 unitPx=1
-    val tileW = if (mapMode) MapHub.activeTab()?.tileW ?: 0 else 1
-    val tileH = if (mapMode) MapHub.activeTab()?.tileH ?: 0 else 1
-    if (mapMode && (tileW <= 0 || tileH <= 0)) return
 
     val textColor = Ep.Text.toArgb()
     val tickColor = Ep.Sub.toArgb()
@@ -149,134 +160,124 @@ private fun RulerOverlay(
         val panY = v[2]
         val inL = v[5]
         val inT = v[6]
-        val unitX = if (mapMode) tileW.toFloat() else 1f
-        val unitY = if (mapMode) tileH.toFloat() else 1f
-        if (!(unitX > 0f) || !(unitY > 0f)) return@Canvas
 
-        val ppuX = zoom * unitX      // 每单位(像素/格)的屏幕像素
-        val ppuY = zoom * unitY
+        val ppuX = zoom * unitW          // 每单位(像素/格)的屏幕像素
+        val ppuY = zoom * unitH
+        // 内容原点(左上角 0,0)的屏幕坐标, 只用于把数值换算成屏幕位置
+        val ox = -panX * zoom + inL
+        val oy = -panY * zoom + inT
 
         val nc = drawContext.canvas.nativeCanvas
         val fm = textPaint.fontMetrics
         val lineH = fm.descent - fm.ascent
         val boxH = lineH + padPx * 2f
         val rect = RectF()
+        val stepD = step.toDouble()
 
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
 
-        // ---- 基线: 顶部横线 + 左侧竖线 ----
+        // ---- 顶部标尺: 固定屏幕基线 y=topY; 数值 = 内容坐标 ----
         nc.drawLine(leftX, topY, size.width, topY, basePaint)
-        nc.drawLine(leftX, topY, leftX, size.height, basePaint)
-
-        // ---- X 轴(顶部) ----
-        val stepX = pickRulerStep(RulerPrefs.step, ppuX, minGapPx).toDouble()
-        if (stepX > 0.0) {
-            val u0 = (((leftX - inL) / zoom) + panX).toDouble() / unitX
-            val u1 = (((size.width - inL) / zoom) + panX).toDouble() / unitX
-            var n = ceil(u0 / stepX).roundToLong()
-            var count = 0
-            while (count < 120) {
-                val u = n * stepX
-                if (u > u1 + 1e-6) break
-                val sx = ((u * unitX - panX) * zoom + inL).toFloat()
-                val label = formatRulerValue(u, stepX)
-                val half = textPaint.measureText(label) * 0.5f
-                // 与左上角/左侧标尺重叠的标签跳过(继续往后找, 不中断)
-                if (sx >= leftX + half) {
-                    val boxL = sx - half - padPx
-                    val boxR = sx + half + padPx
-                    if (boxR >= 0f && boxL <= size.width) {
-                        // 刻度: 基线上下一共 4dp
-                        nc.drawLine(sx, topY - tickPx, sx, topY + tickPx, tickPaint)
-                        // 数字画在基线下方, 不遮住顶栏
-                        val boxT = topY + gapPx
-                        rect.set(boxL, boxT, boxR, boxT + boxH)
-                        nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-                        nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
-                    }
+        val nMaxX = (contentW / step).toLong()
+        // 基线起点(x=leftX)对应的内容值, 从它开始找 step 的整数倍
+        val uAtXStart = ((leftX - inL) / zoom + panX) / unitW
+        var n = floor(uAtXStart.toDouble() / stepD).toLong().coerceAtLeast(0L)
+        var drawnX = 0
+        var lastRight = Float.NEGATIVE_INFINITY
+        var topZeroDrawn = false
+        while (n <= nMaxX && drawnX < 120) {
+            val value = n * step
+            val sx = (ox.toDouble() + value.toDouble() * ppuX.toDouble()).toFloat()
+            if (sx > size.width) break
+            val label = value.toString()
+            val half = textPaint.measureText(label) * 0.5f
+            val boxW = half * 2f + padPx * 2f
+            val boxT = topY + gapPx
+            if (n == 0L) {
+                // 内容原点: 贴角/略出屏也画, 标签框夹到基线起点右侧
+                val boxL = maxOf(sx - half - padPx, leftX)
+                // 0 只有在真实位置确实落在可见区间(允许半个标签在屏边)时才画;
+                // 内容原点远在屏幕外时不能把 0 硬贴到标尺起点
+                if (sx >= -(half + padPx) && sx <= size.width &&
+                    boxL + boxW <= size.width) {
+                    if (sx >= leftX) nc.drawLine(sx, topY - tickPx, sx, topY + tickPx, tickPaint)
+                    rect.set(boxL, boxT, boxL + boxW, boxT + boxH)
+                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+                    nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                    lastRight = boxL + boxW
+                    drawnX++
+                    topZeroDrawn = true
                 }
-                n++
-                count++
-            }
-        }
-
-        // ---- Y 轴(左侧) ----
-        val stepY = pickRulerStep(RulerPrefs.step, ppuY, minGapPx).toDouble()
-        if (stepY > 0.0) {
-            val u0 = (((topY - inT) / zoom) + panY).toDouble() / unitY
-            val u1 = (((size.height - inT) / zoom) + panY).toDouble() / unitY
-            var n = ceil(u0 / stepY).roundToLong()
-            var count = 0
-            while (count < 120) {
-                val u = n * stepY
-                if (u > u1 + 1e-6) break
-                val sy = ((u * unitY - panY) * zoom + inT).toFloat()
-                val label = formatRulerValue(u, stepY)
-                val boxL = leftX + gapPx
-                val boxR = boxL + textPaint.measureText(label) + padPx * 2f
-                val boxT = sy - boxH * 0.5f
-                // 完全出屏才跳过; 边缘处允许画一半
-                if (boxT > size.height || boxT + boxH < 0f) {
-                    n++
-                    count++
-                    continue
-                }
-                if (boxR <= size.width) {
-                    nc.drawLine(leftX - tickPx, sy, leftX + tickPx, sy, tickPaint)
+            } else {
+                val boxL = sx - half - padPx
+                val boxR = boxL + boxW
+                // 与左上角/左侧标尺重叠的跳过; 与上一个已画标签重叠的跳过
+                if (sx >= leftX + half && boxL >= lastRight + labelGapPx) {
+                    nc.drawLine(sx, topY - tickPx, sx, topY + tickPx, tickPaint)
                     rect.set(boxL, boxT, boxR, boxT + boxH)
                     nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
                     nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                    lastRight = boxR
+                    drawnX++
                 }
-                n++
-                count++
             }
+            n++
+        }
+
+        // ---- 左侧标尺: 固定屏幕基线 x=leftX; 数值 = 内容坐标 ----
+        nc.drawLine(leftX, topY, leftX, size.height, basePaint)
+        val nMaxY = (contentH / step).toLong()
+        // 基线起点(y=topY)对应的内容值
+        val uAtYStart = ((topY - inT) / zoom + panY) / unitH
+        var m = floor(uAtYStart.toDouble() / stepD).toLong().coerceAtLeast(0L)
+        var drawnY = 0
+        var lastBottom = Float.NEGATIVE_INFINITY
+        val yBoxL = leftX + gapPx
+        while (m <= nMaxY && drawnY < 120) {
+            val value = m * step
+            val sy = (oy.toDouble() + value.toDouble() * ppuY.toDouble()).toFloat()
+            if (sy > size.height) break
+            val label = value.toString()
+            val boxR = yBoxL + textPaint.measureText(label) + padPx * 2f
+            if (boxR > size.width) break
+            if (m == 0L) {
+                // 内容原点: 只在真实位置可见时画; 顶部已画过 0 就不重复
+                val boxT = maxOf(sy - boxH * 0.5f, topY)
+                if (!topZeroDrawn && sy >= -boxH * 0.5f && sy <= size.height &&
+                    boxT + boxH <= size.height) {
+                    if (sy >= topY) nc.drawLine(leftX - tickPx, sy, leftX + tickPx, sy, tickPaint)
+                    rect.set(yBoxL, boxT, boxR, boxT + boxH)
+                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+                    nc.drawText(label, yBoxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                    lastBottom = boxT + boxH
+                    drawnY++
+                }
+            } else {
+                val boxT = sy - boxH * 0.5f
+                // 基线以上(顶栏区)不画; 与上一个已画标签重叠的跳过
+                if (sy >= topY + boxH * 0.5f && boxT >= lastBottom + labelGapPx) {
+                    nc.drawLine(leftX - tickPx, sy, leftX + tickPx, sy, tickPaint)
+                    rect.set(yBoxL, boxT, boxR, boxT + boxH)
+                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+                    nc.drawText(label, yBoxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                    lastBottom = boxT + boxH
+                    drawnY++
+                }
+            }
+            m++
         }
 
         nc.restore()
     }
 }
 
-/**
- * 选步长(单位: 像素/格).
- * 自动([fixed]<=0): 1/2/5×10^k 中第一个使 step*ppu >= [minGapPx] 的值;
- * 固定: 按 {1,2,5,10,20,50,100,200,500,1000}×fixed 放大到可读(仍是 fixed 的整数倍).
- */
-private fun pickRulerStep(fixed: Int, ppu: Float, minGapPx: Float): Float {
-    if (!(ppu > 0f)) return 1f
-    val raw = minGapPx / ppu
-    if (fixed <= 0) {
-        if (!(raw > 0f) || raw.isInfinite()) return 1f
-        val mag = 10.0.pow(floor(log10(raw.toDouble()))).toFloat()
-        for (m in floatArrayOf(1f, 2f, 5f, 10f)) {
-            val s = m * mag
-            if (s >= raw) return s
-        }
-        return 10f * mag
-    }
-    val base = fixed.toFloat()
-    val mults = intArrayOf(1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
-    for (m in mults) {
-        val s = base * m
-        if (s * ppu >= minGapPx) return s
-    }
-    return base * 1000f
-}
-
-/** 数字格式: 整数步长直接整数; 亚像素步长(0.5/0.2/0.05…)按小数位输出. */
-private fun formatRulerValue(value: Double, step: Double): String {
-    if (abs(value) < step * 1e-4) return "0"
-    if (step >= 1.0 - 1e-6) return value.roundToLong().toString()
-    val decimals = ceil(-log10(step) - 1e-6).toInt().coerceIn(1, 6)
-    return String.format(Locale.US, "%.${decimals}f", value)
-}
-
-/** 标尺间隔预设循环: 自动 → 10 → 20 → 50 → 100 → 200 → 500 → 1000 → 2000 → 自动. */
-private val RULER_STEP_PRESETS = intArrayOf(0, 10, 20, 50, 100, 200, 500, 1000, 2000)
+/** 标尺间隔预设循环: 100 → 200 → 500 → 1000 → 2000 → 100. */
+private val RULER_STEP_PRESETS = intArrayOf(100, 200, 500, 1000, 2000)
 
 private fun nextRulerStep(cur: Int): Int {
     val i = RULER_STEP_PRESETS.indexOf(cur)
-    return if (i < 0) 0 else RULER_STEP_PRESETS[(i + 1) % RULER_STEP_PRESETS.size]
+    return if (i < 0) RULER_STEP_PRESETS[0] else RULER_STEP_PRESETS[(i + 1) % RULER_STEP_PRESETS.size]
 }
 
 /**
@@ -287,6 +288,7 @@ private fun nextRulerStep(cur: Int): Int {
 fun RulerSettingsRows() {
     val on = RulerPrefs.on
     val step = RulerPrefs.step
+    val shown = if (step > 0) step else RULER_STEP_PRESETS[0]
 
     Column(Modifier.fillMaxWidth()) {
         Text(
@@ -324,7 +326,7 @@ fun RulerSettingsRows() {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (step <= 0) i18n("自动", "Auto", "Otomatis") else "$step",
+                    "$shown",
                     color = if (on) Ep.Accent else Ep.Disabled,
                     fontSize = 9.5.sp, maxLines = 1, softWrap = false
                 )
@@ -332,9 +334,9 @@ fun RulerSettingsRows() {
         }
         Text(
             i18n(
-                "间隔单位：画布为像素，地图为格；「自动」按缩放选 1/2/5×10 的整数倍。",
-                "Interval unit: pixels on canvas, tiles on map. Auto picks 1/2/5×10 steps for the zoom.",
-                "Satuan interval: piksel di kanvas, ubin di peta. Otomatis memilih langkah 1/2/5×10 sesuai zoom."
+                "按设置的间隔绘制（如 100）；单位：画布为像素，地图为格。",
+                "Drawn at the set interval (e.g. 100). Unit: pixels on canvas, tiles on map.",
+                "Digambar pada interval yang diatur (mis. 100). Satuan: piksel di kanvas, ubin di peta."
             ),
             color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
             modifier = Modifier.padding(top = 2.dp)

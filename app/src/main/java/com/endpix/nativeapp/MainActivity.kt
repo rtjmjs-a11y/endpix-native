@@ -5221,7 +5221,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.trigShowPos = prefs?.getBoolean("mapTrigShowPos", false) ?: false
         // 画布/地图边缘标尺(共用): 开关 + 间隔(0=自动)
         com.endpix.nativeapp.ui.RulerPrefs.on = prefs?.getBoolean("rulerOn", true) ?: true
-        com.endpix.nativeapp.ui.RulerPrefs.step = prefs?.getInt("rulerStep", 0) ?: 0
+        com.endpix.nativeapp.ui.RulerPrefs.step =
+            (prefs?.getInt("rulerStep", 100) ?: 100).coerceAtLeast(100)
         com.endpix.nativeapp.ui.RulerPrefs.persist = { on, st ->
             prefs?.edit()?.putBoolean("rulerOn", on)?.putInt("rulerStep", st)?.apply()
         }

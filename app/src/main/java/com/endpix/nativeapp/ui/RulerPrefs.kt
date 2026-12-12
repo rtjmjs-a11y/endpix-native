@@ -17,11 +17,11 @@ object CanvasInput {
  */
 object RulerPrefs {
     var on by mutableStateOf(true)
-    var step by mutableIntStateOf(0)
+    var step by mutableIntStateOf(100)
     var persist: ((Boolean, Int) -> Unit)? = null
 
     fun push() { persist?.invoke(on, step) }
 
     fun changeOn(v: Boolean) { on = v; push() }
-    fun changeStep(v: Int) { step = v.coerceIn(0, 100000); push() }
+    fun changeStep(v: Int) { step = v.coerceIn(100, 100000); push() }
 }
