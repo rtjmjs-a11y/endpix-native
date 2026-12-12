@@ -222,7 +222,8 @@ fun TilesetOverviewDialog() {
                     if (bmp != null) {
                         Text(
                             i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
-                                "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
+                                "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px",
+                                "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)

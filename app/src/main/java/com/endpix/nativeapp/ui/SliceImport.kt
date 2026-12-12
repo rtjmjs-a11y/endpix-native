@@ -98,7 +98,8 @@ fun SliceImportDialog() {
             Text(
                 i18n(
                     "${names.size} 层 · 画布 ${SliceImportHub.maxW}×$fh · $totalFrames 帧",
-                    "${names.size} layers · canvas ${SliceImportHub.maxW}×$fh · $totalFrames frames"
+                    "${names.size} layers · canvas ${SliceImportHub.maxW}×$fh · $totalFrames frames",
+                    "${names.size} lapisan · kanvas ${SliceImportHub.maxW}×$fh · $totalFrames bingkai"
                 ),
                 color = Ep.Sub, fontSize = 11.sp
             )
@@ -107,7 +108,8 @@ fun SliceImportDialog() {
                 Text(
                     i18n(
                         "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} 帧",
-                        "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} frames"
+                        "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} frames",
+                        "$i  ${names[i]}  ${widths.getOrElse(i) { 0 }}×${heights.getOrElse(i) { 0 }} → ${counts.getOrElse(i) { 1 }} bingkai"
                     ),
                     color = Ep.Sub, fontSize = 10.sp
                 )

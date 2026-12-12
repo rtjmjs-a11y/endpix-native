@@ -8,14 +8,16 @@ import java.util.Locale
 
 /**
  * 应用语言:
- * - AUTO: 跟随设备语言(设备是中文→中文, 其它→英文)
+ * - AUTO: 跟随设备语言(中文→中文, 印尼语→印尼语, 其它→英文)
  * - ZH: 强制中文
  * - EN: 强制英文
+ * - ID: 强制印尼语
  */
 enum class AppLanguage(val key: String) {
     AUTO("auto"),
     ZH("zh"),
-    EN("en");
+    EN("en"),
+    ID("id");
 
     companion object {
         fun fromKey(k: String?): AppLanguage =
@@ -50,39 +52,61 @@ object I18n {
             .edit().putString(KEY, lang.key).apply()
     }
 
-    /** 当前是否应显示英文。 */
-    fun isEnglish(): Boolean = when (language) {
-        AppLanguage.EN -> true
-        AppLanguage.ZH -> false
+    /** AUTO 时按系统语言解析出的实际语言。 */
+    fun effective(): AppLanguage = when (language) {
         AppLanguage.AUTO -> {
-            val loc = Locale.getDefault()
-            !loc.language.equals("zh", ignoreCase = true)
+            val l = Locale.getDefault().language.lowercase()
+            when (l) {
+                "zh" -> AppLanguage.ZH
+                // Android/Java 对印尼语的旧代码是 in, 新代码是 id, 两个都认
+                "id", "in" -> AppLanguage.ID
+                else -> AppLanguage.EN
+            }
         }
+        else -> language
     }
 
-    /** 语言选项在当前界面里的显示名(中文界面也用中文名). */
+    fun isEnglish(): Boolean = effective() == AppLanguage.EN
+
+    fun isIndonesian(): Boolean = effective() == AppLanguage.ID
+
+    /** 语言选项在当前界面里的显示名(各语言都用母语名). */
     fun label(lang: AppLanguage): String = when (lang) {
-        AppLanguage.AUTO -> i18n("自动匹配设备", "Follow device")
+        AppLanguage.AUTO -> i18n("自动匹配设备", "Follow device", "Ikuti perangkat")
         AppLanguage.ZH -> "中文"
         AppLanguage.EN -> "English"
+        AppLanguage.ID -> "Bahasa Indonesia"
     }
 
     fun desc(lang: AppLanguage): String = when (lang) {
-        AppLanguage.AUTO -> i18n("按系统语言自动选择中文或英文", "Use Chinese or English based on the system language")
-        AppLanguage.ZH -> i18n("始终使用中文", "Always use Chinese")
-        AppLanguage.EN -> i18n("始终使用英文", "Always use English")
+        AppLanguage.AUTO -> i18n(
+            "按系统语言自动选择中文、英文或印尼语",
+            "Use Chinese, English or Indonesian based on the system language",
+            "Gunakan bahasa Mandarin, Inggris, atau Indonesia sesuai bahasa sistem"
+        )
+        AppLanguage.ZH -> i18n("始终使用中文", "Always use Chinese", "Selalu gunakan bahasa Mandarin")
+        AppLanguage.EN -> i18n("始终使用英文", "Always use English", "Selalu gunakan bahasa Inggris")
+        AppLanguage.ID -> i18n("始终使用印尼语", "Always use Indonesian", "Selalu gunakan Bahasa Indonesia")
     }
 }
 
 /**
- * 双语调用: 英文模式返回 [en], 其它返回 [zh]。
+ * 三语调用: 按当前语言返回 [zh]/[en]/[id]。
+ * [id] 缺省回退英文, 保证未翻译的新文案不会变成空白。
  * 读 [I18n.language] 状态, 所以在 Compose 组合中调用会随语言切换自动重组。
  */
-fun i18n(zh: String, en: String): String = if (I18n.isEnglish()) en else zh
+fun i18n(zh: String, en: String, id: String = en): String = when (I18n.effective()) {
+    AppLanguage.ID -> id
+    AppLanguage.EN -> en
+    else -> zh
+}
 
 /**
- * 词典调用: 英文模式按中文查 [I18nEnMap], 查不到保留中文。
- * 静态文案走这里; 动态拼接/一词多义用双语版 [i18n]。
+ * 词典调用: 按当前语言查 [I18nEnMap] / [I18nIdMap], 查不到逐级回退。
+ * 静态文案走这里; 动态拼接/一词多义用三语版 [i18n]。
  */
-fun i18n(zh: String): String =
-    if (I18n.isEnglish()) I18nEnMap[zh] ?: zh else zh
+fun i18n(zh: String): String = when (I18n.effective()) {
+    AppLanguage.ID -> I18nIdMap[zh] ?: I18nEnMap[zh] ?: zh
+    AppLanguage.EN -> I18nEnMap[zh] ?: zh
+    else -> zh
+}

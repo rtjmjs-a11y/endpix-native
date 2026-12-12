@@ -95,13 +95,13 @@ private fun ZipModeTabs() {
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        ZipModeBtn(i18n("地图 $mapCount", "Maps $mapCount"), mode == 0, Modifier.weight(1f)) {
+        ZipModeBtn(i18n("地图 $mapCount", "Maps $mapCount", "Peta $mapCount"), mode == 0, Modifier.weight(1f)) {
             ZipImportHub.mode = 0
         }
-        ZipModeBtn(i18n("图像 $imageCount", "Images $imageCount"), mode == 1, Modifier.weight(1f)) {
+        ZipModeBtn(i18n("图像 $imageCount", "Images $imageCount", "Gambar $imageCount"), mode == 1, Modifier.weight(1f)) {
             ZipImportHub.mode = 1
         }
-        ZipModeBtn(i18n("叠层图像 $imageCount", "Layered $imageCount"), mode == 2,
+        ZipModeBtn(i18n("叠层图像 $imageCount", "Layered $imageCount", "Berlapis $imageCount"), mode == 2,
             Modifier.weight(1f)) { ZipImportHub.mode = 2 }
     }
 }
@@ -277,10 +277,12 @@ private fun ZipLayerEditor(modifier: Modifier) {
         Text(
             if (busy)
                 i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH} · 处理中…",
-                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH} · processing…")
+                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH} · processing…",
+                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH} · memproses…")
             else
                 i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH}",
-                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH}"),
+                    "${layerOrder.size} layers · canvas max ${maxW}×${maxH}",
+                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH}"),
             color = Ep.Sub, fontSize = 8.sp, maxLines = 1
         )
         Spacer(Modifier.height(4.dp))
@@ -312,7 +314,7 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
         ) {
             Text(i18n("压缩包图像"), color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(i18n("${layerOrder.size}/32 层", "${layerOrder.size}/32 layers"),
+            Text(i18n("${layerOrder.size}/32 层", "${layerOrder.size}/32 layers", "${layerOrder.size}/32 lapisan"),
                 color = Ep.Sub, fontSize = 8.sp)
         }
         Spacer(Modifier.height(3.dp))

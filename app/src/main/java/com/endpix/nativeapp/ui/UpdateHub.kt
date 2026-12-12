@@ -222,7 +222,8 @@ object UpdateHub {
                 readyToInstall = true
                 progress = 100
                 status = i18n("更新 $latestTag 已下载完成，点「立即安装」",
-                    "Update $latestTag downloaded. Tap “Install now”")
+                    "Update $latestTag downloaded. Tap “Install now”",
+                    "Pembaruan $latestTag sudah diunduh. Ketuk “Pasang sekarang”")
                 persist(app, "ready")
             } else if (latestTag.isNotBlank()) {
                 hasUpdate = true
@@ -230,14 +231,16 @@ object UpdateHub {
                 val total = if (expectedSize > 0) expectedSize else f.length()
                 progress = if (total > 0) ((f.length() * 100) / total).toInt().coerceIn(0, 99) else 0
                 status = i18n("更新下载中断（$progress%），点「继续下载」",
-                    "Update download paused ($progress%). Tap “Resume”")
+                    "Update download paused ($progress%). Tap “Resume”",
+                    "Unduhan pembaruan terhenti ($progress%). Ketuk “Lanjutkan”")
             } else {
                 try { f.delete() } catch (_: Throwable) { }
             }
         } else if (newer) {
             hasUpdate = true
             status = i18n("发现新版本 $latestTag（当前 $cur）",
-                "New version $latestTag found (current $cur)")
+                "New version $latestTag found (current $cur)",
+                "Versi baru $latestTag ditemukan (saat ini $cur)")
         }
     }
 
@@ -287,19 +290,22 @@ object UpdateHub {
                         pausedPartial = false
                         progress = 100
                         status = i18n("更新 $tag 已下载完成，点「立即安装」",
-                            "Update $tag downloaded. Tap “Install now”")
+                            "Update $tag downloaded. Tap “Install now”",
+                            "Pembaruan $tag sudah diunduh. Ketuk “Pasang sekarang”")
                     } else if (f.exists() && f.length() > 0) {
                         pausedPartial = true
                         val total = if (expectedSize > 0) expectedSize else f.length()
                         progress = if (total > 0) ((f.length() * 100) / total).toInt().coerceIn(0, 99) else 0
                         status = i18n("更新下载中断（$progress%），点「继续下载」",
-                            "Update download paused ($progress%). Tap “Resume”")
+                            "Update download paused ($progress%). Tap “Resume”",
+                            "Unduhan pembaruan terhenti ($progress%). Ketuk “Lanjutkan”")
                     } else {
                         readyToInstall = false
                         pausedPartial = false
                         progress = -1
                         status = i18n("发现新版本 $tag（当前 $cur）",
-                            "New version $tag found (current $cur)")
+                            "New version $tag found (current $cur)",
+                            "Versi baru $tag ditemukan (saat ini $cur)")
                     }
                     persist(app, "idle")
                 } else {
@@ -310,7 +316,7 @@ object UpdateHub {
                     val f = apkFile(app)
                     if (f.exists()) { try { f.delete() } catch (_: Throwable) { } }
                     persist(app, "idle")
-                    status = i18n("已是最新版本 $cur", "Already up to date ($cur)")
+                    status = i18n("已是最新版本 $cur", "Already up to date ($cur)", "Sudah versi terbaru ($cur)")
                 }
                 onResult?.invoke(found)
             }
@@ -390,7 +396,8 @@ object UpdateHub {
             ui {
                 status = when {
                     idx > 0 -> i18n("正在下载更新（备用线路 ${idx + 1}/${urls.size}）…",
-                        "Downloading update (mirror ${idx + 1}/${urls.size})…")
+                        "Downloading update (mirror ${idx + 1}/${urls.size})…",
+                        "Mengunduh pembaruan (mirror ${idx + 1}/${urls.size})…")
                     else -> if (start > 0) i18n("正在继续下载更新…") else i18n("正在下载更新…")
                 }
             }
@@ -415,7 +422,8 @@ object UpdateHub {
                     if (start > 0) h.setRequestProperty("Range", "bytes=$start-")
                     val code = h.responseCode
                     if (code !in 200..299) {
-                        lastErr = i18n("线路返回 HTTP $code", "Mirror returned HTTP $code")
+                        lastErr = i18n("线路返回 HTTP $code", "Mirror returned HTTP $code",
+                            "Mirror mengembalikan HTTP $code")
                     } else {
                         var append = start > 0 && code == 206
                         if (append && expectedSize > 0) {
@@ -465,7 +473,8 @@ object UpdateHub {
                         }
                         lastErr = if (expectedSize > 0 && f.length() < expectedSize)
                             i18n("线路中断（已下 ${f.length() * 100 / expectedSize}%）",
-                                "Mirror dropped (${f.length() * 100 / expectedSize}% downloaded)")
+                                "Mirror dropped (${f.length() * 100 / expectedSize}% downloaded)",
+                                "Mirror terputus (${f.length() * 100 / expectedSize}% terunduh)")
                         else i18n("下载文件不完整")
                     }
                 } catch (e: Throwable) {
@@ -483,7 +492,8 @@ object UpdateHub {
                 if (wrote > 0) zeroProgressStreak = 0 else zeroProgressStreak++
                 if (zeroProgressStreak >= 3) {
                     lastErr = i18n("连续 ${zeroProgressStreak} 次线路无响应或中断",
-                        "No response or dropped $zeroProgressStreak times in a row")
+                        "No response or dropped $zeroProgressStreak times in a row",
+                        "Tidak ada respons atau terputus $zeroProgressStreak kali berturut-turut")
                     break@outer
                 }
             }
@@ -509,8 +519,10 @@ object UpdateHub {
                 }
                 status = if (pausedPartial)
                     i18n("下载中断（$progress%）：$lastErr，可点「继续下载」",
-                        "Download paused ($progress%): $lastErr. Tap “Resume”")
-                else i18n("下载失败：$lastErr", "Download failed: $lastErr")
+                        "Download paused ($progress%): $lastErr. Tap “Resume”",
+                        "Unduhan terhenti ($progress%): $lastErr. Ketuk “Lanjutkan”")
+                else i18n("下载失败：$lastErr", "Download failed: $lastErr",
+                    "Unduhan gagal: $lastErr")
             }
         }
     }
@@ -527,7 +539,8 @@ object UpdateHub {
             ui { status = i18n("已打开系统安装器，请确认安装") }
         } catch (e: Throwable) {
             ui { status = i18n("无法打开安装器：${e.message ?: "请允许安装未知应用"}",
-                "Cannot open installer: ${e.message ?: "Allow installing unknown apps"}") }
+                "Cannot open installer: ${e.message ?: "Allow installing unknown apps"}",
+                "Tidak bisa membuka installer: ${e.message ?: "Izinkan pemasangan aplikasi tak dikenal"}") }
         }
     }
 }

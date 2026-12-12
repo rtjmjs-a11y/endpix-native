@@ -52,7 +52,8 @@ fun RwMapsDialog() {
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 Text(i18n("Rusted Warfare · 共 ${list.size} 张（来自你选择的游戏 APK）",
-                    "Rusted Warfare · ${list.size} maps (from the game APK you selected)"),
+                    "Rusted Warfare · ${list.size} maps (from the game APK you selected)",
+                    "Rusted Warfare · ${list.size} peta (dari APK game yang kamu pilih)"),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
                 if (list.isEmpty()) {
@@ -147,7 +148,8 @@ fun RwApksDialog() {
                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 Text(i18n("文件夹里有 ${list.size} 个 APK，选择 Rusted Warfare",
-                    "Found ${list.size} APKs in the folder. Choose Rusted Warfare"), color = Ep.Sub, fontSize = 8.5.sp)
+                    "Found ${list.size} APKs in the folder. Choose Rusted Warfare",
+                    "Ditemukan ${list.size} APK di folder. Pilih Rusted Warfare"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(6.dp))
                 LazyColumn(
                     Modifier.fillMaxWidth().heightIn(max = 380.dp),

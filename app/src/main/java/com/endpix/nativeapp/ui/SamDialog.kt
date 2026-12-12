@@ -81,7 +81,8 @@ fun SamDialog() {
                         Text(i18n("输入中文 / 英文文本…"), color = Ep.Sub, fontSize = 11.sp)
                     }
                 }
-                Text(i18n("共 ${SamHub.text.length} 字", "${SamHub.text.length} characters"), color = Ep.Sub, fontSize = 8.sp,
+                Text(i18n("共 ${SamHub.text.length} 字", "${SamHub.text.length} characters",
+                    "Total ${SamHub.text.length} karakter"), color = Ep.Sub, fontSize = 8.sp,
                     modifier = Modifier.align(Alignment.End))
                 // 预设
                 Spacer(Modifier.height(4.dp))
@@ -189,7 +190,8 @@ fun SamDialog() {
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(enabled = !SamHub.busy) { SamHub.onSave?.invoke() },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("保存 ${SamHub.outFormat}", "Save ${SamHub.outFormat}"), color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text(i18n("保存 ${SamHub.outFormat}", "Save ${SamHub.outFormat}",
+                        "Simpan ${SamHub.outFormat}"), color = Ep.Text, fontSize = 10.sp) }
                     Box(
                         Modifier.weight(0.8f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -199,7 +201,7 @@ fun SamDialog() {
                                 SamHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(i18n("SAM © 1982 Don't Ask Software / SoftVoice；C 版移植 S. Macke。仅供非商业使用。"),

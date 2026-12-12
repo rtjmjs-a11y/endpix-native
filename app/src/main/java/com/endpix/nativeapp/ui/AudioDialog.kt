@@ -71,7 +71,8 @@ fun AudioDialog() {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 i18n("实际格式 $srcContainerText · $srcCodecText",
-                                    "Actual format $srcContainerText · $srcCodecText"),
+                                    "Actual format $srcContainerText · $srcCodecText",
+                                    "Format aktual $srcContainerText · $srcCodecText"),
                                 color = Ep.Accent, fontSize = 9.sp
                             )
                             Text(AudioHub.describeSource(), color = Ep.Sub, fontSize = 8.5.sp)
@@ -79,7 +80,8 @@ fun AudioDialog() {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     i18n("扩展名 .${AudioHub.srcExt} 与实际格式不符，将按 $srcContainerText 纠正转换",
-                                        "Extension .${AudioHub.srcExt} does not match the actual format; converting as $srcContainerText"),
+                                        "Extension .${AudioHub.srcExt} does not match the actual format; converting as $srcContainerText",
+                                        "Ekstensi .${AudioHub.srcExt} tidak sesuai format aktual; mengonversi sebagai $srcContainerText"),
                                     color = Color(0xFFE0A050), fontSize = 8.sp
                                 )
                             }
@@ -214,7 +216,8 @@ fun AudioDialog() {
                                 val maxSec = "%.1f".format(AudioHub.rwMaxDurationMs() / 1000.0)
                                 Text(
                                     i18n("解码 PCM ${pcmKb}KB / 1000KB · 上限 ${maxSec}s",
-                                        "Decoded PCM ${pcmKb}KB / 1000KB · limit ${maxSec}s"),
+                                        "Decoded PCM ${pcmKb}KB / 1000KB · limit ${maxSec}s",
+                                        "PCM terdekode ${pcmKb}KB / 1000KB · batas ${maxSec}s"),
                                     color = if (rwOver) Color(0xFFE07070) else Ep.Sub,
                                     fontSize = 8.5.sp
                                 )
@@ -248,7 +251,7 @@ fun AudioDialog() {
                         )
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text(i18n("转换中 $p%", "Converting $p%"), color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("转换中 $p%", "Converting $p%", "Mengonversi $p%"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 if (AudioHub.error.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -265,7 +268,7 @@ fun AudioDialog() {
                                 if (!AudioHub.busy) AudioHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(

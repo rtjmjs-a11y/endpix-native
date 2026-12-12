@@ -47,8 +47,8 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val count = MapHub.layerCount
     val active = MapHub.activeLayer.coerceIn(0, (count - 1).coerceAtLeast(0))
     val activeMeta = MapHub.layerMeta.getOrNull(active)
-    val activeName = activeMeta?.name?.ifBlank { i18n("图层${active + 1}", "Layer ${active + 1}") }
-        ?: i18n("图层${active + 1}", "Layer ${active + 1}")
+    val activeName = activeMeta?.name?.ifBlank { i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}") }
+        ?: i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}")
     val activeKind = if ((activeMeta?.type ?: 0) == 1) i18n("触发器层") else i18n("地块层")
     val activeObjects = activeMeta?.objects ?: 0
 
@@ -71,7 +71,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(i18n("图层"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text(i18n("$count 层", "$count layers"), color = Ep.Sub, fontSize = 8.sp,
+            Text(i18n("$count 层", "$count layers", "$count lapisan"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
             Text("✕", color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
@@ -98,7 +98,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(i18n("$activeKind · $activeObjects 个对象",
-                    "$activeKind · $activeObjects objects"), color = Ep.Sub, fontSize = 8.sp,
+                    "$activeKind · $activeObjects objects", "$activeKind · $activeObjects objek"), color = Ep.Sub, fontSize = 8.sp,
                     maxLines = 1, softWrap = false)
             }
         }
@@ -215,8 +215,8 @@ private fun RowScope.LayerActionBtn(
 private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(index)
     val isObj = (meta?.type ?: 0) == 1
-    val name = meta?.name?.ifBlank { i18n("图层${index + 1}", "Layer ${index + 1}") }
-        ?: i18n("图层${index + 1}", "Layer ${index + 1}")
+    val name = meta?.name?.ifBlank { i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}") }
+        ?: i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}")
     val objects = meta?.objects ?: 0
     val visible = MapHub.layerVisible(index)
     val locked = MapHub.layerLocked(index)
@@ -245,8 +245,8 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
             Text(name, color = mainTint, fontSize = 9.5.sp, lineHeight = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(1.dp))
-            val kindLabel = if (isObj) i18n("触发", "Trigger") else i18n("地块", "Tile")
-            Text(i18n("$kindLabel · $objects 个对象", "$kindLabel · $objects objects"),
+            val kindLabel = if (isObj) i18n("触发", "Trigger", "Pemicu") else i18n("地块", "Tile", "Ubin")
+            Text(i18n("$kindLabel · $objects 个对象", "$kindLabel · $objects objects", "$kindLabel · $objects objek"),
                 color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
@@ -280,8 +280,8 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(layer)
     var text by remember(layer) {
         mutableStateOf(
-            meta?.name?.ifBlank { i18n("图层${layer + 1}", "Layer ${layer + 1}") }
-                ?: i18n("图层${layer + 1}", "Layer ${layer + 1}")
+            meta?.name?.ifBlank { i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}") }
+                ?: i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}")
         )
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -323,7 +323,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                                 MapInput.layerRename?.invoke(
                                     layer,
                                     text.ifBlank {
-                                        i18n("图层${layer + 1}", "Layer ${layer + 1}")
+                                        i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}")
                                     }
                                 )
                                 onClose()

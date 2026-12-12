@@ -241,15 +241,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
             .format(java.util.Date(ms))
     private fun fmtUsage(ms: Long): String {
-        if (ms < 60_000L) return i18n("${ms / 1000} 秒", "${ms / 1000}s")
+        if (ms < 60_000L) return i18n("${ms / 1000} 秒", "${ms / 1000}s", "${ms / 1000} dtk")
         val totalMin = ms / 60_000L
         val d = totalMin / 1440L
         val h = (totalMin % 1440L) / 60L
         val m = totalMin % 60L
         return when {
-            d > 0L -> i18n("${d} 天 ${h} 小时", "${d}d ${h}h")
-            h > 0L -> i18n("${h} 小时 ${m} 分", "${h}h ${m}m")
-            else -> i18n("${m} 分", "${m}m")
+            d > 0L -> i18n("${d} 天 ${h} 小时", "${d}d ${h}h", "${d} hari ${h} jam")
+            h > 0L -> i18n("${h} 小时 ${m} 分", "${h}h ${m}m", "${h} jam ${m} mnt")
+            else -> i18n("${m} 分", "${m}m", "${m} mnt")
         }
     }
     private fun fmtBytes(b: Long): String = when {
@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun buildTabInfo(id: Int): com.endpix.nativeapp.ui.TabInfo {
         val list = tabsState.value
         val idx = list.indexOfFirst { it.id == id }
-        val tab = if (idx >= 0) list[idx] else CanvasTab(id, i18n("画布$id", "Canvas $id"))
+        val tab = if (idx >= 0) list[idx] else CanvasTab(id, i18n("画布$id", "Canvas $id", "Kanvas $id"))
         var w = tabSizesState[id]?.first ?: 0
         var h = tabSizesState[id]?.second ?: 0
         val snap = tabFile(id)
@@ -279,14 +279,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val f = ArrayList<com.endpix.nativeapp.ui.TabField>(8)
         f += com.endpix.nativeapp.ui.TabField(i18n("大小"),
             if (w > 0 && h > 0) i18n("$w × $h（${"%,d".format(w.toLong() * h)} 像素）",
-                "$w × $h (${"%,d".format(w.toLong() * h)} px)") else i18n("未知"))
+                "$w × $h (${"%,d".format(w.toLong() * h)} px)", "$w × $h (${"%,d".format(w.toLong() * h)} piksel)") else i18n("未知"))
         f += com.endpix.nativeapp.ui.TabField(i18n("创建"), fmtTabTime(if (created > 0L) created else saved))
         f += com.endpix.nativeapp.ui.TabField(i18n("位置"),
-            if (idx >= 0) i18n("标签 ${idx + 1} / ${list.size}", "Tab ${idx + 1} / ${list.size}")
-            else i18n("标签 ${list.size + 1}", "Tab ${list.size + 1}"))
+            if (idx >= 0) i18n("标签 ${idx + 1} / ${list.size}", "Tab ${idx + 1} / ${list.size}", "Tab ${idx + 1} / ${list.size}")
+            else i18n("标签 ${list.size + 1}", "Tab ${list.size + 1}", "Tab ${list.size + 1}"))
         f += com.endpix.nativeapp.ui.TabField(i18n("最后保存"), if (saved > 0L) fmtTabTime(saved) else i18n("未保存"))
         f += com.endpix.nativeapp.ui.TabField(i18n("使用时间"), fmtUsage(tabUsageMs(id)))
-        if (layers > 0) f += com.endpix.nativeapp.ui.TabField(i18n("图层 / 帧"), i18n("$layers 层 · $frames 帧", "$layers layers · $frames frames"))
+        if (layers > 0) f += com.endpix.nativeapp.ui.TabField(i18n("图层 / 帧"), i18n("$layers 层 · $frames 帧", "$layers layers · $frames frames", "$layers lapisan · $frames bingkai"))
         f += com.endpix.nativeapp.ui.TabField(i18n("快照"),
             if (snap.exists()) "${fmtBytes(snap.length())} · ${snap.name}" else i18n("无快照文件"))
         return com.endpix.nativeapp.ui.TabInfo(
@@ -468,8 +468,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         var nm = name?.trim()?.replace('|', ' ')?.take(24).orEmpty()
         if (nm.isBlank()) {
             var n = cur.size + 1
-            while (cur.any { it.name == i18n("预设$n", "Preset $n") }) n++
-            nm = i18n("预设$n", "Preset $n")
+            while (cur.any { it.name == i18n("预设$n", "Preset $n", "Preset $n") }) n++
+            nm = i18n("预设$n", "Preset $n", "Preset $n")
         }
         val n = SidePalettePrefs.count.intValue.coerceIn(6, 60)
         val cols = sidePaletteState.value.copyOf(n)
@@ -480,8 +480,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         persistPalettePresets()
         android.widget.Toast.makeText(
             this,
-            if (idx >= 0) i18n("已更新 $nm（${cols.size} 色）", "Updated $nm (${cols.size} colors)")
-            else i18n("已保存 $nm（${cols.size} 色）", "Saved $nm (${cols.size} colors)"),
+            if (idx >= 0) i18n("已更新 $nm（${cols.size} 色）", "Updated $nm (${cols.size} colors)", "$nm diperbarui (${cols.size} warna)")
+            else i18n("已保存 $nm（${cols.size} 色）", "Saved $nm (${cols.size} colors)", "$nm disimpan (${cols.size} warna)"),
             android.widget.Toast.LENGTH_SHORT
         ).show()
     }
@@ -498,7 +498,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         cur[i] = cur[i].copy(name = nm)
         palettePresetsState.value = cur
         persistPalettePresets()
-        android.widget.Toast.makeText(this, i18n("已改名为 $nm", "Renamed to $nm"),
+        android.widget.Toast.makeText(this, i18n("已改名为 $nm", "Renamed to $nm", "Nama diubah menjadi $nm"),
             android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun applyPalettePreset(i: Int) {
@@ -509,7 +509,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         sidePaletteState.value = full
         SidePalettePrefs.count.intValue = n
         persistSidePalette()
-        android.widget.Toast.makeText(this, i18n("已应用 ${pr.name}（${n} 色）", "Applied ${pr.name} ($n colors)"),
+        android.widget.Toast.makeText(this, i18n("已应用 ${pr.name}（${n} 色）", "Applied ${pr.name} ($n colors)", "Diterapkan ${pr.name} ($n warna)"),
             android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun deletePalettePreset(i: Int) {
@@ -524,8 +524,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             // 永远带上当前色板: 即使一个预设都没保存, 导出文件也不会是空的
             val n = SidePalettePrefs.count.intValue.coerceIn(6, 60)
             val hasCurrent = palettePresetsState.value.any { it.name == "当前色板" }
-            val curName = if (hasCurrent) i18n("当前色板(导出)", "Current palette (export)")
-                else i18n("当前色板", "Current palette")
+            val curName = if (hasCurrent) i18n("当前色板(导出)", "Current palette (export)", "Palet saat ini (ekspor)")
+                else i18n("当前色板", "Current palette", "Palet saat ini")
             val list = ArrayList<PalettePreset>(palettePresetsState.value.size + 1)
             list.add(PalettePreset(curName, sidePaletteState.value.copyOf(n)))
             palettePresetsState.value.forEach {
@@ -554,10 +554,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (size == 0L) throw IllegalStateException(i18n("导出文件为空"))
             android.widget.Toast.makeText(this,
                 i18n("已导出 ${list.size} 个调色板（${bytes.size} 字节）",
-                    "Exported ${list.size} palettes (${bytes.size} bytes)"),
+                    "Exported ${list.size} palettes (${bytes.size} bytes)", "Diekspor ${list.size} palet (${bytes.size} byte)"),
                 android.widget.Toast.LENGTH_SHORT).show()
         } catch (e: Throwable) {
-            android.widget.Toast.makeText(this, i18n("导出失败：${e.message ?: "写入错误"}", "Export failed: ${e.message ?: "Write error"}"),
+            android.widget.Toast.makeText(this, i18n("导出失败：${e.message ?: "写入错误"}", "Export failed: ${e.message ?: "Write error"}", "Ekspor gagal: ${e.message ?: "Write error"}"),
                 android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -589,11 +589,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             palettePresetsState.value = list
             persistPalettePresets()
             android.widget.Toast.makeText(this,
-                if (upd > 0) i18n("已导入 $add 个预设，更新 $upd 个", "Imported $add presets, updated $upd")
-                else i18n("已导入 $add 个预设", "Imported $add presets"),
+                if (upd > 0) i18n("已导入 $add 个预设，更新 $upd 个", "Imported $add presets, updated $upd", "Diimpor $add preset, diperbarui $upd")
+                else i18n("已导入 $add 个预设", "Imported $add presets", "Diimpor $add preset"),
                 android.widget.Toast.LENGTH_SHORT).show()
         } catch (e: Throwable) {
-            android.widget.Toast.makeText(this, i18n("导入失败：${e.message ?: "读取错误"}", "Import failed: ${e.message ?: "Read error"}"),
+            android.widget.Toast.makeText(this, i18n("导入失败：${e.message ?: "读取错误"}", "Import failed: ${e.message ?: "Read error"}", "Impor gagal: ${e.message ?: "Read error"}"),
                 android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -905,7 +905,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}", "Gagal membaca folder: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -934,7 +934,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}", "Gagal membaca folder: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -952,12 +952,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     com.endpix.nativeapp.ui.RwImport.choices = list
                     com.endpix.nativeapp.ui.MapHub.showRwMaps = true
-                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps"),
+                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}", "Gagal membaca APK: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -973,12 +973,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     com.endpix.nativeapp.ui.RwImport.choices = list
                     com.endpix.nativeapp.ui.MapHub.showRwMaps = true
-                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps"),
+                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}", "Gagal membaca APK: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -987,7 +987,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun loadRwMap(entry: com.endpix.nativeapp.ui.RwMapEntry) {
         val apk = com.endpix.nativeapp.ui.RwImport.apk ?: return
-        android.widget.Toast.makeText(this, i18n("正在解析 ${entry.name}…", "Parsing ${entry.name}…"),
+        android.widget.Toast.makeText(this, i18n("正在解析 ${entry.name}…", "Parsing ${entry.name}…", "Mengurai ${entry.name}…"),
             android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             try {
@@ -1008,7 +1008,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("地图解析失败: ${e.message}", "Failed to parse map: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("地图解析失败: ${e.message}", "Failed to parse map: ${e.message}", "Gagal mengurai peta: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1077,14 +1077,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     android.widget.Toast.makeText(
                         this,
                         if (ok) i18n("已导入 ${lv.name}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）",
-                            "Imported ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)")
+                            "Imported ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)", "Diimpor ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} lapisan)")
                         else i18n("地图已载入，但保存失败"),
                         android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("地图导入失败: ${e.message}", "Map import failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("地图导入失败: ${e.message}", "Map import failed: ${e.message}", "Impor peta gagal: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1174,7 +1174,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             } catch (_: Throwable) { null }
                             if (bmp != null) lv.copy(image = bmp)
                             else lv.copy(unsupported = i18n("找不到地块集图片 ${ts.imageName}",
-                                "Tileset image not found: ${ts.imageName}"))
+                                "Tileset image not found: ${ts.imageName}", "Gambar set ubin tidak ditemukan: ${ts.imageName}"))
                         }
                     }
                     p = p.copy(levels = levels)
@@ -1198,7 +1198,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("LDtk 导入失败: ${e.message}", "LDtk import failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("LDtk 导入失败: ${e.message}", "LDtk import failed: ${e.message}", "Impor LDtk gagal: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1228,7 +1228,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("LDtk 解析失败: ${e.message}", "LDtk parse failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("LDtk 解析失败: ${e.message}", "LDtk parse failed: ${e.message}", "Gagal mengurai LDtk: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1298,14 +1298,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     android.widget.Toast.makeText(
                         this,
                         if (saved) i18n("已导入 LDtk 关卡 ${lv.identifier}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）",
-                            "Imported LDtk level ${lv.identifier} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)")
+                            "Imported LDtk level ${lv.identifier} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)", "Diimpor level LDtk ${lv.identifier} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} lapisan)")
                         else i18n("LDtk 关卡已载入，但保存失败"),
                         android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("LDtk 导入失败: ${e.message}", "LDtk import failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("LDtk 导入失败: ${e.message}", "LDtk import failed: ${e.message}", "Impor LDtk gagal: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1373,12 +1373,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.chooseTile(oldRows * cols + 1)
                     saveMapPrefs()
                     mapSaveActive()
-                    android.widget.Toast.makeText(this, i18n("已追加 ${addRows} 行地块", "Appended ${addRows} tile rows"),
+                    android.widget.Toast.makeText(this, i18n("已追加 ${addRows} 行地块", "Appended ${addRows} tile rows", "Ditambahkan ${addRows} baris ubin"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("追加地块失败: ${e.message}", "Failed to append tiles: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("追加地块失败: ${e.message}", "Failed to append tiles: ${e.message}", "Gagal menambahkan ubin: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1478,7 +1478,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }?.maxOrNull() ?: 0
         val id = maxOf(hub.tabs.maxOfOrNull { it.id } ?: 0, fileMax) + 1
         val t = com.endpix.nativeapp.ui.MapTabInfo(
-            id, i18n("地图$id", "Map $id"), w, h, tw, th, System.currentTimeMillis()
+            id, i18n("地图$id", "Map $id", "Peta $id"), w, h, tw, th, System.currentTimeMillis()
         )
         hub.tabs.add(t)
         hub.activeId = id
@@ -1562,12 +1562,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         runOnUiThread {
                             com.endpix.nativeapp.ui.RwImport.choices = list
                             com.endpix.nativeapp.ui.MapHub.showRwMaps = true
-                            android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps"),
+                            android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
                                 android.widget.Toast.LENGTH_SHORT).show()
                         }
                     } catch (e: Throwable) {
                         runOnUiThread {
-                            android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}"),
+                            android.widget.Toast.makeText(this, i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}", "Gagal membaca APK: ${e.message}"),
                                 android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
@@ -1648,7 +1648,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) nativeCancelSel()
             if (started) nativeDropTabHistory(id)
             prefs?.edit()?.remove(tabViewKey(id))?.apply()
-            tabsState.value = tabsState.value.map { if (it.id == id) it.copy(name = i18n("画布$id", "Canvas $id")) else it }
+            tabsState.value = tabsState.value.map { if (it.id == id) it.copy(name = i18n("画布$id", "Canvas $id", "Kanvas $id")) else it }
             saveTabPrefs()
             if (started) {
                 nativeNewDocument(w, h)
@@ -1656,7 +1656,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 nativeSaveSnapshotAsync(tabFile(id).absolutePath)   // 不阻塞 UI(空画布快照后台落盘)
                 nativeResetView()
                 refitTimelineViewSoon()
-                val msg = if (w > 0 && h > 0) i18n("已替换当前画布（${w}×${h}）", "Replaced current canvas (${w}×${h})") else i18n("已清空当前画布")
+                val msg = if (w > 0 && h > 0) i18n("已替换当前画布（${w}×${h}）", "Replaced current canvas (${w}×${h})", "Kanvas saat ini diganti (${w}×${h})") else i18n("已清空当前画布")
                 android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
             if (w > 0 && h > 0) noteTabSize(id, w, h) else noteActiveTabSizeLater(400)
@@ -1670,7 +1670,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         saveActiveTab()
         if (started) nativeParkTabHistory()   // 新标签前先把当前标签的撤销栈停放
         val id = (tabsState.value.maxOfOrNull { it.id } ?: 0) + 1
-        tabsState.value = tabsState.value + CanvasTab(id, i18n("画布$id", "Canvas $id"))
+        tabsState.value = tabsState.value + CanvasTab(id, i18n("画布$id", "Canvas $id", "Kanvas $id"))
         activeTabState.intValue = id
         saveTabPrefs()
         prefs?.edit()?.remove(tabViewKey(id))?.apply()   // 复用过的标签编号不带旧视角
@@ -1691,10 +1691,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (w < 1 || h < 1) return i18n("画布尺寸无效")
         if (w > MAX_CANVAS || h > MAX_CANVAS)
             return i18n("画布最大 ${MAX_CANVAS}×${MAX_CANVAS}（当前 ${w}×${h}），已取消加载",
-                "Max canvas ${MAX_CANVAS}×${MAX_CANVAS} (current ${w}×${h}); load cancelled")
+                "Max canvas ${MAX_CANVAS}×${MAX_CANVAS} (current ${w}×${h}); load cancelled", "Kanvas maksimal ${MAX_CANVAS}×${MAX_CANVAS} (saat ini ${w}×${h}); pemuatan dibatalkan")
         if (w.toLong() * h > MAX_CANVAS.toLong() * MAX_CANVAS)
             return i18n("画布像素过多（${w}×${h}），已取消加载",
-                "Too many canvas pixels (${w}×${h}); load cancelled")
+                "Too many canvas pixels (${w}×${h}); load cancelled", "Piksel kanvas terlalu banyak (${w}×${h}); pemuatan dibatalkan")
         return null
     }
     private fun renameTab(id: Int, name: String) {
@@ -1713,7 +1713,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val bmp: android.graphics.Bitmap?
             if (builtin) {
                 val n = id.substring(1).toIntOrNull() ?: 1
-                name = i18n("模板$n", "Template $n")
+                name = i18n("模板$n", "Template $n", "Templat $n")
                 bmp = assets.open("templates/t$n.webp").use {
                     android.graphics.BitmapFactory.decodeStream(it)
                 }
@@ -1749,7 +1749,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             // (浮层路径在锁定透明像素/确认时序异常时会整张落空, 表现出来就是同尺寸的空画布)
             nativeImportRegion(0, 0, w, h, argb)
             handler.postDelayed({ saveActiveTab() }, 600)   // 导入落层后补存快照
-            android.widget.Toast.makeText(this, i18n("$name 已创建 ${w}×${h}", "$name created ${w}×${h}"),
+            android.widget.Toast.makeText(this, i18n("$name 已创建 ${w}×${h}", "$name created ${w}×${h}", "$name dibuat ${w}×${h}"),
                 android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) {
             android.widget.Toast.makeText(this, i18n("模板载入失败"), android.widget.Toast.LENGTH_SHORT).show()
@@ -1803,12 +1803,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 bmp.recycle()
                 templateRevState.intValue++
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("已导入模板 ${w}×${h}", "Template imported ${w}×${h}"),
+                    android.widget.Toast.makeText(this, i18n("已导入模板 ${w}×${h}", "Template imported ${w}×${h}", "Templat diimpor ${w}×${h}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("导入模板失败: ${e.message}", "Template import failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("导入模板失败: ${e.message}", "Template import failed: ${e.message}", "Impor templat gagal: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1856,7 +1856,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             startActivity(android.content.Intent.createChooser(send, i18n("分享到应用")))
         } catch (e: Throwable) {
-            android.widget.Toast.makeText(this, i18n("分享失败: ${e.message}", "Share failed: ${e.message}"),
+            android.widget.Toast.makeText(this, i18n("分享失败: ${e.message}", "Share failed: ${e.message}", "Gagal berbagi: ${e.message}"),
                 android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -1882,7 +1882,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread { shareFileToApps(dst, "image/webp", name) }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("分享模板失败: ${e.message}", "Template share failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("分享模板失败: ${e.message}", "Template share failed: ${e.message}", "Gagal berbagi templat: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1924,7 +1924,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread { shareFileToApps(dst, "application/octet-stream", c.name) }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("分享缓存失败: ${e.message}", "Cache share failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("分享缓存失败: ${e.message}", "Cache share failed: ${e.message}", "Gagal berbagi cache: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -2028,7 +2028,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!started) { onDone(false); return }
         saveActiveTab()   // 同步等待引擎写完 tab_<id>.snap
         val tabId = activeTabState.intValue
-        val tabName = tabsState.value.firstOrNull { it.id == tabId }?.name ?: i18n("画布$tabId", "Canvas $tabId")
+        val tabName = tabsState.value.firstOrNull { it.id == tabId }?.name ?: i18n("画布$tabId", "Canvas $tabId", "Kanvas $tabId")
         val snap = tabFile(tabId)
         if (!snap.exists() || snap.length() < 64) {
             android.widget.Toast.makeText(this, i18n("缓存失败：快照为空"), android.widget.Toast.LENGTH_SHORT).show()
@@ -2109,7 +2109,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     // meta: 名称/宽/高/时间/类型(1=回放)/附加信息
                     java.io.File(cdir, "$base.meta").writeText(
                         i18n("${tabName.take(12)} · 回放\n$cw\n$ch\n${System.currentTimeMillis()}\n1\n${frames}帧",
-                            "${tabName.take(12)} · Replay\n$cw\n$ch\n${System.currentTimeMillis()}\n1\n${frames} frames")
+                            "${tabName.take(12)} · Replay\n$cw\n$ch\n${System.currentTimeMillis()}\n1\n${frames} frames", "${tabName.take(12)} · Putar ulang\n$cw\n$ch\n${System.currentTimeMillis()}\n1\n${frames} bingkai")
                     )
                     com.endpix.nativeapp.ui.CacheBackup.backup(applicationContext, base)
                     ok = true
@@ -2234,7 +2234,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             noteTabSize(tid, cw, ch)
             tabSizesState[tid] = cw to ch
             refitTimelineViewSoon()
-            android.widget.Toast.makeText(this, i18n("已替换当前画布「$name」", "Replaced current canvas \"$name\""), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, i18n("已替换当前画布「$name」", "Replaced current canvas \"$name\"", "Kanvas saat ini diganti \"$name\""), android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         stopRecordingOnTabSwitch()
@@ -2263,7 +2263,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         tabSizesState[nid] = cw to ch
         saveTabPrefs()
         refitTimelineViewSoon()
-        android.widget.Toast.makeText(this, i18n("已打开缓存「$name」", "Opened cached \"$name\""), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, i18n("已打开缓存「$name」", "Opened cached \"$name\"", "Cache \"$name\" dibuka"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteMapCache(cacheId: String) {
@@ -2324,7 +2324,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         pendingImportPx = null
         try {
             nativeImportImage(w, h, px)
-            android.widget.Toast.makeText(this, i18n("已导入 ${w}×${h}", "Imported ${w}×${h}"), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, i18n("已导入 ${w}×${h}", "Imported ${w}×${h}", "Diimpor ${w}×${h}"), android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) {
             pendingImportPx = px; pendingImportW = w; pendingImportH = h
         }
@@ -2426,7 +2426,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     runOnUiThread {
                         android.widget.Toast.makeText(
                             this@MainActivity,
-                            if (ok) i18n("已导出裁剪图 ${outW}×${outH}", "Exported crop ${outW}×${outH}") else i18n("裁剪导出失败"),
+                            if (ok) i18n("已导出裁剪图 ${outW}×${outH}", "Exported crop ${outW}×${outH}", "Pangkasan diekspor ${outW}×${outH}") else i18n("裁剪导出失败"),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -2476,7 +2476,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 android.widget.Toast.makeText(
                     this@MainActivity,
                     if (ok) (if (mode == 1) i18n("已导出精灵图") else if (mode == 4) i18n("已导出叠层图") else i18n("已导出 PNG"))
-                    else i18n("导出失败: $detail", "Export failed: $detail"),
+                    else i18n("导出失败: $detail", "Export failed: $detail", "Ekspor gagal: $detail"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -2540,7 +2540,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this,
-                    if (ok) i18n("已导出 Base64（%.1f KB）").format(kb) else i18n("Base64 导出失败: $detail", "Base64 export failed: $detail"),
+                    if (ok) i18n("已导出 Base64（%.1f KB）").format(kb) else i18n("Base64 导出失败: $detail", "Base64 export failed: $detail", "Ekspor Base64 gagal: $detail"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -2563,7 +2563,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    if (ok) i18n("已导出 GIF") else i18n("GIF 导出失败: $r", "GIF export failed: $r"),
+                    if (ok) i18n("已导出 GIF") else i18n("GIF 导出失败: $r", "GIF export failed: $r", "Ekspor GIF gagal: $r"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -3028,7 +3028,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (format == "OGG") samOggLauncher?.launch("sam_voice.ogg")
                     else samWavLauncher?.launch("sam_voice.wav")
                 } catch (e: Throwable) {
-                    hub.error = i18n("保存失败: ${e.message}", "Save failed: ${e.message}")
+                    hub.error = i18n("保存失败: ${e.message}", "Save failed: ${e.message}", "Gagal menyimpan: ${e.message}")
                 }
             }
         }
@@ -3064,7 +3064,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread { if (samTrack === track) stopSamPlay() }
             }.start()
         } catch (e: Throwable) {
-            com.endpix.nativeapp.ui.SamHub.error = i18n("播放失败: ${e.message}", "Playback failed: ${e.message}")
+            com.endpix.nativeapp.ui.SamHub.error = i18n("播放失败: ${e.message}", "Playback failed: ${e.message}", "Pemutaran gagal: ${e.message}")
             stopSamPlay()
         }
     }
@@ -3125,7 +3125,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    if (ok) i18n("已导出逐帧 zip") else i18n("逐帧导出失败: $r", "Frame zip export failed: $r"),
+                    if (ok) i18n("已导出逐帧 zip") else i18n("逐帧导出失败: $r", "Frame zip export failed: $r", "Ekspor ZIP bingkai gagal: $r"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -3142,14 +3142,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (outW > 16383 || outH > 16383) {
             android.widget.Toast.makeText(this,
                 i18n("WebP 上限 16383×16383（当前 ${outW}×${outH}），请改用 PNG 导出",
-                    "WebP limit is 16383×16383 (current ${outW}×${outH}); export as PNG instead"),
+                    "WebP limit is 16383×16383 (current ${outW}×${outH}); export as PNG instead", "Batas WebP 16383×16383 (saat ini ${outW}×${outH}); ekspor sebagai PNG"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
         if (outW * outH > 16_000_000L) {
             android.widget.Toast.makeText(this,
                 i18n("WebP 需要整张位图，${outW}×${outH} 内存不足，请改用 PNG 导出",
-                    "WebP needs a full bitmap; not enough memory for ${outW}×${outH}; export as PNG instead"),
+                    "WebP needs a full bitmap; not enough memory for ${outW}×${outH}; export as PNG instead", "WebP memerlukan bitmap utuh; memori tidak cukup untuk ${outW}×${outH}; ekspor sebagai PNG"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
@@ -3169,14 +3169,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (outW > 16383 || outH > 16383) {
             android.widget.Toast.makeText(this,
                 i18n("WebP 上限 16383×16383（当前 ${outW}×${outH}），请改用 PNG 导出",
-                    "WebP limit is 16383×16383 (current ${outW}×${outH}); export as PNG instead"),
+                    "WebP limit is 16383×16383 (current ${outW}×${outH}); export as PNG instead", "Batas WebP 16383×16383 (saat ini ${outW}×${outH}); ekspor sebagai PNG"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
         if (outW * outH > 16_000_000L) {
             android.widget.Toast.makeText(this,
                 i18n("WebP 需要整张位图，${outW}×${outH} 内存不足，请改用 PNG 导出",
-                    "WebP needs a full bitmap; not enough memory for ${outW}×${outH}; export as PNG instead"),
+                    "WebP needs a full bitmap; not enough memory for ${outW}×${outH}; export as PNG instead", "WebP memerlukan bitmap utuh; memori tidak cukup untuk ${outW}×${outH}; ekspor sebagai PNG"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
@@ -3214,7 +3214,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    if (ok) i18n("已导出 WebP") else i18n("WebP 导出失败: $err", "WebP export failed: $err"),
+                    if (ok) i18n("已导出 WebP") else i18n("WebP 导出失败: $err", "WebP export failed: $err", "Ekspor WebP gagal: $err"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -3344,17 +3344,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val (w, h, px) = d
         if (w > MAX_CANVAS || h > MAX_CANVAS || w.toLong() * h > 16_000_000L) {
-            android.widget.Toast.makeText(this, i18n("裁剪内容过大（${w}×${h}），已取消", "Crop too large (${w}×${h}); cancelled"),
+            android.widget.Toast.makeText(this, i18n("裁剪内容过大（${w}×${h}），已取消", "Crop too large (${w}×${h}); cancelled", "Pangkasan terlalu besar (${w}×${h}); dibatalkan"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
         if (!addTab(w, h)) return
         val id = activeTabState.intValue
         nativeImportRegion(0, 0, w, h, px)
-        renameTab(id, i18n("裁剪${w}×${h}", "Crop ${w}×${h}").take(12))
+        renameTab(id, i18n("裁剪${w}×${h}", "Crop ${w}×${h}", "Pangkas ${w}×${h}").take(12))
         noteTabSize(id, w, h)
         handler.postDelayed({ saveActiveTab() }, 400)
-        android.widget.Toast.makeText(this, i18n("已在新标签打开裁剪内容 ${w}×${h}", "Opened crop ${w}×${h} in a new tab"),
+        android.widget.Toast.makeText(this, i18n("已在新标签打开裁剪内容 ${w}×${h}", "Opened crop ${w}×${h} in a new tab", "Pangkasan ${w}×${h} dibuka di tab baru"),
             android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -3391,7 +3391,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    if (ok) i18n("已导出 PSD") else i18n("PSD 导出失败: $r", "PSD export failed: $r"),
+                    if (ok) i18n("已导出 PSD") else i18n("PSD 导出失败: $r", "PSD export failed: $r", "Ekspor PSD gagal: $r"),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -3475,7 +3475,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    if (ok) i18n("回放已保存到 $where", "Replay saved to $where") else i18n("回放保存失败"),
+                    if (ok) i18n("回放已保存到 $where", "Replay saved to $where", "Putar ulang disimpan ke $where") else i18n("回放保存失败"),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }
@@ -3550,11 +3550,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             runOnUiThread {
                 if (txt.isBlank()) {
-                    android.widget.Toast.makeText(this, i18n("读取失败: $name", "Read failed: $name"),
+                    android.widget.Toast.makeText(this, i18n("读取失败: $name", "Read failed: $name", "Gagal membaca: $name"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     com.endpix.nativeapp.ui.MapHub.base64Text = txt.trim()
-                    android.widget.Toast.makeText(this, i18n("已读取 ${txt.length} 字符", "Read ${txt.length} characters"),
+                    android.widget.Toast.makeText(this, i18n("已读取 ${txt.length} 字符", "Read ${txt.length} characters", "Terbaca ${txt.length} karakter"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -3640,10 +3640,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val rwRateTxt = if (fmt == "OGG") "48k" else "${rwRate / 1000}k"
                     val rwChTxt = if (rwCh == 1) i18n("单声道") else i18n("立体声")
                     val rwInfo = if (rw) i18n(" · 游戏音效 $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB",
-                        " · game audio $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB") else ""
+                        " · game audio $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB", " · audio game $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB") else ""
                     val msg = if (fmt == "WAV") i18n("已导出 WAV（无损 PCM16$rwInfo）",
-                        "Exported WAV (lossless PCM16$rwInfo)")
-                    else i18n("已导出 OGG（Opus ${kbps}k$rwInfo）", "Exported OGG (Opus ${kbps}k$rwInfo)")
+                        "Exported WAV (lossless PCM16$rwInfo)", "WAV diekspor (PCM16 lossless$rwInfo)")
+                    else i18n("已导出 OGG（Opus ${kbps}k$rwInfo）", "Exported OGG (Opus ${kbps}k$rwInfo)", "OGG diekspor (Opus ${kbps}k$rwInfo)")
                     android.widget.Toast.makeText(
                         this,
                         msg,
@@ -3654,7 +3654,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     hub.busy = false
                     hub.error = i18n("转换失败: ") + (e.message ?: i18n("未知错误"))
-                    android.widget.Toast.makeText(this, i18n("转换失败: ${e.message}", "Conversion failed: ${e.message}"), android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(this, i18n("转换失败: ${e.message}", "Conversion failed: ${e.message}", "Konversi gagal: ${e.message}"), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -3900,7 +3900,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     var base = e.name.substringAfterLast('/').trimStart('.')
                     val dot = base.lastIndexOf('.')
                     if (dot > 0) base = base.substring(0, dot)
-                    if (base.isBlank()) base = i18n("层${layers.size}", "Layer ${layers.size}")
+                    if (base.isBlank()) base = i18n("层${layers.size}", "Layer ${layers.size}", "Lapisan ${layers.size}")
                     layers.add(SliceLayer(base, w, h, argb))
                     total += w.toLong() * h
                     if (layers.size >= 32) break
@@ -3941,14 +3941,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         for (i in 0 until layers) frames = maxOf(frames, (heights[i] / frameH).coerceAtLeast(1))
         if (!addTab(w, frameH)) return
         val id = activeTabState.intValue
-        renameTab(id, i18n("切片${w}×$frameH", "Slice ${w}×$frameH").take(12))
+        renameTab(id, i18n("切片${w}×$frameH", "Slice ${w}×$frameH", "Potongan ${w}×$frameH").take(12))
         noteTabSize(id, w, frameH)
         try {
             nativeImportSlices(w, frameH, layers, frames, names.toTypedArray(), widths, heights, px)
         } catch (_: Throwable) { }
         handler.postDelayed({ saveActiveTab() }, 800)
         android.widget.Toast.makeText(this, i18n("已导入 ${layers} 层 / ${frames} 帧 ($w×$frameH)",
-            "Imported $layers layers / $frames frames ($w×$frameH)"),
+            "Imported $layers layers / $frames frames ($w×$frameH)", "Diimpor $layers lapisan / $frames bingkai ($w×$frameH)"),
             android.widget.Toast.LENGTH_LONG).show()
     }
 
@@ -4191,7 +4191,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         android.widget.Toast.makeText(
                             this,
                             i18n("素材已缓存到 $path\n已从相册隐藏；需要放 Download 请授权「所有文件访问」",
-                                "Assets cached to $path\nHidden from gallery; grant All files access to save to Download"),
+                                "Assets cached to $path\nHidden from gallery; grant All files access to save to Download", "Aset di-cache ke $path\nDisembunyikan dari galeri; beri akses Semua file untuk menyimpan ke Download"),
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
@@ -4209,7 +4209,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             )
             loadRwMap(e)
         } catch (t: Throwable) {
-            android.widget.Toast.makeText(this, i18n("地图读取失败: ${t.message}", "Failed to read map: ${t.message}"),
+            android.widget.Toast.makeText(this, i18n("地图读取失败: ${t.message}", "Failed to read map: ${t.message}", "Gagal membaca peta: ${t.message}"),
                 android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -4304,7 +4304,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     var base = item.name.trimStart('.')
                     val dot = base.lastIndexOf('.')
                     if (dot > 0) base = base.substring(0, dot)
-                    if (base.isBlank()) base = i18n("层${layers.size}", "Layer ${layers.size}")
+                    if (base.isBlank()) base = i18n("层${layers.size}", "Layer ${layers.size}", "Lapisan ${layers.size}")
                     layers.add(SliceLayer(base, w, h, argb))
                     total += w.toLong() * h
                     if (layers.size >= 32) return@forEach
@@ -4381,7 +4381,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             runOnUiThread {
                                 android.widget.Toast.makeText(this@MainActivity,
                                     i18n("图像尺寸超限 $iw×$ih（最大 ${MAX_CANVAS}×${MAX_CANVAS}），已取消加载",
-                                        "Image size $iw×$ih exceeds the ${MAX_CANVAS}×${MAX_CANVAS} limit; load cancelled"),
+                                        "Image size $iw×$ih exceeds the ${MAX_CANVAS}×${MAX_CANVAS} limit; load cancelled", "Ukuran gambar $iw×$ih melebihi batas ${MAX_CANVAS}×${MAX_CANVAS}; pemuatan dibatalkan"),
                                     android.widget.Toast.LENGTH_LONG).show()
                             }
                         } else if (iw <= 4096 && ih <= 4096 && iw.toLong() * ih <= 6_000_000L) {
@@ -4429,7 +4429,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this@MainActivity, i18n("加载失败: ${e.message}", "Load failed: ${e.message}"),
+                    android.widget.Toast.makeText(this@MainActivity, i18n("加载失败: ${e.message}", "Load failed: ${e.message}", "Gagal memuat: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -4455,7 +4455,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val err = canvasLimitError(srcW, srcH)
             if (err != null) {
                 android.widget.Toast.makeText(this, i18n("项目画布 ${srcW}×${srcH} 超出上限，已取消加载",
-                    "Project canvas ${srcW}×${srcH} exceeds the limit; load cancelled"),
+                    "Project canvas ${srcW}×${srcH} exceeds the limit; load cancelled", "Kanvas proyek ${srcW}×${srcH} melebihi batas; pemuatan dibatalkan"),
                     android.widget.Toast.LENGTH_LONG).show()
                 return
             }
@@ -4463,7 +4463,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (tiles > 8192) {
             android.widget.Toast.makeText(this,
                 i18n("项目内容过大（${tiles} 个图块，快照上限 8192），已取消加载",
-                    "Project content too large (${tiles} tiles, snapshot limit 8192); load cancelled"),
+                    "Project content too large (${tiles} tiles, snapshot limit 8192); load cancelled", "Isi proyek terlalu besar (${tiles} ubin, batas snapshot 8192); pemuatan dibatalkan"),
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
@@ -4478,7 +4478,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             nativeLoadSnapshot(f.absolutePath)
             handler.postDelayed({ nativeForceSaveSnapshot(tabFile(id).absolutePath) }, 700)
         }, 250)
-        android.widget.Toast.makeText(this, i18n("项目已加载到新画布 ${dw}×${dh}", "Project loaded into a new canvas ${dw}×${dh}"),
+        android.widget.Toast.makeText(this, i18n("项目已加载到新画布 ${dw}×${dh}", "Project loaded into a new canvas ${dw}×${dh}", "Proyek dimuat ke kanvas baru ${dw}×${dh}"),
             android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -4637,7 +4637,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         if (!addTab(cw, ch)) return
         val id = activeTabState.intValue
-        renameTab(id, i18n("图像${cw}×$ch", "Image ${cw}×$ch").take(12))
+        renameTab(id, i18n("图像${cw}×$ch", "Image ${cw}×$ch", "Gambar ${cw}×$ch").take(12))
         noteTabSize(id, cw, ch)
         try {
             nativeImportSheet(w, h, cw, ch, cols, rows, offX, offY, crop,
@@ -4649,7 +4649,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         handler.postDelayed({ saveActiveTab() }, 800)
         android.widget.Toast.makeText(this,
             i18n("已导入 ${layers} 层 / ${frames} 帧 ($cw×$ch)",
-                "Imported $layers layers / $frames frames ($cw×$ch)"),
+                "Imported $layers layers / $frames frames ($cw×$ch)", "Diimpor $layers lapisan / $frames bingkai ($cw×$ch)"),
             android.widget.Toast.LENGTH_LONG).show()
     }
 
@@ -4671,7 +4671,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         nativeConfirmSel()   // 加载文件=直接落层(同模板), 不进入裁剪/浮层待确认
         bmp.recycle()
         handler.postDelayed({ saveActiveTab() }, 500)
-        android.widget.Toast.makeText(this, i18n("图像已加载到新画布 ${w}×${h}", "Image loaded into a new canvas ${w}×${h}"),
+        android.widget.Toast.makeText(this, i18n("图像已加载到新画布 ${w}×${h}", "Image loaded into a new canvas ${w}×${h}", "Gambar dimuat ke kanvas baru ${w}×${h}"),
             android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -4744,12 +4744,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 if (ok) {
                     handler.postDelayed({ saveActiveTab() }, 600)
-                    android.widget.Toast.makeText(this, i18n("图像已加载到新画布 ${w}×${h}", "Image loaded into a new canvas ${w}×${h}"),
+                    android.widget.Toast.makeText(this, i18n("图像已加载到新画布 ${w}×${h}", "Image loaded into a new canvas ${w}×${h}", "Gambar dimuat ke kanvas baru ${w}×${h}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     android.widget.Toast.makeText(this,
                         i18n("图片尺寸 ${w}×${h} 过大或格式不支持分块解码",
-                            "Image ${w}×${h} is too large or its format does not support tiled decoding"), android.widget.Toast.LENGTH_LONG).show()
+                            "Image ${w}×${h} is too large or its format does not support tiled decoding", "Gambar ${w}×${h} terlalu besar atau formatnya tidak mendukung dekode per ubin"), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -5827,7 +5827,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     android.widget.Toast.makeText(this, i18n("已保存 WAV"), android.widget.Toast.LENGTH_SHORT).show()
                 } catch (e: Throwable) {
                     android.util.Log.i("EndpixSam", "save err $e")
-                    android.widget.Toast.makeText(this, i18n("保存失败: ${e.message}", "Save failed: ${e.message}"),
+                    android.widget.Toast.makeText(this, i18n("保存失败: ${e.message}", "Save failed: ${e.message}", "Gagal menyimpan: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -5852,8 +5852,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     } catch (e: Throwable) {
                         runOnUiThread {
                             hub.busy = false
-                            hub.error = i18n("OGG 保存失败: ${e.message}", "OGG save failed: ${e.message}")
-                            android.widget.Toast.makeText(this, i18n("OGG 保存失败: ${e.message}", "OGG save failed: ${e.message}"),
+                            hub.error = i18n("OGG 保存失败: ${e.message}", "OGG save failed: ${e.message}", "Gagal menyimpan OGG: ${e.message}")
+                            android.widget.Toast.makeText(this, i18n("OGG 保存失败: ${e.message}", "OGG save failed: ${e.message}", "Gagal menyimpan OGG: ${e.message}"),
                                 android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
@@ -7560,7 +7560,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                 where = f.absolutePath
                             }
                             runOnUiThread {
-                                android.widget.Toast.makeText(this, i18n("截图已保存: $where", "Screenshot saved: $where"),
+                                android.widget.Toast.makeText(this, i18n("截图已保存: $where", "Screenshot saved: $where", "Tangkapan layar disimpan: $where"),
                                     android.widget.Toast.LENGTH_LONG).show()
                             }
                         } catch (e: Throwable) {
@@ -7570,7 +7570,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                     }.start()
                 } else {
-                    android.widget.Toast.makeText(this, i18n("截图失败($result)", "Screenshot failed ($result)"), android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, i18n("截图失败($result)", "Screenshot failed ($result)", "Tangkapan layar gagal ($result)"), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (_: Throwable) {
@@ -7914,7 +7914,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val ly = try { nativeLayerCount() } catch (_: Throwable) { 1 }
         if (fr + 1 > frameLimitHard()) {
             showCanvasLimitDialog(i18n("帧数已达上限"), i18n("当前最多 ${frameLimitHard()} 帧，请先删除不用的帧。",
-                "At most ${frameLimitHard()} frames; delete unused frames first."))
+                "At most ${frameLimitHard()} frames; delete unused frames first.", "Maksimal ${frameLimitHard()} bingkai; hapus bingkai yang tak terpakai dulu."))
             return false
         }
         val need = (fr + 1).toLong() * ly.coerceAtLeast(1) * cellBytes(w, h)
@@ -7928,7 +7928,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "请先删除帧或图层，或缩小画布后再试。",
                     "Canvas ${w}×${h}, currently $fr frames × $ly layers.\n" +
                         "One more frame needs about ${need shr 20} MB; available budget ${budget shr 20} MB.\n" +
-                        "Delete frames or layers, or use a smaller canvas."
+                        "Delete frames or layers, or use a smaller canvas.",
+                    "Kanvas ${w}×${h}, saat ini $fr bingkai × $ly lapisan.\n" +
+                        "Satu bingkai lagi butuh sekitar ${need shr 20} MB; anggaran tersedia ${budget shr 20} MB.\n" +
+                        "Hapus bingkai atau lapisan, atau pakai kanvas yang lebih kecil."
                 )
             )
             return false
@@ -7942,7 +7945,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val ly = try { nativeLayerCount() } catch (_: Throwable) { 1 }
         if (ly + 1 > layerLimitHard()) {
             showCanvasLimitDialog(i18n("图层数已达上限"), i18n("当前最多 ${layerLimitHard()} 层，请先删除不用的图层。",
-                "At most ${layerLimitHard()} layers; delete unused layers first."))
+                "At most ${layerLimitHard()} layers; delete unused layers first.", "Maksimal ${layerLimitHard()} lapisan; hapus lapisan yang tak terpakai dulu."))
             return false
         }
         val need = fr.coerceAtLeast(1).toLong() * (ly + 1) * cellBytes(w, h)
@@ -7956,7 +7959,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "请先删除帧或图层，或缩小画布后再试。",
                     "Canvas ${w}×${h}, currently $fr frames × $ly layers.\n" +
                         "One more layer needs about ${need shr 20} MB; available budget ${budget shr 20} MB.\n" +
-                        "Delete frames or layers, or use a smaller canvas."
+                        "Delete frames or layers, or use a smaller canvas.",
+                    "Kanvas ${w}×${h}, saat ini $fr bingkai × $ly lapisan.\n" +
+                        "Satu lapisan lagi butuh sekitar ${need shr 20} MB; anggaran tersedia ${budget shr 20} MB.\n" +
+                        "Hapus bingkai atau lapisan, atau pakai kanvas yang lebih kecil."
                 )
             )
             return false
@@ -8042,7 +8048,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     "请先减少帧或图层，或改用更小的目标尺寸。",
                 "Currently $fr frames × $ly layers; resizing to ${newW}×${newH} needs about ${need shr 20} MB,\n" +
                     "which exceeds the available budget of ${budget shr 20} MB.\n" +
-                    "Remove frames or layers first, or choose a smaller size."
+                    "Remove frames or layers first, or choose a smaller size.",
+                "Saat ini $fr bingkai × $ly lapisan; mengubah ukuran ke ${newW}×${newH} butuh sekitar ${need shr 20} MB,\n" +
+                    "melebihi anggaran tersedia ${budget shr 20} MB.\n" +
+                    "Kurangi bingkai atau lapisan dulu, atau pilih ukuran yang lebih kecil."
             )
         )
         return false

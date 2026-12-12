@@ -64,19 +64,21 @@ fun CloseTabDialogHost() {
                 if (isMap)
                     i18n(
                         "「${CloseTabHub.pendingName}」关闭后标签会移除，地图文件保留在地图缓存列表，可随时重新打开。",
-                        "“${CloseTabHub.pendingName}” will be closed and its tab removed. The map file stays in the map cache list and can be reopened anytime."
+                        "“${CloseTabHub.pendingName}” will be closed and its tab removed. The map file stays in the map cache list and can be reopened anytime.",
+                        "“${CloseTabHub.pendingName}” akan ditutup dan tabnya dihapus. File peta tetap ada di daftar cache peta dan bisa dibuka lagi kapan saja."
                     )
                 else
                     i18n(
                         "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
-                        "“${CloseTabHub.pendingName}” will be deleted when closed. Export the project first, or keep it in the cache list (with all canvas state and steps)."
+                        "“${CloseTabHub.pendingName}” will be deleted when closed. Export the project first, or keep it in the cache list (with all canvas state and steps).",
+                        "“${CloseTabHub.pendingName}” akan dihapus saat ditutup. Ekspor proyek dulu, atau simpan ke daftar cache (beserta seluruh status kanvas dan langkah)."
                     ),
                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CloseTabBtn(i18n("取消")) { CloseTabHub.pendingId = -1 }
-                CloseTabBtn(i18n("关闭", "Close")) {
+                CloseTabBtn(i18n("关闭", "Close", "Tutup")) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.closeMap(id) else CloseTabHub.close(id)
                 }

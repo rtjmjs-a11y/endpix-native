@@ -318,7 +318,7 @@ fun MapEditorScreen() {
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(i18n("触发器 ${o.name}", "Trigger ${o.name}"),
+                    Text(i18n("触发器 ${o.name}", "Trigger ${o.name}", "Pemicu ${o.name}"),
                         color = Ep.Text, fontSize = 9.sp, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     MapTextBtn(i18n("编辑"), true) { editObj = true }
@@ -347,8 +347,8 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
     MapDialogFrame(i18n("触发器属性"), onClose) {
         DialogField(i18n("名称"), name) { name = it }
         Spacer(Modifier.height(4.dp))
-        val typeShown = type.ifBlank { i18n("未设置", "Not set") }
-        Text(i18n("当前类型：$typeShown", "Current type: $typeShown"),
+        val typeShown = type.ifBlank { i18n("未设置", "Not set", "Belum diatur") }
+        Text(i18n("当前类型：$typeShown", "Current type: $typeShown", "Tipe saat ini: $typeShown"),
             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
         Spacer(Modifier.height(3.dp))
         DialogField(i18n("类型"), type) { type = it }
@@ -424,7 +424,7 @@ private fun TilePropDialog() {
         }
         loaded = true
     }
-    MapDialogFrame(i18n("地块属性 #$id", "Tile Properties #$id"),
+    MapDialogFrame(i18n("地块属性 #$id", "Tile Properties #$id", "Properti ubin #$id"),
         { MapHub.showTileProp = false }) {
         if (!loaded) {
             Text(i18n("读取中…"), color = Ep.Sub, fontSize = 9.sp)
@@ -438,8 +438,8 @@ private fun TilePropDialog() {
                 .map { it.second }
                 .joinToString(" · ")
             val isNone = flagText.isEmpty()
-            val shownFlags = if (isNone) i18n("无", "None") else flagText
-            Text(i18n("当前属性类型：$shownFlags", "Current property types: $shownFlags"),
+            val shownFlags = if (isNone) i18n("无", "None", "Tidak ada") else flagText
+            Text(i18n("当前属性类型：$shownFlags", "Current property types: $shownFlags", "Tipe properti saat ini: $shownFlags"),
                 color = if (isNone) Ep.Sub else Ep.Accent,
                 fontSize = 8.5.sp, maxLines = 1)
             Spacer(Modifier.height(6.dp))
@@ -879,7 +879,7 @@ private fun MapBase64Dialog() {
             Spacer(Modifier.width(6.dp))
             MapTextBtn(i18n("清空"), text.isNotEmpty()) { MapHub.base64Text = "" }
             Spacer(Modifier.weight(1f))
-            Text(i18n("共 ${text.length} 字符", "${text.length} characters"),
+            Text(i18n("共 ${text.length} 字符", "${text.length} characters", "Total ${text.length} karakter"),
                 color = Ep.Sub, fontSize = 8.sp)
         }
         Spacer(Modifier.height(8.dp))
@@ -958,7 +958,8 @@ private fun MapTilesetDialog() {
         Text("${bmp.width}×${bmp.height}px", color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(4.dp))
         Text(i18n("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）",
-            "Tile size ${fixedTw}×${fixedTh}px (same as map)"),
+            "Tile size ${fixedTw}×${fixedTh}px (same as map)",
+            "Ukuran ubin ${fixedTw}×${fixedTh}px (sama dengan peta)"),
             color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(3.dp))
         MapNumField(i18n("外边距"), margin) { margin = it }

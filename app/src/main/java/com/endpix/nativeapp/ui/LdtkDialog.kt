@@ -51,7 +51,7 @@ fun LdtkLevelsDialog() {
                 val projCount = choices.map { it.project }.distinct().size
                 Text(
                     when {
-                        projCount > 1 -> i18n("共 $projCount 个项目 · ${choices.size} 个关卡", "$projCount projects · ${choices.size} levels")
+                        projCount > 1 -> i18n("共 $projCount 个项目 · ${choices.size} 个关卡", "$projCount projects · ${choices.size} levels", "$projCount proyek · ${choices.size} level")
                         else -> choices.firstOrNull()?.project ?: (proj?.fileName ?: "")
                     },
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
@@ -100,7 +100,8 @@ fun LdtkLevelsDialog() {
                                                 ?.let { " · $it" } ?: ""
                                             val pre = if (projCount > 1) "${ch.project} · " else ""
                                             i18n("${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} 层 · 图集 ${ts?.identifier ?: "?"}$img",
-                                                "${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} layers · Tileset ${ts?.identifier ?: "?"}$img")
+                                                "${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} layers · Tileset ${ts?.identifier ?: "?"}$img",
+                                                "${pre}${lv.wTiles}×${lv.hTiles} · ${lv.layers.size} lapisan · Tileset ${ts?.identifier ?: "?"}$img")
                                         },
                                         color = if (bad) Color(0xFFE0A050) else Ep.Sub,
                                         fontSize = 8.sp, maxLines = 1
@@ -114,7 +115,7 @@ fun LdtkLevelsDialog() {
                     val warns = proj?.warnings ?: emptyList()
                     if (warns.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(warns.joinToString(i18n("；", "; ")).take(180),
+                        Text(warns.joinToString(i18n("；", "; ", "; ")).take(180),
                             color = Ep.Sub, fontSize = 7.5.sp, maxLines = 3)
                     }
                 }

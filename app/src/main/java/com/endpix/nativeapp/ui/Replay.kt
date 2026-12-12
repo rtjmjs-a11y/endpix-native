@@ -382,7 +382,7 @@ object ReplayIO {
         3 -> i18n("油漆桶")
         4 -> i18n("图形")
         5 -> i18n("工具")
-        else -> i18n("工具$tool", "Tool $tool")
+        else -> i18n("工具$tool", "Tool $tool", "Alat $tool")
     }
 
     // 把 files/timelapse 的 r_*.png + meta.csv 打包成旧版可读的 .replay
@@ -606,9 +606,9 @@ object ReplayIO {
                 }
                 for (p in payloads) os.write(p)
             }
-            true to i18n("已生成 ${frames.size} 帧回放", "Replay generated with ${frames.size} frames")
+            true to i18n("已生成 ${frames.size} 帧回放", "Replay generated with ${frames.size} frames", "Putar ulang dibuat dengan ${frames.size} bingkai")
         } catch (e: Throwable) {
-            false to i18n("生成回放失败: ${e.message}", "Failed to generate replay: ${e.message}")
+            false to i18n("生成回放失败: ${e.message}", "Failed to generate replay: ${e.message}", "Gagal membuat putar ulang: ${e.message}")
         }
     }
 
@@ -985,7 +985,7 @@ fun ReplayPlayer(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (actLabel.isNotEmpty()) i18n("操作 · $actLabel", "Action · $actLabel")
+                    if (actLabel.isNotEmpty()) i18n("操作 · $actLabel", "Action · $actLabel", "Aksi · $actLabel")
                     else (curEv?.toolName ?: i18n("回放")),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                     modifier = Modifier.weight(1f)
@@ -1058,7 +1058,7 @@ fun ReplayPlayer(
                 Spacer(Modifier.width(4.dp))
                 RpBtn("⏭") { playing = false; idx = (idx + 1).coerceAtMost(last); seekGen++ }
                 Spacer(Modifier.width(10.dp))
-                Text(i18n("步 ${idx + 1}/${session.frameCount}", "Step ${idx + 1}/${session.frameCount}"), color = Ep.Text, fontSize = 9.sp)
+                Text(i18n("步 ${idx + 1}/${session.frameCount}", "Step ${idx + 1}/${session.frameCount}", "Langkah ${idx + 1}/${session.frameCount}"), color = Ep.Text, fontSize = 9.sp)
                 if (mode == 0 && landscape) {
                     Spacer(Modifier.width(12.dp))
                     Text(i18n("步延迟"), color = Ep.Sub, fontSize = 8.5.sp)
@@ -1165,8 +1165,8 @@ fun ProcessDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (recordOn) i18n("录制中 · 已记录 $frameCount 帧", "Recording · $frameCount frames")
-                    else i18n("未录制 · 已记录 $frameCount 帧", "Not recording · $frameCount frames"),
+                    if (recordOn) i18n("录制中 · 已记录 $frameCount 帧", "Recording · $frameCount frames", "Merekam · $frameCount bingkai tercatat")
+                    else i18n("未录制 · 已记录 $frameCount 帧", "Not recording · $frameCount frames", "Tidak merekam · $frameCount bingkai tercatat"),
                     color = Ep.Text, fontSize = 10.sp
                 )
             }

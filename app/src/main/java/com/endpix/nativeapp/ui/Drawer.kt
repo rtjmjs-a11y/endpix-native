@@ -622,7 +622,8 @@ private fun TextTab(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             i18n("输出字号 ${TextTool.FONTS[fontIdx].basePx * mult}px",
-                "Output size ${TextTool.FONTS[fontIdx].basePx * mult}px") +
+                "Output size ${TextTool.FONTS[fontIdx].basePx * mult}px",
+                "Ukuran keluaran ${TextTool.FONTS[fontIdx].basePx * mult}px") +
                 (preview?.let { " · ${it.width}×${it.height}px" } ?: ""),
             color = Ep.Sub, fontSize = 8.5.sp, modifier = Modifier.weight(1f)
         )

@@ -79,7 +79,8 @@ fun CanvasStudioDialog(
         StudioMode.NEW -> i18n("像素尺寸 1 – 16834")
         StudioMode.RESIZE -> i18n(
             "当前 ${currentW} × ${currentH} · 调整不可撤销",
-            "Current ${currentW} × ${currentH} · Cannot be undone"
+            "Current ${currentW} × ${currentH} · Cannot be undone",
+            "Saat ini ${currentW} × ${currentH} · Tidak dapat dibatalkan"
         )
         StudioMode.TEMPLATES -> i18n("点击模板创建画布 · 支持导入 / 导出 / 删除")
         StudioMode.CACHE -> i18n("点击打开缓存项目 · 含画布状态与步骤 · 可删除")
@@ -302,7 +303,7 @@ fun TemplateGalleryPanel(
                 ) { Text(i18n("恢复内置"), color = Ep.Sub, fontSize = 9.sp) }
             }
             Spacer(Modifier.weight(1f))
-            Text(i18n("${items.size} 个", "${items.size} templates"), color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("${items.size} 个", "${items.size} templates", "${items.size} templat"), color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
 
@@ -317,11 +318,13 @@ fun TemplateGalleryPanel(
                 Text(
                     if (t.builtin) i18n(
                         "「${t.name}」是内置模板，删除后可用「恢复内置」找回。",
-                        "“${t.name}” is a built-in template. Use “Restore built-in” to recover it."
+                        "“${t.name}” is a built-in template. Use “Restore built-in” to recover it.",
+                        "“${t.name}” adalah templat bawaan. Gunakan “Pulihkan bawaan” untuk memulihkannya."
                     )
                     else i18n(
                         "确定删除「${t.name}」？文件会从模板库移除。",
-                        "Delete “${t.name}”? The file will be removed from the template library."
+                        "Delete “${t.name}”? The file will be removed from the template library.",
+                        "Hapus “${t.name}”? File akan dihapus dari pustaka templat."
                     ),
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
@@ -342,7 +345,7 @@ fun TemplateGalleryPanel(
 
     pendingExport?.let { t ->
         ExportModeDialog(
-            title = i18n("导出「${t.name}」", "Export “${t.name}”"),
+            title = i18n("导出「${t.name}」", "Export “${t.name}”", "Ekspor “${t.name}”"),
             exportText = i18n("导出模板文件"),
             onExport = {
                 pendingExport = null
@@ -434,7 +437,7 @@ private fun loadTemplates(ctx: android.content.Context, hidden: Set<String>): Li
             }
             bmp = ctx.assets.open(path).use { android.graphics.BitmapFactory.decodeStream(it, null, o2) }
         } catch (_: Throwable) { }
-        out += TemplateEntry(id, i18n("模板$i", "Template $i"), w, h, true, bmp?.asImageBitmap())
+        out += TemplateEntry(id, i18n("模板$i", "Template $i", "Templat $i"), w, h, true, bmp?.asImageBitmap())
     }
     val dir = File(ctx.filesDir, "templates")
     dir.listFiles()?.filter { it.isFile && it.name.startsWith("u_") && it.name.endsWith(".webp") }
@@ -554,7 +557,8 @@ private fun CacheGalleryPanel() {
             Text(
                 i18n(
                     "${items.size} 个 · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
-                    "${items.size} items · ${formatCacheSize(items.sumOf { it.sizeBytes })}"
+                    "${items.size} items · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
+                    "${items.size} item · ${formatCacheSize(items.sumOf { it.sizeBytes })}"
                 ),
                 color = Ep.Sub, fontSize = 8.5.sp
             )
@@ -573,15 +577,18 @@ private fun CacheGalleryPanel() {
                     when {
                         c.isMap -> i18n(
                             "确定删除「${c.name}」？地图文件；如果它仍在标签栏，会一并关闭该地图标签。",
-                            "Delete “${c.name}”? This deletes the map file and closes its tab if it is still open."
+                            "Delete “${c.name}”? This deletes the map file and closes its tab if it is still open.",
+                            "Hapus “${c.name}”? File peta; jika tabnya masih terbuka, tab peta itu ikut ditutup."
                         )
                         c.isReplay -> i18n(
                             "确定删除「${c.name}」？回放文件和缩略图会一起删除。",
-                            "Delete “${c.name}”? The replay file and thumbnail will be deleted too."
+                            "Delete “${c.name}”? The replay file and thumbnail will be deleted too.",
+                            "Hapus “${c.name}”? File putar ulang dan miniaturnya ikut dihapus."
                         )
                         else -> i18n(
                             "确定删除「${c.name}」？缓存快照和缩略图会一起删除。",
-                            "Delete “${c.name}”? The cache snapshot and thumbnail will be deleted too."
+                            "Delete “${c.name}”? The cache snapshot and thumbnail will be deleted too.",
+                            "Hapus “${c.name}”? Snapshot cache dan miniaturnya ikut dihapus."
                         )
                     },
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
@@ -602,7 +609,7 @@ private fun CacheGalleryPanel() {
     }
     pendingExport?.let { c ->
         ExportModeDialog(
-            title = i18n("导出「${c.name}」", "Export “${c.name}”"),
+            title = i18n("导出「${c.name}」", "Export “${c.name}”", "Ekspor “${c.name}”"),
             exportText = when {
                 c.isMap -> i18n("导出地图文件")
                 c.isReplay -> i18n("导出回放文件")
@@ -684,7 +691,7 @@ private fun CacheDlgBtn(text: String, danger: Boolean = false, onClick: () -> Un
 @Composable
 private fun CacheSectionTitle(text: String, count: Int) {
     Text(
-        i18n("$text（$count）", "$text ($count)"), color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+        i18n("$text（$count）", "$text ($count)", "$text ($count)"), color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
     )
 }
@@ -764,7 +771,8 @@ private fun CacheCard(
             Text(
                 i18n(
                     "回放 · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
-                    "Replay · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}"
+                    "Replay · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
+                    "Putar ulang · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}"
                 ),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
@@ -772,7 +780,8 @@ private fun CacheCard(
             Text(
                 i18n(
                     "地图 · ${c.w}×${c.h} · ${c.extra.ifBlank { "地图" }} · ${formatCacheSize(c.sizeBytes)}",
-                    "Map · ${c.w}×${c.h} · ${c.extra.ifBlank { "Map" }} · ${formatCacheSize(c.sizeBytes)}"
+                    "Map · ${c.w}×${c.h} · ${c.extra.ifBlank { "Map" }} · ${formatCacheSize(c.sizeBytes)}",
+                    "Peta · ${c.w}×${c.h} · ${c.extra.ifBlank { "Peta" }} · ${formatCacheSize(c.sizeBytes)}"
                 ),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )

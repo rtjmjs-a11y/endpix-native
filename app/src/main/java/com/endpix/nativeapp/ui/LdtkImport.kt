@@ -160,7 +160,7 @@ object LdtkImport {
                 raws.add(
                     Raw(
                         o.optString("__identifier",
-                            o.optString("identifier", i18n("层${li + 1}", "Layer ${li + 1}"))),
+                            o.optString("identifier", i18n("层${li + 1}", "Layer ${li + 1}", "Lapisan ${li + 1}"))),
                         o.optBoolean("visible", true),
                         o.optDouble("__opacity", 1.0).toFloat().coerceIn(0f, 1f),
                         tiles, tsUid, grid
@@ -169,10 +169,10 @@ object LdtkImport {
             }
             if (intGridSkipped > 0) warnings.add(
                 i18n("$id: 跳过 $intGridSkipped 个 IntGrid 层",
-                    "$id: skipped $intGridSkipped IntGrid layers"))
+                    "$id: skipped $intGridSkipped IntGrid layers", "$id: $intGridSkipped lapisan IntGrid dilewati"))
             if (entitySkipped > 0) warnings.add(
                 i18n("$id: 跳过 $entitySkipped 个实体层",
-                    "$id: skipped $entitySkipped entity layers"))
+                    "$id: skipped $entitySkipped entity layers", "$id: $entitySkipped lapisan entitas dilewati"))
 
             if (raws.isEmpty()) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null, i18n("没有可导入的地块层")))
@@ -182,7 +182,8 @@ object LdtkImport {
             if (used.size > 1) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
                     i18n("关卡使用 ${used.size} 个地块集（暂支持单个）",
-                        "Level uses ${used.size} tilesets (only one is supported)")))
+                        "Level uses ${used.size} tilesets (only one is supported)",
+                        "Level menggunakan ${used.size} set ubin (hanya satu yang didukung)")))
                 continue
             }
             val def = tsMap[used[0]]
@@ -195,7 +196,8 @@ object LdtkImport {
             if (badGrid != null) {
                 levels.add(LdtkLevelData(id, 0, 0, 0, 0, emptyList(), null,
                     i18n("层 ${badGrid.name} 的网格 ${badGrid.grid}px 与图集 ${def.grid}px 不一致",
-                        "Layer ${badGrid.name} grid ${badGrid.grid}px does not match atlas ${def.grid}px")))
+                        "Layer ${badGrid.name} grid ${badGrid.grid}px does not match atlas ${def.grid}px",
+                        "Kisi lapisan ${badGrid.name} ${badGrid.grid}px tidak cocok dengan atlas ${def.grid}px")))
                 continue
             }
 
@@ -208,7 +210,8 @@ object LdtkImport {
             if (w > MAX_SIDE || h > MAX_SIDE) {
                 levels.add(LdtkLevelData(id, w, h, def.grid, def.grid, emptyList(), null,
                     i18n("关卡 ${w}×${h} 超过导入上限 ${MAX_SIDE}×${MAX_SIDE}",
-                        "Level ${w}×${h} exceeds the import limit ${MAX_SIDE}×${MAX_SIDE}")))
+                        "Level ${w}×${h} exceeds the import limit ${MAX_SIDE}×${MAX_SIDE}",
+                        "Level ${w}×${h} melebihi batas impor ${MAX_SIDE}×${MAX_SIDE}")))
                 continue
             }
 
@@ -233,10 +236,12 @@ object LdtkImport {
             }
             if (flippedTotal > 0) warnings.add(
                 i18n("$id: $flippedTotal 个翻转地块按未翻转导入",
-                    "$id: $flippedTotal flipped tiles imported unflipped"))
+                    "$id: $flippedTotal flipped tiles imported unflipped",
+                    "$id: $flippedTotal ubin terbalik diimpor tanpa dibalik"))
             if (outLayers.size > 8) warnings.add(
                 i18n("$id: 地块层 ${outLayers.size} 个，只导入前 8 层",
-                    "$id: ${outLayers.size} tile layers, only the first 8 were imported"))
+                    "$id: ${outLayers.size} tile layers, only the first 8 were imported",
+                    "$id: ${outLayers.size} lapisan ubin, hanya 8 pertama diimpor"))
 
             levels.add(
                 LdtkLevelData(

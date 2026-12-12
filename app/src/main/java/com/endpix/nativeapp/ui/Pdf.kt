@@ -195,7 +195,8 @@ object PdfHub {
                     }
                 } catch (_: Throwable) { }
             } catch (t: Throwable) {
-                error = i18n("PDF 打开失败：${t.message}", "Failed to open PDF: ${t.message}")
+                error = i18n("PDF 打开失败：${t.message}", "Failed to open PDF: ${t.message}",
+                    "Gagal membuka PDF: ${t.message}")
             } finally {
                 loading = false
             }
@@ -289,7 +290,8 @@ fun PdfViewer(ctx: Context) {
             ) {
                 Text(PdfHub.title, color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f), maxLines = 1)
-                Text(i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages"), color = Ep.Sub, fontSize = 10.sp)
+                Text(i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages",
+                    "${PdfHub.pageCount} halaman"), color = Ep.Sub, fontSize = 10.sp)
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -305,7 +307,7 @@ fun PdfViewer(ctx: Context) {
                         .clickable(interactionSource = null, indication = null) { PdfHub.close() }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
+                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
             }
             when {
                 PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -331,7 +333,8 @@ fun PdfInTab(ctx: Context) {
             Text(PdfHub.title, color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f), maxLines = 1)
             Text(
-                if (PdfHub.loading) i18n("下载中…") else i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages"),
+                if (PdfHub.loading) i18n("下载中…") else i18n("${PdfHub.pageCount} 页", "${PdfHub.pageCount} pages",
+                    "${PdfHub.pageCount} halaman"),
                 color = Ep.Sub, fontSize = 10.sp
             )
             Spacer(Modifier.width(8.dp))
@@ -352,7 +355,7 @@ fun PdfInTab(ctx: Context) {
                     }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
-            ) { Text(i18n("关闭", "Close"), color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
         }
         when {
             PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

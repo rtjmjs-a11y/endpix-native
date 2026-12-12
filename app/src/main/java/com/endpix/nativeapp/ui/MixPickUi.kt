@@ -104,7 +104,7 @@ fun MixPickBanner(stage: Int, colorA: Int, modifier: Modifier = Modifier) {
             )
             val hex = (colorA and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
             Text(
-                i18n("已吸 #$hex · 再吸第 2 色", "Picked #$hex · pick 2nd color"),
+                i18n("已吸 #$hex · 再吸第 2 色", "Picked #$hex · pick 2nd color", "Diambil #$hex · ambil warna ke-2"),
                 color = Ep.Text,
                 fontSize = 11.sp,
                 maxLines = 1,

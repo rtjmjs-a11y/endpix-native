@@ -73,7 +73,8 @@ fun UpdatePromptHost() {
             Spacer(Modifier.height(5.dp))
             Text(
                 i18n("最新 ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }}（当前 ${UpdatePromptHub.current}）",
-                    "Latest ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }} (current ${UpdatePromptHub.current})"),
+                    "Latest ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }} (current ${UpdatePromptHub.current})",
+                    "Terbaru ${UpdateHub.latestTag.ifBlank { UpdatePromptHub.tag }} (saat ini ${UpdatePromptHub.current})"),
                 color = Ep.Text, fontSize = 10.sp
             )
             Spacer(Modifier.height(3.dp))
@@ -99,8 +100,10 @@ fun UpdatePromptHost() {
                 ) { Text(i18n("稍后"), color = Ep.Text, fontSize = 10.sp) }
                 val primaryText = when {
                     ready -> i18n("立即安装")
-                    downloading -> i18n("后台下载 $pct%", "Download in background $pct%")
-                    partial -> if (pct > 0) i18n("继续下载 $pct%", "Resume $pct%") else i18n("继续下载")
+                    downloading -> i18n("后台下载 $pct%", "Download in background $pct%",
+                        "Unduh di latar belakang $pct%")
+                    partial -> if (pct > 0) i18n("继续下载 $pct%", "Resume $pct%",
+                        "Lanjutkan unduhan $pct%") else i18n("继续下载")
                     else -> i18n("立即更新")
                 }
                 Box(

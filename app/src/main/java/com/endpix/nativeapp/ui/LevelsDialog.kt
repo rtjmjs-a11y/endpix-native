@@ -264,7 +264,9 @@ fun LevelsDialog(
                     "黑 ${blacks[channel]}  中 ${String.format(Locale.US, "%.2f", gammas[channel])}  白 ${whites[channel]}" +
                         "    ·    输出 ${outBlacks[channel]} / ${outWhites[channel]}",
                     "B ${blacks[channel]}  M ${String.format(Locale.US, "%.2f", gammas[channel])}  W ${whites[channel]}" +
-                        "    ·    Out ${outBlacks[channel]} / ${outWhites[channel]}"
+                        "    ·    Out ${outBlacks[channel]} / ${outWhites[channel]}",
+                    "Hitam ${blacks[channel]}  Tengah ${String.format(Locale.US, "%.2f", gammas[channel])}  Putih ${whites[channel]}" +
+                        "    ·    Hasil ${outBlacks[channel]} / ${outWhites[channel]}"
                 ),
                 color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
             )

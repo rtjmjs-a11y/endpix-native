@@ -356,7 +356,7 @@ object MapHub {
                 if (id <= 0) continue
                 tabs.add(MapTabInfo(
                     id = id,
-                    name = j.optString("name", i18n("地图$id", "Map $id")),
+                    name = j.optString("name", i18n("地图$id", "Map $id", "Peta $id")),
                     wTiles = j.optInt("w", 64),
                     hTiles = j.optInt("h", 64),
                     tileW = j.optInt("tw", 16),

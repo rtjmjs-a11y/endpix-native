@@ -58,10 +58,10 @@ fun MapAdjustDialog(onClose: () -> Unit) {
             "pn"
         }
     }
-    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language"))
+    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language", "Bahasa"))
     val catIcons = listOf(71, 44, 88)
     val catDescs = listOf(i18n("背景、棋盘格、网格线与边界"), i18n("版本、权限与免责声明"),
-        i18n("中文 / English / 跟随设备", "Chinese / English / follow device"))
+        i18n("中文 / English / Indonesia / 跟随设备", "Chinese / English / Indonesian / follow device", "Mandarin / English / Indonesia / ikuti perangkat"))
 
     Dialog(
         onDismissRequest = { },
@@ -187,7 +187,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                i18n("关闭", "Close"), color = Ep.Bg, fontSize = 11.sp,
+                                i18n("关闭", "Close", "Tutup"), color = Ep.Bg, fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }

@@ -65,7 +65,7 @@ object AudioHub {
         val ch = when (channels) {
             1 -> i18n("单声道")
             2 -> i18n("立体声")
-            else -> if (channels > 0) i18n("${channels}声道", "${channels}ch") else i18n("?声道")
+            else -> if (channels > 0) i18n("${channels}声道", "${channels}ch", "${channels} kanal") else i18n("?声道")
         }
         val dur = durationMs / 1000
         val durTxt = if (durationMs > 0) "%d:%02d".format(dur / 60, dur % 60) else "--:--"

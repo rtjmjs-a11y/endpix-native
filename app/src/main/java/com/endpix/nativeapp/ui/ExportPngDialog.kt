@@ -275,7 +275,7 @@ fun ExportPngDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             ) {
-                Text(if (allowMultiModes) i18n("导出图像文件") else i18n("导出 $format", "Export $format"), color = Ep.Text, fontSize = 14.sp,
+                Text(if (allowMultiModes) i18n("导出图像文件") else i18n("导出 $format", "Export $format", "Ekspor $format"), color = Ep.Text, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 if (allowMultiModes) {
                     Spacer(Modifier.height(5.dp))
@@ -437,9 +437,10 @@ fun ExportPngDialog(
                         Text(
                             if (ExportHub.loopOnly) i18n(
                                 "第 ${loopA + 1}–${loopB + 1} 帧 / 共 $frameCount 帧",
-                                "Frames ${loopA + 1}–${loopB + 1} / $frameCount"
+                                "Frames ${loopA + 1}–${loopB + 1} / $frameCount",
+                                "Bingkai ${loopA + 1}–${loopB + 1} / $frameCount"
                             )
-                            else i18n("全部 $frameCount 帧", "All $frameCount frames"),
+                            else i18n("全部 $frameCount 帧", "All $frameCount frames", "Semua $frameCount bingkai"),
                             color = Ep.Sub, fontSize = 8.5.sp
                         )
                         Spacer(Modifier.weight(1f))
@@ -471,33 +472,39 @@ fun ExportPngDialog(
                         val rows = (frames + cols - 1) / cols
                         i18n(
                             "输出: ${cellW * cols}×${cellH * rows}（${cols}列 × ${rows}行，共${frames}帧）",
-                            "Output: ${cellW * cols}×${cellH * rows} (${cols} cols × ${rows} rows, ${frames} frames total)"
+                            "Output: ${cellW * cols}×${cellH * rows} (${cols} cols × ${rows} rows, ${frames} frames total)",
+                            "Output: ${cellW * cols}×${cellH * rows} (${cols} kolom × ${rows} baris, total ${frames} bingkai)"
                         )
                     }
                     2 -> i18n(
                         "输出: ${cellW}×${cellH} × ${frames} 张 PNG（打包为 zip）",
-                        "Output: ${cellW}×${cellH} × ${frames} PNG files (zipped)"
+                        "Output: ${cellW}×${cellH} × ${frames} PNG files (zipped)",
+                        "Output: ${cellW}×${cellH} × ${frames} file PNG (di-zip)"
                     )
                     3 -> i18n(
                         "输出: ${cellW}×${cellH} GIF（${delayMs}ms/帧，共${frames}帧）",
-                        "Output: ${cellW}×${cellH} GIF (${delayMs}ms/frame, ${frames} frames total)"
+                        "Output: ${cellW}×${cellH} GIF (${delayMs}ms/frame, ${frames} frames total)",
+                        "Output: ${cellW}×${cellH} GIF (${delayMs}ms/bingkai, total ${frames} bingkai)"
                     )
                     4 -> if (ExportHub.overlayFramesAcross)
                         i18n(
                             "输出: ${cellW * frames}×${cellH * layers}（${frames}帧 × ${layers}层，横排帧）",
-                            "Output: ${cellW * frames}×${cellH * layers} (${frames} frames × ${layers} layers, frames across)"
+                            "Output: ${cellW * frames}×${cellH * layers} (${frames} frames × ${layers} layers, frames across)",
+                            "Output: ${cellW * frames}×${cellH * layers} (${frames} bingkai × ${layers} lapisan, bingkai menyamping)"
                         )
                     else
                         i18n(
                             "输出: ${cellW * layers}×${cellH * frames}（${layers}层 × ${frames}帧，横排层）",
-                            "Output: ${cellW * layers}×${cellH * frames} (${layers} layers × ${frames} frames, layers across)"
+                            "Output: ${cellW * layers}×${cellH * frames} (${layers} layers × ${frames} frames, layers across)",
+                            "Output: ${cellW * layers}×${cellH * frames} (${layers} lapisan × ${frames} bingkai, lapisan menyamping)"
                         )
-                    else -> i18n("输出: ${cellW}×${cellH}", "Output: ${cellW}×${cellH}")
+                    else -> i18n("输出: ${cellW}×${cellH}", "Output: ${cellW}×${cellH}", "Output: ${cellW}×${cellH}")
                 }
                 Text(
                     i18n(
                         "画布: ${w}×${h}  帧: ${frames}/${frameCount}  图层: ${layers}\n$outDesc",
-                        "Canvas: ${w}×${h}  Frames: ${frames}/${frameCount}  Layers: ${layers}\n$outDesc"
+                        "Canvas: ${w}×${h}  Frames: ${frames}/${frameCount}  Layers: ${layers}\n$outDesc",
+                        "Kanvas: ${w}×${h}  Bingkai: ${frames}/${frameCount}  Lapisan: ${layers}\n$outDesc"
                     ),
                     color = Ep.Sub, fontSize = 9.5.sp, lineHeight = 13.sp
                 )
@@ -512,11 +519,13 @@ fun ExportPngDialog(
                             val rev = if (ExportHub.overlayReverse) i18n("；反序") else ""
                             if (d25) i18n(
                                 "叠层图: $dir$rev；已按当前 2.5D 叠层高度/视角错位导出。",
-                                "Overlay: $dir$rev; exported with the current 2.5D stack height and view offset."
+                                "Overlay: $dir$rev; exported with the current 2.5D stack height and view offset.",
+                                "Overlay: $dir$rev; diekspor dengan tinggi tumpukan dan offset sudut pandang 2.5D saat ini."
                             )
                             else i18n(
                                 "叠层图: $dir$rev，每格是该层原始像素。",
-                                "Overlay: $dir$rev; each cell holds that layer's raw pixels."
+                                "Overlay: $dir$rev; each cell holds that layer's raw pixels.",
+                                "Overlay: $dir$rev; tiap sel berisi piksel asli lapisan itu."
                             )
                         }
                         else -> if (cropMode) i18n("按裁剪目标区域导出 PNG（保留透明像素）。")
