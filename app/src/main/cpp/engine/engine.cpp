@@ -588,6 +588,24 @@ bool Engine::mapLoadSync(const std::string& path) {
     return ok;
 }
 
+bool Engine::mapSaveHistorySync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({143, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
 std::vector<uint8_t> Engine::mapAtlasPngSync() {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
@@ -1017,6 +1035,8 @@ void Engine::handleMapAction(const Ev& e) {
             }
         }
         mapDoc_.create(w, h, tw, th, layersN);
+        mapUndoN_.store(0);
+        mapRedoN_.store(0);
         mapR_.invalidateAll();
         mapRefreshLayerAtomics();
         mapUnsaved_.store(false);
@@ -1242,6 +1262,22 @@ void Engine::handleMapAction(const Ev& e) {
         if (ok) mapUnsaved_.store(false);
         return;
     }
+    if (e.action == 143) {   // 撤销/重做历史落盘(与 .emap 同一 rev)
+        bool ok = false;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            path = mapSyncPath_;
+        }
+        if (!path.empty()) ok = mapDoc_.saveHistory(path);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
     if (e.action == 120) {
         bool ok = false;
         std::string path;
@@ -1251,6 +1287,10 @@ void Engine::handleMapAction(const Ev& e) {
         }
         if (!path.empty()) ok = mapDoc_.load(path);
         if (ok) {
+            // 撤销/重做历史: 与 .emap 尾部 rev 对齐, 过期会被 loadHistory 丢弃
+            mapDoc_.loadHistory(path + ".hist");
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
             mapR_.invalidateAll();
             mapRefreshLayerAtomics();
             mapUnsaved_.store(false);

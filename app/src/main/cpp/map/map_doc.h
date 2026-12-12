@@ -113,6 +113,10 @@ public:
     int redoCount() const { return (int)redo_.size(); }
     void clearHistory();
 
+    // 撤销/重做历史落盘(仅瓦片笔画步; 与 .emap 的 rev 对齐, 过期的自动丢弃)
+    bool saveHistory(const std::string& path) const;
+    int loadHistory(const std::string& path);
+
     // EPM1 原子存读; 失败自动回退 .bak
     bool save(const std::string& path) const;
     bool load(const std::string& path);

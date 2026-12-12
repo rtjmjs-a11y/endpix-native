@@ -1560,6 +1560,15 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapLoad(JNIEnv* env, jobject, jstri
     return gEngine->mapLoadSync(path) ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSaveHistory(JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine || !jpath) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    return gEngine->mapSaveHistorySync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapAtlasPng(JNIEnv* env, jobject) {
     if (!gEngine) return env->NewByteArray(0);

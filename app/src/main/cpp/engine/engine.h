@@ -163,6 +163,7 @@ public:
     void requestMapRedo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({118, 0, 0, 0}); }
     bool mapSaveSync(const std::string& path);
     bool mapLoadSync(const std::string& path);
+    bool mapSaveHistorySync(const std::string& path);
     std::vector<uint8_t> mapAtlasPngSync();
     // 小地图缩略图(同步): 返回 ARGB 宽高
     bool mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh);

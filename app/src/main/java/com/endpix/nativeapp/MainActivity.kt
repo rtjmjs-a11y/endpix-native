@@ -641,6 +641,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // ---- 地图编辑器: 标签/持久化/场景 ----
     private var mapModeActive = false
     private var mapSaveBusy = false
+    // 引擎里当前加载的地图 id: 同一张地图切回/回前台时不再重载, 保住内存里的撤销/重做
+    private var mapEngineId = -1
     private var canvasLoadedInEngine = false
 
     private fun mapDir() = java.io.File(filesDir, "maps").apply { mkdirs() }
@@ -731,6 +733,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val f = mapActiveFile() ?: return
         try {
             nativeMapSave(f.absolutePath)
+            // 撤销/重做历史随地图一起落盘(带 rev 校验, 过期历史 load 时会丢弃)
+            try { nativeMapSaveHistory(f.absolutePath + ".hist") } catch (_: Throwable) { }
             com.endpix.nativeapp.ui.MapHub.dirty = false
             writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId)
         } catch (_: Throwable) { }
@@ -1397,12 +1401,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val hub = com.endpix.nativeapp.ui.MapHub
         val t = hub.tab(id) ?: return
         val f = mapFile(id)
-        var ok = false
-        if (f.exists()) {
-            ok = try { nativeMapLoad(f.absolutePath) } catch (_: Throwable) { false }
-        }
-        if (!ok) {
-            try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+        // 同一张地图已在引擎里: 不重载文件, 保留内存里的撤销/重做历史
+        val already = mapEngineId == id &&
+            ((try { nativeMapSize()?.getOrNull(0) ?: 0 } catch (_: Throwable) { 0 }) > 0)
+        var ok = already
+        if (!already) {
+            if (f.exists()) {
+                ok = try { nativeMapLoad(f.absolutePath) } catch (_: Throwable) { false }
+            }
+            if (!ok) {
+                try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+            }
+            mapEngineId = id
         }
         try { nativeMapSetScene(1) } catch (_: Throwable) { }
         restoreMapView(id)
@@ -1411,7 +1421,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
-        if (!ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
+        if (!already && !ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
     }
 
     private fun mapEnter(id: Int) {
@@ -1497,6 +1507,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!started) return
         try {
             nativeMapNew(w, h, tw, th, layers)
+            mapEngineId = id
             nativeMapSetScene(1)
             nativeMapSetBrushSize(hub.brushSize)
             nativeMapSetEraseSize(hub.eraseSize)
@@ -1510,6 +1521,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val hub = com.endpix.nativeapp.ui.MapHub
         val wasActive = hub.activeId == id && hub.visible
         if (wasActive) mapSaveActive()
+        if (mapEngineId == id) mapEngineId = -1
         val idx = hub.tabs.indexOfFirst { it.id == id }.coerceAtLeast(0)
         hub.tabs.removeAll { it.id == id }
         if (hub.tabs.isEmpty()) {
@@ -7607,16 +7619,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val t = hub.activeTab()
                 val mf = mapActiveFile()
-                var mok = false
-                if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
-                if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+                val already = mapEngineId == hub.activeId &&
+                    ((try { nativeMapSize()?.getOrNull(0) ?: 0 } catch (_: Throwable) { 0 }) > 0)
+                var mok = already
+                if (!already) {
+                    if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
+                    if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+                    mapEngineId = hub.activeId
+                }
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
                 restoreMapView(hub.activeId)
                 refreshMapInfo()
                 reloadMapAtlas()
                 hub.chooseTool(hub.tool)
                 hub.chooseTile(hub.selectedTile)
-                if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
+                if (!already && !mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {
             nativeLoadSnapshot(activeTabFile().absolutePath)   // 新引擎: 恢复当前标签的画布
@@ -7690,6 +7707,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (h == null || !h.surface.isValid) return
         val r = h.surfaceFrame
         nativeStop()
+        mapEngineId = -1   // 新引擎: 地图文档已清空, 之后按 id 重新加载并从 .hist 恢复历史
         started = nativeStart(h.surface, r.width(), r.height(), canvasW, canvasH, canvasLayers)
         if (started) {
             applyCanvasStyle()
@@ -7707,6 +7725,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 var mok = false
                 if (mf != null && mf.exists()) mok = try { nativeMapLoad(mf.absolutePath) } catch (_: Throwable) { false }
                 if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
+                mapEngineId = hub.activeId
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
                 restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
@@ -8122,6 +8141,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapRedo()
     private external fun nativeMapSave(path: String): Boolean
     private external fun nativeMapLoad(path: String): Boolean
+    private external fun nativeMapSaveHistory(path: String): Boolean
     private external fun nativeMapDirty(): Boolean
     private external fun nativeMapPicked(): Int
     private external fun nativeMapUndoCount(): Int

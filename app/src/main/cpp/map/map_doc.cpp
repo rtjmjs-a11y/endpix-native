@@ -14,6 +14,10 @@ static constexpr uint32_t EPM_MAGIC = 0x314D5045u; // 'EPM1' little-endian bytes
 static constexpr uint32_t EPM_VERSION = 1u;
 static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
 static constexpr uint32_t EPM_EXT_MAGIC = 0x31584545u;   // 图层名/触发器/瓦片属性扩展块
+static constexpr uint32_t EPM_REV_MAGIC = 0x31564552u;   // 'REV1': 尾部 rev, 供撤销历史对齐
+static constexpr uint32_t HIST_MAGIC = 0x31545348u;      // 'HST1'
+static constexpr uint32_t HIST_VERSION = 1u;
+static constexpr size_t HIST_MAX_BYTES = 8u * 1024u * 1024u;
 
 enum : int {
     UK_TILES = 0, UK_LAYER_ADD = 1, UK_LAYER_REMOVE = 2, UK_LAYER_MOVE = 3,
@@ -895,6 +899,10 @@ bool MapDoc::save(const std::string& path) const {
         putStr(b, kv.second.name);
         putStr(b, kv.second.tags);
     }
+    // 尾部 rev(供 .hist 校验; 旧版读取会忽略这段)
+    putU32(b, EPM_REV_MAGIC);
+    putU32(b, (uint32_t)(rev & 0xFFFFFFFFu));
+    putU32(b, (uint32_t)((rev >> 32) & 0xFFFFFFFFu));
 
     uLongf csz = compressBound((uLong)b.size());
     std::vector<uint8_t> comp((size_t)csz);
@@ -1069,6 +1077,16 @@ bool MapDoc::load(const std::string& path) {
             }
         }
     }
+    uint64_t savedRev = 0;
+    bool hasSavedRev = false;
+    if (need(12) && getU32(raw.data() + p) == EPM_REV_MAGIC) {
+        p += 4;
+        savedRev = (uint64_t)getU32(raw.data() + p);
+        p += 4;
+        savedRev |= ((uint64_t)getU32(raw.data() + p) << 32);
+        p += 4;
+        hasSavedRev = savedRev > 0;
+    }
     for (int l = 0; l < t.layerCount; l++) {
         Layer& lay = t.layers[(size_t)l];
         if (lay.name.empty()) lay.name = "图层 " + std::to_string(l + 1);
@@ -1077,7 +1095,7 @@ bool MapDoc::load(const std::string& path) {
         t.nextObjectId = std::max(t.nextObjectId, mx);
     }
     t.atlasRev = atlasRev + 1;
-    t.rev = rev + 1;
+    t.rev = hasSavedRev ? savedRev : (rev + 1);
     t.activeLayer = std::max(0, std::min(t.activeLayer, t.layerCount - 1));
     t.dirtyChunks.clear();
     for (int l = 0; l < t.layerCount; l++)
@@ -1088,6 +1106,121 @@ bool MapDoc::load(const std::string& path) {
         }
     *this = std::move(t);
     return true;
+}
+
+// ── 撤销/重做历史落盘 ─────────────────────────────────────────────
+// 只持久化瓦片笔画步(kind 0); 含图层结构/对象/属性的历史无法安全重建, 直接不落盘。
+// 文件头带 rev: 只有与当前 .emap 的 rev 完全一致才恢复, 避免把过期历史套到新画布。
+bool MapDoc::saveHistory(const std::string& path) const {
+    if (path.empty() || undo_.empty()) return false;
+    const size_t stepHead = 9;   // kind + layer + count
+    size_t budget = HIST_MAX_BYTES;
+    std::vector<const UndoStep*> redoKeep, undoKeep;
+    size_t redoBytes = 0;
+    for (int i = (int)redo_.size() - 1; i >= 0; i--) {
+        if (redo_[(size_t)i].kind != UK_TILES || redo_[(size_t)i].changes.empty()) break;
+        const size_t sz = stepHead + redo_[(size_t)i].changes.size() * 12;
+        if (redoBytes + sz > budget / 2) break;
+        redoBytes += sz;
+        redoKeep.push_back(&redo_[(size_t)i]);
+    }
+    std::reverse(redoKeep.begin(), redoKeep.end());
+    budget -= redoBytes;
+    for (int i = (int)undo_.size() - 1; i >= 0; i--) {
+        if (undo_[(size_t)i].kind != UK_TILES || undo_[(size_t)i].changes.empty()) break;
+        const size_t sz = stepHead + undo_[(size_t)i].changes.size() * 12;
+        if (sz > budget) break;
+        budget -= sz;
+        undoKeep.push_back(&undo_[(size_t)i]);
+    }
+    std::reverse(undoKeep.begin(), undoKeep.end());
+    if (undoKeep.empty() && redoKeep.empty()) return false;
+
+    std::vector<uint8_t> b;
+    b.reserve(HIST_MAX_BYTES / 4);
+    putU32(b, HIST_MAGIC);
+    putU32(b, HIST_VERSION);
+    putU32(b, (uint32_t)(rev & 0xFFFFFFFFu));
+    putU32(b, (uint32_t)((rev >> 32) & 0xFFFFFFFFu));
+    putU32(b, (uint32_t)undoKeep.size());
+    putU32(b, (uint32_t)redoKeep.size());
+    auto putStep = [&](const UndoStep& st) {
+        b.push_back((uint8_t)UK_TILES);
+        putU32(b, (uint32_t)st.layer);
+        putU32(b, (uint32_t)st.changes.size());
+        for (const auto& ch : st.changes) {
+            putU32(b, ch.index);
+            putU32(b, ch.oldId);
+            putU32(b, ch.newId);
+        }
+    };
+    for (const UndoStep* st : undoKeep) putStep(*st);
+    for (const UndoStep* st : redoKeep) putStep(*st);
+
+    const std::string tmp = path + ".tmp";
+    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    bool ok = writeAll(fd, b.data(), b.size());
+    if (ok) ok = ::fsync(fd) == 0;
+    ::close(fd);
+    if (!ok) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    if (::rename(tmp.c_str(), path.c_str()) != 0) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    fsyncPath(path);
+    return true;
+}
+
+int MapDoc::loadHistory(const std::string& path) {
+    std::vector<uint8_t> f;
+    if (!readWhole(path, f)) return 0;
+    if (f.size() < 24) return 0;
+    if (getU32(f.data()) != HIST_MAGIC || getU32(f.data() + 4) != HIST_VERSION) return 0;
+    const uint64_t hrev = (uint64_t)getU32(f.data() + 8) |
+                          ((uint64_t)getU32(f.data() + 12) << 32);
+    if (hrev != rev) return 0;   // 过期/不对应同一地图状态
+    const uint32_t undoN = getU32(f.data() + 16);
+    const uint32_t redoN = getU32(f.data() + 20);
+    if (undoN > 200000u || redoN > 200000u) return 0;
+    const size_t cellN = (size_t)wTiles * (size_t)hTiles;
+    size_t p = 24;
+    std::vector<UndoStep> undoNew, redoNew;
+    undoNew.reserve(undoN);
+    redoNew.reserve(redoN);
+    auto readSteps = [&](std::vector<UndoStep>& out, uint32_t count) -> bool {
+        for (uint32_t i = 0; i < count; i++) {
+            if (p + 9 > f.size()) return false;
+            const int kind = f[p]; p++;
+            const int layer = (int)getU32(f.data() + p); p += 4;
+            const uint32_t cn = getU32(f.data() + p); p += 4;
+            if (kind != UK_TILES || cn == 0 || cn > cellN) return false;
+            if (layer < 0 || layer >= layerCount) return false;
+            if (p + (size_t)cn * 12 > f.size()) return false;
+            UndoStep st;
+            st.kind = UK_TILES;
+            st.layer = layer;
+            st.changes.resize(cn);
+            for (uint32_t k = 0; k < cn; k++) {
+                st.changes[k].index = getU32(f.data() + p); p += 4;
+                st.changes[k].oldId = getU32(f.data() + p); p += 4;
+                st.changes[k].newId = getU32(f.data() + p); p += 4;
+                if (st.changes[k].index >= cellN) return false;
+            }
+            st.bytes = st.changes.size() * sizeof(Change) + 24;
+            out.push_back(std::move(st));
+        }
+        return true;
+    };
+    if (!readSteps(undoNew, undoN) || !readSteps(redoNew, redoN)) return 0;
+    undo_ = std::move(undoNew);
+    redo_ = std::move(redoNew);
+    undoBytes_ = 0;
+    for (const auto& st : undo_) undoBytes_ += st.bytes;
+    return (int)(undo_.size() + redo_.size());
 }
 
 } // namespace endpix
