@@ -875,62 +875,84 @@ void Engine::mapTouch(int action, float sx, float sy) {
             const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
             mapTrigDownFx_ = fx;
             mapTrigDownFy_ = fy;
+            mapTrigDownSx_ = sx;
+            mapTrigDownSy_ = sy;
             mapTrigHandle_ = 0;
+            mapTrigPendingNew_ = false;
+            mapTriggerDrag_ = false;
+            mapTriggerMove_ = false;
 
-            // 1) 已选中对象: 先判断是否按在 8 个缩放手柄上(屏幕距离 24px)
             const int sl = mapSelObjLayer_.load(), sid = mapSelObjId_.load();
+            const MapDoc::MapObject* selObj = nullptr;
             if (sid > 0 && sl >= 0 && sl < mapDoc_.layerCount) {
                 const MapDoc::Layer& layS = mapDoc_.layers[(size_t)sl];
-                const MapDoc::MapObject* so =
-                    (layS.type == 1 && layS.visible && !layS.locked)
-                        ? mapDoc_.findObject(sl, sid) : nullptr;
-                if (so) {
-                    const float cx0 = (float)so->x / 1000.f * (float)mapDoc_.tileW;
-                    const float cy0 = (float)so->y / 1000.f * (float)mapDoc_.tileH;
-                    const float cx1 = (float)(so->x + so->w) / 1000.f * (float)mapDoc_.tileW;
-                    const float cy1 = (float)(so->y + so->h) / 1000.f * (float)mapDoc_.tileH;
-                    const float hxx[3] = {cx0, (cx0 + cx1) * 0.5f, cx1};
-                    const float hyy[3] = {cy0, (cy0 + cy1) * 0.5f, cy1};
-                    const int hbits[3][3] = {{1|4, 1, 1|8}, {4, 0, 8}, {2|4, 2, 2|8}};
-                    const float th = 24.f;
-                    int hb = 0;
-                    // 与渲染器一致: 屏幕上太小的对象不出手柄, 直接整体拖动
-                    const bool handlesUsable =
-                        (cx1 - cx0) * display_.zoom() >= 36.f &&
-                        (cy1 - cy0) * display_.zoom() >= 36.f;
-                    // 8 个手柄里取最近的一个(1 tile 高的对象角/边手柄会重叠,
-                    // 按"先扫到谁"会误判成边中点, 必须比距离)
-                    float bestD = th * th;
-                    for (int iy = 0; handlesUsable && iy < 3; iy++) {
-                        for (int ix = 0; ix < 3; ix++) {
-                            const int bits = hbits[iy][ix];
-                            if (bits == 0) continue;
-                            float hx = 0.f, hy = 0.f;
-                            display_.canvasToScreenF(hxx[ix], hyy[iy], &hx, &hy);
-                            const float dx = sx - hx, dy = sy - hy;
-                            const float d = dx * dx + dy * dy;
-                            if (d <= bestD) { bestD = d; hb = bits; }
-                        }
-                    }
-                    if (hb) {
-                        mapDoc_.activeLayer = sl;
-                        mapTrigLayer_ = sl;
-                        mapTrigId_ = sid;
-                        mapTrigOrigX_ = so->x;
-                        mapTrigOrigY_ = so->y;
-                        mapTrigOrigObj_ = *so;
-                        mapTrigHasOrigObj_ = true;
-                        mapTrigHandle_ = hb;
-                        mapTriggerMove_ = false;
-                        mapTriggerDrag_ = true;
-                        mapRefreshLayerAtomics();
-                        mapViewDirty_ = true;
-                        return;
-                    }
-                }
+                if (layS.type == 1 && layS.visible && !layS.locked)
+                    selObj = mapDoc_.findObject(sl, sid);
             }
 
-            // 2) 多层命中: 从最上层触发器层往下找(只找可见且未锁定)
+            // 8 个手柄里取最近的一个(1 tile 高的对象角/边手柄会重叠)
+            auto handleBits = [&](const MapDoc::MapObject& o) -> int {
+                const float cx0 = (float)o.x / 1000.f * (float)mapDoc_.tileW;
+                const float cy0 = (float)o.y / 1000.f * (float)mapDoc_.tileH;
+                const float cx1 = (float)(o.x + o.w) / 1000.f * (float)mapDoc_.tileW;
+                const float cy1 = (float)(o.y + o.h) / 1000.f * (float)mapDoc_.tileH;
+                const float hxx[3] = {cx0, (cx0 + cx1) * 0.5f, cx1};
+                const float hyy[3] = {cy0, (cy0 + cy1) * 0.5f, cy1};
+                const int hbits[3][3] = {{1|4, 1, 1|8}, {4, 0, 8}, {2|4, 2, 2|8}};
+                const float th = 24.f;
+                const bool handlesUsable =
+                    (cx1 - cx0) * display_.zoom() >= 36.f &&
+                    (cy1 - cy0) * display_.zoom() >= 36.f;
+                int hb = 0;
+                float bestD = th * th;
+                for (int iy = 0; handlesUsable && iy < 3; iy++) {
+                    for (int ix = 0; ix < 3; ix++) {
+                        const int bits = hbits[iy][ix];
+                        if (bits == 0) continue;
+                        float hx = 0.f, hy = 0.f;
+                        display_.canvasToScreenF(hxx[ix], hyy[iy], &hx, &hy);
+                        const float dx = sx - hx, dy = sy - hy;
+                        const float d = dx * dx + dy * dy;
+                        if (d <= bestD) { bestD = d; hb = bits; }
+                    }
+                }
+                return hb;
+            };
+            // 选中框外圈(26px)也可抓住缩放, 避免差一点没点到手柄就新建
+            auto ringBits = [&](const MapDoc::MapObject& o) -> int {
+                const float cx0 = (float)o.x / 1000.f * (float)mapDoc_.tileW;
+                const float cy0 = (float)o.y / 1000.f * (float)mapDoc_.tileH;
+                const float cx1 = (float)(o.x + o.w) / 1000.f * (float)mapDoc_.tileW;
+                const float cy1 = (float)(o.y + o.h) / 1000.f * (float)mapDoc_.tileH;
+                float sx0 = 0.f, sy0 = 0.f, sx1 = 0.f, sy1 = 0.f;
+                display_.canvasToScreenF(cx0, cy0, &sx0, &sy0);
+                display_.canvasToScreenF(cx1, cy1, &sx1, &sy1);
+                const float ring = 26.f;
+                if (sx < sx0 - ring || sx > sx1 + ring ||
+                    sy < sy0 - ring || sy > sy1 + ring) return 0;
+                int bits = 0;
+                if (sx < sx0) bits |= 1; else if (sx > sx1) bits |= 2;
+                if (sy < sy0) bits |= 4; else if (sy > sy1) bits |= 8;
+                return bits;
+            };
+            auto startResize = [&](int layer, const MapDoc::MapObject& o, int bits) {
+                mapDoc_.activeLayer = layer;
+                mapTrigLayer_ = layer;
+                mapTrigId_ = o.id;
+                mapTrigOrigX_ = o.x;
+                mapTrigOrigY_ = o.y;
+                mapTrigOrigObj_ = o;
+                mapTrigHasOrigObj_ = true;
+                mapTrigHandle_ = bits;
+                mapTriggerMove_ = false;
+                mapTriggerDrag_ = true;
+                mapSelObjLayer_.store(layer);
+                mapSelObjId_.store(o.id);
+                mapRefreshLayerAtomics();
+                mapViewDirty_ = true;
+            };
+
+            // 1) 多层命中: 从最上层触发器层往下找(只找可见且未锁定)
             int hitLayer = -1;
             const MapDoc::MapObject* hit = nullptr;
             for (int l = mapDoc_.layerCount - 1; l >= 0 && !hit; l--) {
@@ -945,7 +967,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 }
             }
             if (hit) {
-                // 点中哪个层的对象, 就把该层设为当前层(属性编辑/继续添加都跟随)
+                const bool same = (hitLayer == sl && hit->id == sid);
                 mapDoc_.activeLayer = hitLayer;
                 mapTrigLayer_ = hitLayer;
                 mapTrigId_ = hit->id;
@@ -953,16 +975,50 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 mapTrigOrigY_ = hit->y;
                 mapTrigOrigObj_ = *hit;
                 mapTrigHasOrigObj_ = true;
-                mapTriggerMove_ = true;
-                mapTriggerDrag_ = true;
                 mapSelObjLayer_.store(hitLayer);
                 mapSelObjId_.store(hit->id);
+                mapTriggerDrag_ = true;
+                if (same) {
+                    const int hb = handleBits(*hit);
+                    if (hb) { mapTrigHandle_ = hb; mapTriggerMove_ = false; }
+                    else { mapTriggerMove_ = true; }
+                } else {
+                    mapTriggerMove_ = true;
+                }
                 mapRefreshLayerAtomics();
                 mapViewDirty_ = true;
                 return;
             }
 
-            // 3) 空白处新建: 当前层是触发器层就用当前层, 否则用最上面的可用触发器层
+            // 2) 没点中对象: 选中框外圈优先当作缩放; 离得远则只取消选择,
+            //    单击不再闪出一个新 1x1, 拖过 8px 才新建
+            if (selObj) {
+                const int rb = ringBits(*selObj);
+                if (rb) { startResize(sl, *selObj, rb); return; }
+                mapSelObjLayer_.store(-1);
+                mapSelObjId_.store(0);
+                mapTrigPendingNew_ = true;
+                int l = mapDoc_.activeLayer;
+                bool addOk = l >= 0 && l < mapDoc_.layerCount &&
+                             mapDoc_.layers[(size_t)l].type == 1 &&
+                             mapDoc_.layers[(size_t)l].visible &&
+                             !mapDoc_.layers[(size_t)l].locked;
+                if (!addOk) {
+                    l = -1;
+                    for (int i = mapDoc_.layerCount - 1; i >= 0; i--) {
+                        const auto& L = mapDoc_.layers[(size_t)i];
+                        if (L.type == 1 && L.visible && !L.locked) { l = i; break; }
+                    }
+                }
+                mapTrigLayer_ = l;
+                mapTrigStartTx_ = (int)std::floor(fx);
+                mapTrigStartTy_ = (int)std::floor(fy);
+                mapRefreshLayerAtomics();
+                mapViewDirty_ = true;
+                return;
+            }
+
+            // 3) 没有选中对象: 空白处单击/拖动新建(原行为)
             int l = mapDoc_.activeLayer;
             bool addOk = l >= 0 && l < mapDoc_.layerCount &&
                          mapDoc_.layers[(size_t)l].type == 1 &&
@@ -1016,34 +1072,58 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 1) {
+        if (tool == 5 && mapTrigPendingNew_) {
+            const float ddx = sx - mapTrigDownSx_, ddy = sy - mapTrigDownSy_;
+            if (ddx * ddx + ddy * ddy < 64.f) return;   // 8px 内当单击, 不新建
+            const int l = mapTrigLayer_;
+            mapTrigPendingNew_ = false;
+            if (l < 0 || l >= mapDoc_.layerCount) return;
+            const int id = mapDoc_.addObject(l, mapTrigStartTx_ * 1000,
+                                             mapTrigStartTy_ * 1000, 1000, 1000,
+                                             "触发器", "trigger", "");
+            if (id <= 0) return;
+            mapTrigId_ = id;
+            mapTrigOrigX_ = mapTrigStartTx_ * 1000;
+            mapTrigOrigY_ = mapTrigStartTy_ * 1000;
+            mapTrigHasOrigObj_ = false;
+            mapTriggerMove_ = false;
+            mapTriggerDrag_ = true;
+            mapSelObjLayer_.store(l);
+            mapSelObjId_.store(id);
+            mapRefreshLayerAtomics();
+            // 继续走下面的尺寸计算, 让新对象跟手
+        }
         if (tool == 5 && mapTriggerDrag_) {
             const float fx = fcx / (float)std::max(1, mapDoc_.tileW);
             const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
             MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
             if (o) {
                 if (mapTrigHandle_ != 0) {
-                    // 手柄缩放: 拖动哪条边/哪个角就改哪条边, 最小 0.1 tile
+                    // 手柄缩放: 用"按下点→当前点"的位移改边, 绝不把边瞬间吸到手指;
+                    // 这样点偏几个像素也不会跳, 保持原尺寸到真正拖动
                     const MapDoc::MapObject& bo = mapTrigOrigObj_;
-                    const int mx = (int)std::lround(fx * 1000.f);
-                    const int my = (int)std::lround(fy * 1000.f);
+                    const int dfx = (int)std::lround((fx - mapTrigDownFx_) * 1000.f);
+                    const int dfy = (int)std::lround((fy - mapTrigDownFy_) * 1000.f);
                     const int minS = 100;
                     const int mapWm = mapDoc_.wTiles * 1000;
                     const int mapHm = mapDoc_.hTiles * 1000;
                     int nx = bo.x, ny = bo.y, nw = bo.w, nh = bo.h;
                     if (mapTrigHandle_ & 1) {
                         const int right = bo.x + bo.w;
-                        nx = std::min(std::max(0, mx), right - minS);
+                        nx = std::min(std::max(0, bo.x + dfx), right - minS);
                         nw = right - nx;
                     } else if (mapTrigHandle_ & 2) {
-                        const int right = std::min(mapWm, std::max(bo.x + minS, mx));
+                        const int right = std::min(mapWm,
+                            std::max(bo.x + minS, bo.x + bo.w + dfx));
                         nw = right - bo.x;
                     }
                     if (mapTrigHandle_ & 4) {
                         const int bottom = bo.y + bo.h;
-                        ny = std::min(std::max(0, my), bottom - minS);
+                        ny = std::min(std::max(0, bo.y + dfy), bottom - minS);
                         nh = bottom - ny;
                     } else if (mapTrigHandle_ & 8) {
-                        const int bottom = std::min(mapHm, std::max(bo.y + minS, my));
+                        const int bottom = std::min(mapHm,
+                            std::max(bo.y + minS, bo.y + bo.h + dfy));
                         nh = bottom - bo.y;
                     }
                     o->x = nx; o->y = ny; o->w = nw; o->h = nh;
@@ -1074,6 +1154,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 2) {
+        if (mapTrigPendingNew_) { mapTrigPendingNew_ = false; return; }
         if (mapTriggerDrag_) {
             bool changed = true;
             if (mapTriggerMove_ || mapTrigHandle_ != 0) {
@@ -1126,6 +1207,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 3) {
+        if (mapTrigPendingNew_) { mapTrigPendingNew_ = false; mapViewDirty_ = true; return; }
         if (mapTriggerDrag_) {
             if (mapTriggerMove_ || mapTrigHandle_ != 0) {
                 MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);

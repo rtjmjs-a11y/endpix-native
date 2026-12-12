@@ -687,6 +687,9 @@ private:
     bool mapTriggerDrag_ = false, mapTriggerMove_ = false;
     // 手柄缩放位掩码: 1=左 2=右 4=上 8=下 (可组合成角)
     int mapTrigHandle_ = 0;
+    // 选中框外点空白: 单击只取消选择, 拖过阈值才新建(避免误触闪出 1x1)
+    bool mapTrigPendingNew_ = false;
+    float mapTrigDownSx_ = 0.f, mapTrigDownSy_ = 0.f;
     MapDoc::MapObject mapTrigOrigObj_{};
     bool mapTrigHasOrigObj_ = false;
     int mapTrigLayer_ = -1, mapTrigId_ = 0;
