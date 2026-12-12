@@ -271,6 +271,12 @@ public:
     void viewState(float* z, float* px, float* py) const {
         *z = display_.zoom(); *px = display_.panX(); *py = display_.panY();
     }
+    // 画布边缘标尺: zoom/pan + 视口尺寸/内缩, 7 个 float
+    void canvasViewState(float* o) const {
+        o[0] = display_.zoom(); o[1] = display_.panX(); o[2] = display_.panY();
+        o[3] = (float)display_.viewW(); o[4] = (float)display_.viewH();
+        o[5] = display_.insetL(); o[6] = display_.insetT();
+    }
     // 小地图红框: 屏幕视口在画布中的归一化矩形(旧 UpdateViewport 的本地化; UI 每帧查询)
     void minimapViewportNormalized(float* out);
     // 2.5D: 视口在旋转后小地图 bbox 里的四角(归一化, 8 个 float), 红线按旋转方向画

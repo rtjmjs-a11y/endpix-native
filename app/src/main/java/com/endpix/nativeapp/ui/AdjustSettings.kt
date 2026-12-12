@@ -1072,6 +1072,9 @@ fun AdjustSettingsDialog(
                                     onCanvasStyle(cs.copy(magnifier = !cs.magnifier))
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            // 边缘坐标标尺(单位=画布像素)
+                            RulerSettingsRows()
                         }
                         4 -> {
                             val wm = watermark

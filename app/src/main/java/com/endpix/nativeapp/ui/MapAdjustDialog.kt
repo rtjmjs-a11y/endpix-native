@@ -266,6 +266,10 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     ) { MapViewPrefs.setGridLineW(it) }
     MapAdjustDivider()
 
+    // 边缘坐标标尺(单位=格); 只读取 RulerPrefs, 不改地图其它设置
+    RulerSettingsRows()
+    MapAdjustDivider()
+
     // 地图边界
     MapAdjustSection(i18n("地图边界"))
     MapAdjustToggleRow(i18n("显示地图边界"), MapViewPrefs.borderOn) {

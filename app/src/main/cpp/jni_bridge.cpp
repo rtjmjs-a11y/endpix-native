@@ -95,6 +95,15 @@ Java_com_endpix_nativeapp_MainActivity_nativeGetView(JNIEnv* env, jobject) {
     return arr;
 }
 
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeCanvasView(JNIEnv* env, jobject) {
+    jfloatArray arr = env->NewFloatArray(7);
+    if (!arr) return nullptr;
+    float v[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    if (gEngine) gEngine->canvasViewState(&v[0]);
+    env->SetFloatArrayRegion(arr, 0, 7, v);
+    return arr;
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetView(JNIEnv*, jobject, jfloat z, jfloat px, jfloat py) {
     if (gEngine) gEngine->requestSetView(z, px, py);

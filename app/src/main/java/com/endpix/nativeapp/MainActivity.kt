@@ -1644,6 +1644,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
+        com.endpix.nativeapp.ui.CanvasInput.getView = { try { nativeCanvasView() } catch (_: Throwable) { null } }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y, animate ->
             if (started) nativeMapCenterOn(x, y, if (animate) 1 else 0)
         }
@@ -5218,6 +5219,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.trigShowProps = prefs?.getBoolean("mapTrigShowProps", true) ?: true
         mvp.trigShowXY = prefs?.getBoolean("mapTrigShowXY", false) ?: false
         mvp.trigShowPos = prefs?.getBoolean("mapTrigShowPos", false) ?: false
+        // 画布/地图边缘标尺(共用): 开关 + 间隔(0=自动)
+        com.endpix.nativeapp.ui.RulerPrefs.on = prefs?.getBoolean("rulerOn", true) ?: true
+        com.endpix.nativeapp.ui.RulerPrefs.step = prefs?.getInt("rulerStep", 0) ?: 0
+        com.endpix.nativeapp.ui.RulerPrefs.persist = { on, st ->
+            prefs?.edit()?.putBoolean("rulerOn", on)?.putInt("rulerStep", st)?.apply()
+        }
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
@@ -8116,6 +8123,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return false
     }
     private external fun nativeGetView(): FloatArray
+    private external fun nativeCanvasView(): FloatArray?
     private external fun nativeSetView(zoom: Float, panX: Float, panY: Float)
     private external fun nativeResetView()
     private external fun nativeTouch(action: Int, x: Float, y: Float, timeMs: Long)

@@ -445,6 +445,8 @@ fun MainScreen(
     Box(Modifier.fillMaxSize()) {
         // 旧 ScreenFx: 上下渐变暗角 + 四角径向暗角(不挡触摸)
         ScreenVignette()
+        // 画布边缘坐标标尺: 画布之上、各悬浮工具栏/时间轴/颜色栏之下, 纯绘制不吃触摸
+        CanvasRulerOverlay()
         // 顶部左右性能信息板(旧 BuildTopBar/p977): 按挖孔位置动态夹在前摄电量环两侧
         val perfDensity = androidx.compose.ui.platform.LocalDensity.current
         val perfCtx = androidx.compose.ui.platform.LocalContext.current

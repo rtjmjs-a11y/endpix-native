@@ -258,6 +258,9 @@ fun MapEditorScreen() {
             )
         }
 
+        // 边缘坐标标尺: 手势层之上、工具栏/面板之下, 纯绘制不吃触摸
+        MapRulerOverlay()
+
         // 触发器小字标签: 画布之上、工具栏/面板之下, 纯绘制不吃触摸
         TriggerLabelOverlay()
 
