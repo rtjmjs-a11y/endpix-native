@@ -1262,14 +1262,15 @@ private fun InfoPanel(
             // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
             val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
             val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
-            listOf(dims,
+            listOf(dims, time.value,
                 i18n("$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%",
                     "$shortName·$typeName Layer ${la}/${ln} ${MapHub.viewZoomPct}%",
-                    "$shortName·$typeName Lap. ${la}/${ln} ${MapHub.viewZoomPct}%"), time.value)
+                    "$shortName·$typeName Lap. ${la}/${ln} ${MapHub.viewZoomPct}%"))
         } else {
-            listOf(ui.canvas, i18n("帧${frIdxNow}/${frCntNow} 层${ui.layers} ${ui.zoom}",
+            listOf(ui.canvas, time.value,
+                i18n("帧${frIdxNow}/${frCntNow} 层${ui.layers} ${ui.zoom}",
                 "Frame ${frIdxNow}/${frCntNow} · Layer ${ui.layers} ${ui.zoom}",
-                "Bingkai ${frIdxNow}/${frCntNow} · Lapisan ${ui.layers} ${ui.zoom}"), time.value)
+                "Bingkai ${frIdxNow}/${frCntNow} · Lapisan ${ui.layers} ${ui.zoom}"))
         }
     else {
         val memPct = StatsHub.memPct
