@@ -517,6 +517,11 @@ std::string Engine::mapSelectedObject() {
     std::lock_guard<std::mutex> lk(mapStrMu_);
     return mapSelObjCache_;
 }
+std::string Engine::mapObjects() {
+    std::lock_guard<std::mutex> lk(mapStrMu_);
+    return mapObjsCache_;
+}
+int Engine::mapObjsRev() const { return mapObjsRev_.load(); }
 std::string Engine::mapTilePropSync(uint32_t id) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncTileId_ = id;
@@ -671,6 +676,14 @@ MapViewParams Engine::mapViewParams() const {
     v.gridColor = mapGridColor_.load();
     v.gridAlpha = mapGridAlpha_.load();
     v.gridLineW = mapGridLineW_.load();
+    // 选中触发器: 引擎按时间驱动脉冲(主人设备动画时长缩放=0, Compose 动画不可见)
+    v.selLayer = mapSelObjLayer_.load();
+    v.selId = mapSelObjId_.load();
+    if (v.selId > 0) {
+        const double sec = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        v.selPulse = (float)(0.5 + 0.5 * std::sin(sec * 6.283185307179586 * 1.4));
+    }
     return v;
 }
 
@@ -731,10 +744,29 @@ void Engine::mapRefreshLayerAtomics() {
              std::to_string(sel->w) + "	" + std::to_string(sel->h) + "	" +
              clean(sel->name) + "	" + clean(sel->type) + "	" + clean(sel->props);
     }
+    // 全部触发器对象缓存(供 Compose 在对象旁画小字标签)
+    std::string objs;
+    for (int l = 0; l < mapDoc_.layerCount; l++) {
+        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+        if (lay.type != 1) continue;
+        for (const auto& o : lay.objects) {
+            objs += std::to_string(l); objs += '	';
+            objs += std::to_string(o.id); objs += '	';
+            objs += std::to_string(o.x); objs += '	';
+            objs += std::to_string(o.y); objs += '	';
+            objs += std::to_string(o.w); objs += '	';
+            objs += std::to_string(o.h); objs += '	';
+            objs += clean(o.name); objs += '	';
+            objs += clean(o.type); objs += '	';
+            objs += clean(o.props); objs += (char)10;
+        }
+    }
     {
         std::lock_guard<std::mutex> lk(mapStrMu_);
         mapLayerPropsCache_ = lp;
         mapSelObjCache_ = so;
+        mapObjsCache_ = std::move(objs);
+        mapObjsRev_.fetch_add(1);
     }
 }
 
@@ -839,31 +871,83 @@ void Engine::mapTouch(int action, float sx, float sy) {
     if (action == 0) {
         if (!inside) return;
         if (tool == 5) {
-            // 触发器对象: 优先当前触发器层, 否则最上面的触发器层
-            int l = mapDoc_.activeLayer;
-            if (l < 0 || l >= mapDoc_.layerCount || mapDoc_.layers[(size_t)l].type != 1) {
-                l = -1;
-                for (int i = mapDoc_.layerCount - 1; i >= 0; i--)
-                    if (mapDoc_.layers[(size_t)i].type == 1) { l = i; break; }
-            }
-            if (l < 0) return;
-            const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-            if (!lay.visible || lay.locked) return;
             const float fx = fcx / (float)std::max(1, mapDoc_.tileW);
             const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
-            const MapDoc::MapObject* hit = nullptr;
-            for (int i = (int)lay.objects.size() - 1; i >= 0; i--) {
-                const auto& o = lay.objects[(size_t)i];
-                if (fx * 1000.f >= o.x && fy * 1000.f >= o.y &&
-                    fx * 1000.f <= o.x + o.w && fy * 1000.f <= o.y + o.h) {
-                    hit = &o; break;
-                }
-            }
-            mapDoc_.activeLayer = l;
-            mapTrigLayer_ = l;
             mapTrigDownFx_ = fx;
             mapTrigDownFy_ = fy;
+            mapTrigHandle_ = 0;
+
+            // 1) 已选中对象: 先判断是否按在 8 个缩放手柄上(屏幕距离 24px)
+            const int sl = mapSelObjLayer_.load(), sid = mapSelObjId_.load();
+            if (sid > 0 && sl >= 0 && sl < mapDoc_.layerCount) {
+                const MapDoc::Layer& layS = mapDoc_.layers[(size_t)sl];
+                const MapDoc::MapObject* so =
+                    (layS.type == 1 && layS.visible && !layS.locked)
+                        ? mapDoc_.findObject(sl, sid) : nullptr;
+                if (so) {
+                    const float cx0 = (float)so->x / 1000.f * (float)mapDoc_.tileW;
+                    const float cy0 = (float)so->y / 1000.f * (float)mapDoc_.tileH;
+                    const float cx1 = (float)(so->x + so->w) / 1000.f * (float)mapDoc_.tileW;
+                    const float cy1 = (float)(so->y + so->h) / 1000.f * (float)mapDoc_.tileH;
+                    const float hxx[3] = {cx0, (cx0 + cx1) * 0.5f, cx1};
+                    const float hyy[3] = {cy0, (cy0 + cy1) * 0.5f, cy1};
+                    const int hbits[3][3] = {{1|4, 1, 1|8}, {4, 0, 8}, {2|4, 2, 2|8}};
+                    const float th = 24.f;
+                    int hb = 0;
+                    // 与渲染器一致: 屏幕上太小的对象不出手柄, 直接整体拖动
+                    const bool handlesUsable =
+                        (cx1 - cx0) * display_.zoom() >= 36.f &&
+                        (cy1 - cy0) * display_.zoom() >= 36.f;
+                    // 8 个手柄里取最近的一个(1 tile 高的对象角/边手柄会重叠,
+                    // 按"先扫到谁"会误判成边中点, 必须比距离)
+                    float bestD = th * th;
+                    for (int iy = 0; handlesUsable && iy < 3; iy++) {
+                        for (int ix = 0; ix < 3; ix++) {
+                            const int bits = hbits[iy][ix];
+                            if (bits == 0) continue;
+                            float hx = 0.f, hy = 0.f;
+                            display_.canvasToScreenF(hxx[ix], hyy[iy], &hx, &hy);
+                            const float dx = sx - hx, dy = sy - hy;
+                            const float d = dx * dx + dy * dy;
+                            if (d <= bestD) { bestD = d; hb = bits; }
+                        }
+                    }
+                    if (hb) {
+                        mapDoc_.activeLayer = sl;
+                        mapTrigLayer_ = sl;
+                        mapTrigId_ = sid;
+                        mapTrigOrigX_ = so->x;
+                        mapTrigOrigY_ = so->y;
+                        mapTrigOrigObj_ = *so;
+                        mapTrigHasOrigObj_ = true;
+                        mapTrigHandle_ = hb;
+                        mapTriggerMove_ = false;
+                        mapTriggerDrag_ = true;
+                        mapRefreshLayerAtomics();
+                        mapViewDirty_ = true;
+                        return;
+                    }
+                }
+            }
+
+            // 2) 多层命中: 从最上层触发器层往下找(只找可见且未锁定)
+            int hitLayer = -1;
+            const MapDoc::MapObject* hit = nullptr;
+            for (int l = mapDoc_.layerCount - 1; l >= 0 && !hit; l--) {
+                const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                if (lay.type != 1 || !lay.visible || lay.locked) continue;
+                for (int i = (int)lay.objects.size() - 1; i >= 0; i--) {
+                    const auto& o = lay.objects[(size_t)i];
+                    if (fx * 1000.f >= o.x && fy * 1000.f >= o.y &&
+                        fx * 1000.f <= o.x + o.w && fy * 1000.f <= o.y + o.h) {
+                        hit = &o; hitLayer = l; break;
+                    }
+                }
+            }
             if (hit) {
+                // 点中哪个层的对象, 就把该层设为当前层(属性编辑/继续添加都跟随)
+                mapDoc_.activeLayer = hitLayer;
+                mapTrigLayer_ = hitLayer;
                 mapTrigId_ = hit->id;
                 mapTrigOrigX_ = hit->x;
                 mapTrigOrigY_ = hit->y;
@@ -871,26 +955,44 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 mapTrigHasOrigObj_ = true;
                 mapTriggerMove_ = true;
                 mapTriggerDrag_ = true;
-                mapSelObjLayer_.store(l);
+                mapSelObjLayer_.store(hitLayer);
                 mapSelObjId_.store(hit->id);
                 mapRefreshLayerAtomics();
-            } else {
-                const int tx0 = (int)std::floor(fx);
-                const int ty0 = (int)std::floor(fy);
-                mapTrigStartTx_ = tx0; mapTrigStartTy_ = ty0;
-                const int id = mapDoc_.addObject(l, tx0 * 1000, ty0 * 1000, 1000, 1000,
-                                                 "触发器", "trigger", "");
-                if (id > 0) {
-                    mapTrigId_ = id;
-                    mapTrigOrigX_ = tx0 * 1000;
-                    mapTrigOrigY_ = ty0 * 1000;
-                    mapTrigHasOrigObj_ = false;
-                    mapTriggerMove_ = false;
-                    mapTriggerDrag_ = true;
-                    mapSelObjLayer_.store(l);
-                    mapSelObjId_.store(id);
-                    mapRefreshLayerAtomics();
+                mapViewDirty_ = true;
+                return;
+            }
+
+            // 3) 空白处新建: 当前层是触发器层就用当前层, 否则用最上面的可用触发器层
+            int l = mapDoc_.activeLayer;
+            bool addOk = l >= 0 && l < mapDoc_.layerCount &&
+                         mapDoc_.layers[(size_t)l].type == 1 &&
+                         mapDoc_.layers[(size_t)l].visible &&
+                         !mapDoc_.layers[(size_t)l].locked;
+            if (!addOk) {
+                l = -1;
+                for (int i = mapDoc_.layerCount - 1; i >= 0; i--) {
+                    const auto& L = mapDoc_.layers[(size_t)i];
+                    if (L.type == 1 && L.visible && !L.locked) { l = i; break; }
                 }
+            }
+            if (l < 0) return;
+            mapDoc_.activeLayer = l;
+            mapTrigLayer_ = l;
+            const int tx0 = (int)std::floor(fx);
+            const int ty0 = (int)std::floor(fy);
+            mapTrigStartTx_ = tx0; mapTrigStartTy_ = ty0;
+            const int id = mapDoc_.addObject(l, tx0 * 1000, ty0 * 1000, 1000, 1000,
+                                             "触发器", "trigger", "");
+            if (id > 0) {
+                mapTrigId_ = id;
+                mapTrigOrigX_ = tx0 * 1000;
+                mapTrigOrigY_ = ty0 * 1000;
+                mapTrigHasOrigObj_ = false;
+                mapTriggerMove_ = false;
+                mapTriggerDrag_ = true;
+                mapSelObjLayer_.store(l);
+                mapSelObjId_.store(id);
+                mapRefreshLayerAtomics();
             }
             mapViewDirty_ = true;
             return;
@@ -919,7 +1021,33 @@ void Engine::mapTouch(int action, float sx, float sy) {
             const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
             MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
             if (o) {
-                if (mapTriggerMove_) {
+                if (mapTrigHandle_ != 0) {
+                    // 手柄缩放: 拖动哪条边/哪个角就改哪条边, 最小 0.1 tile
+                    const MapDoc::MapObject& bo = mapTrigOrigObj_;
+                    const int mx = (int)std::lround(fx * 1000.f);
+                    const int my = (int)std::lround(fy * 1000.f);
+                    const int minS = 100;
+                    const int mapWm = mapDoc_.wTiles * 1000;
+                    const int mapHm = mapDoc_.hTiles * 1000;
+                    int nx = bo.x, ny = bo.y, nw = bo.w, nh = bo.h;
+                    if (mapTrigHandle_ & 1) {
+                        const int right = bo.x + bo.w;
+                        nx = std::min(std::max(0, mx), right - minS);
+                        nw = right - nx;
+                    } else if (mapTrigHandle_ & 2) {
+                        const int right = std::min(mapWm, std::max(bo.x + minS, mx));
+                        nw = right - bo.x;
+                    }
+                    if (mapTrigHandle_ & 4) {
+                        const int bottom = bo.y + bo.h;
+                        ny = std::min(std::max(0, my), bottom - minS);
+                        nh = bottom - ny;
+                    } else if (mapTrigHandle_ & 8) {
+                        const int bottom = std::min(mapHm, std::max(bo.y + minS, my));
+                        nh = bottom - bo.y;
+                    }
+                    o->x = nx; o->y = ny; o->w = nw; o->h = nh;
+                } else if (mapTriggerMove_) {
                     o->x = mapTrigOrigX_ + (int)std::lround((fx - mapTrigDownFx_) * 1000.f);
                     o->y = mapTrigOrigY_ + (int)std::lround((fy - mapTrigDownFy_) * 1000.f);
                 } else {
@@ -947,18 +1075,25 @@ void Engine::mapTouch(int action, float sx, float sy) {
     }
     if (action == 2) {
         if (mapTriggerDrag_) {
-            if (mapTriggerMove_) {
+            bool changed = true;
+            if (mapTriggerMove_ || mapTrigHandle_ != 0) {
                 const MapDoc::MapObject* o = mapDoc_.findObject(mapTrigLayer_, mapTrigId_);
-                if (o && mapTrigHasOrigObj_)
-                    mapDoc_.recordObjectUpdate(mapTrigLayer_, mapTrigOrigObj_, *o);
+                // 只点一下没拖动时不产生空撤销步, 也不标脏
+                changed = o && mapTrigHasOrigObj_ &&
+                          (o->x != mapTrigOrigObj_.x || o->y != mapTrigOrigObj_.y ||
+                           o->w != mapTrigOrigObj_.w || o->h != mapTrigOrigObj_.h);
+                if (changed) mapDoc_.recordObjectUpdate(mapTrigLayer_, mapTrigOrigObj_, *o);
             } else {
                 mapDoc_.recordObjectAdd(mapTrigLayer_, mapTrigId_);
             }
             mapTriggerDrag_ = false;
             mapTriggerMove_ = false;
+            mapTrigHandle_ = 0;
             mapTrigHasOrigObj_ = false;
-            mapDocDirty_ = true;
-            mapUnsaved_.store(true);
+            if (changed) {
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+            }
             mapViewDirty_ = true;
             mapRefreshLayerAtomics();
             return;
@@ -992,7 +1127,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
     }
     if (action == 3) {
         if (mapTriggerDrag_) {
-            if (mapTriggerMove_) {
+            if (mapTriggerMove_ || mapTrigHandle_ != 0) {
                 MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
                 if (o && mapTrigHasOrigObj_) *o = mapTrigOrigObj_;
             } else {
@@ -1002,6 +1137,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
             }
             mapTriggerDrag_ = false;
             mapTriggerMove_ = false;
+            mapTrigHandle_ = 0;
             mapTrigHasOrigObj_ = false;
             mapViewDirty_ = true;
             mapRefreshLayerAtomics();
@@ -1229,6 +1365,12 @@ void Engine::handleMapAction(const Ev& e) {
         if (op == 0) { mapDoc_.setLayerVisible(l, v != 0); mapDocDirty_ = true; }
         else if (op == 1) mapDoc_.setLayerLocked(l, v != 0);
         else if (op == 2) mapDoc_.activeLayer = l;
+        // 选中触发器所在层被隐藏/锁定时清掉选择(否则会一直重绘却看不到)
+        if (mapSelObjLayer_.load() == l &&
+            ((op == 0 && v == 0) || (op == 1 && v != 0))) {
+            mapSelObjLayer_.store(-1);
+            mapSelObjId_.store(0);
+        }
         mapRefreshLayerAtomics();
         mapUnsaved_.store(true);
         mapViewDirty_ = true;
@@ -1242,6 +1384,12 @@ void Engine::handleMapAction(const Ev& e) {
         mapUnsaved_.store(true);
         mapDocDirty_ = true;
         mapViewDirty_ = true;
+        // 撤销/重做可能删掉当前选中的触发器: 对象不存在就清掉选择, 避免一直闪/一直重绘
+        if (mapSelObjId_.load() > 0 &&
+            !mapDoc_.findObject(mapSelObjLayer_.load(), mapSelObjId_.load())) {
+            mapSelObjLayer_.store(-1);
+            mapSelObjId_.store(0);
+        }
         mapRefreshLayerAtomics();
         return;
     }
@@ -1292,6 +1440,8 @@ void Engine::handleMapAction(const Ev& e) {
             mapUndoN_.store(mapDoc_.undoCount());
             mapRedoN_.store(mapDoc_.redoCount());
             mapR_.invalidateAll();
+            mapSelObjLayer_.store(-1);
+            mapSelObjId_.store(0);
             mapRefreshLayerAtomics();
             mapUnsaved_.store(false);
             mapDocDirty_ = false;
@@ -6941,7 +7091,7 @@ void Engine::loop() {
                                 sel_.active() || playing_.load() || viewAnimActive_ ||
                                 measMagShown_ || gradActive_ ||
                                 (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
-                                 (mapViewDirty_ || mapDocDirty_));
+                                 (mapViewDirty_ || mapDocDirty_ || mapSelObjId_.load() > 0));
         const bool warm = (nowP - lastPresentT_) < std::chrono::milliseconds(400);
         const bool presenting = activeWork || warm;
         if (presenting) {

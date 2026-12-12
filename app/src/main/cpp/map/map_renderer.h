@@ -23,6 +23,10 @@ struct MapViewParams {
     unsigned gridColor = 0xFFFF3B30u;
     float gridAlpha = 0.55f;
     float gridLineW = 1.f;
+    // 当前选中的触发器(高亮闪烁); pulse 0..1 由引擎按时间驱动
+    int selLayer = -1;
+    int selId = 0;
+    float selPulse = 0.f;
 };
 
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.

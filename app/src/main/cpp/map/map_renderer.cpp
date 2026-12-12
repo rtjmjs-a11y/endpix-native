@@ -494,6 +494,56 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
         glUniform4f(suColor_, 1.f, 0.72f, 0.25f, 0.95f * a);
         glDrawArrays(GL_LINES, 0, (GLsizei)(line.size() / 2));
     }
+    // 选中触发器: 在全部对象之上再描一遍脉冲高亮(白↔橙), 便于定位当前选中
+    if (solidReady && v.selId > 0 && v.selLayer >= 0 && v.selLayer < doc.layerCount) {
+        const MapDoc::Layer& slay = doc.layers[(size_t)v.selLayer];
+        const MapDoc::MapObject* so = nullptr;
+        if (slay.type == 1 && slay.visible && !slay.locked)
+        for (const auto& o : slay.objects) {
+            if (o.id == v.selId) { so = &o; break; }
+        }
+        if (so) {
+            const float x0 = (float)so->x / 1000.f * (float)doc.tileW;
+            const float y0 = (float)so->y / 1000.f * (float)doc.tileH;
+            const float x1 = (float)(so->x + so->w) / 1000.f * (float)doc.tileW;
+            const float y1 = (float)(so->y + so->h) / 1000.f * (float)doc.tileH;
+            const float pulse = std::max(0.f, std::min(1.f, v.selPulse));
+            std::vector<float> sf = {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1};
+            std::vector<float> sl = {x0,y0, x1,y0, x1,y0, x1,y1, x1,y1, x0,y1, x0,y1, x0,y0};
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sf.size() * sizeof(float)), sf.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 1.f, 0.95f, 0.75f, 0.10f + 0.22f * pulse);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(sf.size() / 2));
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sl.size() * sizeof(float)), sl.data(), GL_DYNAMIC_DRAW);
+            // 线色白↔橙脉冲, 保证在任意底色上都看得见
+            glUniform4f(suColor_, 1.f, 0.55f + 0.40f * pulse, 0.20f + 0.65f * pulse,
+                        0.55f + 0.45f * pulse);
+            glDrawArrays(GL_LINES, 0, (GLsizei)(sl.size() / 2));
+            // 8 个缩放手柄(四角+四边中点), 保持屏幕尺寸约 13px, 不随缩放变粗;
+            // 对象在屏幕上太小时手柄会挤成一团, 不画(此时仍可整体拖动)
+            const float hs = 6.5f / std::max(0.02f, v.zoom);
+            if ((x1 - x0) * v.zoom < 36.f || (y1 - y0) * v.zoom < 36.f) {
+                glDisableVertexAttribArray((GLuint)saPos_);
+                glDisable(GL_BLEND);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                return moreDirty;
+            }
+            const float hx[3] = {x0, (x0 + x1) * 0.5f, x1};
+            const float hy[3] = {y0, (y0 + y1) * 0.5f, y1};
+            std::vector<float> hf;
+            hf.reserve(8 * 12);
+            for (int iy = 0; iy < 3; iy++) {
+                for (int ix = 0; ix < 3; ix++) {
+                    if (ix == 1 && iy == 1) continue;   // 中心不放手柄
+                    const float cx = hx[ix], cy = hy[iy];
+                    const float a0 = cx - hs, b0 = cy - hs, a1 = cx + hs, b1 = cy + hs;
+                    hf.insert(hf.end(), {a0,b0, a1,b0, a1,b1, a0,b0, a1,b1, a0,b1});
+                }
+            }
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(hf.size() * sizeof(float)), hf.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 1.f, 1.f, 1.f, 0.55f + 0.40f * pulse);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(hf.size() / 2));
+        }
+    }
     if (solidReady) glDisableVertexAttribArray((GLuint)saPos_);
     glDisable(GL_BLEND);
     glBindTexture(GL_TEXTURE_2D, 0);

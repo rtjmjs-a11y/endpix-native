@@ -148,6 +148,10 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         onLongPress = { renameLayer = i }
                     )
                 }
+                // 触发器标签设置: 仅存在触发器层时追加在滚动内容末尾
+                if (MapHub.layerMeta.any { it.type == 1 }) {
+                    item(key = "trigLabels") { TriggerLabelSettings() }
+                }
             }
         }
 
@@ -271,6 +275,92 @@ private fun LayerIconBtn(icon: Int, tint: Color, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         EpIcon(icon, tint, size = 14.dp)
+    }
+}
+
+/**
+ * 触发器标签设置: 总开关 + 名称/类型/属性/地图XY/地图位置 5 个字段.
+ * 全部是扁平样式(沿用 MapSettingSwitch 自绘开关 + Accent 小方块勾选);
+ * 每次改动立即 pushLabels() 持久化; 总开关关闭时字段变暗且不可点.
+ */
+@Composable
+private fun TriggerLabelSettings() {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text(
+            i18n("触发器标签", "Trigger labels", "Label pemicu"),
+            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(
+            Modifier.fillMaxWidth().height(26.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                i18n("显示标签", "Show labels", "Tampilkan label"),
+                color = Ep.Text, fontSize = 9.5.sp,
+                modifier = Modifier.weight(1f), maxLines = 1
+            )
+            MapSettingSwitch(MapViewPrefs.trigLabelsOn) {
+                MapViewPrefs.trigLabelsOn = !MapViewPrefs.trigLabelsOn
+                MapViewPrefs.pushLabels()
+            }
+        }
+        val enabled = MapViewPrefs.trigLabelsOn
+        TriggerLabelFieldRow(i18n("名称", "Name", "Nama"),
+            MapViewPrefs.trigShowName, enabled) {
+            MapViewPrefs.trigShowName = !MapViewPrefs.trigShowName
+            MapViewPrefs.pushLabels()
+        }
+        TriggerLabelFieldRow(i18n("类型", "Type", "Tipe"),
+            MapViewPrefs.trigShowType, enabled) {
+            MapViewPrefs.trigShowType = !MapViewPrefs.trigShowType
+            MapViewPrefs.pushLabels()
+        }
+        TriggerLabelFieldRow(i18n("属性", "Props", "Properti"),
+            MapViewPrefs.trigShowProps, enabled) {
+            MapViewPrefs.trigShowProps = !MapViewPrefs.trigShowProps
+            MapViewPrefs.pushLabels()
+        }
+        TriggerLabelFieldRow(i18n("地图XY", "Map XY", "Peta XY"),
+            MapViewPrefs.trigShowXY, enabled) {
+            MapViewPrefs.trigShowXY = !MapViewPrefs.trigShowXY
+            MapViewPrefs.pushLabels()
+        }
+        TriggerLabelFieldRow(i18n("地图位置", "Map pos", "Posisi peta"),
+            MapViewPrefs.trigShowPos, enabled) {
+            MapViewPrefs.trigShowPos = !MapViewPrefs.trigShowPos
+            MapViewPrefs.pushLabels()
+        }
+    }
+}
+
+/** 单个标签字段勾选行: 选中为 Ep.Accent 小方块; 不可用时整体变暗. */
+@Composable
+private fun TriggerLabelFieldRow(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val mark = if (enabled) Ep.Accent else Ep.Accent.copy(alpha = 0.35f)
+    val tint = when {
+        !enabled -> Ep.Sub.copy(alpha = 0.45f)
+        selected -> Ep.Text
+        else -> Ep.Sub
+    }
+    Row(
+        Modifier.fillMaxWidth().height(22.dp)
+            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(11.dp)
+                .background(if (selected) mark else Color.Transparent, RoundedCornerShape(2.dp))
+                .border(1.dp, if (selected) mark else Ep.Line, RoundedCornerShape(2.dp))
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = tint, fontSize = 9.sp, maxLines = 1, softWrap = false)
     }
 }
 

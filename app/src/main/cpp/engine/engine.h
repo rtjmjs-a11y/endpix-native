@@ -192,6 +192,8 @@ public:
     void requestMapTilePropRemove(uint32_t id);
     std::string mapLayerProps();
     std::string mapSelectedObject();
+    std::string mapObjects();
+    int mapObjsRev() const;
     std::string mapTilePropSync(uint32_t id);
     int mapSelectedObjId() const { return mapSelObjId_.load(); }
     void requestMapCenterOn(float wx, float wy, bool animate) {
@@ -677,6 +679,8 @@ private:
     int mapLastTx_ = -1, mapLastTy_ = -1;
     bool mapBucket_ = false;
     bool mapTriggerDrag_ = false, mapTriggerMove_ = false;
+    // 手柄缩放位掩码: 1=左 2=右 4=上 8=下 (可组合成角)
+    int mapTrigHandle_ = 0;
     MapDoc::MapObject mapTrigOrigObj_{};
     bool mapTrigHasOrigObj_ = false;
     int mapTrigLayer_ = -1, mapTrigId_ = 0;
@@ -707,7 +711,8 @@ private:
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
     std::deque<MapEditReq> mapEditQ_;
-    std::string mapLayerPropsCache_, mapSelObjCache_;
+    std::string mapLayerPropsCache_, mapSelObjCache_, mapObjsCache_;
+    std::atomic<int> mapObjsRev_{0};
     std::mutex mapStrMu_;
     std::mutex mapSyncMu_;
     std::condition_variable mapSyncCv_;

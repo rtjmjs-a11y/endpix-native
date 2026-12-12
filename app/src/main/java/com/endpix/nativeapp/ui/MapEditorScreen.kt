@@ -229,7 +229,8 @@ fun MapEditorScreen() {
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
-            if (tick % 3 == 0) MapHub.onRefresh?.invoke()
+            // 触发器工具: 拖动对象时 10Hz 刷新, 标签/选中框跟手; 其它工具 3Hz 足够
+            if (tick % 3 == 0 || MapHub.tool == 5) MapHub.onRefresh?.invoke()
             try {
                 val v = MapInput.view?.invoke()
                 if (v != null && v.size >= 7 && v[0] > 0.001f) {
@@ -256,6 +257,9 @@ fun MapEditorScreen() {
                     }
             )
         }
+
+        // 触发器小字标签: 画布之上、工具栏/面板之下, 纯绘制不吃触摸
+        TriggerLabelOverlay()
 
         // 画布同款外框: 左工具栏 / 右地块列 / 底部按钮
         MapEditorChrome(

@@ -121,6 +121,9 @@ object MapHub {
     // 地图导入前的属性确认
     var layerMeta by mutableStateOf<List<MapLayerMeta>>(emptyList())
     var selectedObject by mutableStateOf<MapObjMeta?>(null)
+    // 全部触发器对象(小字标签/选中框用), 随原生对象版本号刷新
+    var triggerObjs by mutableStateOf<List<MapObjMeta>>(emptyList())
+    var objRev by mutableIntStateOf(-1)
     var showTileProp by mutableStateOf(false)
     var importInfo by mutableStateOf<MapImportInfo?>(null)
     var showImportInfo by mutableStateOf(false)

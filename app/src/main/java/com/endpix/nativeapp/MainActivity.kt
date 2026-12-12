@@ -793,6 +793,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     ) else null
                 } else null
                 if (obj != hub.selectedObject) hub.selectedObject = obj
+                // 全部触发器对象: 版本号变化才重新解析, 避免每 300ms 分配
+                val orev = nativeMapObjRev()
+                if (orev != hub.objRev) {
+                    hub.objRev = orev
+                    val ob = nativeMapObjects() ?: ""
+                    hub.triggerObjs = ob.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+                        val p = line.split('	')
+                        if (p.size >= 9) com.endpix.nativeapp.ui.MapObjMeta(
+                            p[0].toIntOrNull() ?: -1, p[1].toIntOrNull() ?: 0,
+                            p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0,
+                            p[4].toIntOrNull() ?: 1000, p[5].toIntOrNull() ?: 1000,
+                            p[6], p[7], p[8]
+                        ) else null
+                    }.toList()
+                }
             } catch (_: Throwable) { }
             val pk = nativeMapPicked()
             hub.pickedTile = pk
@@ -5197,6 +5212,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.gridColor = prefs?.getInt("mapGridColor", 0xFFFF3B30u.toInt()) ?: 0xFFFF3B30u.toInt()
         mvp.gridAlpha = prefs?.getFloat("mapGridAlpha", 0.55f) ?: 0.55f
         mvp.gridLineW = prefs?.getFloat("mapGridLineW", 1f) ?: 1f
+        mvp.trigLabelsOn = prefs?.getBoolean("mapTrigLabelsOn", true) ?: true
+        mvp.trigShowName = prefs?.getBoolean("mapTrigShowName", true) ?: true
+        mvp.trigShowType = prefs?.getBoolean("mapTrigShowType", false) ?: false
+        mvp.trigShowProps = prefs?.getBoolean("mapTrigShowProps", true) ?: true
+        mvp.trigShowXY = prefs?.getBoolean("mapTrigShowXY", false) ?: false
+        mvp.trigShowPos = prefs?.getBoolean("mapTrigShowPos", false) ?: false
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
@@ -5210,6 +5231,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ?.putBoolean("mapGridOn", gOn)?.putInt("mapGridColor", gc)
                 ?.putFloat("mapGridAlpha", ga)?.putFloat("mapGridLineW", gw)
                 ?.apply()
+        }
+        mvp.persistLabels = { on, nm, tp, pr, xy, ps ->
+            prefs?.edit()?.putBoolean("mapTrigLabelsOn", on)
+                ?.putBoolean("mapTrigShowName", nm)?.putBoolean("mapTrigShowType", tp)
+                ?.putBoolean("mapTrigShowProps", pr)?.putBoolean("mapTrigShowXY", xy)
+                ?.putBoolean("mapTrigShowPos", ps)?.apply()
         }
         // 标签栏显示开关(默认打开): 更多工具「标签栏」直接改全局状态, 这里负责读档+落盘
         com.endpix.nativeapp.ui.TabBarPrefs.visible = prefs?.getBoolean("tabBarVisible", true) ?: true
@@ -8125,6 +8152,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTileProp(id: Int): String?
     private external fun nativeMapLayerProps(): String?
     private external fun nativeMapSelectedObject(): String?
+    private external fun nativeMapObjects(): String?
+    private external fun nativeMapObjRev(): Int
     private external fun nativeMapSelectedObjId(): Int
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapView(): FloatArray?

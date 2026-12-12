@@ -25,6 +25,15 @@ object MapViewPrefs {
     var gridAlpha by mutableFloatStateOf(0.55f)
     var gridLineW by mutableFloatStateOf(1f)
 
+    // 触发器小字标签: 总开关 + 各字段可选
+    var trigLabelsOn by mutableStateOf(true)
+    var trigShowName by mutableStateOf(true)
+    var trigShowType by mutableStateOf(false)
+    var trigShowProps by mutableStateOf(true)
+    var trigShowXY by mutableStateOf(false)
+    var trigShowPos by mutableStateOf(false)
+    var persistLabels: ((Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit)? = null
+
     // (bg, borderOn, borderColor, chkOn, chkCell, chkA, chkB,
     //  gridOn, gridColor, gridAlpha, gridLineW)
     var applyToEngine: ((Int, Boolean, Int, Boolean, Int, Int, Int,
@@ -43,6 +52,11 @@ object MapViewPrefs {
             chkOn, chkCell, chkA, chkB,
             gridOn, gridColor, gridAlpha, gridLineW
         )
+    }
+
+    fun pushLabels() {
+        persistLabels?.invoke(trigLabelsOn, trigShowName, trigShowType,
+                              trigShowProps, trigShowXY, trigShowPos)
     }
 
     fun setBg(c: Int) { bgColor = c; push() }
