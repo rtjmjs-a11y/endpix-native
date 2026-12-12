@@ -117,7 +117,8 @@ private suspend fun PointerInputScope.mapGestures() {
             val pressed = ev.changes.count { it.pressed }
 
             if (!pinching && pressed >= 2) {
-                // 第二指落下: 取消当前笔画, 记录两指基准距离后进入双指缩放/平移
+                // 第二指落下: 取消当前笔画/拖拽。触发器在原生 action3 里改成
+                // "已有对象提交保持当前位置, 新建中的对象丢弃", 抓着的触发器不会弹回原位。
                 if (painting) {
                     if (downSent) MapInput.cancel?.invoke(lastX, lastY)
                     painting = false

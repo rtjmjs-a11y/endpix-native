@@ -1209,9 +1209,15 @@ void Engine::mapTouch(int action, float sx, float sy) {
     if (action == 3) {
         if (mapTrigPendingNew_) { mapTrigPendingNew_ = false; mapViewDirty_ = true; return; }
         if (mapTriggerDrag_) {
+            // 第二指落下触发 cancel: 已有触发器要"提交当前拖拽并保持选中",
+            // 不能回退到原位(否则抓着的触发器会瞬间弹回去); 新建中的对象仍丢弃。
+            bool changed = false;
             if (mapTriggerMove_ || mapTrigHandle_ != 0) {
-                MapDoc::MapObject* o = mapDoc_.findObjectForWrite(mapTrigLayer_, mapTrigId_);
-                if (o && mapTrigHasOrigObj_) *o = mapTrigOrigObj_;
+                const MapDoc::MapObject* o = mapDoc_.findObject(mapTrigLayer_, mapTrigId_);
+                changed = o && mapTrigHasOrigObj_ &&
+                          (o->x != mapTrigOrigObj_.x || o->y != mapTrigOrigObj_.y ||
+                           o->w != mapTrigOrigObj_.w || o->h != mapTrigOrigObj_.h);
+                if (changed) mapDoc_.recordObjectUpdate(mapTrigLayer_, mapTrigOrigObj_, *o);
             } else {
                 mapDoc_.removeObjectSilent(mapTrigLayer_, mapTrigId_);
                 mapSelObjLayer_.store(-1);
@@ -1221,6 +1227,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
             mapTriggerMove_ = false;
             mapTrigHandle_ = 0;
             mapTrigHasOrigObj_ = false;
+            if (changed) {
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+            }
             mapViewDirty_ = true;
             mapRefreshLayerAtomics();
             return;
