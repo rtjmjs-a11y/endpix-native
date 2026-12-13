@@ -259,8 +259,7 @@ fun CanvasTabBar(
                                 onLongPress = { renameTab = tab }
                             )
                         }
-                        .padding(start = 4.dp, end = if (on && tabs.size > 1) 3.dp else 7.dp,
-                            top = 2.dp, bottom = 2.dp),
+                        .padding(start = 4.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TabThumb(tab.id, tabThumb, nonce)
@@ -276,17 +275,16 @@ fun CanvasTabBar(
                                 fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
                         }
                     }
-                    if (on && tabs.size > 1) {
-                        EpIcon(36, Color.Black.copy(alpha = 0.75f),
-                            modifier = Modifier.padding(start = 5.dp, end = 2.dp)
-                                .pointerInput(tab.id) {
-                                    detectTapGestures(onTap = {
-                                        ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
-                                        CloseTabHub.request(tab.id, tab.name)
-                                    })
-                                },
-                            size = 13.dp)
-                    }
+                    // 与地图标签一致: 每个画布标签都显示关闭按钮(不再只在当前标签显示)
+                    EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                        modifier = Modifier.padding(start = 5.dp, end = 2.dp)
+                            .pointerInput(tab.id) {
+                                detectTapGestures(onTap = {
+                                    ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
+                                    CloseTabHub.request(tab.id, tab.name)
+                                })
+                            },
+                        size = 13.dp)
                 }
             }
         }

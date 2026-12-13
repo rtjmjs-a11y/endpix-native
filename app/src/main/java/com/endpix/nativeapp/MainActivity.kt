@@ -1815,10 +1815,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
     }
 
-    private fun mapCloseTab(id: Int) {
+    private fun mapCloseTab(id: Int, deleteFiles: Boolean = false) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val wasActive = hub.activeId == id && hub.visible
-        if (wasActive) mapSaveActive()
+        if (wasActive && !deleteFiles) mapSaveActive()
         if (mapEngineId == id) mapEngineId = -1
         val idx = hub.tabs.indexOfFirst { it.id == id }.coerceAtLeast(0)
         hub.tabs.removeAll { it.id == id }
@@ -1833,9 +1833,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } else {
             saveMapPrefs()
         }
-        // 关闭地图标签不再删文件: .emap/.webp 留在 files/maps, 缓存列表里可重新打开;
-        // 真要删除走缓存列表的 ✕.
+        if (deleteFiles) {
+            // 「关闭」= 删除文件; 「保留缓存」走 deleteFiles=false, 文件留在缓存列表
+            try { mapFile(id).delete() } catch (_: Throwable) { }
+            try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
+            try { mapThumbFile(id).delete() } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
+    }
+
+    /** 导出地图 .emap 到用户选择的位置(当前活动地图先保存). */
+    private fun exportMapFile(id: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (hub.activeId == id && hub.visible) mapSaveActive()
+        mapExportId = id
+        try { mapExportLauncher?.launch("map_$id.emap") } catch (_: Throwable) { }
     }
 
     private fun installMapHooks() {
@@ -5393,6 +5405,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var presetExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var presetImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var refImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var mapExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var mapExportId = -1
     private var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var bgPickMap = false
     private var landscapeImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -6178,6 +6192,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.CloseTabHub.closeMap = { id -> mapCloseTab(id) }
         com.endpix.nativeapp.ui.CloseTabHub.export = { pickProjectExport() }
         com.endpix.nativeapp.ui.CloseTabHub.keep = { id -> saveActiveTabToCache { ok -> if (ok) closeTab(id) } }
+        // 地图标签: 关闭=删文件 / 保留缓存=只关标签 / 导出=.emap
+        com.endpix.nativeapp.ui.CloseTabHub.mapDelete = { id -> mapCloseTab(id, deleteFiles = true) }
+        com.endpix.nativeapp.ui.CloseTabHub.mapKeep = { id -> mapCloseTab(id) }
+        com.endpix.nativeapp.ui.CloseTabHub.mapExport = { id -> exportMapFile(id) }
         // 回放: 步骤延迟持久化; 播放中解锁旋转(支持横屏播放), 退出恢复竖屏/横屏模式
         com.endpix.nativeapp.ui.ReplayHub.loadStepDelay(prefs?.getInt("replayStepMs", 120) ?: 120)
         com.endpix.nativeapp.ui.ReplayHub.persistStepDelay = { ms ->
@@ -6279,6 +6297,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         refImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) setReferenceImageFromUri(uri)
+        }
+        mapExportLauncher = registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri ->
+            val id = mapExportId
+            mapExportId = -1
+            if (uri != null && id >= 0) {
+                Thread {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            mapFile(id).inputStream().use { it.copyTo(out) }
+                        }
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this, i18n("地图已导出"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Throwable) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this, i18n("导出失败"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.start()
+            }
         }
         bgImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             // 选图期间 Activity 可能被系统重建, bgPickMap 会丢; 场景从 Hub(进程级)读
