@@ -47,19 +47,21 @@ fun Modifier.epMenuBackground(shape: Shape = RoundedCornerShape(4.dp)): Modifier
             val sa = sin(rad).toFloat()
             val ca = cos(rad).toFloat()
             val band = 6.dp.toPx()
-            val period = 12.dp.toPx()
+            val period = band * 2f          // 60/100 两条为一组, 位移一整组才无缝
             val w = size.width
             val h = size.height
             val cMax = w * sa + h * ca
-            var c = -period + p * period
-            var i = 0
-            // 纯灰; 60/100 交替
+            val shift = p * period
+            // 固定的 k 序列 → 斜带位置随 shift 连续移动; 相位回卷时 k 平移 2(同奇偶),
+            // 图案完全重合, 不会出现"跳一下/倒退".
+            var k = -6
+            var c = k * band + shift
             val gray = Color(0xFF808080)
             while (c < cMax + period) {
-                val a = if ((i and 1) == 0) 0.6f else 1f
+                val a = if ((k and 1) == 0) 0.6f else 1f
                 drawStripe(c, band, sa, ca, w, h, gray.copy(alpha = a))
-                c += period
-                i++
+                k++
+                c += band
             }
         }
 }
