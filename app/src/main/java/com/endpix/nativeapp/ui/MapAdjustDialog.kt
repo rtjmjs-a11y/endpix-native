@@ -82,7 +82,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                         .height(520.dp)
-                        .background(Ep.Panel, RoundedCornerShape(6.dp))
+                        .epMenuBackground(RoundedCornerShape(6.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 ) {
                     // 头部: 分类标题 + 描述 + ✕

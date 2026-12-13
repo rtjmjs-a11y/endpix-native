@@ -113,7 +113,7 @@ fun SelectionDrawer(
     }
     Column(
         modifier.width(300.dp)
-            .background(Ep.Panel.copy(alpha = 0.985f), RoundedCornerShape(9.dp))
+            .epMenuBackground(RoundedCornerShape(9.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(9.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {

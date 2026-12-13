@@ -751,7 +751,7 @@ fun AdjustSettingsDialog(
         Column(
             Modifier.align(Alignment.Center)
                 .fillMaxWidth().padding(horizontal = 12.dp).height(520.dp)
-                .background(Ep.Panel, RoundedCornerShape(5.dp))
+                .epMenuBackground(RoundedCornerShape(5.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
         ) {
             Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp),

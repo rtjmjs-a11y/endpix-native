@@ -89,7 +89,7 @@ fun MotionPanel(
             progress.animateTo(
                 1f,
                 androidx.compose.animation.core.spring(
-                    dampingRatio = 0.66f, stiffness = 520f)
+                    dampingRatio = 0.74f, stiffness = 280f)
             )
         } else if (shown) {
             progress.animateTo(
@@ -120,7 +120,7 @@ fun MotionPanel(
                     val p = progress.value
                     alpha = p.coerceIn(0f, 1f)
                     // 弹出: 背景和里面的按钮/图标一起从小长到正常(轻微回弹)
-                    val sc = 0.80f + 0.20f * p
+                    val sc = 0.75f + 0.25f * p
                     scaleX = sc
                     scaleY = sc
                     if (dir != 0f) {
