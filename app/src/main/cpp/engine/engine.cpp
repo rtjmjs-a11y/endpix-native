@@ -5331,7 +5331,7 @@ void Engine::drainInput() {
         if (nr != gradRange_) { gradRange_ = nr; repaint = true; }
         if (na != gradAngle_) {
             gradAngle_ = na;
-            if (gradShape_ == 0) gradPreset_ = -1;   // 角度滑条 = 自定义方向, 预设取消高亮
+            if (gradShape_ == 0) gradPreset_ = 0;   // 角度滑条仍属「一个方向」
             repaint = true;
         }
         if (np != gradPos_) { gradPos_ = np; repaint = true; }
@@ -5601,14 +5601,8 @@ void Engine::drainInput() {
         if (e.action == 79) { cancelShapePreview(); continue; }   // 切标签/保存前取消未完成形状
         if (e.action == 90) {   // 形状渐变: 换预设(实时预览)
             if (gradActive_) {
-                const int maxP = gradShape_ == 1 ? 1 : 3;
-                gradPreset_ = std::max(0, std::min((int)std::lround(e.x), maxP));
-                if (gradShape_ == 0) {
-                    // 方形预设 = 4 个默认角度(0=上下 1=下上 2=左右 3=右左)
-                    static const int kAngle[4] = {90, 270, 0, 180};
-                    gradAngle_ = kAngle[gradPreset_];
-                    gradAngleA_.store(gradAngle_);
-                }
+                // 方形: 0=一个方向(角度滑条可调) / 1=全部(无方向); 圆形: 0=中心实 1=边缘实
+                gradPreset_ = std::max(0, std::min((int)std::lround(e.x), 1));
                 gradApplyPreview();
             }
             continue;
@@ -7513,6 +7507,11 @@ void Engine::gradPaintPixels() {
                 if (d > 1.0f) continue;
                 // 0: 中心实→边缘透; 1: 边缘实→中心透
                 u = (preset == 1) ? (1.0f - d) : d;
+            } else if (preset == 1) {
+                // 全部(无方向): 以选区中心向四条边淡出(切比雪夫距离, 保持方形轮廓)
+                const float nx = ((float)x + 0.5f - ccx) / rx;
+                const float ny = ((float)y + 0.5f - ccy) / ry;
+                u = std::max(std::fabs(nx), std::fabs(ny));
             } else {
                 const float v = ((float)x + 0.5f - ccx) * dirX +
                                 ((float)y + 0.5f - ccy) * dirY;

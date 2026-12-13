@@ -1576,7 +1576,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
     if (!GradHub.active) return
     val shape = GradHub.shape
     val preset = GradHub.preset
-    val n = if (shape == 0) 4 else 2
+    val n = 2   // 方形: 一个方向/全部; 圆形: 中心实/边缘实
     Column(
         modifier.padding(bottom = 148.dp).width(198.dp)
             .background(Ep.Panel, RoundedCornerShape(4.dp))
@@ -1610,11 +1610,25 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            for (i in 0 until n) GradientChip(shape, i, i == preset) { GradHub.onPreset(i) }
+            for (i in 0 until n) {
+                if (shape == 0) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        GradientChip(shape, i, i == preset) { GradHub.onPreset(i) }
+                        Text(
+                            if (i == 0) i18n("一个方向", "One way", "Satu arah")
+                            else i18n("全部", "All", "Semua"),
+                            color = if (i == preset) Ep.Accent else Ep.Sub,
+                            fontSize = 7.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                } else {
+                    GradientChip(shape, i, i == preset) { GradHub.onPreset(i) }
+                }
+            }
         }
         Spacer(Modifier.height(2.dp))
-        // 方形渐变角度: 任意旋转(0=→ 90=↓ 180=← 270=↑); 圆形不需要
-        if (shape == 0) {
+        // 方形「一个方向」才显示角度; 全部(无方向)不需要角度
+        if (shape == 0 && preset != 1) {
             SubSlider(i18n("角度"), (GradHub.angle / 359f).coerceIn(0f, 1f), "${GradHub.angle}°",
                 { f ->
                     val v = (f * 359f).roundToInt().coerceIn(0, 359)
@@ -1667,13 +1681,31 @@ private fun GradientChip(shape: Int, preset: Int, selected: Boolean, onClick: ()
             val light = Color(0xFFE9EDF3)
             val dark = Color(0xFF151A20)
             if (shape == 0) {
-                val (s, e) = when (preset) {
-                    1 -> Offset(size.width * 0.5f, size.height) to Offset(size.width * 0.5f, 0f)
-                    2 -> Offset(0f, size.height * 0.5f) to Offset(size.width, size.height * 0.5f)
-                    3 -> Offset(size.width, size.height * 0.5f) to Offset(0f, size.height * 0.5f)
-                    else -> Offset(size.width * 0.5f, 0f) to Offset(size.width * 0.5f, size.height)
+                if (preset == 1) {
+                    // 全部(无方向): 方形暗角预览(中心亮→四条边透)
+                    drawRect(dark)
+                    val steps = 12
+                    for (i in 0 until steps) {
+                        val t = (i + 1).toFloat() / steps
+                        val inset = minOf(size.width, size.height) * 0.5f * (1f - t)
+                        drawRect(
+                            light.copy(alpha = t),
+                            Offset(inset, inset),
+                            Size(size.width - inset * 2f, size.height - inset * 2f)
+                        )
+                    }
+                } else {
+                    // 一个方向: 随当前角度(与画布渐变同向)
+                    val a = GradHub.angle * 3.14159265f / 180f
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val dx = kotlin.math.cos(a) * size.width * 0.5f
+                    val dy = kotlin.math.sin(a) * size.height * 0.5f
+                    drawRect(Brush.linearGradient(
+                        listOf(light, dark),
+                        Offset(cx - dx, cy - dy), Offset(cx + dx, cy + dy)
+                    ))
                 }
-                drawRect(Brush.linearGradient(listOf(light, dark), s, e))
             } else {
                 val c = Offset(size.width * 0.5f, size.height * 0.5f)
                 val r = minOf(size.width, size.height) * 0.5f
