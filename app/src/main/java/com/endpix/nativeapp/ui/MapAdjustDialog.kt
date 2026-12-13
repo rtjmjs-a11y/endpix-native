@@ -164,7 +164,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         ) {
                             when (cat) {
                                 0 -> MapAdjustMapSettings { colorTarget = it }
-                                1 -> MapAdjustAbout(versionName)
+                                1 -> DeclarationCategory(versionName)
                                 else -> LanguageSettingsCategory(ctx)
                             }
                         }
@@ -310,52 +310,6 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     ) {
         Text(i18n("恢复地图默认"), color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
     }
-}
-
-@Composable
-private fun MapAdjustAbout(versionName: String) {
-    MapAdjustSection(i18n("版本"))
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            i18n("当前版本"), color = Ep.Text, fontSize = 11.sp,
-            modifier = Modifier.weight(1f)
-        )
-        Text(versionName, color = Ep.Accent, fontSize = 11.sp, maxLines = 1)
-    }
-
-    MapAdjustSection(i18n("引擎"))
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "C++20 / NEON / GLES3", color = Ep.Text, fontSize = 12.sp,
-            modifier = Modifier.weight(1f)
-        )
-        Text("v2", color = Ep.Accent, fontSize = 11.sp)
-    }
-
-    MapAdjustSection(i18n("权限"))
-    Text(
-        i18n("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；") +
-            i18n("不申请网络、存储、相机、麦克风等运行时权限。"),
-        color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
-        modifier = Modifier.padding(top = 5.dp)
-    )
-
-    Spacer(Modifier.height(10.dp))
-    MapAdjustSection(i18n("免责声明"))
-    Text(
-        i18n("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n") +
-            i18n("本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、") +
-            i18n("设备损坏或其他问题，开发者不承担任何责任。\n") +
-            i18n("使用本应用即表示您已阅读并同意以上条款。"),
-        color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
-        modifier = Modifier.padding(top = 5.dp)
-    )
 }
 
 @Composable
