@@ -292,6 +292,13 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 line(15f, 15f, 15f, 19f)
                 line(18f, 15f, 18f, 19f)
             }
+            93 -> { // 坐标标尺: 横尺 + 刻度
+                box(3f, 8.5f, 18f, 7f)
+                line(7f, 8.5f, 7f, 12.5f)
+                line(11f, 8.5f, 11f, 13.5f)
+                line(15f, 8.5f, 15f, 12.5f)
+                line(19f, 8.5f, 19f, 13.5f)
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)

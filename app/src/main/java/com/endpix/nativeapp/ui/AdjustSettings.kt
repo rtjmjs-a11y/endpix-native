@@ -1073,7 +1073,7 @@ fun AdjustSettingsDialog(
                             }
                             Spacer(Modifier.height(6.dp))
                             // 边缘坐标标尺(单位=画布像素)
-                            RulerSettingsRows()
+                            RulerSettingsRows(false)
                         }
                         4 -> {
                             val wm = watermark

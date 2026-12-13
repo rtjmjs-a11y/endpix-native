@@ -623,6 +623,7 @@ fun MoreToolsMenu(
             MenuBtn(74, i18n("棋盘格"), 9, selected = chkOn),
             MenuBtn(73, i18n("网格"), 10, selected = gridOn),
             MenuBtn(91, i18n("音效转换"), 12),
+            MenuBtn(93, i18n("标尺"), 13, selected = RulerPrefs.canvasOn),
         )) { id ->
             when (id) {
                 0 -> onFit()
@@ -636,6 +637,7 @@ fun MoreToolsMenu(
                 9 -> onChk(!chkOn)
                 10 -> onGrid(!gridOn)
                 12 -> AudioHub.open = true
+                13 -> RulerPrefs.changeOn(false, !RulerPrefs.canvasOn)
                 else -> onRecord(!recordOn)
             }
         }

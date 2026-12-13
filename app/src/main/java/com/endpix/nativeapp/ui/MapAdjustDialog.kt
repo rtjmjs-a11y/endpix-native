@@ -267,7 +267,7 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     MapAdjustDivider()
 
     // 边缘坐标标尺(单位=格); 只读取 RulerPrefs, 不改地图其它设置
-    RulerSettingsRows()
+    RulerSettingsRows(true)
     MapAdjustDivider()
 
     // 地图边界

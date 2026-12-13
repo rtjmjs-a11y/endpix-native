@@ -11,17 +11,39 @@ object CanvasInput {
 }
 
 /**
- * 画布/地图边缘坐标标尺.
- * step=0 自动按缩放选 1/2/5×10^k 间隔; >0 固定间隔(太密时自动乘 2/5 保持可读).
- * 单位: 画布=像素, 地图=格(瓦片). 原点固定在地图/画布左上角 (0,0).
+ * 画布/地图边缘坐标标尺设置.
+ * 画布和地图各自独立: 开关 / 间隔 / 向内或向外. 互不影响.
+ * 间隔可手动输入(1..100000); 单位为画布像素 / 地图格.
+ * 原点固定在地图/画布左上角 (0,0).
  */
 object RulerPrefs {
-    var on by mutableStateOf(true)
-    var step by mutableIntStateOf(100)
-    var persist: ((Boolean, Int) -> Unit)? = null
+    var canvasOn by mutableStateOf(true)
+    var canvasStep by mutableIntStateOf(100)
+    var canvasOut by mutableStateOf(false)
 
-    fun push() { persist?.invoke(on, step) }
+    var mapOn by mutableStateOf(true)
+    var mapStep by mutableIntStateOf(100)
+    var mapOut by mutableStateOf(false)
 
-    fun changeOn(v: Boolean) { on = v; push() }
-    fun changeStep(v: Int) { step = v.coerceIn(100, 100000); push() }
+    var persist: (() -> Unit)? = null
+
+    fun on(map: Boolean): Boolean = if (map) mapOn else canvasOn
+    fun step(map: Boolean): Int = if (map) mapStep else canvasStep
+    fun outward(map: Boolean): Boolean = if (map) mapOut else canvasOut
+
+    fun changeOn(map: Boolean, v: Boolean) {
+        if (map) mapOn = v else canvasOn = v
+        persist?.invoke()
+    }
+
+    fun changeStep(map: Boolean, v: Int) {
+        val c = v.coerceIn(1, 100000)
+        if (map) mapStep = c else canvasStep = c
+        persist?.invoke()
+    }
+
+    fun changeOutward(map: Boolean, v: Boolean) {
+        if (map) mapOut = v else canvasOut = v
+        persist?.invoke()
+    }
 }

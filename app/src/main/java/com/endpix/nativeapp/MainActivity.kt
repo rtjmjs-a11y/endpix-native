@@ -5499,12 +5499,31 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.trigShowProps = prefs?.getBoolean("mapTrigShowProps", true) ?: true
         mvp.trigShowXY = prefs?.getBoolean("mapTrigShowXY", false) ?: false
         mvp.trigShowPos = prefs?.getBoolean("mapTrigShowPos", false) ?: false
-        // 画布/地图边缘标尺(共用): 开关 + 间隔(0=自动)
-        com.endpix.nativeapp.ui.RulerPrefs.on = prefs?.getBoolean("rulerOn", true) ?: true
-        com.endpix.nativeapp.ui.RulerPrefs.step =
-            (prefs?.getInt("rulerStep", 100) ?: 100).coerceAtLeast(100)
-        com.endpix.nativeapp.ui.RulerPrefs.persist = { on, st ->
-            prefs?.edit()?.putBoolean("rulerOn", on)?.putInt("rulerStep", st)?.apply()
+        // 画布/地图坐标标尺: 两边各自独立(开关/间隔/内向或外向); 旧键 rulerOn/rulerStep 迁移到两边
+        fun rulerStepOr(v: Int): Int = if (v in 1..100000) v else 100
+        val oldRulerOn = prefs?.getBoolean("rulerOn", true) ?: true
+        val oldRulerStep = rulerStepOr(prefs?.getInt("rulerStep", 100) ?: 100)
+        com.endpix.nativeapp.ui.RulerPrefs.canvasOn =
+            prefs?.getBoolean("rulerCanvasOn", oldRulerOn) ?: oldRulerOn
+        com.endpix.nativeapp.ui.RulerPrefs.canvasStep =
+            rulerStepOr(prefs?.getInt("rulerCanvasStep", oldRulerStep) ?: oldRulerStep)
+        com.endpix.nativeapp.ui.RulerPrefs.canvasOut =
+            prefs?.getBoolean("rulerCanvasOut", false) ?: false
+        com.endpix.nativeapp.ui.RulerPrefs.mapOn =
+            prefs?.getBoolean("rulerMapOn", oldRulerOn) ?: oldRulerOn
+        com.endpix.nativeapp.ui.RulerPrefs.mapStep =
+            rulerStepOr(prefs?.getInt("rulerMapStep", oldRulerStep) ?: oldRulerStep)
+        com.endpix.nativeapp.ui.RulerPrefs.mapOut =
+            prefs?.getBoolean("rulerMapOut", false) ?: false
+        com.endpix.nativeapp.ui.RulerPrefs.persist = {
+            val rp = com.endpix.nativeapp.ui.RulerPrefs
+            prefs?.edit()?.putBoolean("rulerCanvasOn", rp.canvasOn)
+                ?.putInt("rulerCanvasStep", rp.canvasStep)
+                ?.putBoolean("rulerCanvasOut", rp.canvasOut)
+                ?.putBoolean("rulerMapOn", rp.mapOn)
+                ?.putInt("rulerMapStep", rp.mapStep)
+                ?.putBoolean("rulerMapOut", rp.mapOut)
+                ?.apply()
         }
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)

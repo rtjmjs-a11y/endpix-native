@@ -90,11 +90,13 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             MenuBtn(74, i18n("棋盘格"), 0, selected = MapViewPrefs.chkOn),
             MenuBtn(73, i18n("网格线"), 1, selected = MapViewPrefs.gridOn),
             MenuBtn(13, i18n("地图边界"), 2, selected = MapViewPrefs.borderOn),
+            MenuBtn(93, i18n("标尺"), 3, selected = RulerPrefs.mapOn),
         )) { id ->
             when (id) {
                 0 -> MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
                 1 -> MapViewPrefs.setGridOn(!MapViewPrefs.gridOn)
                 2 -> MapViewPrefs.setBorder(!MapViewPrefs.borderOn)
+                3 -> RulerPrefs.changeOn(true, !RulerPrefs.mapOn)
             }
         }
         Spacer(Modifier.height(6.dp))

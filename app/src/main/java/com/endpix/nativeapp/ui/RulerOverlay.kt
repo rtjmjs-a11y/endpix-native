@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -50,7 +59,7 @@ fun CanvasRulerOverlay(
     canvasH: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    if (!RulerPrefs.on) return
+    if (!RulerPrefs.canvasOn) return
     // 2.5D 旋转后坐标轴不可信, 不画
     if (MinimapNavHub.mode25On) return
     // 地图/回放/浏览器标签各自占屏, 不叠画布标尺
@@ -61,6 +70,8 @@ fun CanvasRulerOverlay(
         viewProvider = CanvasInput.getView,
         unitW = 1f, unitH = 1f,
         contentW = canvasW, contentH = canvasH,
+        step = RulerPrefs.canvasStep,
+        outward = RulerPrefs.canvasOut,
         modifier = modifier
     )
 }
@@ -68,7 +79,7 @@ fun CanvasRulerOverlay(
 /** 地图标尺: 单位 = 格; 没有活动地图/tileW<=0 时整层不组合. */
 @Composable
 fun MapRulerOverlay(modifier: Modifier = Modifier) {
-    if (!RulerPrefs.on) return
+    if (!RulerPrefs.mapOn) return
     val tab = MapHub.activeTab() ?: return
     if (tab.tileW <= 0 || tab.tileH <= 0) return
     if (tab.wTiles <= 0 || tab.hTiles <= 0) return
@@ -76,6 +87,8 @@ fun MapRulerOverlay(modifier: Modifier = Modifier) {
         viewProvider = MapInput.view,
         unitW = tab.tileW.toFloat(), unitH = tab.tileH.toFloat(),
         contentW = tab.wTiles, contentH = tab.hTiles,
+        step = RulerPrefs.mapStep,
+        outward = RulerPrefs.mapOut,
         modifier = modifier
     )
 }
@@ -84,6 +97,7 @@ fun MapRulerOverlay(modifier: Modifier = Modifier) {
  * 共用标尺绘制.
  * [viewProvider] 返回 [zoom,panX,panY,vw,vh,inL,inT];
  * 变换: screen = (canvasPx - pan) * zoom + inset; 单位换算见 [unitW]/[unitH].
+ * [outward]=true 时数字画在内容外侧(上边缘之上/左边缘之左).
  */
 @Composable
 private fun RulerOverlay(
@@ -92,10 +106,12 @@ private fun RulerOverlay(
     unitH: Float,
     contentW: Int,
     contentH: Int,
+    step: Int,
+    outward: Boolean,
     modifier: Modifier,
 ) {
-    // 固定间隔; 旧持久化值可能是 0, 回退到预设首项(100), 与设置行显示保持一致
-    val step = if (RulerPrefs.step > 0) RulerPrefs.step else 100
+    // 旧持久化值可能是 0, 回退到 100
+    val stepUse = if (step > 0) step else 100
     if (contentW <= 0 || contentH <= 0 || unitW <= 0f || unitH <= 0f) return
 
     val density = LocalDensity.current
@@ -172,7 +188,6 @@ private fun RulerOverlay(
         val lineH = fm.descent - fm.ascent
         val boxH = lineH + padPx * 2f
         val rect = RectF()
-        val stepD = step.toDouble()
 
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
@@ -181,14 +196,16 @@ private fun RulerOverlay(
         // ---- X 轴: 沿内容上边缘 y=oy; 边缘不在屏幕内则整轴不画 ----
         if (oy >= 0f && oy <= size.height) {
             nc.drawLine(ox, oy, edgeR, oy, basePaint)
-            val nMax = (contentW / step).toLong()
+            val nMax = (contentW / stepUse).toLong()
             // 屏幕左缘对应的内容值, 从它附近开始找 step 整数倍
             val uAtLeft = ((0f - inL) / zoom + panX) / unitW
-            var n = floor(uAtLeft.toDouble() / stepD).toLong().coerceAtLeast(0L)
+            var n = floor(uAtLeft.toDouble() / stepUse.toDouble()).toLong().coerceAtLeast(0L)
             var drawn = 0
             var lastRight = Float.NEGATIVE_INFINITY
+            // 向内 = 数字在上边缘下方(内容里); 向外 = 上边缘上方(内容外)
+            val boxT = if (outward) oy - gapPx - boxH else oy + gapPx
             while (n <= nMax && drawn < 120) {
-                val value = n * step
+                val value = n * stepUse
                 val sx = (ox.toDouble() + value.toDouble() * ppuX.toDouble()).toFloat()
                 if (sx > size.width) break
                 if (sx >= 0f) {
@@ -196,11 +213,11 @@ private fun RulerOverlay(
                     val half = textPaint.measureText(label) * 0.5f
                     val boxL = sx - half - padPx
                     val boxR = sx + half + padPx
-                    val boxT = oy + gapPx
-                    // 只画内容范围内、屏幕可见且不与上一标签重叠的值
-                    if (boxR >= 0f && boxL <= size.width &&
+                    // 只画内容范围内、屏幕可见且不与上一标签重叠的值; 向外时上方放不下就跳过
+                    if (boxR >= 0f && boxL <= size.width && boxT + boxH >= 0f &&
                         boxL >= lastRight + labelGapPx) {
-                        nc.drawLine(sx, oy - tickPx, sx, oy + tickPx, tickPaint)
+                        if (outward) nc.drawLine(sx, oy - tickPx, sx, oy, tickPaint)
+                        else nc.drawLine(sx, oy, sx, oy + tickPx, tickPaint)
                         rect.set(boxL, boxT, boxR, boxT + boxH)
                         nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
                         nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
@@ -216,26 +233,31 @@ private fun RulerOverlay(
         // ---- Y 轴: 沿内容左边缘 x=ox; 边缘不在屏幕内则整轴不画 ----
         if (ox >= 0f && ox <= size.width) {
             nc.drawLine(ox, oy, ox, edgeB, basePaint)
-            val nMax = (contentH / step).toLong()
+            val nMax = (contentH / stepUse).toLong()
             val uAtTop = ((0f - inT) / zoom + panY) / unitH
-            var n = floor(uAtTop.toDouble() / stepD).toLong().coerceAtLeast(0L)
+            var n = floor(uAtTop.toDouble() / stepUse.toDouble()).toLong().coerceAtLeast(0L)
             var drawn = 0
             var lastBottom = Float.NEGATIVE_INFINITY
-            val boxL = ox + gapPx
             while (n <= nMax && drawn < 120) {
-                val value = n * step
+                val value = n * stepUse
                 val sy = (oy.toDouble() + value.toDouble() * ppuY.toDouble()).toFloat()
                 if (sy > size.height) break
                 // 顶部轴已经画过 0 时, 左侧不再重复画 0
                 if (n == 0L && topZeroDrawn) { n++; continue }
                 if (sy >= 0f) {
                     val label = value.toString()
-                    val boxR = boxL + textPaint.measureText(label) + padPx * 2f
-                    if (boxR > size.width) break
+                    val textW = textPaint.measureText(label)
+                    // 向内 = 数字在左边缘右侧(内容里); 向外 = 左边缘左侧(内容外)
+                    val boxR = if (outward) ox - gapPx else ox + gapPx + textW + padPx * 2f
+                    val boxL = if (outward) boxR - textW - padPx * 2f else ox + gapPx
                     val boxT = sy - boxH * 0.5f
+                    // 向外时左边放不下就跳过该值; 向内时右边超出屏幕则停止
+                    if (outward && boxL < 0f) { n++; continue }
+                    if (!outward && boxR > size.width) break
                     if (boxT + boxH >= 0f && boxT <= size.height &&
                         boxT >= lastBottom + labelGapPx) {
-                        nc.drawLine(ox - tickPx, sy, ox + tickPx, sy, tickPaint)
+                        if (outward) nc.drawLine(ox - tickPx, sy, ox, sy, tickPaint)
+                        else nc.drawLine(ox, sy, ox + tickPx, sy, tickPaint)
                         rect.set(boxL, boxT, boxR, boxT + boxH)
                         nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
                         nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
@@ -251,74 +273,129 @@ private fun RulerOverlay(
     }
 }
 
-/** 标尺间隔预设循环: 100 → 200 → 500 → 1000 → 2000 → 100. */
-private val RULER_STEP_PRESETS = intArrayOf(100, 200, 500, 1000, 2000)
-
-private fun nextRulerStep(cur: Int): Int {
-    val i = RULER_STEP_PRESETS.indexOf(cur)
-    return if (i < 0) RULER_STEP_PRESETS[0] else RULER_STEP_PRESETS[(i + 1) % RULER_STEP_PRESETS.size]
-}
-
 /**
- * 「边缘标尺」设置行(画布调整设置 / 地图调整设置共用).
- * 扁平 Ep 风格: 一行总开关 + 一行间隔循环按钮; 单位说明写在末尾小字.
+ * 「坐标标尺」设置(画布调整设置 / 地图调整设置共用).
+ * 画布和地图各自独立保存: 开关 / 间隔(可手动输入) / 向内或向外.
+ * [isMap]=true 时单位显示为格, 否则为像素.
  */
 @Composable
-fun RulerSettingsRows() {
-    val on = RulerPrefs.on
-    val step = RulerPrefs.step
-    val shown = if (step > 0) step else RULER_STEP_PRESETS[0]
+fun RulerSettingsRows(isMap: Boolean) {
+    val on = RulerPrefs.on(isMap)
+    val step = RulerPrefs.step(isMap)
+    val out = RulerPrefs.outward(isMap)
+    val unit = if (isMap) i18n("格", "tiles", "ubin") else i18n("像素", "px", "piksel")
 
     Column(Modifier.fillMaxWidth()) {
         Text(
-            i18n("边缘标尺", "Edge ruler", "Penggaris tepi"),
-            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
+            i18n("坐标标尺", "Coordinate ruler", "Penggaris koordinat"),
+            color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
+        // 开关
         Row(
-            Modifier.fillMaxWidth().height(26.dp),
+            Modifier.fillMaxWidth().height(30.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("坐标标尺", "Coordinate ruler", "Penggaris koordinat"),
-                color = Ep.Text, fontSize = 9.5.sp, maxLines = 1,
+                i18n("显示标尺", "Show ruler", "Tampilkan penggaris"),
+                color = Ep.Text, fontSize = 10.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-            MapSettingSwitch(on) { RulerPrefs.changeOn(!on) }
+            MapSettingSwitch(on) { RulerPrefs.changeOn(isMap, !on) }
         }
+        // 间隔(手动输入)
         Row(
-            Modifier.fillMaxWidth().height(24.dp),
+            Modifier.fillMaxWidth().height(30.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("标尺间隔", "Ruler interval", "Interval penggaris"),
-                color = Ep.Text, fontSize = 9.5.sp, maxLines = 1,
+                i18n("间隔", "Interval", "Interval"),
+                color = if (on) Ep.Text else Ep.Sub, fontSize = 10.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                Modifier.height(20.dp)
-                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
-                        RulerPrefs.changeStep(nextRulerStep(step))
-                    }
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "$shown",
-                    color = if (on) Ep.Accent else Ep.Disabled,
-                    fontSize = 9.5.sp, maxLines = 1, softWrap = false
-                )
+            RulerStepInput(step, on) { RulerPrefs.changeStep(isMap, it) }
+            Spacer(Modifier.width(4.dp))
+            Text(unit, color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        }
+        // 向内 / 向外
+        Row(
+            Modifier.fillMaxWidth().height(30.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                i18n("方向", "Direction", "Arah"),
+                color = if (on) Ep.Text else Ep.Sub, fontSize = 10.sp, maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            RulerDirChip(i18n("向内", "Inside", "Dalam"), !out, on) {
+                RulerPrefs.changeOutward(isMap, false)
+            }
+            Spacer(Modifier.width(4.dp))
+            RulerDirChip(i18n("向外", "Outside", "Luar"), out, on) {
+                RulerPrefs.changeOutward(isMap, true)
             }
         }
         Text(
-            i18n(
-                "按设置的间隔绘制（如 100）；单位：画布为像素，地图为格。",
-                "Drawn at the set interval (e.g. 100). Unit: pixels on canvas, tiles on map.",
-                "Digambar pada interval yang diatur (mis. 100). Satuan: piksel di kanvas, ubin di peta."
-            ),
-            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
+            i18n("从左上角 0 点起算；间隔可直接输入 1–100000。",
+                "Origin at top-left (0); interval can be typed (1–100000).",
+                "Titik asal kiri atas (0); interval dapat diketik (1–100000)."),
+            color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.5.sp,
             modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+/** 标尺间隔输入框: 只收数字, 边输入边生效(1..100000). */
+@Composable
+private fun RulerStepInput(value: Int, enabled: Boolean, onValue: (Int) -> Unit) {
+    var txt by remember { mutableStateOf(value.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(value) {
+        if (!focused && txt != value.toString()) txt = value.toString()
+    }
+    Box(
+        Modifier.width(62.dp).height(24.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        BasicTextField(
+            value = txt,
+            onValueChange = { s ->
+                val d = s.filter { it.isDigit() }.take(6)
+                txt = d
+                val v = d.toIntOrNull()
+                if (v != null && v in 1..100000) onValue(v)
+            },
+            singleLine = true,
+            enabled = enabled,
+            textStyle = TextStyle(
+                color = if (enabled) Ep.Text else Ep.Disabled, fontSize = 10.sp
+            ),
+            cursorBrush = SolidColor(Ep.Accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+        )
+    }
+}
+
+/** 向内/向外 小按钮. */
+@Composable
+private fun RulerDirChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(24.dp)
+            .background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (!enabled) Ep.Disabled else if (selected) Ep.Bg else Ep.Text,
+            fontSize = 9.sp, maxLines = 1, softWrap = false
         )
     }
 }
