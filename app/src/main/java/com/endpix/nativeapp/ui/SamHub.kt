@@ -36,8 +36,10 @@ object SamHub {
         SamPreset("Mike", 54, 78, 120, 112),
         SamPreset("Mary", 82, 76, 150, 145),
         SamPreset("BonziBUDDY", 72, 92, 175, 165),
-        SamPreset(i18n("女声 1"), 76, 82, 145, 140),
-        SamPreset(i18n("女声 2"), 88, 86, 155, 150),
+        // 女声预设: SAM 的 pitch 是声门周期(越大越低), 54/48 对应约 210/240Hz 基频;
+        // 女声轨道会再把周期压到 42..58 并 1.18 重采样抬共振峰.
+        SamPreset(i18n("女声 1"), 54, 82, 145, 140),
+        SamPreset(i18n("女声 2"), 48, 86, 155, 150),
         SamPreset(i18n("男声 1"), 56, 82, 116, 112),
         SamPreset(i18n("男声 2"), 48, 74, 110, 105),
         SamPreset(i18n("男声 3"), 60, 88, 130, 118),

@@ -3189,8 +3189,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int, female: Boolean): ByteArray {
         val segs = samSegments(raw)
         val out = java.io.ByteArrayOutputStream()
-        // 女声轨道: 不改 SAM 速度(改速度会连带改声门周期, 把升调抵消), 只做 1.18 倍重采样,
-        // 基频和共振峰一起上移; 代价是时长缩短约 15%.
+        // SAM 的 pitch 参数是声门周期(数值越大音越低). 女声轨道把周期压到 42..58
+        // (基频约 190-310Hz), 再 1.18 倍重采样抬共振峰; 标准轨道直接用原参数.
+        // 之前只做 1.18 重采样、女声预设又把周期调得更大(76/88), 实际基频只有
+        // 约 120-145Hz, 所以听不出女声.
+        val pitchUse = if (female)
+            (58f - p0.coerceIn(0, 255) * 16f / 255f).let { kotlin.math.round(it).toInt() }.coerceIn(42, 58)
+        else p0
         val speed = s
         fun render(text: String, pitch: Int, phonetic: Boolean, tone: Boolean = false): ByteArray = try {
             nativeSamRender(text, pitch.coerceIn(34, 250), speed, m, t, phonetic, tone)
@@ -3202,7 +3207,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (!seg.phonetic) {
                 if (lastPhonetic) out.write(sil(60))
                 for (chunk in samTextChunks(seg.text)) {
-                    val pcm = trimSam(render(chunk, p0, false))
+                    val pcm = trimSam(render(chunk, pitchUse, false))
                     if (pcm.isNotEmpty()) { out.write(pcm); out.write(sil(80)) }
                 }
                 lastPhonetic = false
@@ -3210,12 +3215,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             // 段内是连续音素流, 声调由引擎按元音逐个处理; 两块之间只留很短气口
             if (lastPhonetic) out.write(sil(45))
-            val pcm = trimSam(render(seg.text, p0, true, true))
+            val pcm = trimSam(render(seg.text, pitchUse, true, true))
             if (pcm.isNotEmpty()) { out.write(pcm); lastPhonetic = true }
         }
         val pcm = out.toByteArray()
         val res = if (female) resample8(pcm, 1.18f) else pcm
-        android.util.Log.i("EndpixSam", "synth female=$female speed=$speed raw=${pcm.size} out=${res.size}")
+        android.util.Log.i("EndpixSam", "synth female=$female pitch=$pitchUse speed=$speed raw=${pcm.size} out=${res.size}")
         return res
     }
 
