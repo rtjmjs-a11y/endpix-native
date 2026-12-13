@@ -4191,7 +4191,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (cw < 1f || ch < 1f) return false
             val dm = resources.displayMetrics
             val density = dm.density * (uiScalePctState.intValue / 100f)
-            val panelPx = 440f * density
+            val panelPx = com.endpix.nativeapp.ui.TimelineHub.panelHDp * density
             // 顶到性能栏下沿(挖孔圆心 + 信息板半高 + 留白), 底到时间轴上沿
             val cut = window?.decorView?.rootWindowInsets?.displayCutout
             val cutRect = cut?.boundingRects?.maxByOrNull { it.width() * it.height() }

@@ -63,6 +63,9 @@ object TimelineHub {
     var curFrameCount by mutableIntStateOf(0)
     var curLayer by mutableIntStateOf(-1)
     var curMapPlaying by mutableStateOf(false)
+    // 时间轴面板当前高度(dp): TimelineSheet 实时写入; MainActivity 的
+    // fitCanvasAboveTimeline 用它把画布居中到"性能栏下～时间轴上沿"的空区域
+    var panelHDp by mutableFloatStateOf(394f)
     fun setFit(v: Boolean) {
         fitOnOpen = v
         persistFit?.invoke(v)
@@ -115,8 +118,6 @@ fun TimelinePanel2(
     modifier: Modifier = Modifier,
 ) {
     val d = LocalDensity.current
-    val cell = 35.dp
-    val cellPx = with(d) { cell.toPx() }
     val headH = 20.dp
     val layerW = 118.dp
     val uiCtx = androidx.compose.ui.platform.LocalContext.current
@@ -132,15 +133,33 @@ fun TimelinePanel2(
     // 时间轴"可活动": 拖顶部把手上下拉伸, 面板高度/可见层数随拖动变化并记住。
     // 固定 440dp 时 7 行; 拉高最多 12 行, 拉低最少 3 行。
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val maxPanelH = kotlin.math.min(cfg.screenHeightDp.toFloat() * 0.8f, 640f)
+    val viewHpx = androidx.compose.ui.platform.LocalView.current.height
+    val screenHdp = if (viewHpx > 0) viewHpx / d.density
+        else cfg.screenHeightDp.toFloat()
+    val maxPanelH = kotlin.math.min(screenHdp * 0.8f, 640f)
     val minPanelH = 300f
+    // 固定比例铺满左右: 格子边长按“实际可用宽度”均分.
+    // 不能用 cfg.screenWidthDp —— 界面大小会通过 LocalDensity 缩放, 配置里的 dp 宽度是未缩放的,
+    // 会导致格子算大、面板右侧溢出. 这里用 View 像素宽 / 当前(已缩放的)density.
+    val viewWpx = androidx.compose.ui.platform.LocalView.current.width
+    val screenWdp = if (viewWpx > 0) viewWpx / d.density
+        else cfg.screenWidthDp.toFloat()
+    val cellDp = ((screenWdp - 16f - 118f - 6f - 13f) / TL_COLS.toFloat())
+        .coerceIn(26f, 56f)
+    val cell = cellDp.dp
+    val cellPx = with(d) { cell.toPx() }
     var panelH by remember {
         mutableFloatStateOf(
-            uiPrefs.getFloat("tlPanelHDp2", 354f).coerceIn(minPanelH, maxPanelH)
+            run {
+                val saved = uiPrefs.getFloat("tlPanelHDp3", 0f)
+                (if (saved < minPanelH) 179f + 5f * cellDp else saved)
+                    .coerceIn(minPanelH, maxPanelH)
+            }
         )
     }
     // 矩阵可视行数: 默认面板高 440dp 时显示 5 行(与 6 列网格一起贴合滚动条, 不留大片空隙)
-    val rowsWin = ((panelH - 179f) / 35f).toInt().coerceIn(3, 12)
+    LaunchedEffect(panelH) { TimelineHub.panelHDp = panelH }
+    val rowsWin = ((panelH - 179f) / cellDp).toInt().coerceIn(3, 12)
     val maxWinF = (frameCount - TL_COLS).coerceAtLeast(0)
     val maxWinL = (layers - rowsWin).coerceAtLeast(0)
     var winF by remember { mutableIntStateOf(0) }
@@ -263,9 +282,6 @@ fun TimelinePanel2(
         StatsHub.fastUntilMs = android.os.SystemClock.elapsedRealtime() + 1500L
     }
 
-    val gridW = cell * TL_COLS
-    val vbarW = if (layers > rowsWin) 13.dp else 0.dp   // 6dp 间距 + 7dp 滚动条
-    val sheetW = layerW + 6.dp + gridW + vbarW + 16.dp   // 左列与网格 6dp, 左右 8dp 内边距
     Box(
         modifier.fillMaxSize().onGloballyPositioned {
             panelOrigin = it.positionInRoot()
@@ -275,7 +291,7 @@ fun TimelinePanel2(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = null, indication = null) { /* 不关闭 */ })
         Column(
-            Modifier.align(Alignment.BottomCenter).width(sheetW).height(panelH.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelH.dp)
                 .background(Ep.Panel, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .padding(8.dp)
@@ -286,7 +302,7 @@ fun TimelinePanel2(
                     .pointerInput(minPanelH, maxPanelH) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                uiPrefs.edit().putFloat("tlPanelHDp2", panelH).apply()
+                                uiPrefs.edit().putFloat("tlPanelHDp3", panelH).apply()
                             },
                             onVerticalDrag = { _, dy ->
                                 panelH = (panelH - dy / d.density)
