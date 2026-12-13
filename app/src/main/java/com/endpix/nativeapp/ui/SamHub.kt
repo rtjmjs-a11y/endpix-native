@@ -25,26 +25,13 @@ object SamHub {
     var error by mutableStateOf("")
     // 导出格式: "OGG"(Opus 高压缩) / "WAV"(无损 PCM16)
     var outFormat by mutableStateOf("WAV")
-    // 合成音轨: 0=标准 SAM, 1=女声(基频/共振峰整体上移)
-    var voiceTrack by mutableIntStateOf(0)
 
-    /** 滑动条/预设/音轨变化时通知 MainActivity 做防抖动态合成. */
+    /** 滑动条/预设变化时通知 MainActivity 做防抖动态合成. */
     var onTune: (() -> Unit)? = null
 
+    // 只保留单个初始预设(原 Microsoft Sam 参数); 女声音轨与其它预设已移除.
     val presets = listOf(
         SamPreset("Microsoft Sam", 64, 72, 128, 128),
-        SamPreset("Mike", 54, 78, 120, 112),
-        SamPreset("Mary", 82, 76, 150, 145),
-        SamPreset("BonziBUDDY", 72, 92, 175, 165),
-        // 女声预设: SAM 的 pitch 是声门周期(越大越低), 54/48 对应约 210/240Hz 基频;
-        // 女声轨道会再把周期压到 42..58 并 1.18 重采样抬共振峰.
-        SamPreset(i18n("女声 1"), 54, 82, 145, 140),
-        SamPreset(i18n("女声 2"), 48, 86, 155, 150),
-        SamPreset(i18n("男声 1"), 56, 82, 116, 112),
-        SamPreset(i18n("男声 2"), 48, 74, 110, 105),
-        SamPreset(i18n("男声 3"), 60, 88, 130, 118),
-        SamPreset(i18n("男声 4"), 52, 64, 118, 108),
-        SamPreset(i18n("男声 5"), 66, 96, 138, 122),
     )
 
     fun applyPreset(i: Int) {

@@ -3186,16 +3186,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return pcm.copyOfRange(maxOf(0, a - pad), minOf(pcm.size, b + pad + 1))
     }
 
-    private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int, female: Boolean): ByteArray {
+    private fun samSynthesize(raw: String, p0: Int, s: Int, m: Int, t: Int): ByteArray {
         val segs = samSegments(raw)
         val out = java.io.ByteArrayOutputStream()
-        // SAM 的 pitch 参数是声门周期(数值越大音越低). 女声轨道把周期压到 42..58
-        // (基频约 190-310Hz), 再 1.18 倍重采样抬共振峰; 标准轨道直接用原参数.
-        // 之前只做 1.18 重采样、女声预设又把周期调得更大(76/88), 实际基频只有
-        // 约 120-145Hz, 所以听不出女声.
-        val pitchUse = if (female)
-            (58f - p0.coerceIn(0, 255) * 16f / 255f).let { kotlin.math.round(it).toInt() }.coerceIn(42, 58)
-        else p0
+        // pitch 是声门周期(数值越大音越低); 直接用滑块/预设值, 不做音轨变换.
+        val pitchUse = p0
         val speed = s
         fun render(text: String, pitch: Int, phonetic: Boolean, tone: Boolean = false): ByteArray = try {
             nativeSamRender(text, pitch.coerceIn(34, 250), speed, m, t, phonetic, tone)
@@ -3219,25 +3214,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (pcm.isNotEmpty()) { out.write(pcm); lastPhonetic = true }
         }
         val pcm = out.toByteArray()
-        val res = if (female) resample8(pcm, 1.18f) else pcm
-        android.util.Log.i("EndpixSam", "synth female=$female pitch=$pitchUse speed=$speed raw=${pcm.size} out=${res.size}")
-        return res
-    }
-
-    /** 8bit 无符号 PCM 线性重采样; factor>1 = 变短/升调/共振峰上移. */
-    private fun resample8(src: ByteArray, factor: Float): ByteArray {
-        if (src.isEmpty() || factor <= 0f) return src
-        val n = (src.size / factor).toInt().coerceAtLeast(1)
-        val out = ByteArray(n)
-        for (i in 0 until n) {
-            val pos = i * factor
-            val i0 = pos.toInt().coerceIn(0, src.size - 1)
-            val i1 = (i0 + 1).coerceAtMost(src.size - 1)
-            val f = pos - i0
-            val a = u8(src[i0]); val b = u8(src[i1])
-            out[i] = (a + (b - a) * f + 0.5f).toInt().coerceIn(0, 255).toByte()
-        }
-        return out
+        android.util.Log.i("EndpixSam", "synth pitch=$pitchUse speed=$speed out=${pcm.size}")
+        return pcm
     }
 
     private val samPreviewRunnable = Runnable { startSamPreview() }
@@ -3264,11 +3242,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val s = hub.speed
         val m = hub.mouth
         val t = hub.throat
-        val female = hub.voiceTrack == 1
         val req = samReq.incrementAndGet()
         samExecutor.execute {
             val pcm = try {
-                samSynthesize(text, p, s, m, t, female)
+                samSynthesize(text, p, s, m, t)
             } catch (e: Throwable) {
                 android.util.Log.i("EndpixSam", "preview failed: $e")
                 ByteArray(0)
@@ -3295,11 +3272,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val s = hub.speed
         val m = hub.mouth
         val t = hub.throat
-        val female = hub.voiceTrack == 1
         val req = samReq.incrementAndGet()
         samExecutor.execute {
             val pcm = try {
-                samSynthesize(text, p, s, m, t, female)
+                samSynthesize(text, p, s, m, t)
             } catch (e: Throwable) {
                 android.util.Log.i("EndpixSam", "synth failed: $e")
                 ByteArray(0)
@@ -3331,12 +3307,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val s = hub.speed
         val m = hub.mouth
         val t = hub.throat
-        val female = hub.voiceTrack == 1
         val format = hub.outFormat
         val req = samReq.incrementAndGet()
         samExecutor.execute {
             val pcm = try {
-                samSynthesize(text, p, s, m, t, female)
+                samSynthesize(text, p, s, m, t)
             } catch (e: Throwable) {
                 android.util.Log.i("EndpixSam", "save synth failed: $e")
                 ByteArray(0)
@@ -5936,7 +5911,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             val dump = java.io.File(getExternalFilesDir(null), "sam_test.wav")
                             Thread {
                                 try {
-                                    val pcm = samSynthesize(sample, 64, 72, 128, 128, false)
+                                    val pcm = samSynthesize(sample, 64, 72, 128, 128)
                                     dump.writeBytes(samWavBytes(pcm))
                                     logFile.appendText("samdump ok bytes=" + pcm.size + "\n")
                                 } catch (e: Throwable) {

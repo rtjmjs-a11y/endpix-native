@@ -111,29 +111,6 @@ fun SamDialog() {
                     }
                     Spacer(Modifier.height(3.dp))
                 }
-                Spacer(Modifier.height(2.dp))
-                // 音轨(女声 = 基频/共振峰整体上移)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(i18n("音轨"), color = Ep.Sub, fontSize = 9.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(i18n("女声：基频/共振峰上移"), color = Ep.Sub, fontSize = 7.sp,
-                        maxLines = 1, softWrap = false)
-                }
-                Spacer(Modifier.height(3.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SamChoice(i18n("标准"), null, SamHub.voiceTrack == 0, 24.dp) {
-                        if (SamHub.voiceTrack != 0) {
-                            SamHub.voiceTrack = 0
-                            SamHub.onTune?.invoke()
-                        }
-                    }
-                    SamChoice(i18n("女声"), null, SamHub.voiceTrack == 1, 24.dp) {
-                        if (SamHub.voiceTrack != 1) {
-                            SamHub.voiceTrack = 1
-                            SamHub.onTune?.invoke()
-                        }
-                    }
-                }
                 Spacer(Modifier.height(6.dp))
                 SamSlider(i18n("音高"), SamHub.pitch, 0..255) {
                     SamHub.pitch = it; SamHub.preset = -1; SamHub.onTune?.invoke()
