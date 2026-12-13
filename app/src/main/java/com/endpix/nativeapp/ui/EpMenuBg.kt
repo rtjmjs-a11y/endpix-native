@@ -56,10 +56,10 @@ fun Modifier.epMenuBackground(shape: Shape = RoundedCornerShape(4.dp)): Modifier
             // 图案完全重合, 不会出现"跳一下/倒退".
             var k = -6
             var c = k * band + shift
-            val gray = Color(0xFF808080)
+            val black = Color(0xFF000000)
             while (c < cMax + period) {
-                val a = if ((k and 1) == 0) 0.6f else 1f
-                drawStripe(c, band, sa, ca, w, h, gray.copy(alpha = a))
+                val a = if ((k and 1) == 0) 0.7f else 0.5f
+                drawStripe(c, band, sa, ca, w, h, black.copy(alpha = a))
                 k++
                 c += band
             }
