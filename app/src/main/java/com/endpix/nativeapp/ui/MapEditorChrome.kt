@@ -69,7 +69,7 @@ fun MapEditorChrome(
     }
 }
 
-// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 取地块(图形拾取: 打开地块集总览) 5 触发器(子菜单图标 92)
+// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 5 触发器(子菜单图标 92)
 // 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央。
 private data class MapChromeTool(val id: Int, val icon: Int, val subIcon: Boolean = false)
 
@@ -77,7 +77,7 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(0, 0),
     MapChromeTool(1, 1),
     MapChromeTool(2, 2),
-    MapChromeTool(3, 20),
+    MapChromeTool(3, 50, subIcon = true),
     MapChromeTool(5, 92, subIcon = true),
     MapChromeTool(6, 5),
 )
@@ -111,13 +111,21 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showAdjust = false
                             }
                         } else if (t.id == 3) {
-                            // 取地块改为图形拾取: 直接打开地块集总览, 不切换画笔工具
-                            MapHub.showTilesetOverview = true
-                            MapHub.showMoreTools = false
-                            MapHub.showToolSub = false
-                            MapHub.showSettingsMenu = false
-                            MapHub.showLayers = false
-                            MapHub.showAdjust = false
+                            // 图形工具: 与画笔/橡皮同一套子菜单互斥逻辑
+                            if (MapHub.tileset == null) {
+                                Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
+                            }
+                            if (MapHub.tool == 3 && MapHub.showToolSub) {
+                                MapHub.showToolSub = false
+                            } else {
+                                MapHub.chooseTool(3)
+                                MapHub.showToolSub = true
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showLayers = false
+                                MapHub.showAdjust = false
+                                MapHub.showTilesetOverview = false
+                            }
                         } else {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
                             if (t.id == 0 && MapHub.tileset == null) {
@@ -142,7 +150,11 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {
-                if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
+                if (t.id == 3) {
+                    // 图形工具主图标随子类型切换: 50 直线 51 矩形 52 椭圆 53 套索 56 多边形套索
+                    val k = when (MapHub.shapeType) { 1 -> 51; 2 -> 52; 3 -> 53; 4 -> 56; else -> 50 }
+                    SubIcon(k, tint, size = 24.dp)
+                } else if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
                 else EpIcon(t.icon, tint, size = 24.dp)
             }
         }

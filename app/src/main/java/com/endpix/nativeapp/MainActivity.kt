@@ -1958,6 +1958,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.fillRect = { l, x0, y0, x1, y1, id ->
             if (started) try { nativeMapFillRect(l, x0, y0, x1, y1, id) } catch (_: Throwable) { }
         }
+        // 图形工具: 拖动预览状态轮询 + 参数下发
+        com.endpix.nativeapp.ui.MapInput.shapeState = { out ->
+            try { nativeMapShapeState(out) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.shapePoints = { out ->
+            try { nativeMapShapePoints(out) } catch (_: Throwable) { 0 }
+        }
+        com.endpix.nativeapp.ui.MapHub.onShapeParamsChanged = { t, fill ->
+            if (started) try {
+                nativeMapSetShape(t, if (fill) 1 else 0)
+            } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapInput.objUpdate = { l, id, x, y, w, h, n, t, p ->
             if (started) nativeMapObjectUpdate(l, id, x, y, w, h, n, t, p)
         }
@@ -8580,6 +8592,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapSetBrushSize(size: Int)
     private external fun nativeMapSetEraseSize(size: Int)
+    private external fun nativeMapSetShape(type: Int, fill: Int)
+    private external fun nativeMapShapeState(out: IntArray)
+    private external fun nativeMapShapePoints(out: IntArray): Int
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

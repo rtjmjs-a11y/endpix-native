@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -235,6 +236,31 @@ public:
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     void mapSetBrushSize(int s) { mapBrushSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
     void mapSetEraseSize(int s) { mapEraseSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
+    // 图形工具: type 0=直线 1=矩形 2=椭圆 3=套索填充 4=多边形套索; fill 0=空心 1=填充
+    void mapSetShape(int type, int fill) {
+        mapShapeType_.store(type < 0 ? 0 : (type > 4 ? 4 : type));
+        mapShapeFill_.store(fill != 0 ? 1 : 0);
+    }
+    // 拖动中的图形预览: [active, x0, y0, x1, y1](地块坐标)
+    void mapShapeState(int* out) const {
+        out[0] = mapShapeActive_.load();
+        out[1] = mapShapeX0_.load();
+        out[2] = mapShapeY0_.load();
+        out[3] = mapShapeX1_.load();
+        out[4] = mapShapeY1_.load();
+    }
+    // 套索/多边形顶点(地块坐标): out[0]=n, 之后 x0,y0,x1,y1...; 返回 n
+    int mapShapePoints(int* out, int cap) const {
+        std::lock_guard<std::mutex> lk(shapePtsMu_);
+        const int n = (int)(mapShapePts_.size() / 2);
+        const int m = std::min(n, (cap - 1) / 2);
+        out[0] = m;
+        for (int i = 0; i < m; i++) {
+            out[1 + i * 2] = mapShapePts_[(size_t)i * 2];
+            out[2 + i * 2] = mapShapePts_[(size_t)i * 2 + 1];
+        }
+        return m;
+    }
     int mapPickedTile() const { return mapPicked_.load(); }
     bool mapUnsaved() const { return mapUnsaved_.load(); }
     int mapThumbRev() const { return (int)mapThumbRev_.load(); }
@@ -659,10 +685,20 @@ private:
     bool mapViewDirty_ = true;
     bool mapDocDirty_ = false;
     std::atomic<bool> mapUnsaved_{false};
-    std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶(区域消除) 3取色
+    std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶(区域消除) 3图形 4移动 5触发器
     std::atomic<uint32_t> mapTileId_{0};     // 1-based 图集 tile id, 0=空
     std::atomic<int> mapBrushSize_{1};       // 画笔边长(格): 1..16
     std::atomic<int> mapEraseSize_{1};       // 橡皮边长(格): 1..16
+    // 图形工具(拖出直线/矩形/椭圆, 松开落笔为当前地块)
+    std::atomic<int> mapShapeType_{0};       // 0直线 1矩形 2椭圆
+    std::atomic<int> mapShapeFill_{0};
+    std::atomic<int> mapShapeActive_{0};
+    std::atomic<int> mapShapeX0_{-1}, mapShapeY0_{-1}, mapShapeX1_{-1}, mapShapeY1_{-1};
+    bool mapShapeDrag_ = false;
+    int mapShapeStartTx_ = -1, mapShapeStartTy_ = -1;
+    // 套索/多边形顶点(地块坐标, 成对存放); UI 线程读, 渲染线程写 → 加锁
+    mutable std::mutex shapePtsMu_;
+    std::vector<int> mapShapePts_;
     std::atomic<int> mapPicked_{0};
     std::atomic<int> mapUndoN_{0}, mapRedoN_{0};
     std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};

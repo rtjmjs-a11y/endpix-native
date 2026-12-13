@@ -854,6 +854,95 @@ void Engine::mapApplyScene(int on) {
     }
 }
 
+// ---- 地图图形工具: 直线/矩形/椭圆(空心或填充) 的地块光栅化 ----
+// 同一套算法在 Kotlin 预览层(MapShapeOverlay)里镜像一份, 两边改动必须同步.
+template <typename Fn>
+static void mapShapeForEachCell(int type, int x0, int y0, int x1, int y1,
+                                bool fill, Fn&& fn) {
+    if (type == 0) {
+        // 直线: Bresenham, 两端包含
+        int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+        int dy = -std::abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy, x = x0, y = y0;
+        for (;;) {
+            fn(x, y);
+            if (x == x1 && y == y1) break;
+            const int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x += sx; }
+            if (e2 <= dx) { err += dx; y += sy; }
+        }
+        return;
+    }
+    if (type == 1) {
+        // 矩形: 空心=四边, 填充=整块
+        const int lx = std::min(x0, x1), rx = std::max(x0, x1);
+        const int ty = std::min(y0, y1), by = std::max(y0, y1);
+        for (int y = ty; y <= by; y++) {
+            for (int x = lx; x <= rx; x++) {
+                const bool edge = x == lx || x == rx || y == ty || y == by;
+                if (fill || edge) fn(x, y);
+            }
+        }
+        return;
+    }
+    // 椭圆: 外接矩形 (x0,y0)-(x1,y1); 空心=逐行两段端点, 填充=整行
+    const int lx = std::min(x0, x1), rx = std::max(x0, x1);
+    const int ty = std::min(y0, y1), by = std::max(y0, y1);
+    const double cx = (lx + rx) * 0.5, cy = (ty + by) * 0.5;
+    const double rx2 = (rx - lx) * 0.5 + 0.5;   // 以格中心为半径, 至少半格
+    const double ry2 = (by - ty) * 0.5 + 0.5;
+    if (rx2 < 0.75 || ry2 < 0.75) { fn(lx, ty); return; }   // 拖不满一格: 单格
+    for (int y = ty; y <= by; y++) {
+        const double ny = (y - cy) / ry2;
+        const double t = 1.0 - ny * ny;
+        if (t < 0.0) continue;
+        const int half = (int)std::floor(rx2 * std::sqrt(t) + 0.25);
+        const int xa = std::max(lx, (int)std::lround(cx) - half);
+        const int xb = std::min(rx, (int)std::lround(cx) + half);
+        if (fill) {
+            for (int x = xa; x <= xb; x++) fn(x, y);
+        } else {
+            if (xa <= xb) { fn(xa, y); if (xb != xa) fn(xb, y); }
+        }
+    }
+}
+
+// 套索/多边形填充: 偶奇规则扫描线(以地块为顶点, 行中心采样), pts 为成对坐标
+template <typename Fn>
+static void mapShapeFillPolygon(const std::vector<int>& pts, int w, int h, Fn&& fn) {
+    const int n = (int)(pts.size() / 2);
+    if (n < 3) return;
+    int minY = pts[1], maxY = pts[1];
+    for (int i = 1; i < n; i++) {
+        minY = std::min(minY, pts[i * 2 + 1]);
+        maxY = std::max(maxY, pts[i * 2 + 1]);
+    }
+    minY = std::max(0, minY);
+    maxY = std::min(h - 1, maxY);
+    std::vector<double> xs;
+    for (int y = minY; y <= maxY; y++) {
+        xs.clear();
+        for (int i = 0; i < n; i++) {
+            const int j = (i + 1) % n;
+            const int x1 = pts[i * 2], y1 = pts[i * 2 + 1];
+            const int x2 = pts[j * 2], y2 = pts[j * 2 + 1];
+            if (y1 == y2) continue;
+            const int lo = std::min(y1, y2), hi = std::max(y1, y2);
+            if (y < lo || y >= hi) continue;    // 半开区间, 避免顶点重复计数
+            const double t = (double)(y - y1) / (double)(y2 - y1);
+            xs.push_back(x1 + t * (x2 - x1));
+        }
+        std::sort(xs.begin(), xs.end());
+        for (size_t k = 0; k + 1 < xs.size(); k += 2) {
+            const int xa = (int)std::ceil(xs[k]);
+            const int xb = (int)std::floor(xs[k + 1]);
+            for (int x = xa; x <= xb; x++) {
+                if (x >= 0 && x < w) fn(x, y);
+            }
+        }
+    }
+}
+
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
     const int l = mapDoc_.activeLayer;
@@ -1098,7 +1187,76 @@ void Engine::mapTouch(int action, float sx, float sy) {
             return;
         }
         if (tool == 3) {
-            mapPicked_.store((int)mapDoc_.get(mapDoc_.activeLayer, tx, ty));
+            // 图形工具: 直线/矩形/椭圆=拖拽; 套索=拖拽闭合; 多边形套索=逐点点选, 点回起点结束
+            const int type = mapShapeType_.load();
+            if (type == 4) {
+                bool commit = false;
+                std::vector<int> pts;
+                {
+                    std::lock_guard<std::mutex> lk(shapePtsMu_);
+                    const int n = (int)(mapShapePts_.size() / 2);
+                    if (!mapShapeDrag_ || n == 0) {
+                        mapShapePts_.clear();
+                        mapShapePts_.push_back(tx);
+                        mapShapePts_.push_back(ty);
+                        mapShapeDrag_ = true;
+                        mapShapeActive_.store(1);
+                        mapShapeX0_.store(tx); mapShapeY0_.store(ty);
+                        mapShapeX1_.store(tx); mapShapeY1_.store(ty);
+                        mapViewDirty_ = true;
+                        return;
+                    }
+                    if (tx == mapShapePts_[0] && ty == mapShapePts_[1] && n >= 3) {
+                        pts = mapShapePts_;
+                        mapShapePts_.clear();
+                        mapShapeDrag_ = false;
+                        commit = true;
+                    } else if (tx != mapShapePts_[(size_t)n * 2 - 2] ||
+                               ty != mapShapePts_[(size_t)n * 2 - 1]) {
+                        mapShapePts_.push_back(tx);
+                        mapShapePts_.push_back(ty);
+                        for (int i = 0; i < n + 1; i++) {
+                            mapShapeX0_.store(std::min(mapShapeX0_.load(), mapShapePts_[(size_t)i * 2]));
+                            mapShapeY0_.store(std::min(mapShapeY0_.load(), mapShapePts_[(size_t)i * 2 + 1]));
+                            mapShapeX1_.store(std::max(mapShapeX1_.load(), mapShapePts_[(size_t)i * 2]));
+                            mapShapeY1_.store(std::max(mapShapeY1_.load(), mapShapePts_[(size_t)i * 2 + 1]));
+                        }
+                        mapViewDirty_ = true;
+                    }
+                }
+                if (commit) {
+                    const int l = mapDoc_.activeLayer;
+                    const uint32_t id = mapTileId_.load();
+                    if (l >= 0 && l < mapDoc_.layerCount && id > 0) {
+                        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                        if (lay.visible && !lay.locked) {
+                            mapDoc_.beginStroke();
+                            mapShapeFillPolygon(pts, mapDoc_.wTiles, mapDoc_.hTiles,
+                                [&](int x, int y) { mapDoc_.set(l, x, y, id); });
+                            mapDoc_.endStroke();
+                            mapDocDirty_ = true;
+                            mapUnsaved_.store(true);
+                            mapUndoN_.store(mapDoc_.undoCount());
+                            mapRedoN_.store(mapDoc_.redoCount());
+                        }
+                    }
+                    mapShapeActive_.store(0);
+                    mapViewDirty_ = true;
+                }
+                return;
+            }
+            mapShapeDrag_ = true;
+            mapShapeStartTx_ = tx;
+            mapShapeStartTy_ = ty;
+            mapShapeX0_.store(tx); mapShapeY0_.store(ty);
+            mapShapeX1_.store(tx); mapShapeY1_.store(ty);
+            if (type == 3) {
+                std::lock_guard<std::mutex> lk(shapePtsMu_);
+                mapShapePts_.clear();
+                mapShapePts_.push_back(tx);
+                mapShapePts_.push_back(ty);
+            }
+            mapShapeActive_.store(1);
             mapViewDirty_ = true;
             return;
         }
@@ -1111,6 +1269,38 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 1) {
+        if (tool == 3 && mapShapeDrag_) {
+            const int cx = std::max(0, std::min(mapDoc_.wTiles - 1, tx));
+            const int cy = std::max(0, std::min(mapDoc_.hTiles - 1, ty));
+            if (mapShapeType_.load() == 3) {
+                // 套索: 记录经过的每个新地块(相邻重复跳过), 同步更新外接框
+                bool appended = false;
+                {
+                    std::lock_guard<std::mutex> lk(shapePtsMu_);
+                    const int n = (int)(mapShapePts_.size() / 2);
+                    if (n == 0 || cx != mapShapePts_[(size_t)n * 2 - 2] ||
+                        cy != mapShapePts_[(size_t)n * 2 - 1]) {
+                        mapShapePts_.push_back(cx);
+                        mapShapePts_.push_back(cy);
+                        appended = true;
+                    }
+                }
+                if (appended) {
+                    mapShapeX0_.store(std::min(mapShapeX0_.load(), cx));
+                    mapShapeY0_.store(std::min(mapShapeY0_.load(), cy));
+                    mapShapeX1_.store(std::max(mapShapeX1_.load(), cx));
+                    mapShapeY1_.store(std::max(mapShapeY1_.load(), cy));
+                    mapViewDirty_ = true;
+                }
+                return;
+            }
+            if (mapShapeType_.load() == 4) return;   // 多边形只认点选
+            if (cx != mapShapeX1_.load() || cy != mapShapeY1_.load()) {
+                mapShapeX1_.store(cx); mapShapeY1_.store(cy);
+                mapViewDirty_ = true;
+            }
+            return;
+        }
         if (tool == 5 && mapTrigPendingNew_) {
             const float ddx = sx - mapTrigDownSx_, ddy = sy - mapTrigDownSy_;
             if (ddx * ddx + ddy * ddy < 64.f) return;   // 8px 内当单击, 不新建
@@ -1193,6 +1383,56 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 2) {
+        if (tool == 3) {
+            const int type = mapShapeType_.load();
+            if (type == 4 && mapShapeDrag_) return;    // 多边形: 松手不清, 等点回起点
+            if (mapShapeDrag_) {
+                mapShapeDrag_ = false;
+                const int l = mapDoc_.activeLayer;
+                const uint32_t id = mapTileId_.load();
+                if (l >= 0 && l < mapDoc_.layerCount && id > 0) {
+                    const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                    if (lay.visible && !lay.locked) {
+                        const int ex = mapShapeX1_.load(), ey = mapShapeY1_.load();
+                        const bool fill = mapShapeFill_.load() != 0;
+                        int painted = 0;
+                        mapDoc_.beginStroke();
+                        if (type == 3) {
+                            std::vector<int> pts;
+                            {
+                                std::lock_guard<std::mutex> lk(shapePtsMu_);
+                                pts = mapShapePts_;
+                            }
+                            mapShapeFillPolygon(pts, mapDoc_.wTiles, mapDoc_.hTiles,
+                                [&](int x, int y) {
+                                    if (mapDoc_.set(l, x, y, id)) painted++;
+                                });
+                        } else {
+                            mapShapeForEachCell(type, mapShapeStartTx_, mapShapeStartTy_, ex, ey, fill,
+                                [&](int x, int y) {
+                                    if (x < 0 || y < 0 || x >= mapDoc_.wTiles || y >= mapDoc_.hTiles) return;
+                                    if (mapDoc_.set(l, x, y, id)) painted++;
+                                });
+                        }
+                        mapDoc_.endStroke();
+                        if (painted > 0) {
+                            mapDocDirty_ = true;
+                            mapUnsaved_.store(true);
+                            mapViewDirty_ = true;
+                            mapUndoN_.store(mapDoc_.undoCount());
+                            mapRedoN_.store(mapDoc_.redoCount());
+                        }
+                    }
+                }
+            }
+            mapShapeActive_.store(0);
+            {
+                std::lock_guard<std::mutex> lk(shapePtsMu_);
+                mapShapePts_.clear();
+            }
+            mapViewDirty_ = true;
+            return;
+        }
         if (mapTrigPendingNew_) { mapTrigPendingNew_ = false; return; }
         if (mapTriggerDrag_) {
             bool changed = true;
@@ -1246,6 +1486,17 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 3) {
+        if (tool == 3) {
+            // 第二指加入/手势取消: 丢弃未落笔的图形
+            mapShapeDrag_ = false;
+            mapShapeActive_.store(0);
+            {
+                std::lock_guard<std::mutex> lk(shapePtsMu_);
+                mapShapePts_.clear();
+            }
+            mapViewDirty_ = true;
+            return;
+        }
         if (mapTrigPendingNew_) { mapTrigPendingNew_ = false; mapViewDirty_ = true; return; }
         if (mapTriggerDrag_) {
             // 第二指落下触发 cancel: 已有触发器要"提交当前拖拽并保持选中",

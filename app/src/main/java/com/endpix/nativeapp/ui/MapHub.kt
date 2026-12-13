@@ -74,7 +74,7 @@ object MapHub {
     var activeId by mutableIntStateOf(0)
     val tabs = mutableStateListOf<MapTabInfo>()
 
-    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 取色 4 移动 5 触发器
+    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 4 移动 5 触发器
     var tool by mutableIntStateOf(0)
     // 移动工具是临时态; 再点一次底部移动要回到这个画笔/橡皮/桶/触发工具
     var lastDrawTool by mutableIntStateOf(0)
@@ -83,6 +83,9 @@ object MapHub {
     // 画笔/橡皮方形大小(格): 1..8, 只作用于地图画笔/橡皮
     var brushSize by mutableIntStateOf(1)
     var eraseSize by mutableIntStateOf(1)
+    // 图形工具(左栏第 4 项): 0 直线 1 矩形 2 椭圆; fill=空心/填充
+    var shapeType by mutableIntStateOf(0)
+    var shapeFill by mutableStateOf(false)
 
     // 地块集(UI 显示用; 原生另有图集像素)
     var tileset by mutableStateOf<Bitmap?>(null)
@@ -167,6 +170,8 @@ object MapHub {
     var onTileChanged: ((Int) -> Unit)? = null
     var onBrushSizeChanged: ((Int) -> Unit)? = null
     var onEraseSizeChanged: ((Int) -> Unit)? = null
+    // 图形工具参数(type 0..2, fill 0/1)
+    var onShapeParamsChanged: ((Int, Boolean) -> Unit)? = null
     var onRefresh: (() -> Unit)? = null
     var persist: ((String) -> Unit)? = null
 
@@ -184,6 +189,16 @@ object MapHub {
     fun changeEraseSize(v: Int) {
         eraseSize = v.coerceIn(1, 8)
         onEraseSizeChanged?.invoke(eraseSize)
+    }
+
+    fun changeShapeType(v: Int) {
+        shapeType = v.coerceIn(0, 4)
+        onShapeParamsChanged?.invoke(shapeType, shapeFill)
+    }
+
+    fun changeShapeFill(v: Boolean) {
+        shapeFill = v
+        onShapeParamsChanged?.invoke(shapeType, shapeFill)
     }
 
     fun chooseTool(t: Int) {

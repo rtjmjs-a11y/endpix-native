@@ -1392,6 +1392,30 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetEraseSize(JNIEnv*, jobject, j
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetShape(JNIEnv*, jobject, jint type, jint fill) {
+    if (gEngine) gEngine->mapSetShape((int)type, (int)fill);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapShapeState(JNIEnv* env, jobject, jintArray out) {
+    if (!gEngine || !out) return;
+    int v[5] = {0, -1, -1, -1, -1};
+    gEngine->mapShapeState(v);
+    env->SetIntArrayRegion(out, 0, 5, v);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapShapePoints(JNIEnv* env, jobject, jintArray out) {
+    if (!gEngine || !out) return 0;
+    const jsize cap = env->GetArrayLength(out);
+    if (cap < 3) return 0;
+    std::vector<int> tmp((size_t)cap, 0);
+    const int n = gEngine->mapShapePoints(tmp.data(), cap);
+    env->SetIntArrayRegion(out, 0, cap, tmp.data());
+    return n;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLayerOp(JNIEnv*, jobject, jint op, jint layer, jint value) {
     if (gEngine) gEngine->requestMapLayer((int)op, (int)layer, (int)value);
 }

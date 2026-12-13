@@ -24,12 +24,12 @@ import kotlin.math.roundToInt
 
 /**
  * 地图左栏工具子菜单: 与画布子菜单同款(210dp 宽 / 标题文字 / 10dp 内边距 / 无图标无关闭钮无小字提示).
- * 画笔/橡皮 = 大小滑条(方形 1..8 格); 油漆桶 = 清空整层; 触发器 = 打开图层.
- * 取地块 3 / 移动 4 / 更多工具 6 没有子菜单, 其余工具值不渲染.
+ * 画笔/橡皮 = 大小滑条(方形 1..8 格); 图形 = 直线/矩形/椭圆 + 填充; 油漆桶 = 清空整层; 触发器 = 打开图层.
+ * 移动 4 / 更多工具 6 没有子菜单, 其余工具值不渲染.
  */
 @Composable
 fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
-    if (tool != 0 && tool != 1 && tool != 2 && tool != 5) return
+    if (tool != 0 && tool != 1 && tool != 2 && tool != 3 && tool != 5) return
     Column(
         modifier.width(210.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
@@ -65,6 +65,23 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         }
                         MapHub.showToolSub = false
                     })
+                }
+            }
+            3 -> {
+                Text(i18n("图形"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                SquareGrid(listOf(
+                    MenuBtn(50, i18n("直线"), 0, selected = MapHub.shapeType == 0),
+                    MenuBtn(51, i18n("矩形"), 1, selected = MapHub.shapeType == 1),
+                    MenuBtn(52, i18n("椭圆"), 2, selected = MapHub.shapeType == 2),
+                    MenuBtn(53, i18n("套索"), 3, selected = MapHub.shapeType == 3),
+                    MenuBtn(56, i18n("多边形"), 4, selected = MapHub.shapeType == 4),
+                )) { id -> MapHub.changeShapeType(id) }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SquareBtn(68, i18n("填充"), {
+                        MapHub.changeShapeFill(!MapHub.shapeFill)
+                    }, selected = MapHub.shapeFill)
                 }
             }
             else -> {

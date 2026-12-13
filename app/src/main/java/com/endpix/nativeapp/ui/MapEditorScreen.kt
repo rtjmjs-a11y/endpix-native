@@ -81,6 +81,10 @@ object MapInput {
     var tilePropGet: ((Int) -> String?)? = null
     // 矩形填充(layer,x0,y0,x1,y1,id) — 油漆桶子菜单「清空整层」用
     var fillRect: ((Int, Int, Int, Int, Int, Int) -> Unit)? = null
+    // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
+    var shapeState: ((IntArray) -> Unit)? = null
+    // 套索/多边形顶点: out[0]=n, 之后成对坐标; 返回 n
+    var shapePoints: ((IntArray) -> Int)? = null
     var appendTiles: (() -> Unit)? = null
     var thumb: ((Int) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
@@ -260,6 +264,9 @@ fun MapEditorScreen(
         // 视口手势层(最底): 面板在它上面, 点面板不会落笔
         Box(Modifier.fillMaxSize().pointerInput(Unit) { mapGestures() })
 
+        // 图形工具拖动预览(半透明高亮将落笔的地块; 不吃触摸)
+        MapShapeOverlay()
+
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
         if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust) {
             Box(
@@ -338,10 +345,11 @@ fun MapEditorScreen(
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
         }
-        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、触发器提示): 浮在对应工具右侧
+        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示): 浮在对应工具右侧
         if (MapHub.visible && MapHub.showToolSub &&
-            (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 || MapHub.tool == 5)) {
-            val rowIdx = when (MapHub.tool) { 0 -> 0; 1 -> 1; 2 -> 2; 5 -> 4; else -> 0 }
+            (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 ||
+                MapHub.tool == 3 || MapHub.tool == 5)) {
+            val rowIdx = when (MapHub.tool) { 0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3; 5 -> 4; else -> 0 }
             val pitch = EpLayout.btn + EpLayout.btnGap
             MotionPanel(
                 true,
