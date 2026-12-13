@@ -1274,15 +1274,17 @@ private fun InfoPanel(
             // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
             val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
             val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
-            listOf(dims, time.value,
-                i18n("$shortName·$typeName 层${la}/${ln} ${MapHub.viewZoomPct}%",
-                    "$shortName·$typeName Layer ${la}/${ln} ${MapHub.viewZoomPct}%",
-                    "$shortName·$typeName Lap. ${la}/${ln} ${MapHub.viewZoomPct}%"))
+            // 缩放比例放在时间左边(同一行)
+            listOf(dims, "${MapHub.viewZoomPct}% ${time.value}",
+                i18n("$shortName·$typeName 层${la}/${ln}",
+                    "$shortName·$typeName Layer ${la}/${ln}",
+                    "$shortName·$typeName Lap. ${la}/${ln}"))
         } else {
-            listOf(ui.canvas, time.value,
-                i18n("帧${frIdxNow}/${frCntNow} 层${ui.layers} ${ui.zoom}",
-                "Frame ${frIdxNow}/${frCntNow} · Layer ${ui.layers} ${ui.zoom}",
-                "Bingkai ${frIdxNow}/${frCntNow} · Lapisan ${ui.layers} ${ui.zoom}"))
+            // 缩放比例放在时间左边(同一行)
+            listOf(ui.canvas, "${ui.zoom} ${time.value}",
+                i18n("帧${frIdxNow}/${frCntNow} 层${ui.layers}",
+                "Frame ${frIdxNow}/${frCntNow} · Layer ${ui.layers}",
+                "Bingkai ${frIdxNow}/${frCntNow} · Lapisan ${ui.layers}"))
         }
     else {
         val memPct = StatsHub.memPct
