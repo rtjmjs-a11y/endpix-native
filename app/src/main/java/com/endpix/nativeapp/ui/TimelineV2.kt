@@ -646,51 +646,65 @@ fun TimelinePanel2(
                             }
                         }
                         Spacer(Modifier.height(2.dp))
-                        // 格子
-                        Box(Modifier.weight(1f)) {
-                            for (r in 0 until rowsWin) {
-                                val l = layers - 1 - (winL + r)
-                                for (c in 0 until TL_COLS) {
-                                    val f = winF + c
-                                    if (f >= frameCount || l < 0) {
-                                        Box(
-                                            Modifier.offset(x = cell * c, y = cell * r)
-                                                .size(cell).padding(1.dp)
-                                                .background(Color(0xFF14181E), RoundedCornerShape(2.dp))
-                                        )
-                                    } else {
-                                        val sel = f == frameNow && l == layerNow
-                                        val fCur = f == frameNow
-                                        TlCell(
-                                            frame = f, layer = l, selected = sel, currentFrame = fCur,
-                                            thumbRev = if (sel) thumbRev else structRev,
-                                            frameThumb = frameThumb,
-                                            onSelect = {
-                                                TimelineHub.curFrame = f
-                                                TimelineHub.curLayer = l
-                                                onFrameOp(3, f); onLayerOp(2, l)
-                                            },
-                                            onDragStart = { p ->
-                                                beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}"), "cell:$f:$l", p)
-                                            },
-                                            onDrag = { dx, dy ->
-                                                if (dragKind == 1) {
-                                                    ghostPos.value += Offset(dx, dy)
-                                                    dragAccX += dx
-                                                    dragTo = (dragFrom + (dragAccX / cellPx).roundToInt())
-                                                        .coerceIn(0, frameCount - 1)
-                                                }
-                                            },
-                                            onDragEnd = { if (dragKind == 1) endDrag() },
-                                            onDragCancel = { dragKind = 0 },
-                                            playing = playingNow,
-                                            modifier = Modifier.offset(x = cell * c, y = cell * r)
-                                                .onGloballyPositioned {
-                                                    origins["cell:${f}:$l"] = it.positionInRoot()
-                                                }
-                                        )
+                        // 格子 + 右侧竖向滚动条(层数超出可视行时出现)
+                        Row(Modifier.weight(1f)) {
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                for (r in 0 until rowsWin) {
+                                    val l = layers - 1 - (winL + r)
+                                    for (c in 0 until TL_COLS) {
+                                        val f = winF + c
+                                        if (f >= frameCount || l < 0) {
+                                            Box(
+                                                Modifier.offset(x = cell * c, y = cell * r)
+                                                    .size(cell).padding(1.dp)
+                                                    .background(Color(0xFF14181E), RoundedCornerShape(2.dp))
+                                            )
+                                        } else {
+                                            val sel = f == frameNow && l == layerNow
+                                            val fCur = f == frameNow
+                                            TlCell(
+                                                frame = f, layer = l, selected = sel, currentFrame = fCur,
+                                                thumbRev = if (sel) thumbRev else structRev,
+                                                frameThumb = frameThumb,
+                                                onSelect = {
+                                                    TimelineHub.curFrame = f
+                                                    TimelineHub.curLayer = l
+                                                    onFrameOp(3, f); onLayerOp(2, l)
+                                                },
+                                                onDragStart = { p ->
+                                                    beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}"), "cell:$f:$l", p)
+                                                },
+                                                onDrag = { dx, dy ->
+                                                    if (dragKind == 1) {
+                                                        ghostPos.value += Offset(dx, dy)
+                                                        dragAccX += dx
+                                                        dragTo = (dragFrom + (dragAccX / cellPx).roundToInt())
+                                                            .coerceIn(0, frameCount - 1)
+                                                    }
+                                                },
+                                                onDragEnd = { if (dragKind == 1) endDrag() },
+                                                onDragCancel = { dragKind = 0 },
+                                                playing = playingNow,
+                                                modifier = Modifier.offset(x = cell * c, y = cell * r)
+                                                    .onGloballyPositioned {
+                                                        origins["cell:${f}:$l"] = it.positionInRoot()
+                                                    }
+                                            )
+                                        }
                                     }
                                 }
+                            }
+                            if (layers > rowsWin) {
+                                Spacer(Modifier.width(2.dp))
+                                TlScrollbar(
+                                    vertical = true,
+                                    thumbFraction = rowsWin.toFloat() / layers,
+                                    startFraction = if (maxWinL <= 0) 0f else winL.toFloat() / maxWinL,
+                                    onFraction = { fr ->
+                                        winL = (fr * maxWinL).roundToInt().coerceIn(0, maxWinL)
+                                    },
+                                    modifier = Modifier.width(7.dp).fillMaxHeight()
+                                )
                             }
                         }
                         // 水平滚动条
