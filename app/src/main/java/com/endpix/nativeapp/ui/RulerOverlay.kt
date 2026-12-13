@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -37,7 +38,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlin.math.floor
 
 /**
@@ -154,13 +154,28 @@ private fun RulerOverlay(
         }
     }
 
-    // 视口快照: 50ms 轮询(20Hz), 平移/缩放时标尺跟随
+    // 视口快照: 每帧从原生读一次(与地图/画布渲染同帧), 只为真正变化的参数重建状态,
+    // 平移/缩放时数字贴着内容走, 不再有 50ms 轮询的滞后和抖动.
     var view by remember { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(Unit) {
+        var last = FloatArray(7)
+        var hasLast = false
         while (true) {
+            withFrameNanos { }
             val v = try { viewProvider?.invoke() } catch (_: Throwable) { null }
-            view = if (v != null && v.size >= 7) v.copyOf(7) else null
-            delay(50)
+            if (v != null && v.size >= 7) {
+                var changed = !hasLast
+                for (i in 0 until 7) {
+                    if (v[i] != last[i]) { last[i] = v[i]; changed = true }
+                }
+                if (changed) {
+                    hasLast = true
+                    view = v.copyOf(7)
+                }
+            } else if (hasLast) {
+                hasLast = false
+                view = null
+            }
         }
     }
 
