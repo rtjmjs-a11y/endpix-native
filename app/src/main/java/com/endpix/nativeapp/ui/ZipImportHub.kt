@@ -48,6 +48,9 @@ object ZipImportHub {
     var onImportImage: ((ZipImageItem) -> Unit)? = null
     var onImportLayers: ((List<ZipImageItem>) -> Unit)? = null
     var onAddExternal: (() -> Unit)? = null
+    // 叠层预览用的真实图层图(按 path 解一张中等分辨率), 列表缩略图只有 96px 太糊.
+    // 由 MainActivity 提供, 在 IO 线程调用; ZIP 和文件夹两种来源各自实现.
+    var previewLoader: ((String) -> Bitmap?)? = null
 
     fun show(
         file: String, name: String,
@@ -56,6 +59,7 @@ object ZipImportHub {
         onImage: (ZipImageItem) -> Unit,
         onLayers: (List<ZipImageItem>) -> Unit,
         onAdd: (() -> Unit)?,
+        onPreview: ((String) -> Bitmap?)? = null,
     ) {
         fileName = name
         zipPath = file
@@ -72,6 +76,7 @@ object ZipImportHub {
         onImportImage = onImage
         onImportLayers = onLayers
         onAddExternal = onAdd
+        previewLoader = onPreview
         busy = false
         open = true
     }
@@ -86,6 +91,7 @@ object ZipImportHub {
             onImportImage = null
             onImportLayers = null
             onAddExternal = null
+            previewLoader = null
             busy = false
         }
     }

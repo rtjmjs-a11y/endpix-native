@@ -958,7 +958,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             onMap = { item -> importFolderMap(uri, item) },
                             onImage = { item -> importFolderImage(uri, item) },
                             onLayers = { list -> importFolderLayers(uri, list) },
-                            onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) }
+                            onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) },
+                            onPreview = { path ->
+                                try {
+                                    if (path.startsWith("ext:")) {
+                                        zipExtLayers[path]?.let { u ->
+                                            contentResolver.openInputStream(u)?.use { ins ->
+                                                decodePreviewBytes(ins.readBytes(), 1024)
+                                            }
+                                        }
+                                    } else {
+                                        folderFind(uri, path)?.let { ff ->
+                                            folderDecodeThumb(uri, ff.docId, 1024)
+                                        }
+                                    }
+                                } catch (_: Throwable) { null }
+                            }
                         )
                     } else if (hasLdtk) {
                         loadLdtkFolder(uri)
@@ -1277,6 +1292,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return try {
             val bytes = folderReadBytes(tree, docId, 128 * 1024 * 1024) ?: return null
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) { null }
+    }
+
+    /** 叠层预览图: 按 2 的幂降采样到 maxSide 内(不放大), 比列表 96px 缩略图清晰. */
+    private fun decodePreviewBytes(bytes: ByteArray, maxSide: Int): android.graphics.Bitmap? {
+        return try {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null
+            var sample = 1
+            while (o.outWidth / sample > maxSide || o.outHeight / sample > maxSide) sample *= 2
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (_: Throwable) { null }
     }
 
@@ -4477,7 +4505,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     onMap = { item -> importZipMap(f, item) },
                     onImage = { item -> importZipImage(f, item) },
                     onLayers = { list -> prepareZipLayers(f, list) },
-                    onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) }
+                    onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) },
+                    onPreview = { path ->
+                        try {
+                            if (path.startsWith("ext:")) {
+                                zipExtLayers[path]?.let { u ->
+                                    contentResolver.openInputStream(u)?.use { ins ->
+                                        decodePreviewBytes(ins.readBytes(), 1024)
+                                    }
+                                }
+                            } else {
+                                java.util.zip.ZipFile(f).use { zf ->
+                                    zipEntryBytes(zf, path)?.let { bytes ->
+                                        decodePreviewBytes(bytes, 1024)
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) { null }
+                    }
                 )
                 Thread {
                     val path = cacheArchiveAssets(f, displayName)

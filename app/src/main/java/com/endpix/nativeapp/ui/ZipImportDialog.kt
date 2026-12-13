@@ -1,10 +1,13 @@
 package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,16 +18,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * 加载 ZIP 后的内容选择面板(地图 / 图像 / 叠层图像).
@@ -487,13 +507,117 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
                     }
                     Spacer(Modifier.width(4.dp))
                     ZipMiniBtn(
-                        label = if (added) i18n("已加") else "+",
-                        enabled = !added && !full,
+                        label = if (added) i18n("已加", "Added", "Ditambahkan")
+                                else i18n("添加", "Add", "Tambah"),
+                        enabled = added || !full,
                         active = added
                     ) {
-                        if (!added && layerOrder.size < 32) layerOrder.add(item.path)
+                        if (added) {
+                            layerOrder.remove(item.path)
+                        } else if (!full && layerOrder.size < 32 && item.path !in layerOrder) {
+                            layerOrder.add(item.path)
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) {
+    // 和"叠层导入"的结果预览一致: 用真实图层图(不是列表 96px 缩略图), 棋盘只铺在画布
+    // 范围内. 解码放 IO 线程, 换层/换序后异步补齐; 超出像素预算的层退回缩略图.
+    var previews by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    val paths = selected.map { it.path }
+    val loader = ZipImportHub.previewLoader
+    LaunchedEffect(paths, loader) {
+        previews = previews.filterKeys { it in paths }
+        val missing = paths.filter { it !in previews }
+        if (missing.isEmpty() || loader == null) return@LaunchedEffect
+        val got = withContext(Dispatchers.IO) {
+            val out = HashMap<String, Bitmap>()
+            var budget = 8_000_000L
+            for (p in missing) {
+                if (budget <= 0) break
+                val b = try { loader.invoke(p) } catch (_: Throwable) { null } ?: continue
+                out[p] = b
+                budget -= b.width.toLong() * b.height
+            }
+            out
+        }
+        if (got.isNotEmpty()) previews = previews + got
+    }
+    Box(
+        Modifier.fillMaxWidth().height(150.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(3.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected.isEmpty()) {
+            Text(
+                i18n("层预览（空）", "Layer preview (empty)", "Pratinjau lapisan (kosong)"),
+                color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
+            )
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                if (maxW <= 0 || maxH <= 0) return@Canvas
+                // 画布 maxW×maxH 映射进预览框, 居中
+                val viewScale = minOf(size.width / maxW, size.height / maxH)
+                val baseW = maxW * viewScale
+                val baseH = maxH * viewScale
+                val baseLeft = (size.width - baseW) / 2f
+                val baseTop = (size.height - baseH) / 2f
+                // 棋盘只在画布范围内, 画布外保持面板底色(与叠层导入预览一致)
+                drawLayerChecker(baseLeft, baseTop, baseW, baseH)
+                // 第一层先画(底层), 后面的盖在上面; 所有层同一画布比例, 保持相对大小
+                selected.forEach { layer ->
+                    val bmp = previews[layer.path] ?: layer.thumb ?: return@forEach
+                    if (layer.w <= 0 || layer.h <= 0) return@forEach
+                    val dw = (layer.w * viewScale).roundToInt().coerceAtLeast(1)
+                    val dh = (layer.h * viewScale).roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = bmp.asImageBitmap(),
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(bmp.width, bmp.height),
+                        dstOffset = IntOffset(
+                            (baseLeft + (baseW - dw) / 2f).roundToInt(),
+                            (baseTop + (baseH - dh) / 2f).roundToInt()
+                        ),
+                        dstSize = IntSize(dw, dh),
+                        filterQuality = FilterQuality.None
+                    )
+                }
+                // 画布边界线
+                drawRect(
+                    Color(0xFF808080), Offset(baseLeft, baseTop), Size(baseW, baseH),
+                    style = Stroke(1f)
+                )
+            }
+        }
+    }
+}
+
+/** 棋盘只画在画布矩形内(叠层预览用), 矩形外不铺. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLayerChecker(
+    l: Float, t: Float, w: Float, h: Float,
+) {
+    if (w <= 0f || h <= 0f) return
+    drawRect(Color(0xFF1B2230), Offset(l, t), Size(w, h))
+    val cell = 8.dp.toPx()
+    val nx = (w / cell).roundToInt().coerceAtLeast(1)
+    val ny = (h / cell).roundToInt().coerceAtLeast(1)
+    val cw = w / nx
+    val ch = h / ny
+    for (y in 0 until ny) {
+        for (x in 0 until nx) {
+            if ((x + y) and 1 == 0) {
+                drawRect(
+                    Color(0xFF151B24),
+                    Offset(l + x * cw, t + y * ch),
+                    Size(cw + 0.5f, ch + 0.5f)
+                )
             }
         }
     }
@@ -506,10 +630,38 @@ private fun ZipLayerOrder(
     modifier: Modifier,
 ) {
     val byPath = remember(images) { images.associateBy { it.path } }
+    val selected = layerOrder.mapNotNull { byPath[it] }
+    val maxW = selected.maxOfOrNull { it.w } ?: 0
+    val maxH = selected.maxOfOrNull { it.h } ?: 0
+
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // 行高 42dp + 间距 3dp
+    val pitchPx = with(LocalDensity.current) { 45.dp.toPx() }
+    val halfPitchPx = pitchPx / 2f
+    val edgePx = with(LocalDensity.current) { 40.dp.toPx() }
+    val stepPx = with(LocalDensity.current) { 8.dp.toPx() }
+
+    var dragPath by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    val endDrag: () -> Unit = {
+        dragPath = null
+        dragOffset = 0f
+        scrollJob?.cancel()
+        scrollJob = null
+    }
+
     Column(modifier.fillMaxSize()) {
+        ZipLayerPreview(selected, maxW, maxH)
+        Spacer(Modifier.height(4.dp))
         Text(
             i18n("层顺序（上=先导入）"),
             color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium
+        )
+        Text(
+            i18n("长按拖动排序", "Long-press to drag & reorder", "Tekan lama untuk seret & urut"),
+            color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
         )
         Spacer(Modifier.height(3.dp))
         if (layerOrder.isEmpty()) {
@@ -520,21 +672,79 @@ private fun ZipLayerOrder(
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
-            state = rememberLazyListState(),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             itemsIndexed(layerOrder, key = { _, path -> path }) { index, path ->
                 val item = byPath[path]
+                val dragging = dragPath == path
                 Row(
                     Modifier.fillMaxWidth().height(42.dp)
-                        .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
+                        .background(
+                            if (dragging) Ep.Accent.copy(alpha = 0.28f) else Ep.Panel2,
+                            RoundedCornerShape(3.dp)
+                        )
+                        .pointerInput(path) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragPath = path
+                                    dragOffset = 0f
+                                    scrollJob?.cancel()
+                                    scrollJob = scope.launch {
+                                        // 拖到视口上/下边缘 40dp 内时自动滚动
+                                        while (dragPath == path) {
+                                            val vpStart = listState.layoutInfo.viewportStartOffset
+                                            val vpEnd = listState.layoutInfo.viewportEndOffset
+                                            val info = listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == path }
+                                            if (info != null) {
+                                                val top = info.offset + dragOffset
+                                                val bottom = top + info.size
+                                                when {
+                                                    top < vpStart + edgePx -> listState.scrollBy(-stepPx)
+                                                    bottom > vpEnd - edgePx -> listState.scrollBy(stepPx)
+                                                }
+                                            }
+                                            delay(32)
+                                        }
+                                    }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    if (dragPath == path) {
+                                        change.consume()
+                                        dragOffset += dragAmount.y
+                                        // 跨过半行高就与相邻项交换(实时重排)
+                                        while (dragOffset > halfPitchPx) {
+                                            val cur = layerOrder.indexOf(path)
+                                            if (cur < 0 || cur >= layerOrder.lastIndex) break
+                                            val moved = layerOrder.removeAt(cur)
+                                            layerOrder.add(cur + 1, moved)
+                                            dragOffset -= pitchPx
+                                        }
+                                        while (dragOffset < -halfPitchPx) {
+                                            val cur = layerOrder.indexOf(path)
+                                            if (cur <= 0) break
+                                            val moved = layerOrder.removeAt(cur)
+                                            layerOrder.add(cur - 1, moved)
+                                            dragOffset += pitchPx
+                                        }
+                                    }
+                                },
+                                onDragEnd = { endDrag() },
+                                onDragCancel = { endDrag() }
+                            )
+                        }
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ZipThumb(item?.thumb, 24.dp)
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         "${index + 1}",
                         color = Ep.Sub, fontSize = 8.sp,
-                        modifier = Modifier.width(16.dp)
+                        modifier = Modifier.width(14.dp)
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
