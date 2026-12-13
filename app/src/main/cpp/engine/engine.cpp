@@ -7274,7 +7274,7 @@ void Engine::loop() {
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
                                 sel_.active() || playing_.load() || viewAnimActive_ ||
-                                measMagShown_ || gradActive_ ||
+                                measMagShown_ || gradActive_ || gradDragging_ ||
                                 (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
                                  (mapViewDirty_ || mapDocDirty_ || mapSelObjId_.load() > 0));
         const bool warm = (nowP - lastPresentT_) < std::chrono::milliseconds(400);
