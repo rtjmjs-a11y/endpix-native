@@ -78,7 +78,7 @@ fun LoadFileDialog() {
                     }
                     Spacer(Modifier.height(4.dp))
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                        Modifier.fillMaxWidth().heightIn(max = 202.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         items(recent, key = { it.uri }) { item ->

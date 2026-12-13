@@ -912,20 +912,69 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         Thread {
             try {
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
-                val kids = ldtkChildDocs(uri, rootId)
-                val hasLdtk = kids.any { !it.isDir && it.name.endsWith(".ldtk", true) }
-                val hasApk = kids.any { !it.isDir && it.name.endsWith(".apk", true) }
+                val all = folderScanFiles(uri, rootId)
+                val maps = ArrayList<com.endpix.nativeapp.ui.ZipMapItem>()
+                val images = ArrayList<com.endpix.nativeapp.ui.ZipImageItem>()
+                for (f in all) {
+                    val low = f.rel.lowercase(java.util.Locale.ROOT)
+                    if (low.endsWith(".tmx")) {
+                        val headBytes = folderReadBytes(uri, f.docId, 4096) ?: continue
+                        val head = String(headBytes, Charsets.UTF_8)
+                        val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
+                        val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
+                        val tw = tmxAttr(head, "tilewidth")?.toIntOrNull() ?: 20
+                        val th = tmxAttr(head, "tileheight")?.toIntOrNull() ?: tw
+                        if (w <= 0 || h <= 0) continue
+                        val noExt = f.rel.substringBeforeLast('.')
+                        val category = noExt.substringBeforeLast('/', "")
+                        val base = noExt.substringAfterLast('/')
+                        val previewFile = all.firstOrNull {
+                            it.rel.equals(noExt + "_map.png", true)
+                        }
+                        val preview = previewFile?.let { folderDecodeThumb(uri, it.docId, 112) }
+                        maps.add(com.endpix.nativeapp.ui.ZipMapItem(
+                            base, category, f.rel, w, h, tw, th, preview
+                        ))
+                    } else if (isFolderImage(low)) {
+                        if (images.size >= 512) continue
+                        val bounds = folderDecodeBounds(uri, f.docId) ?: continue
+                        if (bounds.first > 16834 || bounds.second > 16834) continue
+                        val thumb = folderDecodeThumb(uri, f.docId, 96)
+                        images.add(com.endpix.nativeapp.ui.ZipImageItem(
+                            f.rel.substringAfterLast('/'), f.rel,
+                            bounds.first, bounds.second, thumb
+                        ))
+                    }
+                }
+                maps.sortWith(compareBy({ it.category }, { it.name }))
+                images.sortWith(compareBy({ it.name }, { it.path }))
+                val hasLdtk = all.any { it.rel.endsWith(".ldtk", true) }
                 runOnUiThread {
-                    when {
-                        hasLdtk -> loadLdtkFolder(uri)
-                        hasApk -> loadRwFolder(uri)
-                        else -> android.widget.Toast.makeText(this,
-                            i18n("文件夹里没有 .ldtk / .apk"), android.widget.Toast.LENGTH_LONG).show()
+                    if (maps.isNotEmpty() || images.isNotEmpty()) {
+                        folderCacheUri = uri.toString()
+                        folderCache = all
+                        com.endpix.nativeapp.ui.ZipImportHub.show(
+                            uri.toString(), folderDisplayName(uri), maps, images,
+                            onMap = { item -> importFolderMap(uri, item) },
+                            onImage = { item -> importFolderImage(uri, item) },
+                            onLayers = { list -> importFolderLayers(uri, list) },
+                            onAdd = { zipLayerAddLauncher?.launch(arrayOf("image/*")) }
+                        )
+                    } else if (hasLdtk) {
+                        loadLdtkFolder(uri)
+                    } else {
+                        android.widget.Toast.makeText(this,
+                            i18n("文件夹里没有可识别的地图或图像（TMX/TSX/PNG/JPG/WEBP/BMP）",
+                                "No recognizable maps or images in the folder (TMX/TSX/PNG/JPG/WEBP/BMP)",
+                                "Tidak ada peta atau gambar yang dikenali di folder (TMX/TSX/PNG/JPG/WEBP/BMP)"),
+                            android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this, i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}", "Gagal membaca folder: ${e.message}"),
+                    android.widget.Toast.makeText(this,
+                        i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}",
+                            "Gagal membaca folder: ${e.message}"),
                         android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -1140,6 +1189,211 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun ldtkDocUri(tree: android.net.Uri, docId: String): android.net.Uri =
         android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+
+    // ---- 文件夹模式: 按 ZIP 同样的地图/图像类型扫描, 不再只找 .ldtk/.apk ----
+    private data class FolderFile(val rel: String, val docId: String, val size: Long)
+    private var folderCacheUri: String? = null
+    private var folderCache: List<FolderFile> = emptyList()
+
+    private fun isFolderImage(name: String): Boolean {
+        val low = name.lowercase(java.util.Locale.ROOT)
+        return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
+               low.endsWith(".webp") || low.endsWith(".bmp")
+    }
+
+    private fun isFolderMapAsset(name: String): Boolean {
+        val low = name.lowercase(java.util.Locale.ROOT)
+        return low.endsWith(".tmx") || low.endsWith(".tsx") || isFolderImage(low)
+    }
+
+    private fun folderDisplayName(uri: android.net.Uri): String {
+        val id = try {
+            android.provider.DocumentsContract.getTreeDocumentId(uri)
+        } catch (_: Throwable) { "" }
+        return id.substringAfterLast(':').substringAfterLast('/')
+            .ifBlank { i18n("文件夹", "Folder", "Folder") }
+    }
+
+    private fun folderScanFiles(tree: android.net.Uri, rootId: String): List<FolderFile> {
+        val out = ArrayList<FolderFile>()
+        val max = 4000
+        fun walk(id: String, prefix: String, depth: Int) {
+            if (depth > 12 || out.size >= max) return
+            for (e in ldtkChildDocs(tree, id)) {
+                if (out.size >= max) return
+                val rel = if (prefix.isEmpty()) e.name else "$prefix/${e.name}"
+                if (e.isDir) walk(e.docId, rel, depth + 1)
+                else if (isFolderMapAsset(rel) || rel.endsWith(".ldtk", true))
+                    out.add(FolderFile(rel, e.docId, e.size))
+            }
+        }
+        walk(rootId, "", 0)
+        return out
+    }
+
+    private fun folderReadBytes(tree: android.net.Uri, docId: String,
+                                maxBytes: Int = 64 * 1024 * 1024): ByteArray? {
+        return try {
+            contentResolver.openInputStream(ldtkDocUri(tree, docId))?.use { ins ->
+                val bos = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(1 shl 16)
+                var total = 0
+                while (true) {
+                    val n = ins.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    bos.write(buf, 0, n)
+                }
+                bos.toByteArray()
+            }
+        } catch (_: Throwable) { null }
+    }
+
+    private fun folderDecodeBounds(tree: android.net.Uri, docId: String): Pair<Int, Int>? {
+        return try {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(ldtkDocUri(tree, docId))?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, o)
+            }
+            if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
+        } catch (_: Throwable) { null }
+    }
+
+    private fun folderDecodeThumb(tree: android.net.Uri, docId: String, maxSide: Int): android.graphics.Bitmap? {
+        return try {
+            val bytes = folderReadBytes(tree, docId, 32 * 1024 * 1024) ?: return null
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null
+            var sample = 1
+            while (o.outWidth / sample > maxSide || o.outHeight / sample > maxSide) sample *= 2
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Throwable) { null }
+    }
+
+    private fun folderDecodeFull(tree: android.net.Uri, docId: String): android.graphics.Bitmap? {
+        return try {
+            val bytes = folderReadBytes(tree, docId, 128 * 1024 * 1024) ?: return null
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) { null }
+    }
+
+    private fun folderCachedFiles(tree: android.net.Uri): List<FolderFile> {
+        val key = tree.toString()
+        if (folderCacheUri == key) return folderCache
+        val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
+        val list = folderScanFiles(tree, rootId)
+        folderCacheUri = key
+        folderCache = list
+        return list
+    }
+
+    private fun folderFind(tree: android.net.Uri, rel: String): FolderFile? =
+        folderCachedFiles(tree).firstOrNull { it.rel.equals(rel, true) }
+
+    /** 把文件夹里 ZIP 模式认可的 tmx/tsx/图片 打成临时 zip, 复用 RwImport 的 TMX 解析. */
+    private fun folderBuildZip(tree: android.net.Uri, files: List<FolderFile>): java.io.File? {
+        val out = java.io.File(cacheDir, "folder_import.zip")
+        val tmp = java.io.File(cacheDir, "folder_import.zip.tmp")
+        var total = 0L
+        try {
+            java.util.zip.ZipOutputStream(
+                java.io.BufferedOutputStream(java.io.FileOutputStream(tmp))
+            ).use { zos ->
+                for (f in files) {
+                    if (!isFolderMapAsset(f.rel)) continue
+                    if (f.size > 64L * 1024 * 1024) continue
+                    val bytes = folderReadBytes(tree, f.docId, 64 * 1024 * 1024) ?: continue
+                    if (total + bytes.size > 256L * 1024 * 1024) break
+                    zos.putNextEntry(java.util.zip.ZipEntry(f.rel))
+                    zos.write(bytes)
+                    zos.closeEntry()
+                    total += bytes.size
+                }
+            }
+        } catch (_: Throwable) {
+            tmp.delete()
+            return null
+        }
+        if (!tmp.exists() || tmp.length() <= 0L) { tmp.delete(); return null }
+        if (out.exists()) out.delete()
+        return if (tmp.renameTo(out)) out else {
+            tmp.copyTo(out, true)
+            tmp.delete()
+            out
+        }
+    }
+
+    private fun importFolderMap(tree: android.net.Uri, item: com.endpix.nativeapp.ui.ZipMapItem) {
+        android.widget.Toast.makeText(this,
+            i18n("正在解析 ${item.name}…", "Parsing ${item.name}…", "Mengurai ${item.name}…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val zip = folderBuildZip(tree, folderCachedFiles(tree))
+                    ?: throw IllegalStateException(i18n("文件夹里没有可导入的地图素材"))
+                val e = com.endpix.nativeapp.ui.RwMapEntry(
+                    item.path, item.name, item.category, item.wTiles, item.hTiles, item.tileW,
+                    item.preview
+                )
+                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e)
+                runOnUiThread {
+                    if (lv.warnings.isNotEmpty()) {
+                        android.widget.Toast.makeText(this, lv.warnings.first(),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    val hub = com.endpix.nativeapp.ui.MapHub
+                    hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
+                        lv.name, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
+                        lv.layers.size, lv.atlas.width, lv.atlas.height,
+                        i18n("文件夹地图", "Folder map", "Peta folder"), item.category
+                    )
+                    hub.onConfirmImport = { importRwLevel(lv) }
+                    hub.showImportInfo = true
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("地图解析失败: ${t.message}", "Failed to parse map: ${t.message}",
+                            "Gagal mengurai peta: ${t.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun importFolderImage(tree: android.net.Uri, item: com.endpix.nativeapp.ui.ZipImageItem) {
+        Thread {
+            val f = folderFind(tree, item.path)
+            val bmp = f?.let { folderDecodeFull(tree, it.docId) }
+            runOnUiThread {
+                if (bmp == null) {
+                    android.widget.Toast.makeText(this, i18n("图像读取失败"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    com.endpix.nativeapp.ui.ZipImportHub.close()
+                    showImageImport(bmp, item.name)
+                }
+            }
+        }.start()
+    }
+
+    private fun importFolderLayers(tree: android.net.Uri,
+                                  items: List<com.endpix.nativeapp.ui.ZipImageItem>) {
+        Thread {
+            val zip = folderBuildZip(tree, folderCachedFiles(tree))
+            runOnUiThread {
+                if (zip == null) {
+                    android.widget.Toast.makeText(this, i18n("叠层图像读取失败"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    prepareZipLayers(zip, items)
+                }
+            }
+        }.start()
+    }
 
     private fun ldtkFindPath(tree: android.net.Uri, rootId: String, rel: String): String? {
         val parts = rel.replace('\\', '/').split('/').filter { it.isNotBlank() && it != "." }
