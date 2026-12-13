@@ -143,6 +143,8 @@ object MapHub {
     var showSettingsMenu by mutableStateOf(false)
     // 更多工具(左栏第 6 项): 地图显示开关集合
     var showMoreTools by mutableStateOf(false)
+    // 左栏工具对应子菜单(画笔/橡皮大小、油漆桶清层、触发器提示)
+    var showToolSub by mutableStateOf(false)
     var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)

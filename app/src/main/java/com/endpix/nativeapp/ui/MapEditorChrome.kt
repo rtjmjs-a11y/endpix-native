@@ -104,6 +104,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                         if (t.id == 6) {
                             // 更多工具是 UI 面板: 不切换画笔工具
                             MapHub.showMoreTools = !MapHub.showMoreTools
+                            MapHub.showToolSub = false
                             if (MapHub.showMoreTools) {
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false
@@ -113,6 +114,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                             // 取地块改为图形拾取: 直接打开地块集总览, 不切换画笔工具
                             MapHub.showTilesetOverview = true
                             MapHub.showMoreTools = false
+                            MapHub.showToolSub = false
                             MapHub.showSettingsMenu = false
                             MapHub.showLayers = false
                             MapHub.showAdjust = false
@@ -123,8 +125,18 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
                                 Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
                             }
-                            MapHub.chooseTool(t.id)
-                            MapHub.showMoreTools = false
+                            // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
+                            if (MapHub.tool == t.id && MapHub.showToolSub) {
+                                MapHub.showToolSub = false
+                            } else {
+                                MapHub.chooseTool(t.id)
+                                MapHub.showToolSub = true
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showLayers = false
+                                MapHub.showAdjust = false
+                                MapHub.showTilesetOverview = false
+                            }
                         }
                     }
                     .pressScale(src),
@@ -179,6 +191,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                         .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
                         .clickable(interactionSource = null, indication = null) {
                             MapHub.showTilesetOverview = true
+                            MapHub.showToolSub = false
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -282,8 +295,10 @@ private fun MapTileCell(
             )
             .clickable(interactionSource = null, indication = null) {
                 // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
-                if (selected) MapHub.showTilesetOverview = true
-                else MapHub.chooseTile(tileId)
+                if (selected) {
+                    MapHub.showTilesetOverview = true
+                    MapHub.showToolSub = false
+                } else MapHub.chooseTile(tileId)
             }
     ) {
         Canvas(Modifier.fillMaxSize().padding(3.dp)) {
@@ -325,6 +340,7 @@ private fun MapChromeBottomBar(
             active = MapHub.showSettingsMenu,
             onClick = {
                 MapHub.showSettingsMenu = !MapHub.showSettingsMenu
+                MapHub.showToolSub = false
                 if (MapHub.showSettingsMenu) {
                     MapHub.showLayers = false
                     MapHub.showMoreTools = false
@@ -362,6 +378,7 @@ private fun MapChromeBottomBar(
             active = MapHub.showLayers,
             onClick = {
                 MapHub.showLayers = !MapHub.showLayers
+                MapHub.showToolSub = false
                 if (MapHub.showLayers) {
                     MapHub.showMinimap = false
                     MapHub.showMoreTools = false
@@ -394,6 +411,7 @@ private fun MapChromeBottomBar(
                 active = MapHub.tool == 4,
                 // 移动是临时工具: 再点一次回到之前的画笔/橡皮/桶/触发器
                 onClick = {
+                    MapHub.showToolSub = false
                     MapHub.chooseTool(
                         if (MapHub.tool == 4) MapHub.lastDrawTool else 4
                     )

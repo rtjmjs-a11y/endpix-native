@@ -1954,6 +1954,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.layerOpacityCommit = { l, old, new ->
             if (started) nativeMapLayerOpacityCommit(l, old, new)
         }
+        // 油漆桶子菜单「清空整层」: 矩形填充 0 = 清空, 引擎里是一条撤销
+        com.endpix.nativeapp.ui.MapInput.fillRect = { l, x0, y0, x1, y1, id ->
+            if (started) try { nativeMapFillRect(l, x0, y0, x1, y1, id) } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapInput.objUpdate = { l, id, x, y, w, h, n, t, p ->
             if (started) nativeMapObjectUpdate(l, id, x, y, w, h, n, t, p)
         }

@@ -79,6 +79,8 @@ object MapInput {
     var objRemove: ((Int, Int) -> Unit)? = null
     var tilePropSet: ((Int, Int, String, String) -> Unit)? = null
     var tilePropGet: ((Int) -> String?)? = null
+    // 矩形填充(layer,x0,y0,x1,y1,id) — 油漆桶子菜单「清空整层」用
+    var fillRect: ((Int, Int, Int, Int, Int, Int) -> Unit)? = null
     var appendTiles: (() -> Unit)? = null
     var thumb: ((Int) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
@@ -335,6 +337,19 @@ fun MapEditorScreen(
                 modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
+        }
+        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、触发器提示): 浮在对应工具右侧
+        if (MapHub.visible && MapHub.showToolSub &&
+            (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 || MapHub.tool == 5)) {
+            val rowIdx = when (MapHub.tool) { 0 -> 0; 1 -> 1; 2 -> 2; 5 -> 4; else -> 0 }
+            val pitch = EpLayout.btn + EpLayout.btnGap
+            MotionPanel(
+                true,
+                Modifier.align(Alignment.CenterStart)
+                    .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
+                    .offset(y = pitch * (rowIdx - 2.5f)),
+                side = -1
+            ) { MapToolSubmenu(MapHub.tool) }
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
         if (MapHub.tool == 5) {
