@@ -51,6 +51,10 @@ fun ZipImportDialog() {
             ) {
                 ZipHeader()
                 ZipModeTabs()
+                if (ZipImportHub.mode == 0 || ZipImportHub.mode == 1) {
+                    Spacer(Modifier.height(4.dp))
+                    ZipViewModeRow()
+                }
                 Spacer(Modifier.height(6.dp))
                 when (ZipImportHub.mode) {
                     0 -> ZipMapList(Modifier.fillMaxWidth().weight(1f))
@@ -123,6 +127,82 @@ private fun ZipModeBtn(label: String, active: Boolean, modifier: Modifier, onCli
     }
 }
 
+// ---------------- 显示方式(全部 / 按文件夹) ----------------
+
+@Composable
+private fun ZipViewModeRow() {
+    val grouped = ZipImportHub.groupByFolder
+    Row(
+        Modifier.fillMaxWidth().height(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ZipViewModeBtn(
+            i18n("全部显示", "Show all", "Tampilkan semua"),
+            active = !grouped
+        ) { ZipImportHub.groupByFolder = false }
+        ZipViewModeBtn(
+            i18n("按文件夹", "By folder", "Per folder"),
+            active = grouped
+        ) { ZipImportHub.groupByFolder = true }
+    }
+}
+
+@Composable
+private fun ZipViewModeBtn(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(24.dp)
+            .background(if (active) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (active) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (active) Color.Black else Ep.Text,
+            fontSize = 8.5.sp, maxLines = 1, softWrap = false
+        )
+    }
+}
+
+// ---------------- 分组辅助 ----------------
+
+private const val EXT_FOLDER = "ext:"
+
+/** 按 folderOf 分组, 保持分组首次出现顺序. */
+private fun <T> groupInOrder(items: List<T>, folderOf: (T) -> String): List<Pair<String, List<T>>> {
+    val order = LinkedHashMap<String, MutableList<T>>()
+    for (item in items) {
+        order.getOrPut(folderOf(item)) { mutableListOf() }.add(item)
+    }
+    return order.map { (folder, list) -> folder to list.toList() }
+}
+
+/** 图像项的目录: ext: 开头=外部添加, 无 '/'=根目录. */
+private fun imageFolder(path: String): String =
+    if (path.startsWith("ext:")) EXT_FOLDER else path.substringBeforeLast('/', "")
+
+@Composable
+private fun ZipGroupHeader(name: String, count: Int) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                name, color = Ep.Sub, fontSize = 8.5.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("· $count", color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.height(2.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+    }
+}
+
 // ---------------- 地图 ----------------
 
 @Composable
@@ -137,13 +217,36 @@ private fun ZipMapList(modifier: Modifier) {
         }
         return
     }
+    if (!ZipImportHub.groupByFolder) {
+        // 全部显示: 保持原有扁平顺序
+        LazyColumn(
+            modifier,
+            state = rememberLazyListState(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(mapItems, key = { it.path }) { item ->
+                ZipMapRow(item)
+            }
+        }
+        return
+    }
+    // 按文件夹分组: category 为空归「根目录」, 保持分组首次出现顺序
+    val groups = remember(mapItems) { groupInOrder(mapItems) { it.category.trim() } }
     LazyColumn(
         modifier,
         state = rememberLazyListState(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(mapItems, key = { it.path }) { item ->
-            ZipMapRow(item)
+        groups.forEach { (folder, list) ->
+            item(key = "mh_$folder") {
+                ZipGroupHeader(
+                    name = if (folder.isEmpty()) i18n("根目录", "Root", "Root") else folder,
+                    count = list.size
+                )
+            }
+            items(list, key = { it.path }) { item ->
+                ZipMapRow(item)
+            }
         }
     }
 }
@@ -193,13 +296,40 @@ private fun ZipImageList(modifier: Modifier) {
         }
         return
     }
+    if (!ZipImportHub.groupByFolder) {
+        // 全部显示: 保持原有扁平顺序
+        LazyColumn(
+            modifier,
+            state = rememberLazyListState(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(imageItems, key = { it.path }) { item ->
+                ZipImageRow(item)
+            }
+        }
+        return
+    }
+    // 按文件夹分组: ext: 开头归「外部添加」, 无目录归「根目录」, 保持首次出现顺序
+    val groups = remember(imageItems) { groupInOrder(imageItems) { imageFolder(it.path) } }
     LazyColumn(
         modifier,
         state = rememberLazyListState(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(imageItems, key = { it.path }) { item ->
-            ZipImageRow(item)
+        groups.forEach { (folder, list) ->
+            item(key = "ih_$folder") {
+                ZipGroupHeader(
+                    name = when (folder) {
+                        EXT_FOLDER -> i18n("外部添加", "External", "Eksternal")
+                        "" -> i18n("根目录", "Root", "Root")
+                        else -> folder
+                    },
+                    count = list.size
+                )
+            }
+            items(list, key = { it.path }) { item ->
+                ZipImageRow(item)
+            }
         }
     }
 }

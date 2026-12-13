@@ -37,6 +37,8 @@ object ZipImportHub {
     var fileName by mutableStateOf("")
     var zipPath by mutableStateOf("")
     var mode by mutableIntStateOf(0)   // 0=地图 1=图像 2=叠层图像
+    // 列表显示方式: false=全部显示(扁平), true=按文件夹分组. 仅 UI 状态, 不持久化.
+    var groupByFolder by mutableStateOf(false)
     var maps by mutableStateOf<List<ZipMapItem>>(emptyList())
     var images by mutableStateOf<List<ZipImageItem>>(emptyList())
     val layerOrder = mutableStateListOf<String>()   // image path, 顺序=叠层次序

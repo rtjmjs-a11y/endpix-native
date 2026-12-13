@@ -479,10 +479,13 @@ void GlDisplay::clampPan() {
     panY_ = ccy + offY - viewH * 0.5f;
 }
 
-// 旧项目 MinZoom=0.8×适配: 允许缩到适配的 80%, 画布四周露出背景(看画布外)。
+// 最低缩到「适配的 50%」: 画布长宽都不超过屏幕的一半(四周留出大片背景)。
+// 地图有 2px/tile 的 minOverride 时取两者较大值, 避免缩到瓦片不可见。
 // 最大放大保持现有 64px/画布px(不比旧项目浅), 不动。
 static void applyZoomLimits(float fit, float* nz, float minOverride) {
-    const float minZ = minOverride > 0.00001f ? minOverride : fit * 0.8f;
+    const float halfFit = fit * 0.5f;
+    const float minZ = std::max(halfFit,
+                                minOverride > 0.00001f ? minOverride : 0.0f);
     const float maxZ = std::max(64.0f, fit);
     if (*nz < minZ) *nz = minZ;
     if (*nz > maxZ) *nz = maxZ;
