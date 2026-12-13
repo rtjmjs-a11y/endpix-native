@@ -434,7 +434,7 @@ private fun mapChromeStepBadge(n: Int): String = if (n > 99) "99+" else n.toStri
 /**
  * 图层按钮(右下):
  * - 短按: 开关图层面板(原逻辑);
- * - 长按 420ms: 立即弹出图层面板(不必等到松手), 之后手指继续上下滑动按 10dp/格
+ * - 长按 240ms: 立即弹出图层面板(不必等到松手), 之后手指继续上下滑动按 10dp/格
  *   切换当前图层(上滑=更上层, 下滑=更下层), 选中行超出可见区时列表自动跟随滚动;
  *   松手即落定选中的图层并收起面板(短按仍是开关面板, 供面板内操作).
  */
@@ -461,7 +461,7 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                         var lastY = down.position.y
                         var acc = 0f
                         val timer = launch {
-                            kotlinx.coroutines.delay(420)
+                            kotlinx.coroutines.delay(240)
                             long = true
                             MapHub.showLayers = true
                             MapHub.showMinimap = false
