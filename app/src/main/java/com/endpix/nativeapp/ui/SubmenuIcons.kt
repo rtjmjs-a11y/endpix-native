@@ -299,6 +299,15 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 line(15f, 8.5f, 15f, 12.5f)
                 line(19f, 8.5f, 19f, 13.5f)
             }
+            94 -> { // 背景板: 相框 + 山形 + 底部托板
+                box(3f, 3.5f, 18f, 13f)
+                path({
+                    moveTo(5f * k, 14.5f * k)
+                    lineTo(9.5f * k, 8.5f * k); lineTo(12.5f * k, 12f * k)
+                    lineTo(15f * k, 9.5f * k); lineTo(19f * k, 14.5f * k)
+                })
+                line(3f, 20f, 21f, 20f)
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)

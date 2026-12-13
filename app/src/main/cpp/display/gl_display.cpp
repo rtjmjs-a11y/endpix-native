@@ -48,6 +48,10 @@ static const char* FS =
     "uniform vec3 uChkA, uChkB, uBgColor;\n"
     "uniform float uGray;\n"
     "uniform float uSkipContent;\n"   // 1=只画棋盘/网格/边界(GPU 分层路径), 忽略屏幕缓冲内容
+    // 背景板: 内容下方、棋盘/背景色上方的一张画布坐标图(画布/地图各一张)
+    "uniform sampler2D uBgTex;\n"
+    "uniform float uBgOn, uBgOpacity;\n"
+    "uniform vec4 uBgRect;\n"        // x,y,w,h (画布坐标)
     "in vec2 vUv; out vec4 o;\n"
     "void main(){\n"
     "  vec4 c = uSkipContent > 0.5 ? vec4(0.0) : texture(uTex, vUv);\n"
@@ -81,7 +85,13 @@ static const char* FS =
     "    * step(uLoupeRect.x, gl_FragCoord.x) * step(gl_FragCoord.x, uLoupeRect.z)\n"
     "    * step(uLoupeRect.y, gl_FragCoord.y) * step(gl_FragCoord.y, uLoupeRect.w);\n"
     "  vec3 bg = mix(uBgColor, checker, inside * uChkOn);\n"
-    "  vec3 col = mix(bg, crgb, c.a);\n"
+    // 背景板: 只在画布范围内、按画布坐标矩形采样; 内容透明处透出背景
+    "  vec2 buv = (vec2(cx, cy) - uBgRect.xy) / max(uBgRect.zw, vec2(1.0));\n"
+    "  vec4 bimg = texture(uBgTex, buv);\n"
+    "  float bmask = uBgOn * step(0.0, buv.x) * step(buv.x, 1.0)\n"
+    "              * step(0.0, buv.y) * step(buv.y, 1.0) * insideRot;\n"
+    "  vec3 base = mix(bg, bimg.rgb, bimg.a * uBgOpacity * bmask);\n"
+    "  vec3 col = mix(base, crgb, c.a);\n"
     "  col = mix(col, uGridColor, uGridAlpha * line * inside * (1.0 - inLoupe));\n"
     "  o = vec4(col, 1.0);\n"
     "}\n";
@@ -172,6 +182,27 @@ bool GlDisplay::init(ANativeWindow* win, int canvasW, int canvasH) {
     uLoupeRect_ = glGetUniformLocation(prog_, "uLoupeRect");
     uLoupeOn_ = glGetUniformLocation(prog_, "uLoupeOn");
     uSkipContent_ = glGetUniformLocation(prog_, "uSkipContent");
+    uBgTex_ = glGetUniformLocation(prog_, "uBgTex");
+    uBgOn_ = glGetUniformLocation(prog_, "uBgOn");
+    uBgOpacity_ = glGetUniformLocation(prog_, "uBgOpacity");
+    uBgRect_ = glGetUniformLocation(prog_, "uBgRect");
+    {
+        // 背景板采样器固定用纹理单元 1, 避免和内容纹理(uTex, 单元 0)冲突
+        glUseProgram(prog_);
+        glUniform1i(uBgTex_, 1);
+        // 1x1 透明占位纹理, 没有背景板时也可安全采样
+        uint32_t zero = 0;
+        for (int i = 0; i < 2; i++) {
+            glGenTextures(1, &bgTex_[i]);
+            glBindTexture(GL_TEXTURE_2D, bgTex_[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &zero);
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
 
     // 2.5D 分层绘制程序: 顶点已是 NDC, UV 直接采样每层纹理(预乘 alpha, GL_ONE 混合)
     {
@@ -345,6 +376,7 @@ void GlDisplay::shutdown() {
     if (ahbB_) { AHardwareBuffer_release(ahbB_); ahbB_ = nullptr; }
     if (ahb_) { AHardwareBuffer_release(ahb_); ahb_ = nullptr; }
     tex_ = texB_ = prog_ = vbo_ = 0;
+    for (int i = 0; i < 2; i++) { bgTex_[i] = 0; bgWpx_[i] = bgHpx_[i] = 0; bgOn_[i] = false; }
     win_ = nullptr;
 }
 
@@ -836,12 +868,71 @@ void GlDisplay::drawBackdrop(bool skipContent, bool live, bool noOverlay) {
                 (float)loupeX1_, (float)(vh_ - loupeY0_));
     glUniform1i(uTex_, 0);
     glUniform1f(uSkipContent_, (skipContent || layers25_) ? 1.0f : 0.0f);
+    {
+        const int slot = bgActive_;
+        const bool bgValid = bgOn_[slot] && bgWpx_[slot] > 0 && bgHpx_[slot] > 0 &&
+                             bgWf_[slot] > 0.5f && bgHf_[slot] > 0.5f;
+        glUniform1f(uBgOn_, bgValid ? 1.0f : 0.0f);
+        glUniform1f(uBgOpacity_, bgOp_[slot]);
+        glUniform4f(uBgRect_, bgX_[slot], bgY_[slot], bgWf_[slot], bgHf_[slot]);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, bgTex_[slot] ? bgTex_[slot] : bgTex_[0]);
+        glActiveTexture(GL_TEXTURE0);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, screenTex());
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void GlDisplay::setBackgroundImage(int slot, const uint32_t* px, int w, int h) {
+    if (slot < 0 || slot > 1 || !px || w <= 0 || h <= 0) return;
+    GLint maxTex = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+    if (maxTex > 0 && (w > maxTex || h > maxTex)) {
+        LOGE("bg image too large %dx%d (max %d)", w, h, maxTex);
+        return;
+    }
+    if (!bgTex_[slot]) glGenTextures(1, &bgTex_[slot]);
+    std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4);
+    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n; i++) {
+        const uint32_t c = px[i];
+        rgba[i * 4 + 0] = (uint8_t)((c >> 16) & 255);
+        rgba[i * 4 + 1] = (uint8_t)((c >> 8) & 255);
+        rgba[i * 4 + 2] = (uint8_t)(c & 255);
+        rgba[i * 4 + 3] = (uint8_t)((c >> 24) & 255);
+    }
+    glBindTexture(GL_TEXTURE_2D, bgTex_[slot]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    bgWpx_[slot] = w;
+    bgHpx_[slot] = h;
+    LOGI("bg image slot %d %dx%d", slot, w, h);
+}
+
+void GlDisplay::clearBackgroundImage(int slot) {
+    if (slot < 0 || slot > 1) return;
+    bgOn_[slot] = false;
+    bgWpx_[slot] = 0;
+    bgHpx_[slot] = 0;
+}
+
+void GlDisplay::setBackgroundParams(int slot, bool on, float x, float y, float w, float h,
+                                    float opacity) {
+    if (slot < 0 || slot > 1) return;
+    bgOn_[slot] = on;
+    bgX_[slot] = x;
+    bgY_[slot] = y;
+    bgWf_[slot] = w;
+    bgHf_[slot] = h;
+    bgOp_[slot] = std::max(0.f, std::min(1.f, opacity));
 }
 
 void GlDisplay::draw() {

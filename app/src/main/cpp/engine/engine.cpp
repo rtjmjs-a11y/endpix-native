@@ -557,6 +557,36 @@ void Engine::requestMapSetTileset(int w, int h, int cols, int rows, int margin, 
     if (queue_.size() < 4096) queue_.push_back({112, 0.0f, 0.0f, 0.0f});
 }
 
+void Engine::requestBgImage(bool map, int w, int h, const uint32_t* argb, size_t n) {
+    if (!argb || w <= 0 || h <= 0 || n < (size_t)w * (size_t)h) return;
+    {
+        std::lock_guard<std::mutex> lk(bgMu_);
+        bgImgPending_ = true;
+        bgImgMap_ = map;
+        bgImgW_ = w;
+        bgImgH_ = h;
+        bgImgArgb_.assign(argb, argb + (size_t)w * (size_t)h);
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({145, 0.0f, 0.0f, 0.0f});
+}
+
+void Engine::requestBgParams(bool map, bool on, float x, float y, float w, float h,
+                             float opacity) {
+    {
+        const int i = map ? 1 : 0;
+        std::lock_guard<std::mutex> lk(bgMu_);
+        bgOn_[i] = on;
+        bgX_[i] = x;
+        bgY_[i] = y;
+        bgWf_[i] = w;
+        bgHf_[i] = h;
+        bgOp_[i] = std::max(0.f, std::min(1.f, opacity));
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({146, 0.0f, 0.0f, 0.0f});
+}
+
 bool Engine::mapSaveSync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -5383,6 +5413,43 @@ void Engine::drainInput() {
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
         if (e.action >= 110 && e.action <= 138) { handleMapAction(e); continue; }
+        if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
+            int w = 0, h = 0;
+            bool map = false;
+            std::vector<uint32_t> px;
+            {
+                std::lock_guard<std::mutex> lk(bgMu_);
+                if (bgImgPending_) {
+                    w = bgImgW_; h = bgImgH_; map = bgImgMap_;
+                    px.swap(bgImgArgb_);
+                    bgImgPending_ = false;
+                }
+            }
+            if (w > 0 && h > 0) display_.setBackgroundImage(map ? 1 : 0, px.data(), w, h);
+            screenFull_ = true;
+            mapViewDirty_ = true;
+            continue;
+        }
+        if (e.action == 146) {   // 背景板参数
+            bool pOn[2];
+            float pv[2][5];
+            {
+                std::lock_guard<std::mutex> lk(bgMu_);
+                for (int i = 0; i < 2; i++) {
+                    pOn[i] = bgOn_[i];
+                    pv[i][0] = bgX_[i]; pv[i][1] = bgY_[i];
+                    pv[i][2] = bgWf_[i]; pv[i][3] = bgHf_[i];
+                    pv[i][4] = bgOp_[i];
+                }
+            }
+            for (int i = 0; i < 2; i++) {
+                display_.setBackgroundParams(i, pOn[i], pv[i][0], pv[i][1],
+                                             pv[i][2], pv[i][3], pv[i][4]);
+            }
+            screenFull_ = true;
+            mapViewDirty_ = true;
+            continue;
+        }
         if (e.action == 52) {
             uint8_t lbs[4][256];
             if (lvAllPending_.exchange(false)) {
@@ -7212,6 +7279,8 @@ void Engine::loop() {
                                  (mapViewDirty_ || mapDocDirty_ || mapSelObjId_.load() > 0));
         const bool warm = (nowP - lastPresentT_) < std::chrono::milliseconds(400);
         const bool presenting = activeWork || warm;
+        // 背景板: 画布/地图各一张, 按当前场景选择
+        display_.useBackground(scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map ? 1 : 0);
         if (presenting) {
             if (activeWork) lastPresentT_ = nowP;
             if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {

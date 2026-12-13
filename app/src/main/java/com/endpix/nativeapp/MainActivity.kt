@@ -4015,8 +4015,61 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         android.widget.Toast.makeText(this, i18n("已设为参考图"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun setSigIconFromUri(uri: android.net.Uri) {
+    /** 背景板: 解图 → 上传原生纹理 → 默认适应画布并居中. */
+    private fun setBackgroundPlateFromUri(map: Boolean, uri: android.net.Uri) {
         Thread {
+            val bmp = decodeImageDownsampled(uri, 2048)
+            if (bmp == null) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, i18n("背景图读取失败"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return@Thread
+            }
+            val w = bmp.width
+            val h = bmp.height
+            val argb = IntArray(w * h)
+            bmp.getPixels(argb, 0, w, 0, 0, w, h)
+            runOnUiThread {
+                val s = com.endpix.nativeapp.ui.BackgroundPlateHub.state(map)
+                s.bitmap = bmp
+                s.on = true
+                val cw = com.endpix.nativeapp.ui.BackgroundPlateHub.contentW.toFloat().coerceAtLeast(1f)
+                val ch = com.endpix.nativeapp.ui.BackgroundPlateHub.contentH.toFloat().coerceAtLeast(1f)
+                s.scale = minOf(cw / w, ch / h).coerceIn(0.05f, 8f)
+                s.offX = 0f
+                s.offY = 0f
+                Thread {
+                    try { nativeBgSetImage(map, w, h, argb) } catch (_: Throwable) { }
+                    runOnUiThread { applyBackgroundPlate(map) }
+                }.start()
+            }
+        }.start()
+    }
+
+    /** 把背景板状态算成画布坐标矩形并通知原生. */
+    private fun applyBackgroundPlate(map: Boolean) {
+        val s = com.endpix.nativeapp.ui.BackgroundPlateHub.state(map)
+        val bmp = s.bitmap
+        if (bmp == null) {
+            try { nativeBgSetParams(map, false, 0f, 0f, 0f, 0f, 0f) } catch (_: Throwable) { }
+            return
+        }
+        val cw = com.endpix.nativeapp.ui.BackgroundPlateHub.contentW.toFloat().coerceAtLeast(1f)
+        val ch = com.endpix.nativeapp.ui.BackgroundPlateHub.contentH.toFloat().coerceAtLeast(1f)
+        val w = bmp.width * s.scale
+        val h = bmp.height * s.scale
+        val x = (cw - w) * 0.5f + s.offX
+        val y = (ch - h) * 0.5f + s.offY
+        try { nativeBgSetParams(map, s.on, x, y, w, h, s.opacity) } catch (_: Throwable) { }
+    }
+
+    private fun applyBackgroundPlates() {
+        applyBackgroundPlate(false)
+        applyBackgroundPlate(true)
+    }
+
+    private fun setSigIconFromUri(uri: android.net.Uri) {        Thread {
             val bmp = decodeImageDownsampled(uri, 512)
             if (bmp != null) {
                 val f = java.io.File(filesDir, "sig_icon.png")
@@ -5340,6 +5393,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var presetExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var presetImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var refImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var bgPickMap = false
     private var landscapeImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var sigIconLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private val pickingState = mutableStateOf(false)
@@ -6225,6 +6280,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         refImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) setReferenceImageFromUri(uri)
         }
+        bgImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            // 选图期间 Activity 可能被系统重建, bgPickMap 会丢; 场景从 Hub(进程级)读
+            if (uri != null) setBackgroundPlateFromUri(
+                com.endpix.nativeapp.ui.BackgroundPlateHub.editingMap, uri)
+        }
         landscapeImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) setLandscapeImageFromUri(uri)
         }
@@ -6489,6 +6549,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.SamHub.onSave = { startSamSave() }
         com.endpix.nativeapp.ui.SamHub.onTune = { scheduleSamPreview() }
+        // 背景板: 选图 / 参数推原生
+        com.endpix.nativeapp.ui.BackgroundPlateHub.onPick = { map ->
+            bgPickMap = map
+            bgImageLauncher?.launch(arrayOf("image/*"))
+        }
+        com.endpix.nativeapp.ui.BackgroundPlateHub.apply = { map -> applyBackgroundPlate(map) }
         // 音效转换器: 选文件 / 按输出格式启动另存
         com.endpix.nativeapp.ui.AudioHub.onPick = {
             audioPickLauncher?.launch(arrayOf("audio/*", "application/octet-stream", "application/ogg"))
@@ -7331,6 +7397,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     )
                     }
                 }
+                // 背景板(画布/地图共用对话框)
+                com.endpix.nativeapp.ui.BackgroundPlateDialog()
                 // ZIP 内容选择(地图/图像/叠层图像 + 层排序)
                 com.endpix.nativeapp.ui.ZipImportDialog()
                 // 叠层切片导入对话框(加载文件选中 zip 后弹出)
@@ -8526,6 +8594,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeExportInfo(): IntArray
     // SAM 复古语音: 文本/音素串 → 22050Hz 8-bit 无符号单声道 PCM; toneMode=元音后的 1-4 当声调
     private external fun nativeSamRender(text: String, pitch: Int, speed: Int, mouth: Int, throat: Int, phonetic: Boolean, toneMode: Boolean): ByteArray
+    // 背景板: 画布(map=false)/地图(map=true); 图像 ARGB + 画布坐标矩形/不透明度
+    private external fun nativeBgSetImage(map: Boolean, w: Int, h: Int, argb: IntArray)
+    private external fun nativeBgSetParams(map: Boolean, on: Boolean, x: Float, y: Float, w: Float, h: Float, opacity: Float)
     private external fun nativeSetExportSkipHidden(on: Boolean)
     private external fun nativeSetExportOverlayFA(framesAcross: Boolean)
     private external fun nativeSetExportOverlayRev(rev: Boolean)

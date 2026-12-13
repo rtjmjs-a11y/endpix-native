@@ -215,7 +215,18 @@ private suspend fun PointerInputScope.mapGestures() {
 }
 
 @Composable
-fun MapEditorScreen() {
+fun MapEditorScreen(
+    refOn: Boolean = false,
+    refBitmap: android.graphics.Bitmap? = null,
+    refScale: Float = 1f,
+    refX: Float = -1f,
+    refY: Float = 68f,
+    onRefOn: (Boolean) -> Unit = {},
+    onPickRefImage: () -> Unit = {},
+    onRefScale: (Float) -> Unit = { },
+    onRefPos: (Float, Float) -> Unit = { _, _ -> },
+    onRefBounds: (androidx.compose.ui.geometry.Rect) -> Unit = { },
+) {
     if (!MapHub.visible) return
     val chromeCtx = LocalContext.current
     BackHandler { MapHub.onExit?.invoke() }
@@ -277,6 +288,15 @@ fun MapEditorScreen() {
             }
         )
 
+        // 参考图: 和画布同一个浮动面板(地图场景也显示)
+        MotionPanel(refOn, side = 0) {
+            ReferencePanel(
+                bitmap = refBitmap, scale = refScale, xDp = refX, yDp = refY,
+                onScale = onRefScale, onPos = onRefPos, onPickImage = onPickRefImage,
+                onBounds = onRefBounds
+            )
+        }
+
         // ⚙ 子菜单: 调整设置(独立对话框) / 保存
         if (MapHub.showSettingsMenu) {
             MapSettingsMenu(
@@ -310,6 +330,7 @@ fun MapEditorScreen() {
         // 更多工具(左栏第 6 项): 地图显示开关面板, 浮在工具栏右侧
         if (MapHub.showMoreTools) {
             MapMoreToolsPanel(
+                refOn = refOn, onRefOn = onRefOn,
                 onClose = { MapHub.showMoreTools = false },
                 modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)

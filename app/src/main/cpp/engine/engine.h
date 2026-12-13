@@ -131,6 +131,9 @@ public:
     void requestMapSetTileset(int w, int h, int cols, int rows, int margin, int spacing,
                               const uint32_t* argb, size_t argbN, const uint8_t* png, size_t pngN,
                               bool markDirty);
+    // 背景板: map=false 画布 / true 地图; 图像 ARGB + 画布坐标矩形/不透明度
+    void requestBgImage(bool map, int w, int h, const uint32_t* argb, size_t n);
+    void requestBgParams(bool map, bool on, float x, float y, float w, float h, float opacity);
     void requestMapFillRect(int layer, int x0, int y0, int x1, int y1, uint32_t id) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -723,6 +726,14 @@ private:
     std::deque<MapGridReq> mapGridQ_;
     std::deque<MapEditReq> mapEditQ_;
     std::string mapLayerPropsCache_, mapSelObjCache_, mapObjsCache_;
+    // 背景板(0=画布 1=地图)
+    std::mutex bgMu_;
+    bool bgImgPending_ = false, bgImgMap_ = false;
+    int bgImgW_ = 0, bgImgH_ = 0;
+    std::vector<uint32_t> bgImgArgb_;
+    bool bgOn_[2] = {false, false};
+    float bgX_[2] = {0.f, 0.f}, bgY_[2] = {0.f, 0.f};
+    float bgWf_[2] = {0.f, 0.f}, bgHf_[2] = {0.f, 0.f}, bgOp_[2] = {1.f, 1.f};
     std::atomic<int> mapObjsRev_{0};
     std::mutex mapStrMu_;
     std::mutex mapSyncMu_;

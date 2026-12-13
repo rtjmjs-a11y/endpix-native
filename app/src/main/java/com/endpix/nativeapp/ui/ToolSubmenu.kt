@@ -243,6 +243,7 @@ fun ShapeSubmenu(
     leafW: Float = 0.33f, onLeafW: (Float) -> Unit = {},
     linePx: Float = 6f, onLinePx: (Float) -> Unit = {},
     onText: () -> Unit = {},
+    canvasW: Int = 0, canvasH: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -602,6 +603,7 @@ fun MoreToolsMenu(
     chkOn: Boolean = true, onChk: (Boolean) -> Unit = {},
     gridOn: Boolean = true, onGrid: (Boolean) -> Unit = {},
     onText: () -> Unit = {},
+    canvasW: Int = 0, canvasH: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -624,6 +626,7 @@ fun MoreToolsMenu(
             MenuBtn(73, i18n("网格"), 10, selected = gridOn),
             MenuBtn(91, i18n("音效转换"), 12),
             MenuBtn(93, i18n("标尺"), 13, selected = RulerPrefs.canvasOn),
+            MenuBtn(94, i18n("背景板"), 14, selected = BackgroundPlateHub.state(false).on),
         )) { id ->
             when (id) {
                 0 -> onFit()
@@ -638,6 +641,7 @@ fun MoreToolsMenu(
                 10 -> onGrid(!gridOn)
                 12 -> AudioHub.open = true
                 13 -> RulerPrefs.changeOn(false, !RulerPrefs.canvasOn)
+                14 -> BackgroundPlateHub.show(false, canvasW, canvasH)
                 else -> onRecord(!recordOn)
             }
         }

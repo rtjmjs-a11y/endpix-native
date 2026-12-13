@@ -63,7 +63,12 @@ private fun MapSettingsMenuRow(icon: Int, label: String, onClick: () -> Unit) {
 // 更多工具面板(左栏第 6 项): 图标卡片式地图显示开关, 不是设置.
 // 详细颜色/尺寸仍走 ⚙ → 调整设置(MapAdjustDialog).
 @Composable
-fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun MapMoreToolsPanel(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    refOn: Boolean = false,
+    onRefOn: (Boolean) -> Unit = {},
+) {
     Column(
         modifier.width(184.dp)
             .background(Ep.Panel, RoundedCornerShape(4.dp))
@@ -91,12 +96,24 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             MenuBtn(73, i18n("网格线"), 1, selected = MapViewPrefs.gridOn),
             MenuBtn(13, i18n("地图边界"), 2, selected = MapViewPrefs.borderOn),
             MenuBtn(93, i18n("标尺"), 3, selected = RulerPrefs.mapOn),
+            MenuBtn(72, i18n("参考图"), 4, selected = refOn),
+            MenuBtn(94, i18n("背景板"), 5, selected = BackgroundPlateHub.state(true).on),
         )) { id ->
             when (id) {
                 0 -> MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
                 1 -> MapViewPrefs.setGridOn(!MapViewPrefs.gridOn)
                 2 -> MapViewPrefs.setBorder(!MapViewPrefs.borderOn)
                 3 -> RulerPrefs.changeOn(true, !RulerPrefs.mapOn)
+                4 -> onRefOn(!refOn)
+                5 -> {
+                    val t = MapHub.activeTab()
+                    BackgroundPlateHub.show(
+                        true,
+                        (t?.wTiles ?: 0) * (t?.tileW ?: 0),
+                        (t?.hTiles ?: 0) * (t?.tileH ?: 0)
+                    )
+                    onClose()
+                }
             }
         }
         Spacer(Modifier.height(6.dp))

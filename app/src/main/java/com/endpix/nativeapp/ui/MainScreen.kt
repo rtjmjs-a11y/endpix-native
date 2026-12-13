@@ -668,6 +668,8 @@ fun MainScreen(
             gridOn = overlayGrid, onGrid = onOverlayGrid,
             onText = { SelDrawer.open = true; SelDrawer.tab = 2 },
             onClose = { showMore = false },
+            canvasW = ui.canvas.substringBefore("×").toIntOrNull() ?: 0,
+            canvasH = ui.canvas.substringAfter("×").toIntOrNull() ?: 0,
             toolYDp = toolYDp,
             modifier = Modifier.align(Alignment.CenterStart)
         )
@@ -969,7 +971,12 @@ fun MainScreen(
         }
         // 地图编辑器层: 全屏地图 UI + 原生地图视口; 设置浮层要盖在它上面
         if (mapOn) {
-            MapEditorScreen()
+            MapEditorScreen(
+                refOn = refOn, refBitmap = refBitmap,
+                refScale = refScale, refX = refX, refY = refY,
+                onRefOn = onRefOn, onPickRefImage = onPickRefImage,
+                onRefScale = onRefScale, onRefPos = onRefPos, onRefBounds = onRefBounds
+            )
         }
         if (showSettings) {
             AdjustSettingsDialog(
@@ -2883,7 +2890,7 @@ private fun MinimapDepthSlider(modifier: Modifier) {
 
 // [参考图] 默认右上角: 图片 contain, 点空面板选图/双击复位, 内容拖拽+双指缩放, 底部 [−][⠿拖动][+]
 @Composable
-private fun ReferencePanel(
+internal fun ReferencePanel(
     bitmap: android.graphics.Bitmap?,
     scale: Float, xDp: Float, yDp: Float,
     onScale: (Float) -> Unit, onPos: (Float, Float) -> Unit,
@@ -3360,6 +3367,7 @@ private fun MoreToolsOverlay(
     chkOn: Boolean, onChk: (Boolean) -> Unit,
     gridOn: Boolean, onGrid: (Boolean) -> Unit,
     onText: () -> Unit, onClose: () -> Unit,
+    canvasW: Int = 0, canvasH: Int = 0,
     toolYDp: Dp, modifier: Modifier = Modifier,
 ) {
     MotionPanel(show, modifier.padding(start = EpLayout.btn + 12.dp)
@@ -3383,6 +3391,7 @@ private fun MoreToolsOverlay(
         chkOn = chkOn, onChk = onChk,
         gridOn = gridOn, onGrid = onGrid,
         onText = { ReplayHub.log(i18n("打开添加文字")); onText(); onClose() },
+        canvasW = canvasW, canvasH = canvasH,
         modifier = Modifier
     )
     }

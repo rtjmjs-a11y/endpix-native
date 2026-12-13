@@ -1356,6 +1356,26 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTool(JNIEnv*, jobject, jint t
     if (gEngine) gEngine->mapSetTool((int)tool);
 }
 
+// 背景板: map=false 画布 / true 地图. argb 为 0xAARRGGBB.
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeBgSetImage(JNIEnv* env, jobject, jboolean map,
+                                                        jint w, jint h, jintArray argb) {
+    if (!gEngine || !argb || w <= 0 || h <= 0) return;
+    const jsize n = env->GetArrayLength(argb);
+    if ((long long)n < (long long)w * (long long)h) return;
+    std::vector<uint32_t> px((size_t)w * (size_t)h);
+    env->GetIntArrayRegion(argb, 0, n, reinterpret_cast<jint*>(px.data()));
+    gEngine->requestBgImage(map == JNI_TRUE, (int)w, (int)h, px.data(), px.size());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeBgSetParams(JNIEnv*, jobject, jboolean map,
+                                                         jboolean on, jfloat x, jfloat y,
+                                                         jfloat w, jfloat h, jfloat opacity) {
+    if (!gEngine) return;
+    gEngine->requestBgParams(map == JNI_TRUE, on == JNI_TRUE, x, y, w, h, opacity);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTile(JNIEnv*, jobject, jint id) {
     if (gEngine) gEngine->mapSetTileId((uint32_t)(id < 0 ? 0 : id));

@@ -30,6 +30,11 @@ public:
     // 只画背景/棋盘/网格/画布边界(不画 2.5D 层/浮起/蚂蚁线), 供地图场景复用;
     // skipContent=true 时忽略屏幕缓冲内容(地图 tiles 由 MapRenderer 画), live=true 用实时变换.
     void drawBackdrop(bool skipContent, bool live, bool noOverlay = false);
+    // 背景板: 0=画布 1=地图. 绘制在内容之下、背景色/棋盘之上; 矩形为画布坐标.
+    void setBackgroundImage(int slot, const uint32_t* px, int w, int h);
+    void clearBackgroundImage(int slot);
+    void setBackgroundParams(int slot, bool on, float x, float y, float w, float h, float opacity);
+    void useBackground(int slot) { bgActive_ = (slot == 1) ? 1 : 0; }
     void present();
     // 2.5D 旋转查看的 GPU 分层路径: 每层一张纹理, 按浮点错位绘制(最近邻),
     // 内容保持锐利、挤出位置按实际角度连续移动, 不吸附画布像素。
@@ -311,6 +316,14 @@ private:
     GLuint layer25Prog_ = 0, layer25Vbo_ = 0;
     GLint l25Pos_ = -1, l25Uv_ = -1, l25Tex_ = -1;
     GLint uSkipContent_ = -1;
+    // 背景板(0=画布 1=地图)
+    GLuint bgTex_[2] = {0, 0};
+    int bgWpx_[2] = {0, 0}, bgHpx_[2] = {0, 0};
+    bool bgOn_[2] = {false, false};
+    float bgX_[2] = {0.f, 0.f}, bgY_[2] = {0.f, 0.f};
+    float bgWf_[2] = {0.f, 0.f}, bgHf_[2] = {0.f, 0.f}, bgOp_[2] = {1.f, 1.f};
+    int bgActive_ = 0;
+    GLint uBgTex_ = -1, uBgOn_ = -1, uBgOpacity_ = -1, uBgRect_ = -1;
     std::vector<GLuint> layer25Tex_;
     std::vector<std::pair<float, float>> layer25Off_;
     std::vector<uint8_t> layer25Vis_;
