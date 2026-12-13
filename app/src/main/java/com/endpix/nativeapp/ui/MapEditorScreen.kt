@@ -782,9 +782,8 @@ private fun MapDialogFrame(title: String, onClose: () -> Unit, content: @Composa
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Sub, fontSize = 14.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() }
-                            .padding(horizontal = 6.dp))
+                    EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() }
+                            .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
                 content()

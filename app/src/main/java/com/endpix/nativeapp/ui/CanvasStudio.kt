@@ -103,7 +103,7 @@ fun CanvasStudioDialog(
                     ) {
                         Text(mode.label, color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(5.dp))
-                        Text("▾", color = Ep.Sub, fontSize = 10.sp)
+                        EpIcon(92, Ep.Sub, size = 12.dp)
                     }
                     if (menuOpen) {
                         Popup(
@@ -174,7 +174,7 @@ private fun DlgCloseLocal(onClose: () -> Unit) {
         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
         .clickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
-        Text("✕", color = Ep.Sub, fontSize = 12.sp)
+        EpIcon(36, Ep.Sub, size = 13.5.dp)
     }
 }
 

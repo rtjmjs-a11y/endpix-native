@@ -314,7 +314,7 @@ private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: Strin
             ),
             contentAlignment = Alignment.Center
         ) {
-            if (erase) Text("✓", color = Ep.Bg, fontSize = 10.sp)
+            if (erase) EpIcon(40, Ep.Bg, size = 12.dp)
         }
     }
 }

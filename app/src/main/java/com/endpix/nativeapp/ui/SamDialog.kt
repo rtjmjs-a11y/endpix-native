@@ -56,11 +56,10 @@ fun SamDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("SAM 语音"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Sub, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             SamHub.onStop?.invoke()
                             SamHub.open = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Text(i18n("复古机器人语音（本地合成；中文按拼音+声调，数字读中文，长度不限）"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))

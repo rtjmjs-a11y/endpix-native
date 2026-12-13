@@ -93,7 +93,7 @@ fun NoisePanel(
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .clickable(interactionSource = null, indication = null) { onClose() },
                         contentAlignment = Alignment.Center) {
-                        Text("✕", color = Ep.Sub, fontSize = 12.sp)
+                        EpIcon(36, Ep.Sub, size = 13.5.dp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))

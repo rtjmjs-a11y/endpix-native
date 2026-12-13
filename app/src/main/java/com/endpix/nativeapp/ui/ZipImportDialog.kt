@@ -106,7 +106,7 @@ private fun ZipHeader() {
                     ZipImportHub.close()
                 },
             contentAlignment = Alignment.Center
-        ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+        ) { EpIcon(36, Ep.Sub, size = 15.dp) }
     }
 }
 
@@ -759,14 +759,14 @@ private fun ZipLayerOrder(
                             )
                         }
                     }
-                    ZipMiniBtn("↑", enabled = index > 0) {
+                    ZipMiniBtn("↑", enabled = index > 0, icon = 91) {
                         if (index > 0) {
                             val p = layerOrder.removeAt(index)
                             layerOrder.add(index - 1, p)
                         }
                     }
                     Spacer(Modifier.width(2.dp))
-                    ZipMiniBtn("↓", enabled = index < layerOrder.lastIndex) {
+                    ZipMiniBtn("↓", enabled = index < layerOrder.lastIndex, icon = 92) {
                         if (index < layerOrder.lastIndex) {
                             val p = layerOrder.removeAt(index)
                             layerOrder.add(index + 1, p)
@@ -847,6 +847,7 @@ private fun ZipMiniBtn(
     label: String,
     enabled: Boolean = true,
     active: Boolean = false,
+    icon: Int = -1,
     onClick: () -> Unit,
 ) {
     val bg = when {
@@ -864,9 +865,13 @@ private fun ZipMiniBtn(
             .background(bg, RoundedCornerShape(3.dp))
             .border(1.dp, if (active) Color.White else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = if (icon >= 0) 4.dp else 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 8.sp, maxLines = 1, softWrap = false)
+        if (icon >= 0) {
+            EpIcon(icon, fg, size = 11.dp, enabled = enabled)
+        } else {
+            Text(label, color = fg, fontSize = 8.sp, maxLines = 1, softWrap = false)
+        }
     }
 }

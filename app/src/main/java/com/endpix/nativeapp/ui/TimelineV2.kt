@@ -309,21 +309,21 @@ fun TimelinePanel2(
                     maxLines = 1, softWrap = false)
                 if (playingNow) Text(i18n("播放中"), color = Ep.Accent, fontSize = 9.sp)
                 Spacer(Modifier.width(6.dp))
-                Text("◀", color = Ep.Sub, fontSize = 10.sp,
+                EpIcon(95, Ep.Sub, size = 12.dp,
                     modifier = Modifier.padding(horizontal = 4.dp)
                         .clickable(interactionSource = null, indication = null) {
                             winF = (winF - TL_COLS).coerceAtLeast(0)
                         })
                 Text("${winF + 1}–${minOf(frameCount, winF + TL_COLS)}",
                     color = Ep.Sub, fontSize = 8.sp)
-                Text("▶", color = Ep.Sub, fontSize = 10.sp,
+                EpIcon(96, Ep.Sub, size = 12.dp,
                     modifier = Modifier.padding(horizontal = 4.dp)
                         .clickable(interactionSource = null, indication = null) {
                             winF = (winF + TL_COLS).coerceAtMost(maxWinF)
                         })
                 Spacer(Modifier.width(4.dp))
                 Box(Modifier.size(24.dp).clickable(interactionSource = null, indication = null) { onClose() },
-                    contentAlignment = Alignment.Center) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
 
@@ -351,7 +351,7 @@ fun TimelinePanel2(
 
             // 工具行1: 播放/帧/层/洋葱
             Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
-                TlBtn(if (playingNow) "■" else "▶", 34.dp, true) {
+                TlBtn("", 34.dp, true, icon = if (playingNow) 97 else 11) {
                     TimelineHub.curMapPlaying = !playingNow
                     onFrameOp(4, 0)
                 }
@@ -1027,6 +1027,7 @@ private fun TlBtn(
     width: androidx.compose.ui.unit.Dp,
     enabled: Boolean,
     selected: Boolean = false,
+    icon: Int = -1,
     onClick: () -> Unit,
 ) {
     Box(
@@ -1037,8 +1038,9 @@ private fun TlBtn(
             .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (!enabled) Ep.Sub.copy(alpha = 0.5f) else if (selected) Ep.Accent else Ep.Text,
-            fontSize = 9.sp, maxLines = 1, softWrap = false)
+        val fg = if (!enabled) Ep.Sub.copy(alpha = 0.5f) else if (selected) Ep.Accent else Ep.Text
+        if (icon >= 0) EpIcon(icon, fg, size = 14.dp, enabled = enabled)
+        else Text(label, color = fg, fontSize = 9.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1281,8 +1283,7 @@ private fun TlLoopMenu(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(i18n("循环区间"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f))
-                Text("✕", color = Ep.Sub, fontSize = 13.sp,
-                    modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() })
+                EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
             }
             Spacer(Modifier.height(10.dp))
             for (isStart in listOf(true, false)) {

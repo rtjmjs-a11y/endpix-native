@@ -956,12 +956,12 @@ fun ReplayPlayer(
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             RpChip(i18n("移动"), oneFingerMove) { oneFingerMove = !oneFingerMove }
-            RpBtn("+") {
+            RpBtn("", icon = 17) {
                 val z = ReplayViewOps.zoom
                 if (z != null) z(1.5f, zoomCx, zoomCy)
                 else scale = (scale * 1.5f).coerceIn(1f, 12f)
             }
-            RpBtn("−") {
+            RpBtn("", icon = 18) {
                 val z = ReplayViewOps.zoom
                 if (z != null) z(1f / 1.5f, zoomCx, zoomCy)
                 else {
@@ -969,7 +969,7 @@ fun ReplayPlayer(
                     if (scale <= 1.001f) { offX = 0f; offY = 0f }
                 }
             }
-            RpBtn("⤢") {
+            RpBtn("", icon = 100) {
                 val f = ReplayViewOps.fit
                 if (f != null) f() else { scale = 1f; offX = 0f; offY = 0f }
             }
@@ -1049,14 +1049,14 @@ fun ReplayPlayer(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RpBtn("⏮") { playing = false; idx = (idx - 1).coerceAtLeast(0); seekGen++ }
+                RpBtn("", icon = 101) { playing = false; idx = (idx - 1).coerceAtLeast(0); seekGen++ }
                 Spacer(Modifier.width(4.dp))
-                RpBtn(if (playing) "⏸" else "▶") {
+                RpBtn("", icon = if (playing) 97 else 11) {
                     if (idx >= last) { idx = 0; seekGen++ }
                     playing = !playing
                 }
                 Spacer(Modifier.width(4.dp))
-                RpBtn("⏭") { playing = false; idx = (idx + 1).coerceAtMost(last); seekGen++ }
+                RpBtn("", icon = 102) { playing = false; idx = (idx + 1).coerceAtMost(last); seekGen++ }
                 Spacer(Modifier.width(10.dp))
                 Text(i18n("步 ${idx + 1}/${session.frameCount}", "Step ${idx + 1}/${session.frameCount}", "Langkah ${idx + 1}/${session.frameCount}"), color = Ep.Text, fontSize = 9.sp)
                 if (mode == 0 && landscape) {
@@ -1096,14 +1096,17 @@ private fun RpChip(text: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RpBtn(label: String, onClick: () -> Unit) {
+private fun RpBtn(label: String, icon: Int = -1, onClick: () -> Unit) {
     Box(
         Modifier.size(26.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = Ep.Text, fontSize = 11.sp) }
+    ) {
+        if (icon >= 0) EpIcon(icon, Ep.Text, size = 13.dp)
+        else Text(label, color = Ep.Text, fontSize = 11.sp)
+    }
 }
 
 @Composable
@@ -1151,7 +1154,7 @@ fun ProcessDialog(
                     Modifier.size(26.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .clickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { Text("✕", color = Ep.Sub, fontSize = 12.sp) }
+                ) { EpIcon(36, Ep.Sub, size = 13.5.dp) }
             }
             Spacer(Modifier.height(10.dp))
             Row(

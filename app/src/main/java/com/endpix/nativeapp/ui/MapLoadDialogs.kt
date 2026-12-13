@@ -39,10 +39,9 @@ fun LoadFileDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("加载文件"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showLoadFile = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Text(i18n("图像 / PSD / ASE / 项目 / 缓存 / 回放 / APK / ZIP"),
                     color = Ep.Sub, fontSize = 8.5.sp)
@@ -162,8 +161,8 @@ private fun RecentLoadRow(item: RecentLoad) {
                 }
                 .padding(horizontal = 4.dp, vertical = 4.dp)
         )
-        Text(
-            "✕", color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
+        EpIcon(
+            36, Ep.Sub, size = 12.dp,
             modifier = Modifier
                 .clickable(interactionSource = null, indication = null) {
                     MapHub.removeRecentLoad(item.uri)
@@ -201,10 +200,9 @@ fun MapImportInfoDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("确认加载项目"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showImportInfo = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Spacer(Modifier.height(6.dp))
                 InfoLine(i18n("名称"), info.name)

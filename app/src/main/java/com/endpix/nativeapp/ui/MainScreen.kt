@@ -2057,7 +2057,7 @@ private fun TimelinePanel(
         }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FrameBtn(if (playing) "■" else "▶", Modifier.weight(1f)) { onFrameOp(4, 0) }
+            FrameBtn("", Modifier.weight(1f), icon = if (playing) 97 else 11) { onFrameOp(4, 0) }
             FrameBtn(i18n("+帧"), Modifier.weight(1f)) { onFrameOp(0, 0) }
             FrameBtn(i18n("复制"), Modifier.weight(1f)) { onFrameOp(1, 0) }
             FrameBtn(i18n("删帧"), Modifier.weight(1f)) { onFrameOp(2, 0) }
@@ -2136,11 +2136,11 @@ private fun TimelineSheet(
                 ) { Text(i18n("洋葱"), color = if (onion) Color.Black else Ep.Text, fontSize = 9.sp) }
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(26.dp).clickable(interactionSource = null, indication = null) { onClose() },
-                    contentAlignment = Alignment.Center) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FrameBtn(if (playing) "■" else "▶", Modifier.width(40.dp)) { onFrameOp(4, 0) }
+                FrameBtn("", Modifier.width(40.dp), icon = if (playing) 97 else 11) { onFrameOp(4, 0) }
                 Spacer(Modifier.width(4.dp))
                 FrameBtn(i18n("+帧"), Modifier.width(44.dp)) { onFrameOp(0, 0) }
                 Spacer(Modifier.width(4.dp))
@@ -2148,9 +2148,9 @@ private fun TimelineSheet(
                 Spacer(Modifier.width(4.dp))
                 FrameBtn(i18n("删帧"), Modifier.width(44.dp)) { onFrameOp(2, 0) }
                 Spacer(Modifier.width(4.dp))
-                FrameBtn("◀", Modifier.width(26.dp)) { onFrameOp(3, (frameIdx - 1).coerceAtLeast(0)) }
+                FrameBtn("", Modifier.width(26.dp), icon = 95) { onFrameOp(3, (frameIdx - 1).coerceAtLeast(0)) }
                 Spacer(Modifier.width(3.dp))
-                FrameBtn("▶", Modifier.width(26.dp)) { onFrameOp(3, (frameIdx + 1).coerceAtMost(frameCount - 1)) }
+                FrameBtn("", Modifier.width(26.dp), icon = 96) { onFrameOp(3, (frameIdx + 1).coerceAtMost(frameCount - 1)) }
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2205,7 +2205,7 @@ private fun TimelineSheet(
                         Box(Modifier.size(20.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
                             .clickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
                             contentAlignment = Alignment.Center) {
-                            Text("+", color = Ep.Text, fontSize = 12.sp)
+                            EpIcon(17, Ep.Text, size = 12.dp)
                         }
                         Spacer(Modifier.width(3.dp))
                         Box(Modifier.size(20.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
@@ -2213,7 +2213,8 @@ private fun TimelineSheet(
                                 if (layers > 1) onLayerOp(1, 0)
                             },
                             contentAlignment = Alignment.Center) {
-                            Text("−", color = if (layers > 1) Ep.Text else Ep.Sub, fontSize = 12.sp)
+                            EpIcon(18, if (layers > 1) Ep.Text else Ep.Sub, size = 12.dp,
+                                enabled = layers > 1)
                         }
                     }
                     for (l in layers - 1 downTo 0) {
@@ -2229,18 +2230,18 @@ private fun TimelineSheet(
                                 Text("L${l + 1}", color = if (on) Color.Black else Ep.Text, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f).padding(start = 4.dp)
                                         .clickable(interactionSource = null, indication = null) { onLayerOp(2, l) })
-                                Text(if (vis) "◉" else "○", color = if (on) Color.Black else Ep.Sub, fontSize = 10.sp,
+                                EpIcon(if (vis) 22 else 23, if (on) Color.Black else Ep.Sub, size = 12.dp,
                                     modifier = Modifier.padding(horizontal = 3.dp)
                                         .clickable(interactionSource = null, indication = null) { onLayerOp(4, l) })
-                                Text(if (lck) "▣" else "▢", color = if (on) Color.Black else Ep.Sub, fontSize = 10.sp,
+                                EpIcon(if (lck) 24 else 25, if (on) Color.Black else Ep.Sub, size = 12.dp,
                                     modifier = Modifier.padding(end = 4.dp)
                                         .clickable(interactionSource = null, indication = null) { onLayerOp(5, l) })
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("▲", color = if (on) Color.Black else Ep.Sub, fontSize = 9.sp,
+                                EpIcon(91, if (on) Color.Black else Ep.Sub, size = 11.dp,
                                     modifier = Modifier.weight(1f).padding(start = 4.dp)
                                         .clickable(interactionSource = null, indication = null) { onLayerOp(6, l) })
-                                Text("▼", color = if (on) Color.Black else Ep.Sub, fontSize = 9.sp,
+                                EpIcon(92, if (on) Color.Black else Ep.Sub, size = 11.dp,
                                     modifier = Modifier.padding(end = 6.dp)
                                         .clickable(interactionSource = null, indication = null) { onLayerOp(7, l) })
                             }
@@ -2256,7 +2257,7 @@ private fun TimelineSheet(
                                     .background(if (fOn) Ep.Accent.copy(alpha = 0.35f) else Ep.Panel2, RoundedCornerShape(3.dp)),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("◀", color = Ep.Sub, fontSize = 8.sp,
+                                EpIcon(95, Ep.Sub, size = 10.dp,
                                     modifier = Modifier.padding(start = 2.dp)
                                         .clickable(interactionSource = null, indication = null) {
                                             onFrameOp(3, (f - 1).coerceAtLeast(0))
@@ -2264,7 +2265,7 @@ private fun TimelineSheet(
                                 Text("${f + 1}", color = Ep.Text, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f).clickable(interactionSource = null, indication = null) { onFrameOp(3, f) },
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                Text("▶", color = Ep.Sub, fontSize = 8.sp,
+                                EpIcon(96, Ep.Sub, size = 10.dp,
                                     modifier = Modifier.padding(end = 2.dp)
                                         .clickable(interactionSource = null, indication = null) {
                                             onFrameOp(3, (f + 1).coerceAtMost(frameCount - 1))
@@ -2316,12 +2317,15 @@ private fun FrameCell(
 }
 
 @Composable
-private fun FrameBtn(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun FrameBtn(label: String, modifier: Modifier = Modifier, icon: Int = -1, onClick: () -> Unit) {
     Box(
         modifier.height(24.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = Ep.Text, fontSize = 9.sp) }
+    ) {
+        if (icon >= 0) EpIcon(icon, Ep.Text, size = 12.dp)
+        else Text(label, color = Ep.Text, fontSize = 9.sp)
+    }
 }
 
 @Composable
@@ -2440,7 +2444,7 @@ fun LandscapeScreen(
                     Modifier.size(44.dp).background(Color(0xCC333340), RoundedCornerShape(6.dp))
                         .clickable(interactionSource = null, indication = null) { menuOpen = !menuOpen },
                     contentAlignment = Alignment.Center
-                ) { Text("☰", color = Color.White, fontSize = 20.sp) }
+                ) { EpIcon(12, Color.White, size = 24.dp) }
             }
         }
         // 横屏快捷签名设置: 直接复用「调整设置 → 水印与横屏 → 画布签名」的同一套设置项

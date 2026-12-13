@@ -74,10 +74,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Text(i18n("$count 层", "$count layers", "$count lapisan"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
-            Text("✕", color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
-                modifier = Modifier
+            EpIcon(36, Ep.Sub, modifier = Modifier
                     .clickable(interactionSource = null, indication = null) { onClose() }
-                    .padding(horizontal = 5.dp))
+                    .padding(horizontal = 5.dp), size = 12.dp)
         }
 
         // ---- 当前层摘要 ----
@@ -386,10 +385,9 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                     Text(i18n("重命名图层"), color = Ep.Text, fontSize = 14.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Sub, fontSize = 14.sp,
-                        modifier = Modifier
+                    EpIcon(36, Ep.Sub, modifier = Modifier
                             .clickable(interactionSource = null, indication = null) { onClose() }
-                            .padding(horizontal = 6.dp))
+                            .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(

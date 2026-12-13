@@ -81,7 +81,7 @@ fun MapMoreToolsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
-            ) { Text("✕", color = Ep.Sub, fontSize = 11.sp) }
+            ) { EpIcon(36, Ep.Sub, size = 12.dp) }
         }
         Spacer(Modifier.height(6.dp))
         Text(i18n("地图显示"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)

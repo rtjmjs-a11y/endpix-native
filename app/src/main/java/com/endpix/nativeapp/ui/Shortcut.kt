@@ -187,7 +187,7 @@ fun ShortcutSettingsDialogHost() {
                         ShortcutPrefs.dialogOpen = false
                     },
                     contentAlignment = Alignment.Center) {
-                    Text("✕", color = Ep.Sub, fontSize = 12.sp)
+                    EpIcon(36, Ep.Sub, size = 13.5.dp)
                 }
             }
             Spacer(Modifier.height(10.dp))

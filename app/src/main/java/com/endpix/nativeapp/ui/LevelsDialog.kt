@@ -120,7 +120,7 @@ fun LevelsDialog(
                     Modifier.size(24.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .clickable(interactionSource = null, indication = null) { onDismiss() },
                     contentAlignment = Alignment.Center
-                ) { Text("✕", color = Ep.Sub, fontSize = 12.sp) }
+                ) { EpIcon(36, Ep.Sub, size = 13.5.dp) }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

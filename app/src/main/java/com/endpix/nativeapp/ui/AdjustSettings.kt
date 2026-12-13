@@ -122,7 +122,7 @@ fun CanvasTabBar(
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("◎", color = if (on) Color.Black else Ep.Accent, fontSize = 10.sp)
+                        EpIcon(94, if (on) Color.Black else Ep.Accent, size = 12.dp)
                         Spacer(Modifier.width(4.dp))
                         Column(verticalArrangement = Arrangement.Center) {
                             Text(
@@ -137,14 +137,13 @@ fun CanvasTabBar(
                             )
                         }
                         // 每个浏览器标签都能单独关闭; 只剩一个也显示 ✕(浏览器不是画布)
-                        Text("✕", color = if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
-                            fontSize = 9.sp,
+                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
                             modifier = Modifier.padding(start = 4.dp)
                                 .pointerInput(bt.id) {
                                     detectTapGestures(onTap = { BrowserHub.closeTab(bi) })
-                                })
-                    }
-                }
+                                },
+                            size = 12.dp)
+                    }                }
             }
             // 浏览器组 | 画布组 分隔
             Box(
@@ -185,7 +184,7 @@ fun CanvasTabBar(
                             .padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("▦", color = if (on) Color.Black else Ep.Accent, fontSize = 10.sp)
+                        EpIcon(93, if (on) Color.Black else Ep.Accent, size = 12.dp)
                         Spacer(Modifier.width(3.dp))
                         Column(verticalArrangement = Arrangement.Center) {
                             Text(mt.name, color = if (on) Color.Black else Ep.Text,
@@ -194,14 +193,14 @@ fun CanvasTabBar(
                                 color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                                 fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1)
                         }
-                        Text("✕", color = if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
-                            fontSize = 8.sp,
+                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
                             modifier = Modifier.padding(start = 4.dp)
                                 .pointerInput(mt.id) {
                                     detectTapGestures(onTap = {
                                         CloseTabHub.requestMap(mt.id, mt.name)
                                     })
-                                })
+                                },
+                            size = 12.dp)
                     }
                 }
             }
@@ -233,8 +232,7 @@ fun CanvasTabBar(
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("▶", color = if (replaySelected) Color.Black else Ep.Accent,
-                        fontSize = 9.sp)
+                    EpIcon(11, if (replaySelected) Color.Black else Ep.Accent, size = 13.dp)
                     Spacer(Modifier.width(4.dp))
                     Column(verticalArrangement = Arrangement.Center) {
                         Text(i18n("回放"), color = if (replaySelected) Color.Black else Ep.Text,
@@ -279,14 +277,15 @@ fun CanvasTabBar(
                         }
                     }
                     if (on && tabs.size > 1) {
-                        Text("✕", color = Color.Black.copy(alpha = 0.75f), fontSize = 9.sp,
+                        EpIcon(36, Color.Black.copy(alpha = 0.75f),
                             modifier = Modifier.padding(start = 5.dp, end = 2.dp)
                                 .pointerInput(tab.id) {
                                     detectTapGestures(onTap = {
                                         ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
                                         CloseTabHub.request(tab.id, tab.name)
                                     })
-                                })
+                                },
+                            size = 13.dp)
                     }
                 }
             }
@@ -294,7 +293,7 @@ fun CanvasTabBar(
         // "+" 区: 浏览器新建标签 + 画布新建/打开菜单, 统一排在标签行末尾
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (BrowserHub.tabs.isNotEmpty() && BrowserHub.tabs.size < BrowserHub.maxTabs) {
-                Text("+", color = Ep.Accent, fontSize = 12.sp,
+                EpIcon(17, Ep.Accent, size = 14.dp,
                     modifier = Modifier.padding(horizontal = 4.dp)
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { BrowserHub.newTab(tabCtx) })
@@ -302,7 +301,7 @@ fun CanvasTabBar(
             }
         // 画布 "+" → 新建/打开菜单(自绘卡片: 图标+标题+说明, 带弹入动画, 与整体扁平风格一致)
         Box {
-            Text("+", color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            EpIcon(17, Ep.Accent, size = 16.dp,
                 modifier = Modifier.padding(start = 6.dp, end = 7.dp)
                     .clickable(interactionSource = null, indication = null) { addMenu = !addMenu })
             if (addMenu) {
@@ -565,7 +564,7 @@ private fun DlgClose(onClose: () -> Unit) {
         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
         .clickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
-        Text("✕", color = Ep.Sub, fontSize = 12.sp)
+        EpIcon(36, Ep.Sub, size = 12.dp)
     }
 }
 
@@ -766,7 +765,7 @@ fun AdjustSettingsDialog(
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = null, indication = null) { cancelColors() },
                     contentAlignment = Alignment.Center) {
-                    Text("✕", color = Ep.Sub, fontSize = 13.sp)
+                    EpIcon(36, Ep.Sub, size = 14.dp)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
@@ -853,7 +852,7 @@ fun AdjustSettingsDialog(
                                             interactionSource = null, indication = null
                                         ) { onUiScalePct((uiScalePct - 5).coerceIn(80, 125)) },
                                         contentAlignment = Alignment.Center
-                                    ) { Text("−", color = Ep.Accent, fontSize = 14.sp) }
+                                    ) { EpIcon(18, Ep.Accent, size = 14.dp) }
                                     Text(
                                         "${uiScalePct}%", color = Ep.Accent, fontSize = 10.sp,
                                         textAlign = TextAlign.Center,
@@ -864,7 +863,7 @@ fun AdjustSettingsDialog(
                                             interactionSource = null, indication = null
                                         ) { onUiScalePct((uiScalePct + 5).coerceIn(80, 125)) },
                                         contentAlignment = Alignment.Center
-                                    ) { Text("+", color = Ep.Accent, fontSize = 14.sp) }
+                                    ) { EpIcon(17, Ep.Accent, size = 14.dp) }
                                 }
                             }
                             SetRow(i18n("工具栏高度"), i18n("上下位置；6 色调色盘同步移动，随界面缩放保持比例")) {
@@ -1712,7 +1711,7 @@ private fun LangPickRow(lang: AppLanguage, selected: Boolean, onClick: () -> Uni
                 .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Text("✓", color = Ep.Bg, fontSize = 11.sp)
+            if (selected) EpIcon(40, Ep.Bg, size = 13.dp)
         }
     }
 }

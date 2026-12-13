@@ -46,10 +46,9 @@ fun AudioDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("音效转换器"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = if (AudioHub.busy) Ep.Sub else Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, if (AudioHub.busy) Ep.Sub else Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             if (!AudioHub.busy) AudioHub.open = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Text(i18n("按文件头识别真实格式，扩展名不符也能纠正后转换"), color = Ep.Sub, fontSize = 8.5.sp)
                 Spacer(Modifier.height(8.dp))

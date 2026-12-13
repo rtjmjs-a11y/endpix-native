@@ -46,10 +46,9 @@ fun RwMapsDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("导入游戏地图"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showRwMaps = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Text(i18n("Rusted Warfare · 共 ${list.size} 张（来自你选择的游戏 APK）",
                     "Rusted Warfare · ${list.size} maps (from the game APK you selected)",
@@ -142,10 +141,9 @@ fun RwApksDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("选择游戏 APK"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showRwApks = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 Text(i18n("文件夹里有 ${list.size} 个 APK，选择 Rusted Warfare",
                     "Found ${list.size} APKs in the folder. Choose Rusted Warfare",

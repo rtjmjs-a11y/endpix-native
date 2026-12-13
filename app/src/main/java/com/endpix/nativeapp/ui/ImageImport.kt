@@ -261,7 +261,7 @@ fun ImageImportDialog() {
                         .clickable(interactionSource = null, indication = null) {
                             ImageImportHub.close(true)
                         }, contentAlignment = Alignment.Center) {
-                        Text("✕", color = Ep.Sub, fontSize = 11.sp)
+                        EpIcon(36, Ep.Sub, size = 12.dp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -525,13 +525,14 @@ fun ImageImportDialog() {
                 if (mode != 0) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ImpChip(if (playing) i18n("⏸ 暂停") else i18n("▶ 播放"), playing) { playing = !playing }
+                        ImpChip(if (playing) i18n("暂停") else i18n("播放"), playing,
+                            icon = if (playing) 97 else 11) { playing = !playing }
                         Spacer(Modifier.width(6.dp))
-                        ImpChip("◀", false) { frameIdx = (frameIdx - 1 + frameCount) % frameCount }
+                        ImpChip("", false, icon = 95) { frameIdx = (frameIdx - 1 + frameCount) % frameCount }
                         Spacer(Modifier.width(4.dp))
                         Text(i18n("第 ${frameIdx + 1}/$frameCount 帧", "Frame ${frameIdx + 1}/$frameCount", "Bingkai ${frameIdx + 1}/$frameCount"), color = Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(4.dp))
-                        ImpChip("▶", false) { frameIdx = (frameIdx + 1) % frameCount }
+                        ImpChip("", false, icon = 96) { frameIdx = (frameIdx + 1) % frameCount }
                         Spacer(Modifier.weight(1f))
                         if (mode == 2 && layered) {
                             ImpChip(i18n("自动转"), spin) { spin = !spin }
@@ -756,14 +757,22 @@ private fun DrawScope.drawImportChecker(r: Rect, scale: Float, style: CanvasStyl
 }
 
 @Composable
-private fun ImpChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ImpChip(label: String, selected: Boolean, icon: Int = -1, onClick: () -> Unit) {
     Box(
         Modifier.background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(label, color = if (selected) Ep.Bg else Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon >= 0) {
+                EpIcon(icon, if (selected) Ep.Bg else Ep.Text, size = 12.dp)
+                if (label.isNotBlank()) Spacer(Modifier.width(3.dp))
+            }
+            if (label.isNotBlank()) {
+                Text(label, color = if (selected) Ep.Bg else Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+            }
+        }
     }
 }
 

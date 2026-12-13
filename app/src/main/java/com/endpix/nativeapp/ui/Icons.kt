@@ -324,6 +324,68 @@ fun EpIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.
                     quadraticBezierTo(21f * k, 12f * k, 17.5f * k, 16.5f * k)
                 })
             }
+            91 -> { // 上箭头(排序/上移)
+                line(12f, 19f, 12f, 5.5f)
+                line(6.5f, 11f, 12f, 5.5f); line(17.5f, 11f, 12f, 5.5f)
+            }
+            92 -> { // 下箭头(排序/下移)
+                line(12f, 5f, 12f, 18.5f)
+                line(6.5f, 13f, 12f, 18.5f); line(17.5f, 13f, 12f, 18.5f)
+            }
+            93 -> { // 地图(2×2 网格)
+                drawRect(c, topLeft = o(4f, 4f), size = Size(6.4f * k, 6.4f * k), style = st)
+                drawRect(c, topLeft = o(13.6f, 4f), size = Size(6.4f * k, 6.4f * k), style = st)
+                drawRect(c, topLeft = o(4f, 13.6f), size = Size(6.4f * k, 6.4f * k), style = st)
+                drawRect(c, topLeft = o(13.6f, 13.6f), size = Size(6.4f * k, 6.4f * k), style = st)
+            }
+            94 -> { // 浏览器(圆环+圆心)
+                drawCircle(c, 8.5f * k, o(12f, 12f), style = Stroke(1.8f * k))
+                drawCircle(c, 2.2f * k, o(12f, 12f))
+            }
+            95 -> { // 左箭头
+                line(19f, 12f, 5.5f, 12f)
+                line(11f, 6.5f, 5.5f, 12f); line(11f, 17.5f, 5.5f, 12f)
+            }
+            96 -> { // 右箭头
+                line(5f, 12f, 18.5f, 12f)
+                line(13f, 6.5f, 18.5f, 12f); line(13f, 17.5f, 18.5f, 12f)
+            }
+            97 -> { // 暂停(两竖)
+                line(8f, 5.5f, 8f, 18.5f)
+                line(16f, 5.5f, 16f, 18.5f)
+            }
+            98 -> { // 波形(白噪音/音效)
+                path({
+                    moveTo(3f * k, 13f * k)
+                    cubicTo(6f * k, 5f * k, 9f * k, 19f * k, 12f * k, 12f * k)
+                    cubicTo(15f * k, 5f * k, 18f * k, 19f * k, 21f * k, 11f * k)
+                })
+            }
+            99 -> { // 互换(音效转换)
+                line(4f, 8.5f, 19f, 8.5f)
+                line(15.5f, 5f, 19f, 8.5f); line(15.5f, 12f, 19f, 8.5f)
+                line(20f, 15.5f, 5f, 15.5f)
+                line(8.5f, 12f, 5f, 15.5f); line(8.5f, 19f, 5f, 15.5f)
+            }
+            100 -> { // 展开(四角向外)
+                line(4f, 9f, 4f, 4f); line(4f, 4f, 9f, 4f)
+                line(20f, 9f, 20f, 4f); line(20f, 4f, 15f, 4f)
+                line(4f, 15f, 4f, 20f); line(4f, 20f, 9f, 20f)
+                line(20f, 15f, 20f, 20f); line(20f, 20f, 15f, 20f)
+            }
+            101 -> { // 上一段(竖线+左三角)
+                line(6f, 5f, 6f, 19f)
+                path({ moveTo(18f * k, 5.5f * k); lineTo(9f * k, 12f * k); lineTo(18f * k, 18.5f * k); close() })
+            }
+            102 -> { // 下一段(右三角+竖线)
+                line(18f, 5f, 18f, 19f)
+                path({ moveTo(6f * k, 5.5f * k); lineTo(15f * k, 12f * k); lineTo(6f * k, 18.5f * k); close() })
+            }
+            103 -> { // 刷新(圆弧+箭头)
+                drawArc(c, -60f, 280f, false, topLeft = o(4.5f, 4.5f),
+                    size = Size(15f * k, 15f * k), style = Stroke(1.8f * k, cap = StrokeCap.Round))
+                line(17f, 3.5f, 19.5f, 8f); line(19.5f, 8f, 14.8f, 8.6f)
+            }
             else -> gear() // 未定义编号兜底: 设置齿轮
         }
     }

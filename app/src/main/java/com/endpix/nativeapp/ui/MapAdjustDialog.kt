@@ -107,7 +107,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                     onClose()
                                 },
                             contentAlignment = Alignment.Center
-                        ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                        ) { EpIcon(36, Ep.Sub, size = 14.dp) }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 

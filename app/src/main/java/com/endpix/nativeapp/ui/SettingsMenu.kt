@@ -111,6 +111,6 @@ private fun SettingsMenuRow(icon: Int, label: String, arrow: Boolean = false, on
             label, color = Ep.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )
-        if (arrow) Text("▸", color = Ep.Sub, fontSize = 9.sp, textAlign = TextAlign.Center)
+        if (arrow) EpIcon(96, Ep.Sub, size = 11.dp)
     }
 }

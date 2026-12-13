@@ -1410,8 +1410,8 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
             Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BrowserIcon("‹", BrowserHub.canBack) { BrowserHub.goBack() }
-            BrowserIcon("›", BrowserHub.canForward) { BrowserHub.goForward() }
+            BrowserIcon("", BrowserHub.canBack, icon = 95) { BrowserHub.goBack() }
+            BrowserIcon("", BrowserHub.canForward, icon = 96) { BrowserHub.goForward() }
             Spacer(Modifier.width(3.dp))
             if (BrowserHub.imageMode) {
                 // 只看图片: 地址栏锁死(不能输入/复制网址)
@@ -1422,7 +1422,7 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("🔒", fontSize = 11.sp)
+                    EpIcon(24, Ep.Sub, size = 13.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(i18n("图片模式 · 网址已锁定"), color = Ep.Sub, fontSize = 11.sp,
                         modifier = Modifier.weight(1f))
@@ -1455,10 +1455,10 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
                 }
             }
             Spacer(Modifier.width(3.dp))
-            BrowserIcon(if (BrowserHub.loading) "×" else "⟳", true) {
+            BrowserIcon("", true, icon = if (BrowserHub.loading) 36 else 103) {
                 if (BrowserHub.loading) BrowserHub.stop() else BrowserHub.reload()
             }
-            BrowserIcon("☰", true, active = menuOpen, onClick = onMenu)
+            BrowserIcon("", true, active = menuOpen, icon = 12, onClick = onMenu)
         }
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (BrowserHub.loading || BrowserHub.progress in 1..99) {
@@ -1493,7 +1493,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 Box(
                     Modifier.size(24.dp).clickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { Text("×", color = Ep.Sub, fontSize = 16.sp) }
+                ) { EpIcon(36, Ep.Sub, size = 17.dp) }
             }
             PanelLabel(i18n("搜索"))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1692,7 +1692,10 @@ private fun PinSearchDialog(
 }
 
 @Composable
-private fun BrowserIcon(label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) {
+private fun BrowserIcon(
+    label: String, enabled: Boolean, active: Boolean = false,
+    icon: Int = -1, onClick: () -> Unit,
+) {
     Box(
         Modifier.size(30.dp)
             .background(if (active) Ep.Line else Ep.Panel2, RoundedCornerShape(3.dp))
@@ -1700,7 +1703,8 @@ private fun BrowserIcon(label: String, enabled: Boolean, active: Boolean = false
             .clickable(interactionSource = null, indication = null, enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 15.sp)
+        if (icon >= 0) EpIcon(icon, if (enabled) Ep.Text else Ep.Sub, size = 17.dp, enabled = enabled)
+        else Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 15.sp)
     }
 }
 

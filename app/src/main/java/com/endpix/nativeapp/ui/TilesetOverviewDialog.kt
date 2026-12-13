@@ -213,7 +213,7 @@ fun TilesetOverviewDialog() {
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                 .clickable(interactionSource = null, indication = null) { exitFocus() },
                             contentAlignment = Alignment.Center
-                        ) { Text("←", color = Ep.Sub, fontSize = 13.sp) }
+                        ) { EpIcon(95, Ep.Sub, size = 15.dp) }
                         Spacer(Modifier.width(6.dp))
                         Text(
                             focus.name.ifBlank { i18n("地块集") },
@@ -233,7 +233,7 @@ fun TilesetOverviewDialog() {
                             .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) { requestClose() },
                         contentAlignment = Alignment.Center
-                    ) { Text("✕", color = Ep.Sub, fontSize = 13.sp) }
+                    ) { EpIcon(36, Ep.Sub, size = 14.dp) }
                 }
                 Row(
                     Modifier.fillMaxWidth().weight(1f),

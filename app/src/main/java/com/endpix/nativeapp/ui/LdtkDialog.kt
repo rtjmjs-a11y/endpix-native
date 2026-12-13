@@ -41,10 +41,9 @@ fun LdtkLevelsDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("导入 LDtk 关卡"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    Text("✕", color = Ep.Text, fontSize = 15.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             MapHub.showLdtkLevels = false
-                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
                 val choices = if (LdtkImport.choices.isNotEmpty()) LdtkImport.choices
                     else proj?.levels?.map { LdtkChoice(proj.fileName, it) } ?: emptyList()

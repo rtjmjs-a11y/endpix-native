@@ -40,26 +40,25 @@ fun ExtraToolsDialog(
                 Text(i18n("额外工具"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                Text("✕", color = Ep.Sub, fontSize = 13.sp,
-                    modifier = Modifier
+                EpIcon(36, Ep.Sub, modifier = Modifier
                         .clickable(interactionSource = null, indication = null) { onClose() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp), size = 14.dp)
             }
             Text(i18n("SAM · 白噪音 · 音效转换"), color = Ep.Sub, fontSize = 8.5.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
-            ExtraToolCard("S", i18n("SAM 复古语音"), i18n("本地合成，可调音高/速度并导出 WAV"), onSam)
+            ExtraToolCard(90, i18n("SAM 复古语音"), i18n("本地合成，可调音高/速度并导出 WAV"), onSam)
             Spacer(Modifier.height(6.dp))
-            ExtraToolCard("≈", i18n("白噪音"), i18n("雨 / 风 / 浪 / 火 混音与环境声"), onNoise)
+            ExtraToolCard(98, i18n("白噪音"), i18n("雨 / 风 / 浪 / 火 混音与环境声"), onNoise)
             Spacer(Modifier.height(6.dp))
-            ExtraToolCard("⇄", i18n("音效转换"), i18n("按真实格式纠正并转 OGG / WAV"), onAudio)
+            ExtraToolCard(99, i18n("音效转换"), i18n("按真实格式纠正并转 OGG / WAV"), onAudio)
         }
     }
 }
 
 // 单张工具卡片: 左侧 40dp 方形图标 + 右侧标题/说明, 整行可点
 @Composable
-private fun ExtraToolCard(icon: String, title: String, desc: String, onClick: () -> Unit) {
+private fun ExtraToolCard(icon: Int, title: String, desc: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(64.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
@@ -72,7 +71,7 @@ private fun ExtraToolCard(icon: String, title: String, desc: String, onClick: ()
             Modifier.size(40.dp).border(1.dp, Ep.Line, RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text(icon, color = Ep.Accent, fontSize = 20.sp, maxLines = 1, softWrap = false)
+            EpIcon(icon, Ep.Accent, size = 22.dp)
         }
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
