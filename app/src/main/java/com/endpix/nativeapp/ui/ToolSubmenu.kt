@@ -63,7 +63,7 @@ fun PenSubmenu(
 ) {
     Column(
         modifier.width(210.dp).heightIn(max = 620.dp)
-            .background(Ep.Panel, RoundedCornerShape(3.dp))
+            .epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -223,7 +223,7 @@ fun BucketSubmenu(
 ) {
     // 旧项目油漆桶子菜单只有一项: 移除像素
     Column(
-        modifier.width(210.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.width(210.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
     ) {
         Text(i18n("油漆桶"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -247,7 +247,7 @@ fun ShapeSubmenu(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.width(180.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
         Text(i18n("图形"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -436,7 +436,7 @@ fun SelectSubmenu(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.width(180.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(6.dp)
     ) {
         SquareGrid(listOf(
@@ -607,7 +607,7 @@ fun MoreToolsMenu(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.width(180.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
         Text(i18n("更多工具"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)

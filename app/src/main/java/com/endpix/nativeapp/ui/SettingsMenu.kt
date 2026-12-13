@@ -39,7 +39,7 @@ fun SettingsMenu(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
         Column(
             Modifier.width(156.dp)
-                .background(Ep.Panel, RoundedCornerShape(4.dp))
+                .epMenuBackground(RoundedCornerShape(4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                 .padding(5.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -73,7 +73,7 @@ private data class SettingsSubItem(val label: String, val dim: Boolean, val acti
 private fun SettingsSubColumn(topPad: androidx.compose.ui.unit.Dp, items: List<SettingsSubItem>) {
     Column(
         Modifier.padding(top = topPad).width(104.dp)
-            .background(Ep.Panel, RoundedCornerShape(4.dp))
+            .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             .padding(5.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)

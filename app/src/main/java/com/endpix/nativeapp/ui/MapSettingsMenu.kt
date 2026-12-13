@@ -32,7 +32,7 @@ fun MapSettingsMenu(
 ) {
     Column(
         modifier.width(156.dp)
-            .background(Ep.Panel, RoundedCornerShape(4.dp))
+            .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             .padding(5.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -71,7 +71,7 @@ fun MapMoreToolsPanel(
 ) {
     Column(
         modifier.width(184.dp)
-            .background(Ep.Panel, RoundedCornerShape(4.dp))
+            .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             .padding(8.dp)
     ) {
