@@ -8,6 +8,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,12 +21,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -382,22 +386,11 @@ private fun MapChromeBottomBar(
                 .padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1),
             onClick = { MapHub.onExit?.invoke() }
         )
-        // 右下: 图层 / 撤销 / 重做(保存已移入 ⚙ 子菜单)
-        MapBottomIcon(
-            9,
+        // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
+        MapLayerHoldButton(
             Modifier.align(Alignment.BottomEnd)
                 .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-            active = MapHub.showLayers,
-            onClick = {
-                MapHub.showLayers = !MapHub.showLayers
-                MapHub.showToolSub = false
-                if (MapHub.showLayers) {
-                    MapHub.showMinimap = false
-                    MapHub.showMoreTools = false
-                    MapHub.showAdjust = false
-                }
-                MapHub.showSettingsMenu = false
-            }
+            active = MapHub.showLayers
         )
         MapBottomIcon(
             7,
@@ -437,6 +430,86 @@ private fun MapChromeBottomBar(
 
 // 撤销/重做步数徽标: 最高显示 99, 超过显示 99+
 private fun mapChromeStepBadge(n: Int): String = if (n > 99) "99+" else n.toString()
+
+/**
+ * 图层按钮(右下):
+ * - 短按: 开关图层面板(原逻辑);
+ * - 长按 420ms: 立即弹出图层面板(不必等到松手), 之后手指继续上下滑动按 40dp/格
+ *   切换当前图层(上滑=更上层, 下滑=更下层), 松手即停留在选中的图层.
+ */
+@Composable
+private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (active) Ep.HighlightSel else Ep.Panel2,
+        tween(160), label = "map-layer-bg"
+    )
+    val tint = if (active) Color.Black else Color.White
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.size(EpLayout.btn)
+            .background(bg, RoundedCornerShape(3.dp))
+            .pointerInput(Unit) {
+                val stepPx = 40.dp.toPx()
+                kotlinx.coroutines.coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var long = false
+                        var lastY = down.position.y
+                        var acc = 0f
+                        val timer = launch {
+                            kotlinx.coroutines.delay(420)
+                            long = true
+                            MapHub.showLayers = true
+                            MapHub.showMinimap = false
+                            MapHub.showMoreTools = false
+                            MapHub.showAdjust = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showToolSub = false
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        }
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                            ch.consume()
+                            if (long) {
+                                acc += ch.position.y - lastY
+                                lastY = ch.position.y
+                                // 上滑(负 dy) = 选更上层; 下滑 = 更下层; 每跨 40dp 切一层
+                                while (acc <= -stepPx) {
+                                    acc += stepPx
+                                    MapHub.chooseLayer(MapHub.activeLayer + 1)
+                                }
+                                while (acc >= stepPx) {
+                                    acc -= stepPx
+                                    MapHub.chooseLayer(MapHub.activeLayer - 1)
+                                }
+                            } else {
+                                lastY = ch.position.y
+                            }
+                        }
+                        timer.cancel()
+                        if (!long) {
+                            // 短按: 原开关逻辑
+                            MapHub.showLayers = !MapHub.showLayers
+                            MapHub.showToolSub = false
+                            if (MapHub.showLayers) {
+                                MapHub.showMinimap = false
+                                MapHub.showMoreTools = false
+                                MapHub.showAdjust = false
+                            }
+                            MapHub.showSettingsMenu = false
+                        }
+                    }
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(9, tint, size = 22.dp)
+    }
+}
 
 @Composable
 private fun MapBottomIcon(
