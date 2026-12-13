@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val TL_COLS = 5
+private const val TL_COLS = 6
 private const val TL_ROWS = 7
 
 // 时间轴 ↔ 原生/设置桥(不给 MainScreen 加参数, 防 64K 方法上限):
@@ -115,7 +115,7 @@ fun TimelinePanel2(
     modifier: Modifier = Modifier,
 ) {
     val d = LocalDensity.current
-    val cell = 38.dp
+    val cell = 35.dp
     val cellPx = with(d) { cell.toPx() }
     val headH = 20.dp
     val layerW = 118.dp
@@ -139,8 +139,8 @@ fun TimelinePanel2(
             uiPrefs.getFloat("tlPanelHDp", 440f).coerceIn(minPanelH, maxPanelH)
         )
     }
-    // 矩阵可视行数: 面板高 - (内边距16+把手10+标题24+间距4+循环22+3+工具27+3+工具27+4+帧头20+间距2+横滚条9)
-    val rowsWin = ((panelH - 171f) / 38f).toInt().coerceIn(3, 12)
+    // 矩阵可视行数: 默认面板高 440dp 时显示 5 行(与 6 列网格一起贴合滚动条, 不留大片空隙)
+    val rowsWin = ((panelH - 236f) / 35f).toInt().coerceIn(3, 12)
     val maxWinF = (frameCount - TL_COLS).coerceAtLeast(0)
     val maxWinL = (layers - rowsWin).coerceAtLeast(0)
     var winF by remember { mutableIntStateOf(0) }
@@ -646,9 +646,9 @@ fun TimelinePanel2(
                             }
                         }
                         Spacer(Modifier.height(2.dp))
-                        // 格子 + 右侧竖向滚动条(层数超出可视行时出现)
-                        Row(Modifier.weight(1f)) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                        // 格子 + 右侧竖向滚动条: 尺寸按 列×行 精确贴合, 不随网格容器拉伸留空隙
+                        Row {
+                            Box(Modifier.width(cell * TL_COLS).height(cell * rowsWin)) {
                                 for (r in 0 until rowsWin) {
                                     val l = layers - 1 - (winL + r)
                                     for (c in 0 until TL_COLS) {
@@ -703,11 +703,11 @@ fun TimelinePanel2(
                                     onFraction = { fr ->
                                         winL = (fr * maxWinL).roundToInt().coerceIn(0, maxWinL)
                                     },
-                                    modifier = Modifier.width(7.dp).fillMaxHeight()
+                                    modifier = Modifier.width(7.dp).height(cell * rowsWin)
                                 )
                             }
                         }
-                        // 水平滚动条
+                        // 水平滚动条: 宽度贴合 6 列格子(+竖条占位), 紧贴网格下方
                         if (frameCount > TL_COLS) {
                             Spacer(Modifier.height(2.dp))
                             TlScrollbar(
@@ -717,7 +717,9 @@ fun TimelinePanel2(
                                 onFraction = { fr ->
                                     winF = (fr * maxWinF).roundToInt().coerceIn(0, maxWinF)
                                 },
-                                modifier = Modifier.fillMaxWidth().height(7.dp)
+                                modifier = Modifier
+                                    .width(cell * TL_COLS + (if (layers > rowsWin) 9.dp else 0.dp))
+                                    .height(7.dp)
                             )
                         }
                     }
