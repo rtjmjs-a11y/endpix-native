@@ -136,11 +136,11 @@ fun TimelinePanel2(
     val minPanelH = 300f
     var panelH by remember {
         mutableFloatStateOf(
-            uiPrefs.getFloat("tlPanelHDp", 440f).coerceIn(minPanelH, maxPanelH)
+            uiPrefs.getFloat("tlPanelHDp2", 354f).coerceIn(minPanelH, maxPanelH)
         )
     }
     // 矩阵可视行数: 默认面板高 440dp 时显示 5 行(与 6 列网格一起贴合滚动条, 不留大片空隙)
-    val rowsWin = ((panelH - 236f) / 35f).toInt().coerceIn(3, 12)
+    val rowsWin = ((panelH - 179f) / 35f).toInt().coerceIn(3, 12)
     val maxWinF = (frameCount - TL_COLS).coerceAtLeast(0)
     val maxWinL = (layers - rowsWin).coerceAtLeast(0)
     var winF by remember { mutableIntStateOf(0) }
@@ -263,6 +263,9 @@ fun TimelinePanel2(
         StatsHub.fastUntilMs = android.os.SystemClock.elapsedRealtime() + 1500L
     }
 
+    val gridW = cell * TL_COLS
+    val vbarW = if (layers > rowsWin) 13.dp else 0.dp   // 6dp 间距 + 7dp 滚动条
+    val sheetW = layerW + 6.dp + gridW + vbarW + 16.dp   // 左列与网格 6dp, 左右 8dp 内边距
     Box(
         modifier.fillMaxSize().onGloballyPositioned {
             panelOrigin = it.positionInRoot()
@@ -272,7 +275,7 @@ fun TimelinePanel2(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = null, indication = null) { /* 不关闭 */ })
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelH.dp)
+            Modifier.align(Alignment.BottomCenter).width(sheetW).height(panelH.dp)
                 .background(Ep.Panel, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 .padding(8.dp)
@@ -283,7 +286,7 @@ fun TimelinePanel2(
                     .pointerInput(minPanelH, maxPanelH) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                uiPrefs.edit().putFloat("tlPanelHDp", panelH).apply()
+                                uiPrefs.edit().putFloat("tlPanelHDp2", panelH).apply()
                             },
                             onVerticalDrag = { _, dy ->
                                 panelH = (panelH - dy / d.density)
@@ -592,7 +595,7 @@ fun TimelinePanel2(
                         }
                     }
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
 
                 // 帧网格
                 Box(Modifier.weight(1f).fillMaxHeight()
@@ -695,7 +698,7 @@ fun TimelinePanel2(
                                 }
                             }
                             if (layers > rowsWin) {
-                                Spacer(Modifier.width(2.dp))
+                                Spacer(Modifier.width(6.dp))
                                 TlScrollbar(
                                     vertical = true,
                                     thumbFraction = rowsWin.toFloat() / layers,
@@ -707,9 +710,9 @@ fun TimelinePanel2(
                                 )
                             }
                         }
-                        // 水平滚动条: 宽度贴合 6 列格子(+竖条占位), 紧贴网格下方
+                        // 水平滚动条: 与网格留 6dp 间距, 宽度贴合整个网格列(含竖条占位)
                         if (frameCount > TL_COLS) {
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(6.dp))
                             TlScrollbar(
                                 vertical = false,
                                 thumbFraction = TL_COLS.toFloat() / frameCount,
@@ -717,9 +720,7 @@ fun TimelinePanel2(
                                 onFraction = { fr ->
                                     winF = (fr * maxWinF).roundToInt().coerceIn(0, maxWinF)
                                 },
-                                modifier = Modifier
-                                    .width(cell * TL_COLS + (if (layers > rowsWin) 9.dp else 0.dp))
-                                    .height(7.dp)
+                                modifier = Modifier.fillMaxWidth().height(7.dp)
                             )
                         }
                     }
