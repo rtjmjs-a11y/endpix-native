@@ -88,7 +88,7 @@ fun CanvasStudioDialog(
     }
     Dialog(onDismissRequest = { }) {
         Column(
-            Modifier.width(300.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -310,7 +310,7 @@ fun TemplateGalleryPanel(
     pendingDelete?.let { t ->
         Dialog(onDismissRequest = { }) {
             Column(
-                Modifier.width(240.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+                Modifier.width(240.dp).epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
             ) {
                 Text(i18n("删除模板"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -568,7 +568,7 @@ private fun CacheGalleryPanel() {
     pendingDelete?.let { c ->
         Dialog(onDismissRequest = { }) {
             Column(
-                Modifier.width(240.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+                Modifier.width(240.dp).epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
             ) {
                 Text(i18n("删除缓存项目"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -638,7 +638,7 @@ private fun ExportModeDialog(
 ) {
     Dialog(onDismissRequest = { }) {
         Column(
-            Modifier.width(250.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(250.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
         ) {
             Text(title, color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)

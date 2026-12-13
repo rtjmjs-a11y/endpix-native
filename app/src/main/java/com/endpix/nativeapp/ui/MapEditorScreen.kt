@@ -342,7 +342,7 @@ fun MapEditorScreen(
             if (o != null) {
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = 112.dp)
-                        .background(Ep.Panel, RoundedCornerShape(4.dp))
+                        .epMenuBackground(RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -796,7 +796,7 @@ private fun MapDialogFrame(title: String, onClose: () -> Unit, content: @Composa
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
                 Modifier.align(Alignment.Center).width(300.dp)
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .padding(12.dp)
             ) {

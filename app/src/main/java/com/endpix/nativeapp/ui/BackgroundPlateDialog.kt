@@ -50,7 +50,7 @@ fun BackgroundPlateDialog() {
     ) {
         Column(
             Modifier.width(330.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(14.dp)
         ) {

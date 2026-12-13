@@ -55,7 +55,7 @@ fun UpdatePromptHost() {
             Modifier.align(Alignment.TopCenter)
                 .padding(top = 96.dp, start = 14.dp, end = 14.dp)
                 .widthIn(max = 380.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 // 吃掉卡片内的点击, 不让它落到底下画布(点卡片空白处不关闭)
                 .clickable(interactionSource = null, indication = null) { }

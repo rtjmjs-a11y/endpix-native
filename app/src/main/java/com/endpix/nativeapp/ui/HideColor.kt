@@ -204,7 +204,7 @@ fun HideColorPanel(
     val cur = if (mode == 0) labInt() else hsvInt()
 
     Column(
-        modifier.width(248.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.width(248.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

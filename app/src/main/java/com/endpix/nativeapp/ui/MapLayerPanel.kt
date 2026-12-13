@@ -61,7 +61,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     Column(
         modifier.width(252.dp).heightIn(max = maxPanelH).height(targetH)
-            .background(Ep.Panel, RoundedCornerShape(6.dp))
+            .epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
             // 面板吃点击: 点空白/滑条两侧不会落到下面视口落笔
             .clickable(interactionSource = null, indication = null) { }
@@ -377,7 +377,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
                 Modifier.align(Alignment.Center).width(300.dp)
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .padding(12.dp)
             ) {

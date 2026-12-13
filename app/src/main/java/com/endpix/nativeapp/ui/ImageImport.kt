@@ -246,7 +246,7 @@ fun ImageImportDialog() {
             MotionDialogCard {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .padding(12.dp)
             ) {

@@ -1590,7 +1590,7 @@ fun ProxyDialog(ctx: Context) {
         Column(
             Modifier.fillMaxWidth(0.94f)
                 .heightIn(max = (cfg.screenHeightDp * 0.9f).dp)
-                .background(Ep.Panel, RoundedCornerShape(8.dp))
+                .epMenuBackground(RoundedCornerShape(8.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(8.dp))
                 .padding(12.dp)
         ) {

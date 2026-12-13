@@ -1141,7 +1141,7 @@ fun ProcessDialog(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.width(292.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(292.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
                 .clickable(interactionSource = null, indication = null) { }
         ) {

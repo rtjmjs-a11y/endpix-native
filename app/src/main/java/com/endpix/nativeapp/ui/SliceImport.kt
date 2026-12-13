@@ -89,7 +89,7 @@ fun SliceImportDialog() {
         MotionDialogCard {
         Column(
             Modifier.width(310.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(16.dp)
         ) {

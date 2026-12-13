@@ -816,7 +816,7 @@ private fun LayerSettingsOverlay(
     ) {
         Column(
             Modifier.width(330.dp).heightIn(max = 620.dp)
-                .background(Ep.Panel, RoundedCornerShape(4.dp))
+                .epMenuBackground(RoundedCornerShape(4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                 .clickable(interactionSource = null, indication = null) {}
                 .padding(12.dp)
@@ -1275,7 +1275,7 @@ private fun TlLoopMenu(
         .clickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(280.dp).background(Ep.Panel, RoundedCornerShape(4.dp))
+            Modifier.width(280.dp).epMenuBackground(RoundedCornerShape(4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                 .clickable(interactionSource = null, indication = null) {}
                 .padding(12.dp)

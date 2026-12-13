@@ -326,7 +326,7 @@ fun CanvasTabBar(
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
                             }
                             .shadow(10.dp, RoundedCornerShape(7.dp))
-                            .background(Ep.Panel, RoundedCornerShape(7.dp))
+                            .epMenuBackground(RoundedCornerShape(7.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(7.dp))
                             .padding(4.dp)
                     ) {
@@ -454,7 +454,7 @@ private fun RenameTabDialog(tab: UiTab, onDismiss: () -> Unit, onOk: (String) ->
     // 长按标签 = 画布信息 + 重命名; 信息由 MainActivity 通过 TabInfoHub 提供
     val info = remember(tab.id) { TabInfoHub.provider(tab.id) }
     Dialog(onDismissRequest = { }) {
-        Column(Modifier.width(296.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+        Column(Modifier.width(296.dp).epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1525,7 +1525,7 @@ private fun TextEditDialog(
 ) {
     var text by remember { mutableStateOf(value) }
     Dialog(onDismissRequest = { }) {
-        Column(Modifier.width(280.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+        Column(Modifier.width(280.dp).epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1764,7 +1764,7 @@ fun SignatureSettingsDialog(
     val subOpen = colorOpen || editNum != 0 || editText
     if (!subOpen) Dialog(onDismissRequest = { }) {
         Column(
-            Modifier.width(300.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1883,7 +1883,7 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     }
     Dialog(onDismissRequest = { }) {
         Column(
-            Modifier.width(300.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -1579,7 +1579,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
     val n = 2   // 方形: 一个方向/全部; 圆形: 中心实/边缘实
     Column(
         modifier.padding(bottom = 148.dp).width(198.dp)
-            .background(Ep.Panel, RoundedCornerShape(4.dp))
+            .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             // 面板自身吃掉触摸, 否则点在按钮外会漏到画布上(会取消预览/重开一笔)
             .pointerInput(Unit) {
@@ -2440,7 +2440,7 @@ fun LandscapeScreen(
             ) {
                 if (menuOpen) {
                     Column(
-                        Modifier.width(180.dp).background(Ep.Panel, RoundedCornerShape(4.dp))
+                        Modifier.width(180.dp).epMenuBackground(RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -2972,7 +2972,7 @@ internal fun ReferencePanel(
                 coordsState.value = it
                 onBounds(it.boundsInWindow())
             }
-            .background(Ep.Panel, RoundedCornerShape(4.dp))
+            .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             .padding(pad)
     ) {
@@ -3246,7 +3246,7 @@ private fun MeasurePanel(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.background(Ep.Panel, RoundedCornerShape(3.dp))
+        modifier.epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

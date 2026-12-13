@@ -32,7 +32,7 @@ fun ExtraToolsDialog(
     Dialog(onDismissRequest = onClose) {
         Column(
             Modifier.width(300.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(12.dp)
         ) {

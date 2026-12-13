@@ -241,7 +241,7 @@ fun PaletteDialog(
         MotionDialogCard {
         Column(
             Modifier.width(340.dp).heightIn(max = 620.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .verticalScroll(rememberScrollState())
         ) {

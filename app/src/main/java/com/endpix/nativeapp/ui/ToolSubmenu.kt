@@ -544,7 +544,7 @@ fun StretchDialog(
     var wPct by remember { mutableFloatStateOf(100f) }
     var hPct by remember { mutableFloatStateOf(100f) }
     Column(
-        Modifier.width(300.dp).background(Ep.Bg, RoundedCornerShape(4.dp))
+        Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(14.dp)
     ) {
         Text(i18n("拉伸旋转"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)

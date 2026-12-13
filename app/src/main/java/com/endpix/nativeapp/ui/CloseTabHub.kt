@@ -57,7 +57,7 @@ fun CloseTabDialogHost() {
     val id = CloseTabHub.pendingId
     Dialog(onDismissRequest = { }) {
         Column(
-            Modifier.width(272.dp).background(Ep.Panel, RoundedCornerShape(6.dp))
+            Modifier.width(272.dp).epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(14.dp)
         ) {
             val isMap = CloseTabHub.mapMode

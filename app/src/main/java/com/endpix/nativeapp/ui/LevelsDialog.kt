@@ -107,7 +107,7 @@ fun LevelsDialog(
     ) {
         Column(
             Modifier.width(304.dp).padding(bottom = 78.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp)).padding(12.dp)
                 .clickable(interactionSource = null, indication = null) { }
         ) {

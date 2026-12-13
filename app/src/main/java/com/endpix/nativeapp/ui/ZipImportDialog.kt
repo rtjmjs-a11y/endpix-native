@@ -65,7 +65,7 @@ fun ZipImportDialog() {
         ) {
             Column(
                 Modifier.fillMaxSize().padding(8.dp).padding(bottom = 40.dp)
-                    .background(Ep.Panel, RoundedCornerShape(5.dp))
+                    .epMenuBackground(RoundedCornerShape(5.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
                     .padding(8.dp)
             ) {

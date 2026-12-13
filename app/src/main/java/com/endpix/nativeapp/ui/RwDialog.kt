@@ -38,7 +38,7 @@ fun RwMapsDialog() {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
                 Modifier.align(Alignment.Center).width(360.dp).heightIn(max = 640.dp)
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .clickable(interactionSource = null, indication = null) { }
                     .padding(12.dp)
@@ -133,7 +133,7 @@ fun RwApksDialog() {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
                 Modifier.align(Alignment.Center).width(360.dp).heightIn(max = 520.dp)
-                    .background(Ep.Panel, RoundedCornerShape(6.dp))
+                    .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                     .clickable(interactionSource = null, indication = null) { }
                     .padding(12.dp)

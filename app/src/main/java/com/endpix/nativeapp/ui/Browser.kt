@@ -1356,7 +1356,7 @@ fun BrowserScreen() {
         Dialog(onDismissRequest = { BrowserHub.dismissImageMenu() }) {
             Column(
                 Modifier.width(286.dp)
-                    .background(Ep.Panel, RoundedCornerShape(7.dp))
+                    .epMenuBackground(RoundedCornerShape(7.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(7.dp))
                     .padding(10.dp)
             ) {
@@ -1480,7 +1480,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
     ) {
         Column(
             Modifier.align(Alignment.TopEnd).padding(top = 132.dp, end = 8.dp).width(300.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .clickable(interactionSource = null, indication = null) { }
                 .heightIn(max = 600.dp)
@@ -1655,7 +1655,7 @@ private fun PinSearchDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.width(320.dp)
-                .background(Ep.Panel, RoundedCornerShape(6.dp))
+                .epMenuBackground(RoundedCornerShape(6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
                 .padding(14.dp)
         ) {
