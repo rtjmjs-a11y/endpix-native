@@ -164,7 +164,8 @@ object RwImport {
             val firstgid = a["firstgid"]?.toIntOrNull() ?: return@forEach
             val src = a["source"]
             val ts = if (!src.isNullOrBlank()) loadTsx(apk, src, firstgid) else {
-                val imgTag = Regex("<image\\b[^>]*>").find(m.groupValues[2])?.value ?: ""
+                val body = m.groupValues[2]
+                val imgTag = Regex("<image\\b[^>]*>").find(body)?.value ?: ""
                 TsDef(
                     firstgid, a["name"] ?: "", a["tilewidth"]?.toIntOrNull() ?: tileW,
                     a["tileheight"]?.toIntOrNull() ?: tileH,
@@ -173,6 +174,7 @@ object RwImport {
                     attrs(imgTag)["source"] ?: "", attrs(imgTag)["trans"] ?: "",
                     attrs(imgTag)["width"]?.toIntOrNull() ?: 0,
                     attrs(imgTag)["height"]?.toIntOrNull() ?: 0,
+                    embeddedPng(body),
                 )
             }
             if (ts != null) tsList.add(ts)
@@ -354,7 +356,21 @@ object RwImport {
         val firstgid: Int, val name: String, val tw: Int, val th: Int,
         val margin: Int, val spacing: Int, val columns: Int, val tilecount: Int,
         val image: String, val trans: String, val imgW: Int, val imgH: Int,
+        // 部分 RW 地图作者把图集 PNG 以 base64 内嵌在 TMX/TSX 里
+        // (<property name="embedded_png">…</property>), 不依赖外部文件.
+        val embedded: ByteArray? = null,
     )
+
+    /** 从 tileset 的 XML 片段里取 embedded_png 属性(base64 内嵌 PNG). */
+    private fun embeddedPng(xml: String): ByteArray? {
+        val m = Regex("(?s)<property\\b[^>]*name=\"embedded_png\"[^>]*?(?:/>|>(.*?)</property>)")
+            .find(xml) ?: return null
+        val a = attrs(m.groupValues[0])
+        val b64 = a["value"] ?: m.groupValues.getOrNull(1).orEmpty()
+        val s = b64.filterNot { it.isWhitespace() }
+        if (s.isEmpty()) return null
+        return try { Base64.decode(s, Base64.DEFAULT) } catch (_: Throwable) { null }
+    }
 
     private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
 
@@ -377,6 +393,7 @@ object RwImport {
             a["columns"]?.toIntOrNull() ?: 0, a["tilecount"]?.toIntOrNull() ?: 0,
             ia["source"] ?: "", ia["trans"] ?: "",
             ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
+            embeddedPng(text),
         )
     }
 
@@ -394,6 +411,8 @@ object RwImport {
     }
 
     private fun loadTilesetBitmap(apk: File, ts: TsDef): Bitmap? {
+        // 内嵌图集优先: 不依赖外部文件, 透明通道已在 PNG 里
+        ts.embedded?.let { return decodeTileset(it, ts.trans) }
         if (ts.image.isBlank()) return null
         val base = ts.image.substringAfterLast('/').substringAfterLast('\\')
         val candidates = listOf(
@@ -413,24 +432,29 @@ object RwImport {
             }
             if (entry == null) return null
             val bytes = zip.getInputStream(entry).use { it.readBytes() }
-            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            val bmp = if (raw.isMutable) raw
-                      else raw.copy(Bitmap.Config.ARGB_8888, true).also { raw.recycle() }
-            val trans = ts.trans.toIntOrNull(16) ?: -1
-            if (trans >= 0) {
-                val w = bmp.width
-                val h = bmp.height
-                val px = IntArray(w * h)
-                bmp.getPixels(px, 0, w, 0, 0, w, h)
-                var changed = false
-                val key = trans and 0xFFFFFF
-                for (i in px.indices) {
-                    if ((px[i] and 0xFFFFFF) == key) { px[i] = 0; changed = true }
-                }
-                if (changed) bmp.setPixels(px, 0, w, 0, 0, w, h)
-            }
-            return bmp
+            return decodeTileset(bytes, ts.trans)
         }
+    }
+
+    /** 解码图集 PNG, 并把 trans 键控色转成透明(仅外部图集用; 内嵌 PNG 自带 alpha). */
+    private fun decodeTileset(bytes: ByteArray, trans: String): Bitmap? {
+        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val bmp = if (raw.isMutable) raw
+                  else raw.copy(Bitmap.Config.ARGB_8888, true).also { raw.recycle() }
+        val t = trans.toIntOrNull(16) ?: -1
+        if (t >= 0) {
+            val w = bmp.width
+            val h = bmp.height
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            var changed = false
+            val key = t and 0xFFFFFF
+            for (i in px.indices) {
+                if ((px[i] and 0xFFFFFF) == key) { px[i] = 0; changed = true }
+            }
+            if (changed) bmp.setPixels(px, 0, w, 0, 0, w, h)
+        }
+        return bmp
     }
 
     private fun attrs(tag: String): Map<String, String> {

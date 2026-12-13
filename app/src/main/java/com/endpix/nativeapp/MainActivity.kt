@@ -8213,6 +8213,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private var dbgLoadDone = false
+    // --es loadPath <绝对路径>: 启动后直接走「加载文件」(正式包也可用, 供自动化/调试)
+    private var loadPathDone = false
     // 自动更新只在本次进程首次启动时检查/弹窗; 从后台回来不再重复提示
     private var updatePromptForeground = false
 
@@ -8254,6 +8256,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         // DEBUG 自动化: adb 拉起时用 --es dbgLoadPath <路径> 直接走"加载文件"流程(测试 PSD/ASE 用)
         val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        // 正式包通道: --es loadPath <路径> 启动即加载(供真机自动化导入地图/图片)
+        if (!loadPathDone) {
+            val lp = intent?.getStringExtra("loadPath")
+            if (!lp.isNullOrBlank()) {
+                loadPathDone = true
+                handler.postDelayed({
+                    try { doLoadFile(android.net.Uri.fromFile(java.io.File(lp))) } catch (_: Throwable) { }
+                }, 1200)
+                intent?.removeExtra("loadPath")
+            }
+        }
         android.util.Log.i("EndpixLoad", "onResume debuggable=$debuggable done=$dbgLoadDone dbg=${intent?.getStringExtra("dbgLoadPath")}")
         if (debuggable && !dbgLoadDone) {
             dbgLoadDone = true
