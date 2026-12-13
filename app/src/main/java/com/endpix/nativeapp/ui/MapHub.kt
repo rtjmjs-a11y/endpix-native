@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 最近加载过的安装包/文件夹快捷路径. */
-data class RecentLoad(val name: String, val uri: String, val folder: Boolean)
+data class RecentLoad(val name: String, val uri: String, val folder: Boolean, val pinned: Boolean = false)
 
 /** 一张地图标签(与画布标签完全隔离的 id/文件空间). */
 data class MapTabInfo(
@@ -193,10 +193,47 @@ object MapHub {
 
     fun addRecentLoad(name: String, uri: String, folder: Boolean) {
         if (uri.isBlank()) return
-        val item = RecentLoad(name.ifBlank { if (folder) i18n("文件夹") else i18n("安装包") }, uri, folder)
+        val old = recentLoads.firstOrNull { it.uri == uri }
+        val item = RecentLoad(
+            name.ifBlank { if (folder) i18n("文件夹") else i18n("安装包") },
+            uri, folder, old?.pinned == true
+        )
         val list = recentLoads.filterNot { it.uri == uri }.toMutableList()
-        list.add(0, item)
-        while (list.size > 10) list.removeAt(list.lastIndex)
+        if (item.pinned) {
+            list.add(0, item)
+        } else {
+            val at = list.indexOfFirst { !it.pinned }
+            list.add(if (at < 0) list.size else at, item)
+        }
+        while (list.size > 10) {
+            // 超限先淘汰最后一个未置顶项; 全是置顶才淘汰末尾
+            val idx = list.indexOfLast { !it.pinned }
+            list.removeAt(if (idx >= 0) idx else list.lastIndex)
+        }
+        recentLoads = list
+        persistRecentLoads?.invoke(list)
+    }
+
+    /** 置顶/取消置顶: 置顶项排在所有未置顶项之前. */
+    fun togglePinRecentLoad(uri: String) {
+        val list = recentLoads.toMutableList()
+        val i = list.indexOfFirst { it.uri == uri }
+        if (i < 0) return
+        val cur = list.removeAt(i)
+        val item = cur.copy(pinned = !cur.pinned)
+        if (item.pinned) {
+            list.add(0, item)
+        } else {
+            val at = list.indexOfFirst { !it.pinned }
+            list.add(if (at < 0) list.size else at, item)
+        }
+        recentLoads = list
+        persistRecentLoads?.invoke(list)
+    }
+
+    fun removeRecentLoad(uri: String) {
+        val list = recentLoads.filterNot { it.uri == uri }
+        if (list.size == recentLoads.size) return
         recentLoads = list
         persistRecentLoads?.invoke(list)
     }
@@ -211,6 +248,7 @@ object MapHub {
         for (r in list) {
             arr.put(JSONObject().apply {
                 put("name", r.name); put("uri", r.uri); put("folder", r.folder)
+                put("pinned", r.pinned)
             })
         }
         return arr.toString()
@@ -228,10 +266,11 @@ object MapHub {
                 out.add(RecentLoad(
                     j.optString("name", i18n("最近加载")),
                     uri,
-                    j.optBoolean("folder", false)
+                    j.optBoolean("folder", false),
+                    j.optBoolean("pinned", false)
                 ))
             }
-            out.distinctBy { it.uri }.take(10)
+            out.distinctBy { it.uri }.sortedByDescending { it.pinned }.take(10)
         } catch (_: Throwable) { emptyList() }
     }
 

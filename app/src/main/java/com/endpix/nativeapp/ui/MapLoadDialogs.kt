@@ -77,8 +77,12 @@ fun LoadFileDialog() {
                                 .padding(horizontal = 4.dp, vertical = 2.dp))
                     }
                     Spacer(Modifier.height(4.dp))
+                    // 最多显示 5 整行(5*38+4*3=202dp), 超出固定高度内部滚动;
+                    // 少于 5 行时按实际行数收缩, 不留空白.
+                    val recentListH = (recent.size.coerceAtMost(5) * 41 - 3)
+                        .coerceAtLeast(38).dp
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 202.dp),
+                        Modifier.fillMaxWidth().height(recentListH),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         items(recent, key = { it.uri }) { item ->
@@ -148,7 +152,24 @@ private fun RecentLoadRow(item: RecentLoad) {
             )
         }
         Spacer(Modifier.width(6.dp))
-        Text(i18n("打开"), color = Ep.Accent, fontSize = 8.sp, maxLines = 1)
+        Text(
+            if (item.pinned) i18n("已置顶", "Pinned", "Disematkan")
+            else i18n("置顶", "Pin", "Sematkan"),
+            color = if (item.pinned) Ep.Accent else Ep.Sub, fontSize = 8.sp, maxLines = 1,
+            modifier = Modifier
+                .clickable(interactionSource = null, indication = null) {
+                    MapHub.togglePinRecentLoad(item.uri)
+                }
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        )
+        Text(
+            "✕", color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
+            modifier = Modifier
+                .clickable(interactionSource = null, indication = null) {
+                    MapHub.removeRecentLoad(item.uri)
+                }
+                .padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
+        )
     }
 }
 
