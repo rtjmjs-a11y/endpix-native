@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -90,19 +92,15 @@ private fun MapSubBrush() {
         else Text(i18n("未选地块"), color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
     }
     Spacer(Modifier.height(8.dp))
-    Text(i18n("大小"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
-    Spacer(Modifier.height(4.dp))
-    MapSubSizeGrid(MapHub.brushSize) { MapHub.changeBrushSize(it) }
-    Spacer(Modifier.height(8.dp))
+    MapSubSizeSlider(MapHub.brushSize) { MapHub.changeBrushSize(it) }
+    Spacer(Modifier.height(6.dp))
     Text(i18n("拖动绘制；大小 = 方形笔刷格数"), color = Ep.Sub, fontSize = 8.sp)
 }
 
 @Composable
 private fun MapSubEraser() {
-    Text(i18n("大小"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
-    Spacer(Modifier.height(4.dp))
-    MapSubSizeGrid(MapHub.eraseSize) { MapHub.changeEraseSize(it) }
-    Spacer(Modifier.height(8.dp))
+    MapSubSizeSlider(MapHub.eraseSize) { MapHub.changeEraseSize(it) }
+    Spacer(Modifier.height(6.dp))
     Text(i18n("拖动擦除；大小 = 方形擦除格数"), color = Ep.Sub, fontSize = 8.sp)
 }
 
@@ -173,35 +171,23 @@ private fun MapSubTilePreview() {
     }
 }
 
-// 4 列 x 2 行的大小格: 1..8
+// 大小滑条: 方形笔刷/擦除 1..8 格 (滑条右侧实时显示 "N×N")
 @Composable
-private fun MapSubSizeGrid(selected: Int, onChange: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (n in 1..4) MapSubSizeChip(n, n == selected) { onChange(n) }
-    }
-    Spacer(Modifier.height(4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (n in 5..8) MapSubSizeChip(n, n == selected) { onChange(n) }
-    }
-}
-
-@Composable
-private fun MapSubSizeChip(n: Int, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.width(36.dp).height(24.dp)
-            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+private fun MapSubSizeSlider(cur: Int, onChange: (Int) -> Unit) {
+    SubSlider(
+        i18n("大小"), (cur - 1) / 7f, "${cur}×${cur}",
+        { f -> onChange(1 + (f * 7f).roundToInt().coerceIn(0, 7)) },
+        gestureKey = "mapToolSize"
     ) {
-        // 小方块提示: 大小是方形笔刷/擦除, 不是圆形
-        Box(
-            Modifier.size(4.dp)
-                .background(if (selected) Color.Black else Ep.Sub, RoundedCornerShape(1.dp))
-        )
-        Spacer(Modifier.width(3.dp))
-        Text("$n", color = if (selected) Color.Black else Ep.Text, fontSize = 9.sp, maxLines = 1)
+        drawRect(Color(0xFF30363D))
+        // 8 档等分刻度, 让滑动时能看出每一格
+        for (i in 0..8) {
+            val x = size.width * i / 8f
+            drawRect(Color(0xFF4A5361), Offset(x, 0f), Size(1f, size.height))
+        }
+        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(
+            listOf(Ep.Accent.copy(alpha = 0.35f), Ep.Accent)
+        ))
     }
 }
 
