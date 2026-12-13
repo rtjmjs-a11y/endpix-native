@@ -434,8 +434,9 @@ private fun mapChromeStepBadge(n: Int): String = if (n > 99) "99+" else n.toStri
 /**
  * 图层按钮(右下):
  * - 短按: 开关图层面板(原逻辑);
- * - 长按 420ms: 立即弹出图层面板(不必等到松手), 之后手指继续上下滑动按 18dp/格
- *   切换当前图层(上滑=更上层, 下滑=更下层), 松手即停留在选中的图层.
+ * - 长按 420ms: 立即弹出图层面板(不必等到松手), 之后手指继续上下滑动按 10dp/格
+ *   切换当前图层(上滑=更上层, 下滑=更下层), 选中行超出可见区时列表自动跟随滚动;
+ *   松手即落定选中的图层并收起面板(短按仍是开关面板, 供面板内操作).
  */
 @Composable
 private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
@@ -450,8 +451,8 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
             .pointerInput(Unit) {
-                // 切层灵敏度: 每 18dp 位移切一层(上滑=更上层, 下滑=更下层)
-                val stepPx = 18.dp.toPx()
+                // 切层灵敏度: 每 10dp 位移切一层(上滑=更上层, 下滑=更下层)
+                val stepPx = 10.dp.toPx()
                 kotlinx.coroutines.coroutineScope {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -491,7 +492,10 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                             }
                         }
                         timer.cancel()
-                        if (!long) {
+                        if (long) {
+                            // 长按=快速切层: 松手即落定选择并收起面板
+                            MapHub.showLayers = false
+                        } else {
                             // 短按: 原开关逻辑
                             MapHub.showLayers = !MapHub.showLayers
                             MapHub.showToolSub = false

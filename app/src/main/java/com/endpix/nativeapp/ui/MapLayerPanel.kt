@@ -3,26 +3,35 @@ package com.endpix.nativeapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 地图编辑器「图层」悬浮面板(右侧).
@@ -58,6 +67,15 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         .coerceAtMost(maxPanelH).coerceAtLeast(200.dp)
 
     var renameLayer by remember { mutableStateOf<Int?>(null) }
+    // 选中层变化时让列表跟随滚动: 长按图层按钮不放上下滑, 选中到可见区外也继续滚,
+    // 不会"卡死在一处"
+    val listState = rememberLazyListState()
+    LaunchedEffect(active, count) {
+        if (count > 0) {
+            val pos = (count - 1 - active).coerceIn(0, count - 1)
+            try { listState.scrollToItem(pos) } catch (_: Throwable) { }
+        }
+    }
 
     Column(
         modifier.width(252.dp).heightIn(max = maxPanelH).height(targetH)
@@ -134,23 +152,31 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 Text(i18n("没有图层"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
             }
         } else {
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                // 从最高层到最底层显示; key 用真实图层索引, 重排后状态不串行
-                items(count = count, key = { pos -> count - 1 - pos }) { pos ->
-                    val i = count - 1 - pos
-                    LayerRow(
-                        index = i,
-                        selected = i == active,
-                        onLongPress = { renameLayer = i }
-                    )
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    // 从最高层到最底层显示; key 用真实图层索引, 重排后状态不串行
+                    items(count = count, key = { pos -> count - 1 - pos }) { pos ->
+                        val i = count - 1 - pos
+                        LayerRow(
+                            index = i,
+                            selected = i == active,
+                            onLongPress = { renameLayer = i }
+                        )
+                    }
+                    // 触发器标签设置: 仅存在触发器层时追加在滚动内容末尾
+                    if (MapHub.layerMeta.any { it.type == 1 }) {
+                        item(key = "trigLabels") { TriggerLabelSettings() }
+                    }
                 }
-                // 触发器标签设置: 仅存在触发器层时追加在滚动内容末尾
-                if (MapHub.layerMeta.any { it.type == 1 }) {
-                    item(key = "trigLabels") { TriggerLabelSettings() }
-                }
+                // 侧边滚动条: 列表内容超出可视高度时出现, 可点可按拖
+                LayerListScrollbar(
+                    state = listState,
+                    modifier = Modifier.width(7.dp).fillMaxHeight().padding(start = 3.dp)
+                )
             }
         }
 
@@ -274,6 +300,62 @@ private fun LayerIconBtn(icon: Int, tint: Color, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         EpIcon(icon, tint, size = 14.dp)
+    }
+}
+
+/**
+ * 图层列表侧边滚动条(竖向): 内容超出可视区才显示;
+ * 点按/按拖都按"拇指中心对准手指"换算滚动位置, 拇指位置随列表滚动实时更新.
+ */
+@Composable
+private fun LayerListScrollbar(state: LazyListState, modifier: Modifier = Modifier) {
+    val info = state.layoutInfo
+    val total = info.totalItemsCount
+    val vis = info.visibleItemsInfo
+    if (total <= 0 || vis.isEmpty() || total <= vis.size) return
+    val first = vis.first()
+    val maxFirst = (total - vis.size).coerceAtLeast(1)
+    val startFrac = ((first.index + (-first.offset).toFloat() / first.size.coerceAtLeast(1)) / maxFirst)
+        .coerceIn(0f, 1f)
+    val thumbFrac = (vis.size.toFloat() / total).coerceIn(0.08f, 1f)
+    val thumbState = rememberUpdatedState(thumbFrac)
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(
+        modifier
+            .background(Ep.Panel2.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    fun apply(p: Offset) {
+                        val track = size.height.toFloat()
+                        val thumb = track * thumbState.value
+                        val travel = (track - thumb).coerceAtLeast(1f)
+                        val f = ((p.y - thumb * 0.5f) / travel).coerceIn(0f, 1f)
+                        val inf = state.layoutInfo
+                        val mf = (inf.totalItemsCount - inf.visibleItemsInfo.size).coerceAtLeast(1)
+                        scope.launch { state.scrollToItem((f * mf).roundToInt()) }
+                    }
+                    apply(down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        apply(ch.position)
+                        ch.consume()
+                    }
+                }
+            }
+    ) {
+        val trackPx = constraints.maxHeight.toFloat()
+        val thumbPx = (trackPx * thumbState.value).coerceAtLeast(8f)
+        val startPx = startFrac * (trackPx - thumbPx).coerceAtLeast(0f)
+        Box(
+            Modifier.width(maxWidth)
+                .height(with(LocalDensity.current) { thumbPx.toDp() })
+                .offset { IntOffset(0, startPx.roundToInt()) }
+                .background(Ep.Accent.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+        )
     }
 }
 
