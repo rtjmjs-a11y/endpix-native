@@ -99,8 +99,6 @@ private fun RulerOverlay(
     if (contentW <= 0 || contentH <= 0 || unitW <= 0f || unitH <= 0f) return
 
     val density = LocalDensity.current
-    val topY = with(density) { 76.dp.toPx() }     // 顶部基线: 标签栏下方
-    val leftX = with(density) { 64.dp.toPx() }    // 左侧基线: 左工具栏右侧
     val textPx = with(density) { 9.sp.toPx() }
     val padPx = with(density) { 2.dp.toPx() }
     val gapPx = with(density) { 3.dp.toPx() }
@@ -163,9 +161,11 @@ private fun RulerOverlay(
 
         val ppuX = zoom * unitW          // 每单位(像素/格)的屏幕像素
         val ppuY = zoom * unitH
-        // 内容原点(左上角 0,0)的屏幕坐标, 只用于把数值换算成屏幕位置
+        // 内容左上角(0,0)和右下角的屏幕坐标: 标尺贴着内容边缘画
         val ox = -panX * zoom + inL
         val oy = -panY * zoom + inT
+        val edgeR = ox + contentW * ppuX
+        val edgeB = oy + contentH * ppuY
 
         val nc = drawContext.canvas.nativeCanvas
         val fm = textPaint.fontMetrics
@@ -176,96 +176,75 @@ private fun RulerOverlay(
 
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
-
-        // ---- 顶部标尺: 固定屏幕基线 y=topY; 数值 = 内容坐标 ----
-        nc.drawLine(leftX, topY, size.width, topY, basePaint)
-        val nMaxX = (contentW / step).toLong()
-        // 基线起点(x=leftX)对应的内容值, 从它开始找 step 的整数倍
-        val uAtXStart = ((leftX - inL) / zoom + panX) / unitW
-        var n = floor(uAtXStart.toDouble() / stepD).toLong().coerceAtLeast(0L)
-        var drawnX = 0
-        var lastRight = Float.NEGATIVE_INFINITY
         var topZeroDrawn = false
-        while (n <= nMaxX && drawnX < 120) {
-            val value = n * step
-            val sx = (ox.toDouble() + value.toDouble() * ppuX.toDouble()).toFloat()
-            if (sx > size.width) break
-            val label = value.toString()
-            val half = textPaint.measureText(label) * 0.5f
-            val boxW = half * 2f + padPx * 2f
-            val boxT = topY + gapPx
-            if (n == 0L) {
-                // 内容原点: 贴角/略出屏也画, 标签框夹到基线起点右侧
-                val boxL = maxOf(sx - half - padPx, leftX)
-                // 0 只有在真实位置确实落在可见区间(允许半个标签在屏边)时才画;
-                // 内容原点远在屏幕外时不能把 0 硬贴到标尺起点
-                if (sx >= -(half + padPx) && sx <= size.width &&
-                    boxL + boxW <= size.width) {
-                    if (sx >= leftX) nc.drawLine(sx, topY - tickPx, sx, topY + tickPx, tickPaint)
-                    rect.set(boxL, boxT, boxL + boxW, boxT + boxH)
-                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-                    nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
-                    lastRight = boxL + boxW
-                    drawnX++
-                    topZeroDrawn = true
+
+        // ---- X 轴: 沿内容上边缘 y=oy; 边缘不在屏幕内则整轴不画 ----
+        if (oy >= 0f && oy <= size.height) {
+            nc.drawLine(ox, oy, edgeR, oy, basePaint)
+            val nMax = (contentW / step).toLong()
+            // 屏幕左缘对应的内容值, 从它附近开始找 step 整数倍
+            val uAtLeft = ((0f - inL) / zoom + panX) / unitW
+            var n = floor(uAtLeft.toDouble() / stepD).toLong().coerceAtLeast(0L)
+            var drawn = 0
+            var lastRight = Float.NEGATIVE_INFINITY
+            while (n <= nMax && drawn < 120) {
+                val value = n * step
+                val sx = (ox.toDouble() + value.toDouble() * ppuX.toDouble()).toFloat()
+                if (sx > size.width) break
+                if (sx >= 0f) {
+                    val label = value.toString()
+                    val half = textPaint.measureText(label) * 0.5f
+                    val boxL = sx - half - padPx
+                    val boxR = sx + half + padPx
+                    val boxT = oy + gapPx
+                    // 只画内容范围内、屏幕可见且不与上一标签重叠的值
+                    if (boxR >= 0f && boxL <= size.width &&
+                        boxL >= lastRight + labelGapPx) {
+                        nc.drawLine(sx, oy - tickPx, sx, oy + tickPx, tickPaint)
+                        rect.set(boxL, boxT, boxR, boxT + boxH)
+                        nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+                        nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                        lastRight = boxR
+                        drawn++
+                        if (n == 0L) topZeroDrawn = true
+                    }
                 }
-            } else {
-                val boxL = sx - half - padPx
-                val boxR = boxL + boxW
-                // 与左上角/左侧标尺重叠的跳过; 与上一个已画标签重叠的跳过
-                if (sx >= leftX + half && boxL >= lastRight + labelGapPx) {
-                    nc.drawLine(sx, topY - tickPx, sx, topY + tickPx, tickPaint)
-                    rect.set(boxL, boxT, boxR, boxT + boxH)
-                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-                    nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
-                    lastRight = boxR
-                    drawnX++
-                }
+                n++
             }
-            n++
         }
 
-        // ---- 左侧标尺: 固定屏幕基线 x=leftX; 数值 = 内容坐标 ----
-        nc.drawLine(leftX, topY, leftX, size.height, basePaint)
-        val nMaxY = (contentH / step).toLong()
-        // 基线起点(y=topY)对应的内容值
-        val uAtYStart = ((topY - inT) / zoom + panY) / unitH
-        var m = floor(uAtYStart.toDouble() / stepD).toLong().coerceAtLeast(0L)
-        var drawnY = 0
-        var lastBottom = Float.NEGATIVE_INFINITY
-        val yBoxL = leftX + gapPx
-        while (m <= nMaxY && drawnY < 120) {
-            val value = m * step
-            val sy = (oy.toDouble() + value.toDouble() * ppuY.toDouble()).toFloat()
-            if (sy > size.height) break
-            val label = value.toString()
-            val boxR = yBoxL + textPaint.measureText(label) + padPx * 2f
-            if (boxR > size.width) break
-            if (m == 0L) {
-                // 内容原点: 只在真实位置可见时画; 顶部已画过 0 就不重复
-                val boxT = maxOf(sy - boxH * 0.5f, topY)
-                if (!topZeroDrawn && sy >= -boxH * 0.5f && sy <= size.height &&
-                    boxT + boxH <= size.height) {
-                    if (sy >= topY) nc.drawLine(leftX - tickPx, sy, leftX + tickPx, sy, tickPaint)
-                    rect.set(yBoxL, boxT, boxR, boxT + boxH)
-                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-                    nc.drawText(label, yBoxL + padPx, boxT + padPx - fm.ascent, textPaint)
-                    lastBottom = boxT + boxH
-                    drawnY++
+        // ---- Y 轴: 沿内容左边缘 x=ox; 边缘不在屏幕内则整轴不画 ----
+        if (ox >= 0f && ox <= size.width) {
+            nc.drawLine(ox, oy, ox, edgeB, basePaint)
+            val nMax = (contentH / step).toLong()
+            val uAtTop = ((0f - inT) / zoom + panY) / unitH
+            var n = floor(uAtTop.toDouble() / stepD).toLong().coerceAtLeast(0L)
+            var drawn = 0
+            var lastBottom = Float.NEGATIVE_INFINITY
+            val boxL = ox + gapPx
+            while (n <= nMax && drawn < 120) {
+                val value = n * step
+                val sy = (oy.toDouble() + value.toDouble() * ppuY.toDouble()).toFloat()
+                if (sy > size.height) break
+                // 顶部轴已经画过 0 时, 左侧不再重复画 0
+                if (n == 0L && topZeroDrawn) { n++; continue }
+                if (sy >= 0f) {
+                    val label = value.toString()
+                    val boxR = boxL + textPaint.measureText(label) + padPx * 2f
+                    if (boxR > size.width) break
+                    val boxT = sy - boxH * 0.5f
+                    if (boxT + boxH >= 0f && boxT <= size.height &&
+                        boxT >= lastBottom + labelGapPx) {
+                        nc.drawLine(ox - tickPx, sy, ox + tickPx, sy, tickPaint)
+                        rect.set(boxL, boxT, boxR, boxT + boxH)
+                        nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+                        nc.drawText(label, boxL + padPx, boxT + padPx - fm.ascent, textPaint)
+                        lastBottom = boxT + boxH
+                        drawn++
+                    }
                 }
-            } else {
-                val boxT = sy - boxH * 0.5f
-                // 基线以上(顶栏区)不画; 与上一个已画标签重叠的跳过
-                if (sy >= topY + boxH * 0.5f && boxT >= lastBottom + labelGapPx) {
-                    nc.drawLine(leftX - tickPx, sy, leftX + tickPx, sy, tickPaint)
-                    rect.set(yBoxL, boxT, boxR, boxT + boxH)
-                    nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-                    nc.drawText(label, yBoxL + padPx, boxT + padPx - fm.ascent, textPaint)
-                    lastBottom = boxT + boxH
-                    drawnY++
-                }
+                n++
             }
-            m++
         }
 
         nc.restore()
