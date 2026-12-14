@@ -66,6 +66,10 @@ void MapDoc::clear() {
     layerCount = 0;
     activeLayer = 0;
     layers.clear();
+    scratch = Layer();
+    scratchW = scratchH = 0;
+    scratchVisible = false;
+    scratchView = false;
     tsW = tsH = tsCols = tsRows = 0;
     tsMargin = tsSpacing = 0;
     atlas.clear();
@@ -100,7 +104,42 @@ void MapDoc::create(int w, int h, int tw, int th, int layersN) {
     activeLayer = 0;
 }
 
+// ---- 草稿空地图(独立尺寸的临时工作区) ----
+void MapDoc::scratchClear() {
+    for (const auto& kv : scratch.chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        dirtyChunks.insert(layerChunkKey(SCRATCH_LAYER, cx, cy));
+    }
+    scratch.chunks.clear();
+    rev++;
+}
+
+int MapDoc::scratchCount() const {
+    int n = 0;
+    for (const auto& kv : scratch.chunks)
+        for (uint32_t v : kv.second) if (v) n++;
+    return n;
+}
+
+void MapDoc::scratchDropHistory() {
+    auto dropFrom = [&](std::vector<UndoStep>& v, bool adjustBytes) {
+        for (size_t i = 0; i < v.size();) {
+            if (v[i].kind == UK_TILES && v[i].layer == SCRATCH_LAYER) {
+                if (adjustBytes) undoBytes_ -= std::min(undoBytes_, v[i].bytes);
+                v.erase(v.begin() + (long)i);
+            } else i++;
+        }
+    };
+    dropFrom(undo_, true);
+    dropFrom(redo_, false);
+}
+
 const std::vector<uint32_t>* MapDoc::chunk(int layer, int cx, int cy) const {
+    if (layer == SCRATCH_LAYER) {
+        auto it = scratch.chunks.find(chunkKey(cx, cy));
+        return it == scratch.chunks.end() ? nullptr : &it->second;
+    }
     if (layer < 0 || layer >= layerCount) return nullptr;
     const auto& m = layers[(size_t)layer].chunks;
     auto it = m.find(chunkKey(cx, cy));
@@ -108,6 +147,15 @@ const std::vector<uint32_t>* MapDoc::chunk(int layer, int cx, int cy) const {
 }
 
 std::vector<uint32_t>* MapDoc::chunkForWrite(int layer, int cx, int cy, bool createIfMissing) {
+    if (layer == SCRATCH_LAYER) {
+        const uint64_t k = chunkKey(cx, cy);
+        auto it = scratch.chunks.find(k);
+        if (it != scratch.chunks.end()) return &it->second;
+        if (!createIfMissing) return nullptr;
+        auto& v = scratch.chunks[k];
+        v.assign(CHUNK_TILES, 0u);
+        return &v;
+    }
     if (layer < 0 || layer >= layerCount) return nullptr;
     auto& m = layers[(size_t)layer].chunks;
     const uint64_t k = chunkKey(cx, cy);
@@ -120,6 +168,12 @@ std::vector<uint32_t>* MapDoc::chunkForWrite(int layer, int cx, int cy, bool cre
 }
 
 uint32_t MapDoc::get(int layer, int x, int y) const {
+    if (layer == SCRATCH_LAYER) {
+        if (x < 0 || y < 0 || x >= scratchW || y >= scratchH) return 0;
+        const std::vector<uint32_t>* c = chunk(SCRATCH_LAYER, x / CHUNK, y / CHUNK);
+        if (!c) return 0;
+        return (*c)[(size_t)(y % CHUNK) * CHUNK + (x % CHUNK)];
+    }
     if (layer < 0 || layer >= layerCount) return 0;
     if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return 0;
     const std::vector<uint32_t>* c = chunk(layer, x / CHUNK, y / CHUNK);
@@ -128,8 +182,11 @@ uint32_t MapDoc::get(int layer, int x, int y) const {
 }
 
 bool MapDoc::set(int layer, int x, int y, uint32_t id) {
-    if (layer < 0 || layer >= layerCount) return false;
-    if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return false;
+    const bool isScratch = layer == SCRATCH_LAYER;
+    if (!isScratch && (layer < 0 || layer >= layerCount)) return false;
+    if (isScratch) {
+        if (x < 0 || y < 0 || x >= scratchW || y >= scratchH) return false;
+    } else if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return false;
     const int cx = x / CHUNK, cy = y / CHUNK;
     std::vector<uint32_t>* c = chunkForWrite(layer, cx, cy, id != 0);
     if (!c) {
@@ -140,7 +197,8 @@ bool MapDoc::set(int layer, int x, int y, uint32_t id) {
     const uint32_t old = (*c)[idx];
     if (old == id) return false;
     if (recording_ && layer == recordLayer_) {
-        stroke_.push_back({(uint32_t)((uint32_t)y * (uint32_t)wTiles + (uint32_t)x), old, id});
+        const int rowStride = isScratch ? scratchW : wTiles;
+        stroke_.push_back({(uint32_t)((uint32_t)y * (uint32_t)rowStride + (uint32_t)x), old, id});
     }
     (*c)[idx] = id;
     dirtyChunks.insert(layerChunkKey(layer, cx, cy));
@@ -149,48 +207,54 @@ bool MapDoc::set(int layer, int x, int y, uint32_t id) {
 }
 
 void MapDoc::fillRect(int layer, int x0, int y0, int x1, int y1, uint32_t id) {
-    if (layer < 0 || layer >= layerCount) return;
+    const bool isScratch = layer == SCRATCH_LAYER;
+    if (!isScratch && (layer < 0 || layer >= layerCount)) return;
+    const int lw = isScratch ? scratchW : wTiles;
+    const int lh = isScratch ? scratchH : hTiles;
     if (x0 > x1) std::swap(x0, x1);
     if (y0 > y1) std::swap(y0, y1);
     x0 = std::max(0, x0); y0 = std::max(0, y0);
-    x1 = std::min(wTiles - 1, x1); y1 = std::min(hTiles - 1, y1);
+    x1 = std::min(lw - 1, x1); y1 = std::min(lh - 1, y1);
     if (x0 > x1 || y0 > y1) return;
     const bool own = !recording_;
-    if (own) beginStroke();
+    if (own) beginStroke(layer);
     for (int y = y0; y <= y1; y++)
         for (int x = x0; x <= x1; x++) set(layer, x, y, id);
     if (own) endStroke();
 }
 
 int MapDoc::floodFill(int layer, int x, int y, uint32_t id) {
-    if (layer < 0 || layer >= layerCount) return 0;
-    if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) return 0;
+    const bool isScratch = layer == SCRATCH_LAYER;
+    if (!isScratch && (layer < 0 || layer >= layerCount)) return 0;
+    const int lw = isScratch ? scratchW : wTiles;
+    const int lh = isScratch ? scratchH : hTiles;
+    if (x < 0 || y < 0 || x >= lw || y >= lh) return 0;
     const uint32_t from = get(layer, x, y);
     if (from == id) return 0;
     const bool own = !recording_;
-    if (own) beginStroke();
+    if (own) beginStroke(layer);
     std::vector<uint32_t> stack;
     stack.reserve(1024);
-    const size_t maxCells = (size_t)wTiles * (size_t)hTiles;
+    const size_t maxCells = (size_t)lw * (size_t)lh;
     std::vector<uint64_t> seen((maxCells + 63) / 64, 0ull);
     auto mark = [&](uint32_t q) { seen[q >> 6] |= (1ull << (q & 63)); };
     auto was = [&](uint32_t q) { return ((seen[q >> 6] >> (q & 63)) & 1ull) != 0; };
-    uint32_t seed = (uint32_t)y * (uint32_t)wTiles + (uint32_t)x;
+    uint32_t seed = (uint32_t)y * (uint32_t)lw + (uint32_t)x;
     stack.push_back(seed);
     mark(seed);
     int changed = 0;
     while (!stack.empty()) {
         const uint32_t p = stack.back();
         stack.pop_back();
-        const int px = (int)(p % (uint32_t)wTiles);
-        const int py = (int)(p / (uint32_t)wTiles);
-        if (px < 0 || py < 0 || px >= wTiles || py >= hTiles) continue;
+        const int px = (int)(p % (uint32_t)lw);
+        const int py = (int)(p / (uint32_t)lw);
+        if (px < 0 || py < 0 || px >= lw || py >= lh) continue;
         if (get(layer, px, py) != from) continue;
         if (!set(layer, px, py, id)) continue;
         changed++;
         if ((size_t)changed > maxCells) break;
-        const uint32_t nb[4] = { p - 1u, p + 1u, p - (uint32_t)wTiles, p + (uint32_t)wTiles };
-        const bool ok[4] = { px > 0, px + 1 < wTiles, py > 0, py + 1 < hTiles };
+        const uint32_t nb[4] = { p - 1u, p + 1u, p - (uint32_t)lw, p + (uint32_t)lw };
+        const bool ok[4] = { px > 0, px + 1 < lw, py > 0, py + 1 < lh };
         for (int k = 0; k < 4; k++) {
             if (!ok[k] || was(nb[k])) continue;
             mark(nb[k]);
@@ -201,10 +265,10 @@ int MapDoc::floodFill(int layer, int x, int y, uint32_t id) {
     return changed;
 }
 
-void MapDoc::beginStroke() {
+void MapDoc::beginStroke(int layer) {
     if (recording_) return;
     recording_ = true;
-    recordLayer_ = activeLayer;
+    recordLayer_ = layer >= 0 ? layer : activeLayer;
     stroke_.clear();
 }
 
@@ -240,11 +304,14 @@ void MapDoc::pushUndo(UndoStep&& st) {
 }
 
 void MapDoc::applyChange(const UndoStep& st, bool useOld) {
-    if (st.layer < 0 || st.layer >= layerCount) return;
+    const bool isScratch = st.layer == SCRATCH_LAYER;
+    if (!isScratch && (st.layer < 0 || st.layer >= layerCount)) return;
+    const int lw = isScratch ? scratchW : wTiles;
+    const int lh = isScratch ? scratchH : hTiles;
     for (const Change& ch : st.changes) {
-        const int x = (int)(ch.index % (uint32_t)wTiles);
-        const int y = (int)(ch.index / (uint32_t)wTiles);
-        if (x < 0 || y < 0 || x >= wTiles || y >= hTiles) continue;
+        const int x = (int)(ch.index % (uint32_t)lw);
+        const int y = (int)(ch.index / (uint32_t)lw);
+        if (x < 0 || y < 0 || x >= lw || y >= lh) continue;
         const int cx = x / CHUNK, cy = y / CHUNK;
         std::vector<uint32_t>* c = chunkForWrite(st.layer, cx, cy, true);
         if (!c) continue;
@@ -1119,6 +1186,7 @@ bool MapDoc::saveHistory(const std::string& path) const {
     size_t redoBytes = 0;
     for (int i = (int)redo_.size() - 1; i >= 0; i--) {
         if (redo_[(size_t)i].kind != UK_TILES || redo_[(size_t)i].changes.empty()) break;
+        if (redo_[(size_t)i].layer == SCRATCH_LAYER) continue;
         const size_t sz = stepHead + redo_[(size_t)i].changes.size() * 12;
         if (redoBytes + sz > budget / 2) break;
         redoBytes += sz;
@@ -1128,6 +1196,7 @@ bool MapDoc::saveHistory(const std::string& path) const {
     budget -= redoBytes;
     for (int i = (int)undo_.size() - 1; i >= 0; i--) {
         if (undo_[(size_t)i].kind != UK_TILES || undo_[(size_t)i].changes.empty()) break;
+        if (undo_[(size_t)i].layer == SCRATCH_LAYER) continue;
         const size_t sz = stepHead + undo_[(size_t)i].changes.size() * 12;
         if (sz > budget) break;
         budget -= sz;

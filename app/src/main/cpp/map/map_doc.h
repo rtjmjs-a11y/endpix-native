@@ -41,6 +41,13 @@ public:
     int tileW = 16, tileH = 16;
     int layerCount = 0, activeLayer = 0;
     std::vector<Layer> layers;
+    // 草稿空地图(临时工作区): 独立于 layers/layerCount, 不参与存档/导出/缩略图/图层列表.
+    // 只在当前会话内存里存在, 用于自动平铺前先摆瓷砖做处理.
+    static constexpr int SCRATCH_LAYER = 100;   // 虚拟层号: 撤销记录/脏块 key 用
+    int scratchW = 0, scratchH = 0;             // 草稿地图自己的尺寸(格), 与当前地图独立
+    Layer scratch;
+    bool scratchVisible = false;
+    bool scratchView = false;   // 当前视图是否切到了草稿地图(独立尺寸, 单层)
     std::unordered_map<uint32_t, TileProp> tileProps;
     int nextObjectId = 1;
 
@@ -64,6 +71,11 @@ public:
 
     void create(int w, int h, int tw, int th, int layers);
     void clear();
+
+    // 草稿层(虚拟层号 SCRATCH_LAYER): 清空/统计; 写入走 set(SCRATCH_LAYER,...)
+    void scratchClear();
+    void scratchDropHistory();
+    int scratchCount() const;
 
     uint32_t get(int layer, int x, int y) const;
     bool set(int layer, int x, int y, uint32_t id);
@@ -103,8 +115,8 @@ public:
                     const uint32_t* argb, size_t argbLen,
                     const uint8_t* png, size_t pngLen);
 
-    // undo (按笔)
-    void beginStroke();
+    // undo (按笔); layer 默认 -1 = activeLayer, 传 SCRATCH_LAYER 记录草稿层笔画
+    void beginStroke(int layer = -1);
     void endStroke();
     void cancelStroke();
     bool undo();

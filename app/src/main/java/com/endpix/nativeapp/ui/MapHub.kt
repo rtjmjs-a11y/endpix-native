@@ -155,6 +155,11 @@ object MapHub {
     var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)
+    // 草稿空地图(独立尺寸的临时工作区, 只用于自动平铺前摆瓷砖, 不存档/不导出/不进图层列表)
+    var scratchMode by mutableStateOf(false)
+    var onScratchMode: ((Boolean) -> Unit)? = null
+    var onScratchApply: (() -> Unit)? = null
+    var onScratchClear: (() -> Unit)? = null
 
     // ---- 由 MainActivity 注入 ----
     var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers
@@ -222,6 +227,17 @@ object MapHub {
         tool = v
         onToolChanged?.invoke(tool)
     }
+
+    // ---- 草稿空地图 ----
+    fun changeScratchMode(v: Boolean) {
+        if (v == scratchMode) return
+        scratchMode = v
+        onScratchMode?.invoke(v)
+    }
+
+    fun applyScratch() { onScratchApply?.invoke() }
+
+    fun clearScratch() { onScratchClear?.invoke() }
 
     fun addRecentLoad(name: String, uri: String, folder: Boolean) {
         if (uri.isBlank()) return

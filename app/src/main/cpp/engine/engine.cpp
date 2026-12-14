@@ -754,6 +754,11 @@ void Engine::mapMarkAllDirty() {
             mapDoc_.dirtyChunks.insert(MapDoc::layerChunkKey(l, cx, cy));
         }
     }
+    for (const auto& kv : mapDoc_.scratch.chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        mapDoc_.dirtyChunks.insert(MapDoc::layerChunkKey(MapDoc::SCRATCH_LAYER, cx, cy));
+    }
 }
 
 void Engine::mapRefreshLayerAtomics() {
@@ -830,6 +835,11 @@ void Engine::mapRefreshLayerAtomics() {
 void Engine::mapApplyScene(int on) {
     if (on) {
         if (scene_.load() == (int)SceneMode::Map) { mapViewDirty_ = true; return; }
+        if (mapScratchMode_ || mapDoc_.scratchView) {
+            mapScratchMode_ = false;
+            mapDoc_.scratchView = false;
+            scratchViewSaved_ = false;
+        }
         if (!mapSavedCanvasView_) {
             savedCanvasZoom_ = display_.zoom();
             savedCanvasPanX_ = display_.panX();
@@ -1045,10 +1055,16 @@ void Engine::mapAutoTileRect(int layer, int x0, int y0, int x1, int y1) {
 
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
-    const int l = mapDoc_.activeLayer;
-    if (l < 0 || l >= mapDoc_.layerCount) return;
-    const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-    if (!lay.visible || lay.locked) return;
+    const bool scratch = mapScratchMode_;
+    const int l = scratch ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
+    if (scratch) {
+        if (mapDoc_.scratchW <= 0 || mapDoc_.scratchH <= 0) return;
+        if (tx < 0 || ty < 0 || tx >= mapDoc_.scratchW || ty >= mapDoc_.scratchH) return;
+    } else {
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+        if (!lay.visible || lay.locked) return;
+    }
     const int tool = mapTool_.load();
     uint32_t id = tool == 1 ? 0u : mapTileId_.load();
     if (tool == 0 && id == 0) return;
@@ -1066,8 +1082,10 @@ void Engine::mapPaintTile(int tx, int ty) {
         }
     }
     if (any) {
-        mapDocDirty_ = true;
-        mapUnsaved_.store(true);
+        if (!scratch) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+        }
         mapViewDirty_ = true;
         // 记录笔画包围盒; 自动平铺在抬笔时统一重算(逐步重算会过早定型)
         const int bx0 = tx - off, by0 = ty - off;
@@ -1106,7 +1124,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
     display_.screenToCanvasF(sx, sy, &fcx, &fcy);
     const int tx = (int)std::floor(fcx / (float)std::max(1, mapDoc_.tileW));
     const int ty = (int)std::floor(fcy / (float)std::max(1, mapDoc_.tileH));
-    const bool inside = tx >= 0 && ty >= 0 && tx < mapDoc_.wTiles && ty < mapDoc_.hTiles;
+    const bool scratchOn = mapScratchMode_;
+    const int limW = scratchOn ? mapDoc_.scratchW : mapDoc_.wTiles;
+    const int limH = scratchOn ? mapDoc_.scratchH : mapDoc_.hTiles;
+    const bool inside = tx >= 0 && ty >= 0 && tx < limW && ty < limH;
     const int tool = mapTool_.load();
     if (action == 0) {
         if (!inside) return;
@@ -1337,20 +1358,26 @@ void Engine::mapTouch(int action, float sx, float sy) {
                     }
                 }
                 if (commit) {
-                    const int l = mapDoc_.activeLayer;
+                    const bool sc = mapScratchMode_;
+                    const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
                     const uint32_t id = mapTileId_.load();
-                    if (l >= 0 && l < mapDoc_.layerCount && id > 0) {
-                        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-                        if (lay.visible && !lay.locked) {
-                            mapDoc_.beginStroke();
-                            mapShapeFillPolygon(pts, mapDoc_.wTiles, mapDoc_.hTiles,
-                                [&](int x, int y) { mapDoc_.set(l, x, y, id); });
-                            mapDoc_.endStroke();
+                    const bool okLayer = sc
+                        ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
+                        : (l >= 0 && l < mapDoc_.layerCount &&
+                           mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
+                    if (okLayer && id > 0) {
+                        mapDoc_.beginStroke(l);
+                        mapShapeFillPolygon(pts, sc ? mapDoc_.scratchW : mapDoc_.wTiles,
+                            sc ? mapDoc_.scratchH : mapDoc_.hTiles,
+                            [&](int x, int y) { mapDoc_.set(l, x, y, id); });
+                        mapDoc_.endStroke();
+                        if (!sc) {
                             mapDocDirty_ = true;
                             mapUnsaved_.store(true);
-                            mapUndoN_.store(mapDoc_.undoCount());
-                            mapRedoN_.store(mapDoc_.redoCount());
                         }
+                        mapViewDirty_ = true;
+                        mapUndoN_.store(mapDoc_.undoCount());
+                        mapRedoN_.store(mapDoc_.redoCount());
                     }
                     mapShapeActive_.store(0);
                     mapViewDirty_ = true;
@@ -1373,9 +1400,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
             return;
         }
         if (tool == 0 || tool == 1) {
-            mapDoc_.beginStroke();
+            const int l = scratchOn ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
+            mapDoc_.beginStroke(l);
             mapStroke_ = true;
-            mapStrokeLayer_ = mapDoc_.activeLayer;
+            mapStrokeLayer_ = l;
             mapStrokeMinX_ = tx; mapStrokeMaxX_ = tx;
             mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
             mapLastTx_ = tx; mapLastTy_ = ty;
@@ -1385,8 +1413,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
     }
     if (action == 1) {
         if (tool == 3 && mapShapeDrag_) {
-            const int cx = std::max(0, std::min(mapDoc_.wTiles - 1, tx));
-            const int cy = std::max(0, std::min(mapDoc_.hTiles - 1, ty));
+            const int cx = std::max(0, std::min(std::max(0, limW - 1), tx));
+            const int cy = std::max(0, std::min(std::max(0, limH - 1), ty));
             if (mapShapeType_.load() == 3) {
                 // 套索: 记录经过的每个新地块(相邻重复跳过), 同步更新外接框
                 bool appended = false;
@@ -1503,40 +1531,47 @@ void Engine::mapTouch(int action, float sx, float sy) {
             if (type == 4 && mapShapeDrag_) return;    // 多边形: 松手不清, 等点回起点
             if (mapShapeDrag_) {
                 mapShapeDrag_ = false;
-                const int l = mapDoc_.activeLayer;
+                const bool sc = mapScratchMode_;
+                const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
                 const uint32_t id = mapTileId_.load();
-                if (l >= 0 && l < mapDoc_.layerCount && id > 0) {
-                    const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-                    if (lay.visible && !lay.locked) {
-                        const int ex = mapShapeX1_.load(), ey = mapShapeY1_.load();
-                        const bool fill = mapShapeFill_.load() != 0;
-                        int painted = 0;
-                        mapDoc_.beginStroke();
-                        if (type == 3) {
-                            std::vector<int> pts;
-                            {
-                                std::lock_guard<std::mutex> lk(shapePtsMu_);
-                                pts = mapShapePts_;
-                            }
-                            mapShapeFillPolygon(pts, mapDoc_.wTiles, mapDoc_.hTiles,
-                                [&](int x, int y) {
-                                    if (mapDoc_.set(l, x, y, id)) painted++;
-                                });
-                        } else {
-                            mapShapeForEachCell(type, mapShapeStartTx_, mapShapeStartTy_, ex, ey, fill,
-                                [&](int x, int y) {
-                                    if (x < 0 || y < 0 || x >= mapDoc_.wTiles || y >= mapDoc_.hTiles) return;
-                                    if (mapDoc_.set(l, x, y, id)) painted++;
-                                });
+                const bool okLayer = sc
+                    ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
+                    : (l >= 0 && l < mapDoc_.layerCount &&
+                       mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
+                if (okLayer && id > 0) {
+                    const int lw = sc ? mapDoc_.scratchW : mapDoc_.wTiles;
+                    const int lh = sc ? mapDoc_.scratchH : mapDoc_.hTiles;
+                    const int ex = std::clamp(mapShapeX1_.load(), 0, std::max(0, lw - 1));
+                    const int ey = std::clamp(mapShapeY1_.load(), 0, std::max(0, lh - 1));
+                    const bool fill = mapShapeFill_.load() != 0;
+                    int painted = 0;
+                    mapDoc_.beginStroke(l);
+                    if (type == 3) {
+                        std::vector<int> pts;
+                        {
+                            std::lock_guard<std::mutex> lk(shapePtsMu_);
+                            pts = mapShapePts_;
                         }
-                        mapDoc_.endStroke();
-                        if (painted > 0) {
+                        mapShapeFillPolygon(pts, lw, lh,
+                            [&](int x, int y) {
+                                if (mapDoc_.set(l, x, y, id)) painted++;
+                            });
+                    } else {
+                        mapShapeForEachCell(type, mapShapeStartTx_, mapShapeStartTy_, ex, ey, fill,
+                            [&](int x, int y) {
+                                if (x < 0 || y < 0 || x >= lw || y >= lh) return;
+                                if (mapDoc_.set(l, x, y, id)) painted++;
+                            });
+                    }
+                    mapDoc_.endStroke();
+                    if (painted > 0) {
+                        if (!sc) {
                             mapDocDirty_ = true;
                             mapUnsaved_.store(true);
-                            mapViewDirty_ = true;
-                            mapUndoN_.store(mapDoc_.undoCount());
-                            mapRedoN_.store(mapDoc_.redoCount());
                         }
+                        mapViewDirty_ = true;
+                        mapUndoN_.store(mapDoc_.undoCount());
+                        mapRedoN_.store(mapDoc_.redoCount());
                     }
                 }
             }
@@ -1575,16 +1610,20 @@ void Engine::mapTouch(int action, float sx, float sy) {
         }
         if (mapBucket_ && tool == 2) {
             mapBucket_ = false;
-            const int l = mapDoc_.activeLayer;
-            if (l >= 0 && l < mapDoc_.layerCount) {
-                const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
-                if (lay.visible && !lay.locked) {
-                    // 油漆桶改为「区域消除」: 点按清除连通的同种地块区域
-                    if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, 0)) {
+            const bool sc = mapScratchMode_;
+            const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
+            const bool okLayer = sc
+                ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
+                : (l >= 0 && l < mapDoc_.layerCount &&
+                   mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
+            if (okLayer) {
+                // 油漆桶改为「区域消除」: 点按清除连通的同种地块区域
+                if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, 0)) {
+                    if (!sc) {
                         mapDocDirty_ = true;
                         mapUnsaved_.store(true);
-                        mapViewDirty_ = true;
                     }
+                    mapViewDirty_ = true;
                 }
             }
             mapUndoN_.store(mapDoc_.undoCount());
@@ -1593,8 +1632,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
         }
         if (mapStroke_) {
             mapStroke_ = false;
-            // 自动平铺: 抬笔后按最终邻域统一重算整笔包围盒(画/擦都生效)
-            if (mapAutoTile_.load() && mapStrokeMaxX_ >= mapStrokeMinX_) {
+            // 自动平铺: 抬笔后按最终邻域统一重算整笔包围盒(画/擦都生效); 草稿层只放原样瓷砖不重算
+            if (!mapScratchMode_ && mapAutoTile_.load() && mapStrokeMaxX_ >= mapStrokeMinX_) {
                 const int l = mapStrokeLayer_;
                 if (l >= 0 && l < mapDoc_.layerCount) {
                     mapAutoTileRect(l, mapStrokeMinX_, mapStrokeMinY_,
@@ -1680,6 +1719,8 @@ void Engine::handleMapAction(const Ev& e) {
             }
         }
         mapDoc_.create(w, h, tw, th, layersN);
+        mapScratchMode_ = false;
+        scratchViewSaved_ = false;
         mapUndoN_.store(0);
         mapRedoN_.store(0);
         mapR_.invalidateAll();
@@ -1728,9 +1769,12 @@ void Engine::handleMapAction(const Ev& e) {
             mapRectQ_.pop_front();
             l = r.layer; x0 = r.x0; y0 = r.y0; x1 = r.x1; y1 = r.y1; id = r.id;
         }
+        if (mapScratchMode_) l = MapDoc::SCRATCH_LAYER;
         mapDoc_.fillRect(l, x0, y0, x1, y1, id);
-        mapDocDirty_ = true;
-        mapUnsaved_.store(true);
+        if (!mapScratchMode_) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+        }
         mapViewDirty_ = true;
         mapUndoN_.store(mapDoc_.undoCount());
         mapRedoN_.store(mapDoc_.redoCount());
@@ -1746,9 +1790,12 @@ void Engine::handleMapAction(const Ev& e) {
             mapFloodQ_.pop_front();
             l = r.layer; x = r.x; y = r.y; id = r.id;
         }
+        if (mapScratchMode_) l = MapDoc::SCRATCH_LAYER;
         if (mapDoc_.floodFill(l, x, y, id)) {
-            mapDocDirty_ = true;
-            mapUnsaved_.store(true);
+            if (!mapScratchMode_) {
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+            }
             mapViewDirty_ = true;
         }
         mapUndoN_.store(mapDoc_.undoCount());
@@ -1976,6 +2023,8 @@ void Engine::handleMapAction(const Ev& e) {
             path = mapSyncPath_;
         }
         if (!path.empty()) ok = mapDoc_.load(path);
+        mapScratchMode_ = false;
+        scratchViewSaved_ = false;
         if (ok) {
             // 撤销/重做历史: 与 .emap 尾部 rev 对齐, 过期会被 loadHistory 丢弃
             mapDoc_.loadHistory(path + ".hist");
@@ -2056,6 +2105,101 @@ void Engine::handleMapAction(const Ev& e) {
             mapViewDirty_ = true;
             screenFull_ = true;
         }
+        return;
+    }
+    if (e.action == 148) {   // 切换到草稿地图 / 切回当前地图(草稿: 独立尺寸单层, 不存档/不导出)
+        const bool on = e.x > 0.5f;
+        if (on) {
+            if (mapScratchMode_) return;
+            if (mapDoc_.scratchW <= 0 || mapDoc_.scratchH <= 0) {
+                // 草稿地图有自己的独立尺寸(默认 32×32 格, 1 层), 与当前地图大小无关
+                mapDoc_.scratchW = 32;
+                mapDoc_.scratchH = 32;
+            }
+            // 记下当前地图视口, 切回时恢复
+            scratchSavedZoom_ = display_.zoom();
+            scratchSavedPanX_ = display_.panX();
+            scratchSavedPanY_ = display_.panY();
+            scratchViewSaved_ = true;
+            mapScratchMode_ = true;
+            mapDoc_.scratchView = true;
+            mapDoc_.scratchVisible = false;
+            const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
+            const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+            display_.resizeCanvas(mw, mh);
+            display_.setMinZoomOverride(2.f / (float)std::max(1, mapDoc_.tileW));
+            display_.resetView();
+            const float minZ = display_.minZoomOverride();
+            if (minZ > 0.f && display_.zoom() < minZ) {
+                const float vw = (float)display_.viewW(), vh = (float)display_.viewH();
+                display_.setView(minZ, (float)mw * 0.5f - vw * 0.5f / minZ,
+                                 (float)mh * 0.5f - vh * 0.5f / minZ);
+            }
+            mapViewDirty_ = true;
+            screenFull_ = true;
+            fullBurst_ = 30;
+        } else {
+            if (!mapScratchMode_) return;
+            mapScratchMode_ = false;
+            mapDoc_.scratchView = false;
+            const int mw = std::max(1, mapDoc_.wTiles * mapDoc_.tileW);
+            const int mh = std::max(1, mapDoc_.hTiles * mapDoc_.tileH);
+            display_.resizeCanvas(mw, mh);
+            display_.setMinZoomOverride(2.f / (float)std::max(1, mapDoc_.tileW));
+            if (scratchViewSaved_) {
+                display_.setView(scratchSavedZoom_, scratchSavedPanX_, scratchSavedPanY_);
+            } else {
+                display_.resetView();
+            }
+            scratchViewSaved_ = false;
+            mapViewDirty_ = true;
+            screenFull_ = true;
+            fullBurst_ = 30;
+        }
+        return;
+    }
+    if (e.action == 149) {   // 草稿应用到当前层(原样写重叠区; 自动平铺开且有 Wang 元数据时再整块重算)
+        const int l = mapDoc_.activeLayer;
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        if (!mapDoc_.layers[(size_t)l].visible || mapDoc_.layers[(size_t)l].locked) return;
+        if (mapDoc_.scratchW <= 0 || mapDoc_.scratchH <= 0) return;
+        const int cw = std::min(mapDoc_.scratchW, mapDoc_.wTiles);
+        const int chh = std::min(mapDoc_.scratchH, mapDoc_.hTiles);
+        mapDoc_.beginStroke(l);
+        int changed = 0;
+        int bx0 = cw, by0 = chh, bx1 = -1, by1 = -1;
+        for (int y = 0; y < chh; y++) {
+            for (int x = 0; x < cw; x++) {
+                const uint32_t id = mapDoc_.get(MapDoc::SCRATCH_LAYER, x, y);
+                if (!id) continue;
+                if (mapDoc_.set(l, x, y, id)) {
+                    changed++;
+                    bx0 = std::min(bx0, x); by0 = std::min(by0, y);
+                    bx1 = std::max(bx1, x); by1 = std::max(by1, y);
+                }
+            }
+        }
+        if (changed > 0) {
+            mapDoc_.endStroke();
+            if (mapAutoTile_.load() && bx1 >= bx0) {
+                mapAutoTileRect(l, bx0, by0, bx1, by1);
+            }
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+        } else {
+            mapDoc_.cancelStroke();
+        }
+        mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 150) {   // 清空草稿空地图
+        mapDoc_.scratchClear();
+        mapDoc_.scratchDropHistory();
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        mapViewDirty_ = true;
         return;
     }
     if (e.action == 121) {
@@ -5806,7 +5950,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 147) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 150) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;

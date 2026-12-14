@@ -1909,6 +1909,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapLoadIntoScene(id: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val t = hub.tab(id) ?: return
+        // 切地图标签时退出草稿空地图模式(草稿只属于当前会话/当前地图)
+        if (hub.scratchMode) {
+            hub.scratchMode = false
+            if (started) try { nativeMapSetScratchMode(0) } catch (_: Throwable) { }
+        }
         val f = mapFile(id)
         // 同一张地图已在引擎里: 不重载文件, 保留内存里的撤销/重做历史
         val already = mapEngineId == id &&
@@ -2011,6 +2016,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.layerCount = layers; hub.activeLayer = 0
         hub.visMask = (1 shl layers) - 1; hub.lockMask = 0
         hub.undoCount = 0; hub.redoCount = 0; hub.dirty = false
+        hub.scratchMode = false
         hub.chooseTool(0)
         hub.chooseTile(0)
         saveMapPrefs()
@@ -2183,6 +2189,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
             if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
+        }
+        // 草稿空地图(独立尺寸的临时工作区): 开关 / 应用到当前层 / 清空
+        com.endpix.nativeapp.ui.MapHub.onScratchMode = { on ->
+            if (started) try { nativeMapSetScratchMode(if (on) 1 else 0) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onScratchApply = {
+            if (started) try { nativeMapScratchApply() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onScratchClear = {
+            if (started) try { nativeMapScratchClear() } catch (_: Throwable) { }
         }
 
         // 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图
@@ -8861,6 +8877,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapExportTmx(path: String): Boolean
     private external fun nativeMapSetAutoTile(on: Int)
     private external fun nativeMapSetAutoMeta(flat: IntArray)
+    private external fun nativeMapSetScratchMode(on: Int)
+    private external fun nativeMapScratchApply()
+    private external fun nativeMapScratchClear()
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

@@ -306,7 +306,7 @@ fun MapEditorScreen(
             )
         }
 
-        // ⚙ 子菜单: 调整设置(独立对话框) / 保存
+        // ⚙ 子菜单: 调整设置(独立对话框) / 保存 / 存为模板 / 草稿空地图
         if (MapHub.showSettingsMenu) {
             MapSettingsMenu(
                 onAdjust = {
@@ -321,11 +321,36 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.onSaveAsTemplate?.invoke()
                 },
+                scratchOn = MapHub.scratchMode,
+                onScratchToggle = { MapHub.changeScratchMode(!MapHub.scratchMode) },
+                onScratchApply = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.applyScratch()
+                },
+                onScratchClear = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.clearScratch()
+                },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2
                 )
             )
+        }
+
+        // 草稿地图视图角标(独立尺寸单层, 不存档): 提示当前正在草稿地图里绘制
+        if (MapHub.scratchMode) {
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
+                    .background(Ep.Accent.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Bg.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    i18n("草稿地图（独立尺寸·单层·不存档）"),
+                    color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
+                )
+            }
         }
 
         if (MapHub.showMinimap) {

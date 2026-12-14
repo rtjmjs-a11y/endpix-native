@@ -159,6 +159,19 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({115, 0.0f, 0.0f, 0.0f});
     }
+    // 草稿空地图(独立尺寸的临时工作区, 不存档/不导出/不进图层列表): 开关 / 应用到当前层 / 清空
+    void requestMapScratchMode(int on) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({148, (float)(on ? 1 : 0), 0.0f, 0.0f});
+    }
+    void requestMapScratchApply() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({149, 0.0f, 0.0f, 0.0f});
+    }
+    void requestMapScratchClear() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({150, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapLayer(int op, int layer, int value) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({116, (float)op, (float)layer, (float)value});
@@ -737,6 +750,9 @@ private:
     std::atomic<uint32_t> mapGridColor_{0xFFFF3B30u};
     std::atomic<float> mapGridAlpha_{0.55f};
     std::atomic<float> mapGridLineW_{1.f};
+    bool mapScratchMode_ = false;   // 已切换到草稿地图视图(独立尺寸单层, 绘制落在草稿)
+    float scratchSavedZoom_ = 1.f, scratchSavedPanX_ = 0.f, scratchSavedPanY_ = 0.f;
+    bool scratchViewSaved_ = false;
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
     // 一笔的包围盒 + 起笔图层(自动平铺在抬笔时按最终邻域统一重算)

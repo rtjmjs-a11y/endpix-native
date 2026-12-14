@@ -23,12 +23,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// 地图编辑器 ⚙ 子菜单: 只有「调整设置 / 保存」两项
+// 地图编辑器 ⚙ 子菜单: 调整设置 / 保存 / 存为模板 / 草稿空地图
 @Composable
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
     onSave: () -> Unit,
     onTemplate: () -> Unit = {},
+    scratchOn: Boolean = false,
+    onScratchToggle: () -> Unit = {},
+    onScratchApply: () -> Unit = {},
+    onScratchClear: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -41,22 +45,38 @@ fun MapSettingsMenu(
         MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
         MapSettingsMenuRow(41, i18n("保存"), onSave)
         MapSettingsMenuRow(48, i18n("存为模板"), onTemplate)
+        MapSettingsMenuRow(
+            48,
+            if (scratchOn) i18n("切回当前地图") else i18n("切换到草稿地图"),
+            onScratchToggle,
+            accent = scratchOn
+        )
+        if (scratchOn) {
+            MapSettingsMenuRow(41, i18n("草稿应用到当前层"), onScratchApply)
+            MapSettingsMenuRow(36, i18n("清空草稿"), onScratchClear)
+        }
     }
 }
 
 @Composable
-private fun MapSettingsMenuRow(icon: Int, label: String, onClick: () -> Unit) {
+private fun MapSettingsMenuRow(
+    icon: Int, label: String, onClick: () -> Unit, accent: Boolean = false
+) {
     Row(
         Modifier.fillMaxWidth().height(30.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .background(
+                if (accent) Ep.Accent.copy(alpha = 0.80f) else Ep.Panel2,
+                RoundedCornerShape(3.dp)
+            )
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EpIcon(icon, Ep.Text, size = 14.dp)
+        EpIcon(icon, if (accent) Ep.Bg else Ep.Text, size = 14.dp)
         Spacer(Modifier.width(6.dp))
         Text(
-            label, color = Ep.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
+            label, color = if (accent) Ep.Bg else Ep.Text, fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )
     }

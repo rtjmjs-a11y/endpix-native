@@ -1464,6 +1464,21 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFloodFill(JNIEnv*, jobject, jint
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetScratchMode(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->requestMapScratchMode((int)on);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchApply(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapScratchApply();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchClear(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapScratchClear();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetGrid(JNIEnv* env, jobject, jint layer, jintArray ids) {
     if (!gEngine || !ids) return;
     const jsize n = env->GetArrayLength(ids);

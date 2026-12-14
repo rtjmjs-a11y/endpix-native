@@ -255,6 +255,10 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     if (!ready_) init();
     if (!doc.wTiles || !doc.hTiles || doc.layerCount <= 0) return false;
     if (v.zoom <= 0.f || v.vw <= 0 || v.vh <= 0) return false;
+    // 草稿地图视图: 渲染独立尺寸的草稿地图(单层), 不画当前地图内容
+    const bool sv = doc.scratchView && doc.scratchW > 0 && doc.scratchH > 0;
+    const int effW = sv ? doc.scratchW : doc.wTiles;
+    const int effH = sv ? doc.scratchH : doc.hTiles;
 
     const float cx0 = (0.f - v.inL) / v.zoom + v.panX;
     const float cy0 = (0.f - v.inT) / v.zoom + v.panY;
@@ -267,10 +271,12 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     int tx1 = (int)std::ceil(maxX / (float)doc.tileW) - 1;
     int ty0 = (int)std::floor(minY / (float)doc.tileH);
     int ty1 = (int)std::ceil(maxY / (float)doc.tileH) - 1;
-    tx0 = std::max(0, std::min(tx0, doc.wTiles - 1));
-    tx1 = std::max(0, std::min(tx1, doc.wTiles - 1));
-    ty0 = std::max(0, std::min(ty0, doc.hTiles - 1));
-    ty1 = std::max(0, std::min(ty1, doc.hTiles - 1));
+    // 草稿空地图用自己的尺寸(可能比当前地图大/小), 保留未裁剪的可见 tile 范围给它用
+    const int vtx0 = tx0, vtx1 = tx1, vty0 = ty0, vty1 = ty1;
+    tx0 = std::max(0, std::min(tx0, effW - 1));
+    tx1 = std::max(0, std::min(tx1, effW - 1));
+    ty0 = std::max(0, std::min(ty0, effH - 1));
+    ty1 = std::max(0, std::min(ty1, effH - 1));
 
     const int chx0 = tx0 / MapDoc::CHUNK, chx1 = tx1 / MapDoc::CHUNK;
     const int chy0 = ty0 / MapDoc::CHUNK, chy1 = ty1 / MapDoc::CHUNK;
@@ -333,8 +339,8 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     solidBegin();
     solidQuad(minX - 2.f, minY - 2.f, maxX + 2.f, maxY + 2.f, v.bgColor | 0xFF000000u);
     if (v.borderOn) {
-        const float mw = (float)doc.wTiles * (float)doc.tileW;
-        const float mh = (float)doc.hTiles * (float)doc.tileH;
+        const float mw = (float)effW * (float)doc.tileW;
+        const float mh = (float)effH * (float)doc.tileH;
         const float t = 2.0f / v.zoom;   // 屏幕上 2px 的地图边界
         solidQuad(0.f, -t, mw, 0.f, v.borderColor);
         solidQuad(0.f, mh, mw, mh + t, v.borderColor);
@@ -343,8 +349,8 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     }
     glDisableVertexAttribArray((GLuint)saPos_);
 
-    const float mapW = (float)doc.wTiles * (float)doc.tileW;
-    const float mapH = (float)doc.hTiles * (float)doc.tileH;
+    const float mapW = (float)effW * (float)doc.tileW;
+    const float mapH = (float)effH * (float)doc.tileH;
     if (v.chkOn) {
         patDraw(0, mapW, mapH, (float)std::max(1, v.chkCell),
                 v.chkA, v.chkB, v.gridColor, 0.f, 1.f);
@@ -354,34 +360,36 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     if (!atlasTex_ || atlasW_ <= 0 || atlasH_ <= 0) return false;
     if (tx0 > tx1 || ty0 > ty1) return false;
 
-    glUseProgram(prog_);
-    glUniform1f(uZoom_, v.zoom);
-    glUniform2f(uPan_, v.panX, v.panY);
-    glUniform2f(uInset_, v.inL, v.inT);
-    glUniform2f(uScreen_, (float)v.vw, (float)v.vh);
-    glUniform2f(uTileWH_, (float)doc.tileW, (float)doc.tileH);
-    glUniform1ui(uCols_, (GLuint)std::max(1, doc.tsCols));
-    glUniform2f(uAtlas_, (float)atlasW_, (float)atlasH_);
-    glUniform1f(uMargin_, (float)doc.tsMargin);
-    glUniform1f(uSpacing_, (float)doc.tsSpacing);
-    glUniform1i(uTex_, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, atlasTex_);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-
-    glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
-    glEnableVertexAttribArray((GLuint)aPos_);
-    glVertexAttribPointer((GLuint)aPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
-    glVertexAttribDivisor((GLuint)aPos_, 0);
+    auto beginTex = [&]() {
+        glUseProgram(prog_);
+        glUniform1f(uZoom_, v.zoom);
+        glUniform2f(uPan_, v.panX, v.panY);
+        glUniform2f(uInset_, v.inL, v.inT);
+        glUniform2f(uScreen_, (float)v.vw, (float)v.vh);
+        glUniform2f(uTileWH_, (float)doc.tileW, (float)doc.tileH);
+        glUniform1ui(uCols_, (GLuint)std::max(1, doc.tsCols));
+        glUniform2f(uAtlas_, (float)atlasW_, (float)atlasH_);
+        glUniform1f(uMargin_, (float)doc.tsMargin);
+        glUniform1f(uSpacing_, (float)doc.tsSpacing);
+        glUniform1i(uTex_, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, atlasTex_);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+        glEnableVertexAttribArray((GLuint)aPos_);
+        glVertexAttribPointer((GLuint)aPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+        glVertexAttribDivisor((GLuint)aPos_, 0);
+    };
+    beginTex();
 
     int rebuildBudget = 96;
     bool moreDirty = false;
     const int cw = doc.tsCols, ch = doc.tsRows;
     const bool hasAtlas = cw > 0 && ch > 0;
-    for (int l = 0; l < doc.layerCount; l++) {
+    if (!sv) for (int l = 0; l < doc.layerCount; l++) {
         MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (!lay.visible || lay.opacity <= 0.001f) continue;
         glUniform1f(uAlpha_, std::max(0.f, std::min(1.f, lay.opacity)));
@@ -444,6 +452,76 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
             }
         }
     }
+    // ---- 草稿地图视图(独立尺寸单层): 只画草稿层自己的地块 ----
+    if (sv) {
+        glUniform1f(uAlpha_, 1.f);
+        const int stx0 = std::max(0, vtx0), stx1 = std::min(doc.scratchW - 1, vtx1);
+        const int sty0 = std::max(0, vty0), sty1 = std::min(doc.scratchH - 1, vty1);
+        if (stx0 <= stx1 && sty0 <= sty1) {
+            for (int cy = sty0 / MapDoc::CHUNK; cy <= sty1 / MapDoc::CHUNK; cy++) {
+                for (int cx = stx0 / MapDoc::CHUNK; cx <= stx1 / MapDoc::CHUNK; cx++) {
+                    const uint64_t ck = MapDoc::chunkKey(cx, cy);
+                    auto itc = doc.scratch.chunks.find(ck);
+                    if (itc == doc.scratch.chunks.end()) continue;
+                    const uint64_t lk = MapDoc::layerChunkKey(MapDoc::SCRATCH_LAYER, cx, cy);
+                    ChunkBuf& cb = chunkBufs_[lk];
+                    const bool dirty = doc.dirtyChunks.find(lk) != doc.dirtyChunks.end();
+                    if (dirty) {
+                        if (rebuildBudget <= 0) {
+                            moreDirty = true;
+                        } else {
+                            rebuildBudget--;
+                            doc.dirtyChunks.erase(lk);
+                            inst_.clear();
+                            inst_.reserve(MapDoc::CHUNK_TILES / 2);
+                            const std::vector<uint32_t>& tiles = itc->second;
+                            for (int ty = 0; ty < MapDoc::CHUNK; ty++) {
+                                const int gy = cy * MapDoc::CHUNK + ty;
+                                if (gy >= doc.scratchH) break;
+                                for (int tx = 0; tx < MapDoc::CHUNK; tx++) {
+                                    const int gx = cx * MapDoc::CHUNK + tx;
+                                    if (gx >= doc.scratchW) break;
+                                    const uint32_t id = tiles[(size_t)ty * MapDoc::CHUNK + tx];
+                                    if (!id || !hasAtlas) continue;
+                                    const uint32_t li = id - 1u;
+                                    if (li >= (uint32_t)cw * (uint32_t)ch) continue;
+                                    inst_.push_back({(uint16_t)gx, (uint16_t)gy, id});
+                                }
+                            }
+                            const int count = (int)inst_.size();
+                            if (count > 0) {
+                                if (!cb.vbo) glGenBuffers(1, &cb.vbo);
+                                glBindBuffer(GL_ARRAY_BUFFER, cb.vbo);
+                                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(inst_.size() * sizeof(TileInst)),
+                                             inst_.data(), GL_STATIC_DRAW);
+                                cb.count = count;
+                            } else {
+                                if (cb.vbo) {
+                                    glDeleteBuffers(1, &cb.vbo);
+                                    cb.vbo = 0;
+                                }
+                                cb.count = 0;
+                            }
+                        }
+                    }
+                    if (cb.vbo && cb.count > 0) {
+                        glBindBuffer(GL_ARRAY_BUFFER, cb.vbo);
+                        glEnableVertexAttribArray((GLuint)aXY_);
+                        glVertexAttribIPointer((GLuint)aXY_, 2, GL_UNSIGNED_SHORT, sizeof(TileInst), (void*)0);
+                        glVertexAttribDivisor((GLuint)aXY_, 1);
+                        glEnableVertexAttribArray((GLuint)aId_);
+                        glVertexAttribIPointer((GLuint)aId_, 1, GL_UNSIGNED_INT, sizeof(TileInst), (void*)4);
+                        glVertexAttribDivisor((GLuint)aId_, 1);
+                        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, cb.count);
+                    }
+                }
+            }
+        }
+        glDisableVertexAttribArray((GLuint)aXY_);
+        glDisableVertexAttribArray((GLuint)aId_);
+        glVertexAttribDivisor((GLuint)aXY_, 0);
+        glVertexAttribDivisor((GLuint)aId_, 0);
+    }
     glDisableVertexAttribArray((GLuint)aPos_);
     glDisableVertexAttribArray((GLuint)aXY_);
     glDisableVertexAttribArray((GLuint)aId_);
@@ -459,7 +537,7 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     // 触发器/对象层: 半透明矩形 + 描边(按层不透明度)
     std::vector<float> fill, line;
     bool solidReady = false;
-    for (int l = 0; l < doc.layerCount; l++) {
+    if (!sv) for (int l = 0; l < doc.layerCount; l++) {
         const MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (lay.type != 1 || !lay.visible || lay.opacity <= 0.001f) continue;
         fill.clear();
