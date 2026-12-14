@@ -249,6 +249,15 @@ public:
         out[3] = mapShapeX1_.load();
         out[4] = mapShapeY1_.load();
     }
+    // ---- 自动平铺(宏瓷砖衔接): UI 下发 Wang 组元数据, 渲染线程在绘制时按 8 邻域自动换块 ----
+    struct WangTileRef { uint32_t id; int w[8]; };
+    struct WangSetData { std::vector<WangTileRef> tiles; };
+    void mapSetAutoTile(int on) { mapAutoTile_.store(on != 0); }
+    void mapSetAutoMeta(std::vector<WangSetData>&& sets) {
+        std::lock_guard<std::mutex> lk(wangMu_);
+        wangSets_ = std::move(sets);
+        mapAutoMetaCount_.store((int)wangSets_.size());
+    }
     // 套索/多边形顶点(地块坐标): out[0]=n, 之后 x0,y0,x1,y1...; 返回 n
     int mapShapePoints(int* out, int cap) const {
         std::lock_guard<std::mutex> lk(shapePtsMu_);
@@ -699,6 +708,11 @@ private:
     // 套索/多边形顶点(地块坐标, 成对存放); UI 线程读, 渲染线程写 → 加锁
     mutable std::mutex shapePtsMu_;
     std::vector<int> mapShapePts_;
+    // 自动平铺: Wang 组元数据(UI 线程写, 渲染线程读) + 开关
+    std::atomic<bool> mapAutoTile_{false};
+    std::atomic<int> mapAutoMetaCount_{0};
+    mutable std::mutex wangMu_;
+    std::vector<WangSetData> wangSets_;
     std::atomic<int> mapPicked_{0};
     std::atomic<int> mapUndoN_{0}, mapRedoN_{0};
     std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};
@@ -724,6 +738,9 @@ private:
     std::atomic<float> mapGridLineW_{1.f};
     bool mapStroke_ = false;
     int mapLastTx_ = -1, mapLastTy_ = -1;
+    // 一笔的包围盒 + 起笔图层(自动平铺在抬笔时按最终邻域统一重算)
+    int mapStrokeLayer_ = -1;
+    int mapStrokeMinX_ = 0, mapStrokeMaxX_ = -1, mapStrokeMinY_ = 0, mapStrokeMaxY_ = -1;
     bool mapBucket_ = false;
     bool mapTriggerDrag_ = false, mapTriggerMove_ = false;
     // 手柄缩放位掩码: 1=左 2=右 4=上 8=下 (可组合成角)
@@ -789,6 +806,10 @@ private:
     void mapApplyScene(int on);
     void mapTouch(int action, float sx, float sy);
     void mapPaintTile(int tx, int ty);
+    // 自动平铺: 重算 (x,y) 及其邻域, 选择与 8 邻域匹配的 Wang 瓦片
+    void mapAutoTileRect(int layer, int x0, int y0, int x1, int y1);
+    void mapAutoTileCell(int layer, int x, int y);
+    const WangTileRef* mapFindWangTile(uint32_t id, int* setIdx) const;
     void mapStrokeTo(int tx, int ty);
     void mapRefreshLayerAtomics();
     void mapMarkAllDirty();

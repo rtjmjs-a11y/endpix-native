@@ -943,6 +943,88 @@ static void mapShapeFillPolygon(const std::vector<int>& pts, int w, int h, Fn&& 
     }
 }
 
+// ---- 自动平铺(宏瓷砖衔接) ----
+const Engine::WangTileRef* Engine::mapFindWangTile(uint32_t id, int* setIdx) const {
+    for (size_t s = 0; s < wangSets_.size(); s++) {
+        for (const auto& t : wangSets_[s].tiles) {
+            if (t.id == id) {
+                if (setIdx) *setIdx = (int)s;
+                return &t;
+            }
+        }
+    }
+    return nullptr;
+}
+
+static bool wangHasColor(const int* w, int c) {
+    for (int i = 0; i < 8; i++) if (w[i] == c) return true;
+    return false;
+}
+
+static int wangDominantColor(const int* w) {
+    int cnt[16] = {0};
+    for (int i = 0; i < 8; i++) {
+        const int v = w[i];
+        if (v > 0 && v < 16) cnt[v]++;
+    }
+    int best = 0, bc = 0;
+    for (int i = 1; i < 16; i++) if (cnt[i] > bc) { bc = cnt[i]; best = i; }
+    return best;
+}
+
+void Engine::mapAutoTileCell(int layer, int x, int y) {
+    if (x < 0 || y < 0 || x >= mapDoc_.wTiles || y >= mapDoc_.hTiles) return;
+    const uint32_t cur = mapDoc_.get(layer, x, y);
+    if (cur == 0) return;
+    int si = -1;
+    const WangTileRef* ref = mapFindWangTile(cur, &si);
+    if (ref == nullptr) return;
+    const int C = wangDominantColor(ref->w);
+    if (C <= 0) return;
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    int desired[8];
+    for (int i = 0; i < 8; i++) {
+        const int nx = x + dx[i], ny = y + dy[i];
+        bool same = false;
+        if (nx >= 0 && ny >= 0 && nx < mapDoc_.wTiles && ny < mapDoc_.hTiles) {
+            const uint32_t nid = mapDoc_.get(layer, nx, ny);
+            int nsi = -1;
+            const WangTileRef* nt = nid ? mapFindWangTile(nid, &nsi) : nullptr;
+            same = nt && nsi == si && wangHasColor(nt->w, C);
+        }
+        desired[i] = same ? C : 0;
+    }
+    const WangSetData& set = wangSets_[(size_t)si];
+    uint32_t bestId = cur;
+    int bestScore = 9;
+    for (const auto& t : set.tiles) {
+        int diff = 0;
+        for (int i = 0; i < 8; i++) {
+            const bool a = wangHasColor(t.w, C);
+            const bool b = desired[i] == C;
+            if (a != b) diff++;
+        }
+        if (diff < bestScore) { bestScore = diff; bestId = t.id; }
+    }
+    if (bestScore < 9 && bestId != cur) {
+        mapDoc_.set(layer, x, y, bestId);
+        mapViewDirty_ = true;
+    }
+}
+
+void Engine::mapAutoTileRect(int layer, int x0, int y0, int x1, int y1) {
+    if (!mapAutoTile_.load()) return;
+    {
+        std::lock_guard<std::mutex> lk(wangMu_);
+        if (wangSets_.empty()) return;
+        // 持锁扫描邻域: 集合小, 一次绘制步内开销可忽略
+        for (int y = y0 - 1; y <= y1 + 1; y++)
+            for (int x = x0 - 1; x <= x1 + 1; x++)
+                mapAutoTileCell(layer, x, y);
+    }
+}
+
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
     const int l = mapDoc_.activeLayer;
@@ -969,6 +1051,18 @@ void Engine::mapPaintTile(int tx, int ty) {
         mapDocDirty_ = true;
         mapUnsaved_.store(true);
         mapViewDirty_ = true;
+        // 记录笔画包围盒; 自动平铺在抬笔时统一重算(逐步重算会过早定型)
+        const int bx0 = tx - off, by0 = ty - off;
+        const int bx1 = bx0 + size - 1, by1 = by0 + size - 1;
+        if (mapStrokeMaxX_ < mapStrokeMinX_) {
+            mapStrokeMinX_ = bx0; mapStrokeMaxX_ = bx1;
+            mapStrokeMinY_ = by0; mapStrokeMaxY_ = by1;
+        } else {
+            mapStrokeMinX_ = std::min(mapStrokeMinX_, bx0);
+            mapStrokeMaxX_ = std::max(mapStrokeMaxX_, bx1);
+            mapStrokeMinY_ = std::min(mapStrokeMinY_, by0);
+            mapStrokeMaxY_ = std::max(mapStrokeMaxY_, by1);
+        }
     }
 }
 
@@ -1263,6 +1357,9 @@ void Engine::mapTouch(int action, float sx, float sy) {
         if (tool == 0 || tool == 1) {
             mapDoc_.beginStroke();
             mapStroke_ = true;
+            mapStrokeLayer_ = mapDoc_.activeLayer;
+            mapStrokeMinX_ = tx; mapStrokeMaxX_ = tx;
+            mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
             mapLastTx_ = tx; mapLastTy_ = ty;
             mapPaintTile(tx, ty);
         }
@@ -1477,8 +1574,18 @@ void Engine::mapTouch(int action, float sx, float sy) {
             return;
         }
         if (mapStroke_) {
-            mapDoc_.endStroke();
             mapStroke_ = false;
+            // 自动平铺: 抬笔后按最终邻域统一重算整笔包围盒(画/擦都生效)
+            if (mapAutoTile_.load() && mapStrokeMaxX_ >= mapStrokeMinX_) {
+                const int l = mapStrokeLayer_;
+                if (l >= 0 && l < mapDoc_.layerCount) {
+                    mapAutoTileRect(l, mapStrokeMinX_, mapStrokeMinY_,
+                                    mapStrokeMaxX_, mapStrokeMaxY_);
+                    mapStrokeMinX_ = 0; mapStrokeMaxX_ = -1;
+                    mapStrokeMinY_ = 0; mapStrokeMaxY_ = -1;
+                }
+            }
+            mapDoc_.endStroke();
             mapUndoN_.store(mapDoc_.undoCount());
             mapRedoN_.store(mapDoc_.redoCount());
             mapViewDirty_ = true;
@@ -1528,6 +1635,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
         if (mapStroke_) {
             mapDoc_.cancelStroke();
             mapStroke_ = false;
+            mapStrokeMinX_ = 0; mapStrokeMaxX_ = -1;
+            mapStrokeMinY_ = 0; mapStrokeMaxY_ = -1;
             mapViewDirty_ = true;
         }
         mapBucket_ = false;

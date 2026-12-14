@@ -1167,6 +1167,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     hub.dirty = false
                     refreshMapInfo()
+                    pushAutoForActiveMap()
                     saveMapPrefs()
                     android.widget.Toast.makeText(
                         this,
@@ -1606,6 +1607,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     hub.dirty = false
                     refreshMapInfo()
+                    pushAutoForActiveMap()
                     saveMapPrefs()
                     android.widget.Toast.makeText(
                         this,
@@ -1705,6 +1707,32 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         canvasLoadedInEngine = true
     }
 
+    /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
+    private fun flattenAutoMeta(json: String): IntArray {
+        val m = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(json)
+        var total = 1
+        for (ws in m.wangSets) total += 1 + ws.tiles.size * 9
+        val out = IntArray(total)
+        var p = 0
+        out[p++] = m.wangSets.size
+        for (ws in m.wangSets) {
+            out[p++] = ws.tiles.size
+            for (t in ws.tiles) {
+                out[p++] = t.tileId
+                for (i in 0 until 8) out[p++] = t.wangId.getOrElse(i) { 0 }
+            }
+        }
+        return out
+    }
+
+    /** 把当前地图标签的 Wang 元数据下发给引擎(切标签/导入后调用). */
+    private fun pushAutoForActiveMap() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        try {
+            com.endpix.nativeapp.ui.MapHub.pushAutoMeta?.invoke(hub.activeTab()?.autoJson ?: "")
+        } catch (_: Throwable) { }
+    }
+
     private fun mapLoadIntoScene(id: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val t = hub.tab(id) ?: return
@@ -1729,6 +1757,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
+        pushAutoForActiveMap()
         if (!already && !ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
     }
 
@@ -1974,6 +2003,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapInput.shapePoints = { out ->
             try { nativeMapShapePoints(out) } catch (_: Throwable) { 0 }
+        }
+        // 自动平铺: 开关 + Wang 元数据下发
+        com.endpix.nativeapp.ui.MapHub.onAutoTileChanged = { v ->
+            if (started) try { nativeMapSetAutoTile(if (v) 1 else 0) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
+            if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onShapeParamsChanged = { t, fill ->
             if (started) try {
@@ -8605,6 +8641,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetShape(type: Int, fill: Int)
     private external fun nativeMapShapeState(out: IntArray)
     private external fun nativeMapShapePoints(out: IntArray): Int
+    private external fun nativeMapSetAutoTile(on: Int)
+    private external fun nativeMapSetAutoMeta(flat: IntArray)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

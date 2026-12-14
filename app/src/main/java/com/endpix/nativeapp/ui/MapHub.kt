@@ -88,6 +88,8 @@ object MapHub {
     // 图形工具(左栏第 4 项): 0 直线 1 矩形 2 椭圆; fill=空心/填充
     var shapeType by mutableIntStateOf(0)
     var shapeFill by mutableStateOf(false)
+    // 自动平铺(Wang 衔接): 画笔/橡皮落笔后按 8 邻域自动换块; 仅当前地图有 Wang 元数据时可用
+    var autoTile by mutableStateOf(false)
 
     // 地块集(UI 显示用; 原生另有图集像素)
     var tileset by mutableStateOf<Bitmap?>(null)
@@ -174,6 +176,9 @@ object MapHub {
     var onEraseSizeChanged: ((Int) -> Unit)? = null
     // 图形工具参数(type 0..2, fill 0/1)
     var onShapeParamsChanged: ((Int, Boolean) -> Unit)? = null
+    // 自动平铺: 开关 + Wang 元数据下发(JSON)
+    var onAutoTileChanged: ((Boolean) -> Unit)? = null
+    var pushAutoMeta: ((String) -> Unit)? = null
     var onRefresh: (() -> Unit)? = null
     var persist: ((String) -> Unit)? = null
 
@@ -202,6 +207,13 @@ object MapHub {
         shapeFill = v
         onShapeParamsChanged?.invoke(shapeType, shapeFill)
     }
+
+    fun changeAutoTile(v: Boolean) {
+        autoTile = v
+        onAutoTileChanged?.invoke(v)
+    }
+
+    fun pushAuto(json: String) { pushAutoMeta?.invoke(json) }
 
     fun chooseTool(t: Int) {
         val v = t.coerceIn(0, 5)

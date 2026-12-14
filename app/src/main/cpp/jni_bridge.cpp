@@ -1404,6 +1404,37 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapShapeState(JNIEnv* env, jobject,
     env->SetIntArrayRegion(out, 0, 5, v);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetAutoTile(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->mapSetAutoTile((int)on);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetAutoMeta(JNIEnv* env, jobject, jintArray flat) {
+    if (!gEngine || !flat) return;
+    const jsize n = env->GetArrayLength(flat);
+    if (n <= 0) return;
+    std::vector<int> v((size_t)n);
+    env->GetIntArrayRegion(flat, 0, n, v.data());
+    std::vector<endpix::Engine::WangSetData> sets;
+    int p = 0;
+    const int setCount = v[p++];
+    sets.reserve((size_t)std::max(0, setCount));
+    for (int s = 0; s < setCount && p < n; s++) {
+        const int tc = v[p++];
+        endpix::Engine::WangSetData set;
+        set.tiles.reserve((size_t)std::max(0, tc));
+        for (int t = 0; t < tc && p + 9 <= n; t++) {
+            endpix::Engine::WangTileRef ref{};
+            ref.id = (uint32_t)v[p++];
+            for (int i = 0; i < 8; i++) ref.w[i] = v[p++];
+            set.tiles.push_back(ref);
+        }
+        sets.push_back(std::move(set));
+    }
+    gEngine->mapSetAutoMeta(std::move(sets));
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapShapePoints(JNIEnv* env, jobject, jintArray out) {
     if (!gEngine || !out) return 0;

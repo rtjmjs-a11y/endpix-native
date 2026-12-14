@@ -46,6 +46,15 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(8.dp))
                 MapSubSizeSlider(MapHub.brushSize) { MapHub.changeBrushSize(it) }
+                // 自动平铺(Wang 衔接): 仅当前地图带 Wang 元数据时显示
+                if (!MapHub.activeTab()?.autoJson.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SquareBtn(68, i18n("自动平铺"), {
+                            MapHub.changeAutoTile(!MapHub.autoTile)
+                        }, selected = MapHub.autoTile)
+                    }
+                }
             }
             1 -> {
                 Text(i18n("橡皮"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
