@@ -81,6 +81,13 @@ object MapInput {
     var tilePropGet: ((Int) -> String?)? = null
     // 矩形填充(layer,x0,y0,x1,y1,id) — 油漆桶子菜单「清空整层」用
     var fillRect: ((Int, Int, Int, Int, Int, Int) -> Unit)? = null
+    // 平铺化: 一键 13 块八向衔接整张草稿
+    var tilingApply: (() -> Unit)? = null
+    // 平铺化: 识别草稿里的源地块集整块(平铺衔接对象面板用)
+    var tilingProbe: (() -> Unit)? = null
+    var tilingActive: (() -> Int)? = null
+    // 地图 AUTO 标记: 可见视口内具备平铺对象的格(扁平 [count,x,y,...])
+    var autoCells: (() -> IntArray?)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
     // 套索/多边形顶点: out[0]=n, 之后成对坐标; 返回 n
@@ -282,6 +289,9 @@ fun MapEditorScreen(
         // 边缘坐标标尺: 手势层之上、工具栏/面板之下, 纯绘制不吃触摸
         MapRulerOverlay()
 
+        // 地图 AUTO 标记: 具备平铺对象的地块中心写 AUTO(平铺化视图不显示)
+        MapAutoOverlay()
+
         // 触发器小字标签: 画布之上、工具栏/面板之下, 纯绘制不吃触摸
         TriggerLabelOverlay()
 
@@ -371,10 +381,17 @@ fun MapEditorScreen(
         }
 
         // 图层面板: 右侧悬浮(当前层摘要/增删/上下移/显隐/锁定/不透明度)
+        // 平铺化视图下该位置改为「平铺衔接对象」面板(中间地块/外八角/内四角)
         var editObj by remember { mutableStateOf(false) }
-        if (MapHub.showLayers) {
+        if (MapHub.showLayers && !MapHub.scratchMode) {
             MapLayerPanel(
                 onClose = { MapHub.showLayers = false },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
+            )
+        }
+        if (MapHub.showTilingObjects && MapHub.scratchMode) {
+            MapTilingObjectsPanel(
+                onClose = { MapHub.showTilingObjects = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
         }
@@ -387,11 +404,15 @@ fun MapEditorScreen(
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
         }
-        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示): 浮在对应工具右侧
+        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示、平铺化工具): 浮在对应工具右侧
         if (MapHub.visible && MapHub.showToolSub &&
             (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 ||
-                MapHub.tool == 3 || MapHub.tool == 5)) {
-            val rowIdx = when (MapHub.tool) { 0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3; 5 -> 4; else -> 0 }
+                MapHub.tool == 3 || MapHub.tool == 5 || MapHub.tool == 7 ||
+                MapHub.tool == 8)) {
+            val rowIdx = when (MapHub.tool) {
+                0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3; 5 -> 4
+                7 -> 2; 8 -> 3; else -> 0
+            }
             val pitch = EpLayout.btn + EpLayout.btnGap
             MotionPanel(
                 true,

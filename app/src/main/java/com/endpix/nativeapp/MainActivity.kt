@@ -1912,6 +1912,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 切地图标签时退出草稿空地图模式(草稿只属于当前会话/当前地图)
         if (hub.scratchMode) {
             hub.scratchMode = false
+            hub.showTilingObjects = false
+            if (hub.tool == 7 || hub.tool == 8 || hub.tool == 9) hub.chooseTool(0)
+            if (hub.lastDrawTool == 7 || hub.lastDrawTool == 8 || hub.lastDrawTool == 9) {
+                hub.lastDrawTool = 0
+            }
             if (started) try { nativeMapSetScratchMode(0) } catch (_: Throwable) { }
         }
         val f = mapFile(id)
@@ -1936,6 +1941,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
         pushAutoForActiveMap()
+        try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
+        hub.loadTilingObjects(t)
         if (!already && !ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
     }
 
@@ -2007,6 +2014,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             id, i18n("地图$id", "Map $id", "Peta $id"), w, h, tw, th, System.currentTimeMillis()
         )
         hub.tabs.add(t)
+        hub.loadTilingObjects(t)
         hub.activeId = id
         hub.visible = true
         mapModeActive = true
@@ -2203,6 +2211,43 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onScratchClear = {
             if (started) try { nativeMapScratchClear() } catch (_: Throwable) { }
         }
+        // 平铺化 13 块自动衔接(中心/8方向/4内角)
+        com.endpix.nativeapp.ui.MapInput.tilingApply = {
+            if (started) try { nativeMapTilingApply() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.tilingProbe = {
+            if (started) try { nativeMapTilingProbe() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.tilingActive = {
+            try { if (started) nativeMapTilingActive() else -1 } catch (_: Throwable) { -1 }
+        }
+        com.endpix.nativeapp.ui.MapHub.onTilingForced = { idx ->
+            if (started) try { nativeMapSetTilingForced(idx) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onTilingModeChanged = { mode ->
+            if (started) try { nativeMapSetTilingMode(mode) } catch (_: Throwable) { }
+        }
+        if (started) try {
+            nativeMapSetTilingMode(com.endpix.nativeapp.ui.MapHub.tilingMode)
+            com.endpix.nativeapp.ui.MapHub.pushTilingForced()
+        } catch (_: Throwable) { }
+        // 地图 AUTO 标记: 具备平铺对象的瓦片 id 集合 + 查询可见格
+        com.endpix.nativeapp.ui.MapHub.onTilingAutoIds = { ids ->
+            if (started) try { nativeMapSetAutoMarkIds(ids) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.autoCells = {
+            try { if (started) nativeMapAutoCells() else null } catch (_: Throwable) { null }
+        }
+        com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
+            if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onTilingInnerChanged = { v ->
+            if (started) try { nativeMapSetTilingInner(if (v) 1 else 0) } catch (_: Throwable) { }
+        }
+        if (started) try {
+            nativeMapSetTilingInner(if (com.endpix.nativeapp.ui.MapHub.tilingInner) 1 else 0)
+            com.endpix.nativeapp.ui.MapHub.pushTilingMeta()
+        } catch (_: Throwable) { }
 
         // 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图
         com.endpix.nativeapp.ui.RwTemplateBridge.onPickApk = {
@@ -8379,6 +8424,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 reloadMapAtlas()
                 hub.chooseTool(hub.tool)
                 hub.chooseTile(hub.selectedTile)
+                try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
+                hub.loadTilingObjects(t)
                 if (!already && !mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {
@@ -8476,6 +8523,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
+                try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
+                hub.loadTilingObjects(t)
                 if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {
@@ -8884,6 +8933,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetScratchMode(on: Int)
     private external fun nativeMapScratchApply()
     private external fun nativeMapScratchClear()
+    private external fun nativeMapSetTilingMeta(flat: IntArray)
+    private external fun nativeMapSetTilingInner(on: Int)
+    private external fun nativeMapTilingApply()
+    private external fun nativeMapTilingProbe()
+    private external fun nativeMapTilingActive(): Int
+    private external fun nativeMapSetTilingForced(idx: Int)
+    private external fun nativeMapSetTilingMode(mode: Int)
+    private external fun nativeMapSetAutoMarkIds(ids: IntArray)
+    private external fun nativeMapAutoCells(): IntArray?
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

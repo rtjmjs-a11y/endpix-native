@@ -308,7 +308,11 @@ void MapDoc::applyChange(const UndoStep& st, bool useOld) {
     if (!isScratch && (st.layer < 0 || st.layer >= layerCount)) return;
     const int lw = isScratch ? scratchW : wTiles;
     const int lh = isScratch ? scratchH : hTiles;
-    for (const Change& ch : st.changes) {
+    // 撤销(useOld)按逆序回放: 同一格在一笔里改过多次(如先画中心再自动重排成边)时,
+    // 正序会把旧值覆盖成中间值, 逆序才能回到落笔前的原值; 重做仍按正序到最终值.
+    const int n = (int)st.changes.size();
+    for (int ci = 0; ci < n; ci++) {
+        const Change& ch = st.changes[(size_t)(useOld ? (n - 1 - ci) : ci)];
         const int x = (int)(ch.index % (uint32_t)lw);
         const int y = (int)(ch.index / (uint32_t)lw);
         if (x < 0 || y < 0 || x >= lw || y >= lh) continue;

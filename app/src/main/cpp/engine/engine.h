@@ -172,6 +172,16 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({150, 0.0f, 0.0f, 0.0f});
     }
+    // 平铺化: 立即按 13 块模板重排整张草稿(八向衔接)
+    void requestMapTilingApply() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({151, 0.0f, 0.0f, 0.0f});
+    }
+    // 平铺化: 重新识别草稿里的源地块集整块(结果写 mapTilingActiveOut_)
+    void requestMapTilingProbe() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({152, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapLayer(int op, int layer, int value) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({116, (float)op, (float)layer, (float)value});
@@ -280,6 +290,41 @@ public:
         std::lock_guard<std::mutex> lk(wangMu_);
         wangSets_ = std::move(sets);
         mapAutoMetaCount_.store((int)wangSets_.size());
+    }
+    // ---- 平铺化 13 块自动衔接(中心/8方向/4内角): 模板 = 3×7 / 3×10 的地块集整块 ----
+    // 结构: cols=3, rows=7|10; ids 行优先存放整块图集 tile id(1-based).
+    // 布局: 0..8 = 3×3 环(1=上边 3=左边 5=右边 7=下边, 0/2/6/8 外角, 4=中心),
+    //       12/14 = 左上/右上内角, 18/20 = 左下/右下内角.
+    struct TilingTemplate {
+        int cols = 0, rows = 0;
+        std::vector<uint32_t> ids;
+        uint32_t at(int c, int r) const {
+            if (c < 0 || r < 0 || c >= cols || r >= rows) return 0;
+            const size_t i = (size_t)r * (size_t)cols + (size_t)c;
+            return i < ids.size() ? ids[i] : 0;
+        }
+        uint32_t atLocal(int local) const { return at(local % 3, local / 3); }
+    };
+    void mapSetTilingMeta(std::vector<TilingTemplate>&& tpls) {
+        std::lock_guard<std::mutex> lk(tilingMu_);
+        tilingTemplates_ = std::move(tpls);
+    }
+    void mapSetTilingInner(int on) { mapTilingInner_.store(on != 0); }
+    // 平铺化当前识别到的源地块集模板下标(UI 面板显示平铺衔接对象用); -1=未识别
+    int mapTilingActive() const { return mapTilingActiveOut_.load(); }
+    // 平铺化: 当前启用的平铺对象对应模板下标(>=0 时固定用它); mode 0=外八(无内角) 1=内四(仅内角)
+    void mapSetTilingForced(int idx) { mapTilingForced_.store(idx < 0 ? -1 : idx); }
+    void mapSetTilingMode(int m) { mapTilingMode_.store(m == 1 ? 1 : 0); }
+    // 地图 AUTO 标记: 具备平铺对象的瓦片 id 集合; 渲染线程按可见视口产出匹配格(扁平 [count,x,y,...])
+    void mapSetAutoMarkIds(std::vector<uint32_t>&& ids) {
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        { std::lock_guard<std::mutex> lk(mapAutoMarkMu_); mapAutoMarkIds_ = std::move(ids); }
+        mapAutoMarkDirty_.store(true);
+    }
+    std::vector<int> mapAutoCells() const {
+        std::lock_guard<std::mutex> lk(mapAutoCellsMu_);
+        return mapAutoCellsOut_;
     }
     // 套索/多边形顶点(地块坐标): out[0]=n, 之后 x0,y0,x1,y1...; 返回 n
     int mapShapePoints(int* out, int cap) const {
@@ -739,6 +784,25 @@ private:
     std::atomic<int> mapAutoMetaCount_{0};
     mutable std::mutex wangMu_;
     std::vector<WangSetData> wangSets_;
+    // 平铺化 13 块模板(UI 线程写, 渲染线程读) + 内角开关 + 本次笔画缓存
+    mutable std::mutex tilingMu_;
+    std::vector<TilingTemplate> tilingTemplates_;
+    std::atomic<bool> mapTilingInner_{true};
+    bool mapTilingPrepared_ = false;
+    int mapTilingActiveTpl_ = -1;
+    std::atomic<int> mapTilingActiveOut_{-1};
+    uint32_t mapTilingCenterId_ = 0;
+    std::vector<uint8_t> mapTilingPalette_;   // scratchW*scratchH, 1=源地块集块占位
+    bool mapTilingTap_ = false;               // 工具 8 点按待抬手执行
+    std::atomic<int> mapTilingForced_{-1};    // 启用平铺对象对应模板下标; -1=未启用(用自动识别)
+    std::atomic<int> mapTilingMode_{0};       // 0=外八角处理 1=内四角处理
+    // 地图 AUTO 标记(平铺对象可平铺地块): id 集合 + 可见格输出
+    mutable std::mutex mapAutoMarkMu_;
+    std::vector<uint32_t> mapAutoMarkIds_;
+    std::atomic<bool> mapAutoMarkDirty_{false};
+    mutable std::mutex mapAutoCellsMu_;
+    std::vector<int> mapAutoCellsOut_;
+    void mapComputeAutoCells();
     std::atomic<int> mapPicked_{0};
     std::atomic<int> mapUndoN_{0}, mapRedoN_{0};
     std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};
@@ -839,6 +903,10 @@ private:
     void mapAutoTileRect(int layer, int x0, int y0, int x1, int y1);
     void mapAutoTileCell(int layer, int x, int y);
     const WangTileRef* mapFindWangTile(uint32_t id, int* setIdx) const;
+    // 平铺化 13 块自动衔接: 找源地块集块(保护占位) + 选当前模板; 按 8 邻域重排草稿地形
+    void mapTilingPrepare();
+    // mode: 0=完整(中心/外八/内四) 1=仅外八角处理(不含内角) 2=仅内四角处理
+    int mapTilingApplyAll(int mode = 0);
     void mapStrokeTo(int tx, int ty);
     void mapRefreshLayerAtomics();
     void mapMarkAllDirty();

@@ -1494,6 +1494,94 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapScratchClear(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapScratchClear();
 }
 
+// 平铺化 13 块自动衔接模板: flat = [count, (cols, rows, id[cols*rows])...]
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMeta(JNIEnv* env, jobject, jintArray flat) {
+    if (!gEngine) return;
+    std::vector<endpix::Engine::TilingTemplate> tpls;
+    if (flat) {
+        const jsize n = env->GetArrayLength(flat);
+        if (n > 0) {
+            std::vector<jint> v((size_t)n, 0);
+            env->GetIntArrayRegion(flat, 0, n, v.data());
+            int p = 0;
+            const int count = v[p++];
+            if (count > 0 && count <= 4096) tpls.reserve((size_t)count);
+            for (int i = 0; i < count && p + 2 <= n; i++) {
+                const int cols = v[p++];
+                const int rows = v[p++];
+                if (cols <= 0 || rows <= 0 || cols > 64 || rows > 64) break;
+                const int cnt = cols * rows;
+                if (p + cnt > n) break;
+                endpix::Engine::TilingTemplate t;
+                t.cols = cols; t.rows = rows;
+                t.ids.resize((size_t)cnt);
+                for (int k = 0; k < cnt; k++)
+                    t.ids[(size_t)k] = (uint32_t)std::max(0, v[p++]);
+                tpls.push_back(std::move(t));
+            }
+        }
+    }
+    gEngine->mapSetTilingMeta(std::move(tpls));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingInner(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->mapSetTilingInner((int)on);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilingApply(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapTilingApply();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilingProbe(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapTilingProbe();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingForced(JNIEnv*, jobject, jint idx) {
+    if (gEngine) gEngine->mapSetTilingForced((int)idx);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMode(JNIEnv*, jobject, jint mode) {
+    if (gEngine) gEngine->mapSetTilingMode((int)mode);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilingActive(JNIEnv*, jobject) {
+    return gEngine ? (jint)gEngine->mapTilingActive() : (jint)-1;
+}
+
+// 地图 AUTO 标记: 具备平铺对象的瓦片 id 集合 + 查询可见格(扁平 [count,x,y,...])
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetAutoMarkIds(JNIEnv* env, jobject, jintArray ids) {
+    if (!gEngine) return;
+    std::vector<uint32_t> v;
+    if (ids) {
+        const jsize n = env->GetArrayLength(ids);
+        if (n > 0) {
+            std::vector<jint> tmp((size_t)n, 0);
+            env->GetIntArrayRegion(ids, 0, n, tmp.data());
+            v.resize((size_t)n);
+            for (jsize i = 0; i < n; i++)
+                v[(size_t)i] = (uint32_t)std::max(0, tmp[(size_t)i]);
+        }
+    }
+    gEngine->mapSetAutoMarkIds(std::move(v));
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapAutoCells(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::vector<int> v = gEngine->mapAutoCells();
+    jintArray arr = env->NewIntArray((jsize)v.size());
+    if (arr && !v.empty()) env->SetIntArrayRegion(arr, 0, (jsize)v.size(), v.data());
+    return arr;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetGrid(JNIEnv* env, jobject, jint layer, jintArray ids) {
     if (!gEngine || !ids) return;

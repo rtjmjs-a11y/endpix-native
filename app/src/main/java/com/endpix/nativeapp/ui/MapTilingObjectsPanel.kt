@@ -1,0 +1,448 @@
+package com.endpix.nativeapp.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/**
+ * 平铺化视图「平铺衔接对象」面板(替代图层面板):
+ *  - 平铺对象: 只显示中间地块图片 + 名称; 点按行编辑名称/属性/使用层; "+ 新建" 用当前源地块集建对象
+ *  - 可平铺图层: 显示地图图层(例如 Ground/Items/Units)以及各自绑定的平铺对象(专用平铺层位)
+ * 返回地图后, 平铺对象对应地块会在格中心标 AUTO.
+ */
+@Composable
+fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val blocks = remember(MapHub.tilesetBlocks) { MapHub.tilingTemplateBlocks() }
+    var activeIdx by remember { mutableStateOf(-1) }
+    var probed by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        probed = false
+        activeIdx = -1
+        MapInput.tilingProbe?.invoke()
+        var v = -1
+        for (i in 0 until 10) {
+            delay(45)
+            v = MapInput.tilingActive?.invoke() ?: -1
+            if (v >= 0) break
+        }
+        activeIdx = v
+        probed = true
+    }
+    val sel = MapHub.selectedTile
+    val sourceBlock: MapTilesetBlock? = if (activeIdx in blocks.indices) blocks[activeIdx] else {
+        if (sel > 0) blocks.firstOrNull { tilingBlockHasTile(it, sel) } else null
+    }
+    val objs = MapHub.tilingObjects
+    val layerMeta = MapHub.layerMeta
+    var editingId by remember { mutableStateOf<Int?>(null) }
+    // 左栏「新建平铺对象」: 等探针识别到源地块集后自动建对象并打开编辑框
+    LaunchedEffect(probed, activeIdx, MapHub.requestNewTilingObject) {
+        if (probed && MapHub.requestNewTilingObject) {
+            MapHub.requestNewTilingObject = false
+            val b = sourceBlock
+            if (b != null) {
+                val o = MapHub.createTilingObject(b)
+                editingId = o.id
+            }
+        }
+    }
+
+    Column(
+        modifier.width(252.dp).heightIn(max = 470.dp)
+            .epMenuBackground(RoundedCornerShape(6.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+            .clickable(interactionSource = null, indication = null) { }
+            .verticalScroll(rememberScrollState())
+            .padding(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(i18n("平铺衔接对象"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text(
+                i18n("刷新"), color = Ep.Sub, fontSize = 8.sp,
+                modifier = Modifier.clickable(interactionSource = null, indication = null) { tick++ }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            EpIcon(36, Ep.Sub, modifier = Modifier
+                .clickable(interactionSource = null, indication = null) { onClose() }
+                .padding(horizontal = 5.dp), size = 12.dp)
+        }
+        Spacer(Modifier.height(4.dp))
+
+        // 源地块集 + 新建
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (sourceBlock != null) i18n("源地块集：${sourceBlock.name}")
+                else i18n("未识别到源地块集整块"),
+                color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, softWrap = false,
+                modifier = Modifier.weight(1f)
+            )
+            val canNew = sourceBlock != null
+            Text(
+                i18n("+ 新建"),
+                color = if (canNew) Ep.Accent else Ep.Sub.copy(alpha = 0.55f),
+                fontSize = 9.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clickable(enabled = canNew, interactionSource = null, indication = null) {
+                        val b = sourceBlock ?: return@clickable
+                        val o = MapHub.createTilingObject(b)
+                        editingId = o.id
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+
+        if (objs.isEmpty()) {
+            Text(
+                if (sourceBlock != null)
+                    i18n("还没有平铺对象：点「+ 新建」创建，编辑名称/属性/使用层")
+                else
+                    i18n("先在平铺化放一块 3×7 / 3×10 地块集整块，再点「+ 新建」"),
+                color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+
+        // ---- 按使用层分类显示: 每个可平铺图层(平铺层位)下面列出归属的平铺对象 ----
+        for ((idx, m) in layerMeta.withIndex()) {
+            val layerName = m.name.ifBlank { i18n("图层${idx + 1}") }
+            val assigned = objs.filter { it.layerIndex == idx }
+            TilingLayerHeader(layerName, assigned.size)
+            if (assigned.isEmpty()) {
+                Text(
+                    i18n("（未分配平铺对象）"), color = Ep.Sub.copy(alpha = 0.6f),
+                    fontSize = 8.sp, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (o in assigned) {
+                        TilingObjectRow(
+                            o = o,
+                            enabled = MapHub.enabledTilingId == o.id,
+                            onToggle = { MapHub.toggleTilingEnabled(o.id) },
+                            onClick = { editingId = o.id }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+        if (layerMeta.isEmpty()) {
+            TilingLayerHeader(i18n("平铺对象"), objs.size)
+        }
+        val unclassified = objs.filter {
+            it.layerIndex < 0 || (layerMeta.isNotEmpty() && it.layerIndex >= layerMeta.size)
+        }
+        if (unclassified.isNotEmpty() && layerMeta.isNotEmpty()) {
+            TilingLayerHeader(i18n("未分类"), unclassified.size)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (o in unclassified) {
+                    TilingObjectRow(
+                        o = o,
+                        enabled = MapHub.enabledTilingId == o.id,
+                        onToggle = { MapHub.toggleTilingEnabled(o.id) },
+                        onClick = { editingId = o.id }
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        if (layerMeta.isEmpty() && objs.isNotEmpty()) {
+            // 没有图层信息时直接列全部对象
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (o in objs) {
+                    TilingObjectRow(
+                        o = o,
+                        enabled = MapHub.enabledTilingId == o.id,
+                        onToggle = { MapHub.toggleTilingEnabled(o.id) },
+                        onClick = { editingId = o.id }
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        Text(
+            i18n("勾选=启用当前平铺对象(外八/内四工具可用)；回到地图后对应地块中心标 AUTO"),
+            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
+        )
+    }
+
+    val editObj = editingId?.let { id -> MapHub.tilingObjects.firstOrNull { it.id == id } }
+    if (editObj != null) {
+        TilingObjectEditDialog(
+            obj = editObj,
+            layerNames = layerMeta.mapIndexed { i, m -> m.name.ifBlank { i18n("图层${i + 1}") } },
+            onClose = { editingId = null }
+        )
+    }
+}
+
+// 分类层标题: 图层名 + 平铺层位标签 + 对象数量
+@Composable
+private fun TilingLayerHeader(name: String, count: Int) {
+    Row(
+        Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.width(3.dp).height(13.dp)
+                .background(Ep.Accent, RoundedCornerShape(1.dp))
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            name, color = Ep.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(i18n("平铺层位"), color = Ep.Sub, fontSize = 7.sp, maxLines = 1, softWrap = false)
+        Spacer(Modifier.weight(1f))
+        if (count > 0) {
+            Text("$count", color = Ep.Accent, fontSize = 8.5.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+// 平铺对象行: 启用勾选框 + 中间地块图片 + 名称(点行编辑名称/属性/使用层)
+@Composable
+private fun TilingObjectRow(
+    o: TilingObject, enabled: Boolean, onToggle: () -> Unit, onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(42.dp)
+            .background(
+                if (enabled) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2,
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, if (enabled) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // 启用/检查勾选框
+        Box(
+            Modifier.size(30.dp)
+                .clickable(interactionSource = null, indication = null) { onToggle() },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier.size(15.dp)
+                    .background(if (enabled) Ep.Accent else Ep.Panel, RoundedCornerShape(3.dp))
+                    .border(1.dp, if (enabled) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (enabled) Text("✓", color = Ep.Bg, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(
+            Modifier.weight(1f).fillMaxHeight()
+                .clickable(interactionSource = null, indication = null) { onClick() }
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TilingTileSwatch(o.centerId, 30.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                o.name.ifBlank { i18n("未命名") },
+                color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TilingObjectEditDialog(
+    obj: TilingObject,
+    layerNames: List<String>,
+    onClose: () -> Unit,
+) {
+    var name by remember(obj.id) { mutableStateOf(obj.name) }
+    var props by remember(obj.id) { mutableStateOf(obj.props) }
+    var layerIdx by remember(obj.id) { mutableStateOf(obj.layerIndex) }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Column(
+                Modifier.align(Alignment.Center).width(300.dp)
+                    .epMenuBackground(RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(i18n("编辑平铺对象"), color = Ep.Text, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    EpIcon(36, Ep.Sub, modifier = Modifier
+                        .clickable(interactionSource = null, indication = null) { onClose() }
+                        .padding(horizontal = 6.dp), size = 15.5.dp)
+                }
+                Spacer(Modifier.height(8.dp))
+
+                // 1) 名称
+                TilingFieldRow(i18n("名称"), name) { name = it }
+                Spacer(Modifier.height(5.dp))
+                // 2) 属性
+                TilingFieldRow(i18n("属性"), props) { props = it }
+                Spacer(Modifier.height(8.dp))
+                // 3) 使用层分类
+                Text(i18n("使用层"), color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val choices = listOf(-1) + layerNames.indices.toList()
+                    for (ci in choices) {
+                        val label = if (ci < 0) i18n("未分类") else layerNames.getOrElse(ci) { i18n("图层${ci + 1}") }
+                        val on = layerIdx == ci
+                        Row(
+                            Modifier.fillMaxWidth().height(28.dp)
+                                .background(
+                                    if (on) Ep.Accent.copy(alpha = 0.20f) else Ep.Panel2,
+                                    RoundedCornerShape(3.dp)
+                                )
+                                .border(
+                                    1.dp, if (on) Ep.Accent else Ep.Line,
+                                    RoundedCornerShape(3.dp)
+                                )
+                                .clickable(interactionSource = null, indication = null) { layerIdx = ci }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, color = if (on) Ep.Accent else Ep.Text,
+                                fontSize = 9.5.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.weight(1f))
+                            if (on) Text(i18n("✓"), color = Ep.Accent, fontSize = 10.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TilingBtn(i18n("删除"), false) {
+                        MapHub.deleteTilingObject(obj.id)
+                        onClose()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TilingBtn(i18n("取消"), false) { onClose() }
+                    Spacer(Modifier.width(5.dp))
+                    TilingBtn(i18n("保存"), true) {
+                        MapHub.updateTilingObject(obj.id, name.trim(), props.trim(), layerIdx)
+                        onClose()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TilingFieldRow(label: String, value: String, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(40.dp))
+        Box(
+            Modifier.weight(1f).height(24.dp)
+                .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = Ep.Text, fontSize = 9.5.sp),
+                cursorBrush = SolidColor(Ep.Accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(26.dp)
+            .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (primary) Ep.Bg else Ep.Text, fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TilingTileSwatch(id: Int, size: Dp) {
+    val bmp = MapHub.tileset
+    val cols = MapHub.tsCols
+    val tw = MapHub.tsTileW
+    val th = MapHub.tsTileH
+    val margin = MapHub.tsMargin.coerceAtLeast(0)
+    val spacing = MapHub.tsSpacing.coerceAtLeast(0)
+    Box(
+        Modifier.size(size).background(Ep.Panel, RoundedCornerShape(2.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
+    ) {
+        if (bmp != null && id > 0 && cols > 0 && tw > 0 && th > 0) {
+            val img = remember(bmp) { bmp.asImageBitmap() }
+            Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                val zero = id - 1
+                val sx = margin + (zero % cols) * (tw + spacing)
+                val sy = margin + (zero / cols) * (th + spacing)
+                if (sx < 0 || sy < 0 || sx + tw > bmp.width || sy + th > bmp.height) return@Canvas
+                if (this.size.width <= 0f || this.size.height <= 0f) return@Canvas
+                val scale = minOf(this.size.width / tw, this.size.height / th)
+                val dstW = (tw * scale).roundToInt().coerceAtLeast(1)
+                val dstH = (th * scale).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    img, srcOffset = IntOffset(sx, sy), srcSize = IntSize(tw, th),
+                    dstOffset = IntOffset(
+                        ((this.size.width - dstW) * 0.5f).roundToInt(),
+                        ((this.size.height - dstH) * 0.5f).roundToInt()
+                    ),
+                    dstSize = IntSize(dstW, dstH), filterQuality = FilterQuality.None
+                )
+            }
+        }
+    }
+}
+
+private fun tilingBlockHasTile(b: MapTilesetBlock, tileId: Int): Boolean {
+    val tw = MapHub.tsTileW.coerceAtLeast(1)
+    val cols = if (MapHub.tsCols > 0) MapHub.tsCols else b.atlasCols
+    if (cols <= 0) return false
+    val zero = tileId - 1
+    val c = zero % cols
+    val r = zero / cols
+    val colOff = b.x / tw
+    return c >= colOff && c < colOff + b.cols && r >= b.atlasRow && r < b.atlasRow + b.rows
+}

@@ -86,15 +86,32 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(6, 5),
 )
 
+// 平铺化工具栏: 画笔/橡皮 + 中间地块 + 外八/内四切换工具 + 新建平铺对象 + 更多工具
+// (换掉油漆桶/图形/触发器)
+private val MAP_SCRATCH_TOOLS = listOf(
+    MapChromeTool(0, 0),
+    MapChromeTool(1, 1),
+    MapChromeTool(7, 95, subIcon = true),
+    MapChromeTool(8, 96, subIcon = true),   // 图标随模式切换 96 外八 / 97 内四
+    MapChromeTool(105, 98, subIcon = true), // 新建平铺对象(动作按钮)
+    MapChromeTool(6, 5),
+)
+
 @Composable
 private fun MapToolRail(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val tools = if (MapHub.scratchMode) MAP_SCRATCH_TOOLS else MAP_CHROME_TOOLS
     Column(
         modifier.width(EpLayout.btn),
         verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)
     ) {
-        MAP_CHROME_TOOLS.forEach { t ->
-            val active = if (t.id == 6) MapHub.showMoreTools else MapHub.tool == t.id
+        tools.forEach { t ->
+            val active = when (t.id) {
+                6 -> MapHub.showMoreTools
+                105 -> MapHub.showTilingObjects
+                8 -> MapHub.tool == 8
+                else -> MapHub.tool == t.id
+            }
             val src = remember(t.id) { MutableInteractionSource() }
             val bg by animateColorAsState(
                 if (active) Ep.HighlightSel else Ep.Panel2,
@@ -105,7 +122,10 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
                     .clickable(interactionSource = src, indication = null) {
-                        if (t.id == 6) {
+                        if (t.id == 105) {
+                            // 新建平铺对象: 打开平铺衔接对象面板并请求新建
+                            MapHub.openNewTilingObject()
+                        } else if (t.id == 6) {
                             // 更多工具是 UI 面板: 不切换画笔工具
                             MapHub.showMoreTools = !MapHub.showMoreTools
                             MapHub.showToolSub = false
@@ -136,6 +156,8 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
                                 Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
+                            } else if (t.id == 8 && MapHub.enabledTilingId <= 0) {
+                                Toast.makeText(ctx, i18n("先在平铺衔接对象里勾选启用一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
                             // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
                             if (MapHub.tool == t.id && MapHub.showToolSub) {
@@ -158,6 +180,9 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     // 图形工具主图标随子类型切换: 50 直线 51 矩形 52 椭圆 53 套索 56 多边形套索
                     val k = when (MapHub.shapeType) { 1 -> 51; 2 -> 52; 3 -> 53; 4 -> 56; else -> 50 }
                     SubIcon(k, tint, size = 24.dp)
+                } else if (t.id == 8) {
+                    // 外八/内四切换工具: 主图标随当前模式切换
+                    SubIcon(if (MapHub.tilingMode == 1) 97 else 96, tint, size = 24.dp)
                 } else if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
                 else EpIcon(t.icon, tint, size = 24.dp)
             }
@@ -387,11 +412,32 @@ private fun MapChromeBottomBar(
             onClick = { MapHub.onExit?.invoke() }
         )
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
-        MapLayerHoldButton(
-            Modifier.align(Alignment.BottomEnd)
-                .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-            active = MapHub.showLayers
-        )
+        // 平铺化视图: 此按钮改为「平铺衔接对象」面板(中间地块/外八角/内四角)
+        if (MapHub.scratchMode) {
+            MapBottomIcon(
+                9,
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showTilingObjects,
+                onClick = {
+                    MapHub.showTilingObjects = !MapHub.showTilingObjects
+                    if (MapHub.showTilingObjects) {
+                        MapHub.showLayers = false
+                        MapHub.showMinimap = false
+                        MapHub.showMoreTools = false
+                        MapHub.showAdjust = false
+                        MapHub.showSettingsMenu = false
+                        MapHub.showToolSub = false
+                    }
+                }
+            )
+        } else {
+            MapLayerHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showLayers
+            )
+        }
         MapBottomIcon(
             7,
             Modifier.align(Alignment.BottomEnd)

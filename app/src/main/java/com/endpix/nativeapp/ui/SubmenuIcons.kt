@@ -322,6 +322,44 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                     quadraticBezierTo(21f * k, 12f * k, 17.5f * k, 16.5f * k)
                 })
             }
+            95 -> { // 平铺化·中心地块: 3×3 网格, 中心实心
+                for (yy in 0..2) {
+                    for (xx in 0..2) {
+                        val x = 5f + xx * 7f
+                        val y = 5f + yy * 7f
+                        if (xx == 1 && yy == 1) {
+                            drawRect(tint, topLeft = o(x - 2f, y - 2f), size = Size(4f * k, 4f * k))
+                        } else {
+                            drawRect(tint, topLeft = o(x - 1.8f, y - 1.8f),
+                                size = Size(3.6f * k, 3.6f * k), style = st)
+                        }
+                    }
+                }
+            }
+            96 -> { // 平铺化·八向衔接: 中心点向八个方向放射
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val cx = 12f + dx * 6f
+                        val cy = 12f + dy * 6f
+                        line(12f + dx * 2.6f, 12f + dy * 2.6f, cx, cy)
+                        dot(cx, cy, 1.0f)
+                    }
+                }
+                dot(12f, 12f, 1.5f)
+            }
+            97 -> { // 平铺化·四内角: 外框 + 四个内凹角
+                box(4f, 4f, 16f, 16f)
+                line(8f, 4f, 8f, 8f); line(4f, 8f, 8f, 8f)
+                line(16f, 4f, 16f, 8f); line(16f, 8f, 20f, 8f)
+                line(8f, 20f, 8f, 16f); line(4f, 16f, 8f, 16f)
+                line(16f, 20f, 16f, 16f); line(16f, 16f, 20f, 16f)
+            }
+            98 -> { // 平铺化·新建平铺对象: 方块 + 加号
+                box(4f, 4f, 16f, 16f)
+                line(12f, 8f, 12f, 16f)
+                line(8f, 12f, 16f, 12f)
+            }
             else -> { // 未知编号: 简单圆环+圆点
                 drawCircle(tint, 7f * k, o(12f, 12f), style = st)
                 drawCircle(tint, 1.2f * k, o(12f, 12f))

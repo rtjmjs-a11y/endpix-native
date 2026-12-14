@@ -25,6 +25,10 @@ data class MapTabInfo(
     var blocksJson: String = "",
     // 自动拼接/宏瓷砖元数据(JSON: wangsets/terrains/macros; 空=tileset 无此信息)
     var autoJson: String = "",
+    // 平铺对象列表(JSON: 名称/属性/使用层/源地块集/中间地块/整块瓦片 id; 用于 AUTO 标记与平铺化面板)
+    var tilingJson: String = "",
+    // 当前启用(勾选)的平铺对象 id; -1=未启用(外八/内四工具不可用)
+    var tilingEnabledId: Int = -1,
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
     var viewX: Float = 0f,
@@ -46,6 +50,17 @@ data class MapTilesetBlock(
 
 /** 图层属性(名称/类型/透明度‰/对象数). */
 data class MapLayerMeta(val name: String, val type: Int, val opacity: Int, val objects: Int)
+
+/** 平铺对象: 绑定一块源地块集(中间地块 + 十三块布局), 有名称/属性/使用层分类. */
+data class TilingObject(
+    val id: Int,
+    val name: String = "",
+    val props: String = "",
+    val layerIndex: Int = -1,          // 使用层分类: 地图图层下标; -1=未分类
+    val blockName: String = "",
+    val centerId: Int = 0,             // 中间地块瓦片 id(列表缩略图)
+    val tileIds: List<Int> = emptyList(), // 源地块集整块瓦片 id(AUTO 标记判定)
+)
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
 data class MapObjMeta(
@@ -77,6 +92,7 @@ object MapHub {
     val tabs = mutableStateListOf<MapTabInfo>()
 
     // 工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 4 移动 5 触发器
+    // 平铺化专用: 7 中心地块 8 八向衔接 9 四内角(见 MapEditorChrome 的平铺化工具栏)
     var tool by mutableIntStateOf(0)
     // 移动工具是临时态; 再点一次底部移动要回到这个画笔/橡皮/桶/触发工具
     var lastDrawTool by mutableIntStateOf(0)
@@ -167,6 +183,21 @@ object MapHub {
     var onScratchMode: ((Boolean) -> Unit)? = null
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
+    // 平铺化 13 块自动衔接(中心/8方向/4内角): 模板数组下发 + 四内角开关
+    var tilingInner by mutableStateOf(true)
+    var onTilingInnerChanged: ((Boolean) -> Unit)? = null
+    var onTilingMeta: ((IntArray) -> Unit)? = null
+    // 平铺化视图下右下「图层」按钮改为显示平铺衔接对象(平铺对象列表/可平铺图层)
+    var showTilingObjects by mutableStateOf(false)
+    // 当前地图标签的平铺对象列表 + 给原生下发 AUTO 标记瓦片 id 集合
+    val tilingObjects = mutableStateListOf<TilingObject>()
+    var onTilingAutoIds: ((IntArray) -> Unit)? = null
+    // 当前启用的平铺对象(勾选后外八/内四工具才可用) + 外八/内四切换模式(0=外八 1=内四)
+    var enabledTilingId by mutableIntStateOf(-1)
+    var tilingMode by mutableIntStateOf(0)
+    var requestNewTilingObject by mutableStateOf(false)
+    var onTilingForced: ((Int) -> Unit)? = null
+    var onTilingModeChanged: ((Int) -> Unit)? = null
 
     // ---- 由 MainActivity 注入 ----
     var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers
@@ -229,17 +260,221 @@ object MapHub {
     fun pushAuto(json: String) { pushAutoMeta?.invoke(json) }
 
     fun chooseTool(t: Int) {
-        val v = t.coerceIn(0, 5)
+        val v = t.coerceIn(0, 9)
         if (v != 4) lastDrawTool = v
         tool = v
         onToolChanged?.invoke(tool)
     }
 
     // ---- 草稿空地图 ----
+    private fun toolAllowedInScratch(t: Int): Boolean =
+        t == 0 || t == 1 || t == 4 || t == 7 || t == 8
+
     fun changeScratchMode(v: Boolean) {
         if (v == scratchMode) return
         scratchMode = v
+        if (v) {
+            // 普通工具栏的油漆桶/图形/触发器 → 平铺化工具栏没有, 换回画笔
+            if (!toolAllowedInScratch(tool)) chooseTool(0)
+            if (!toolAllowedInScratch(lastDrawTool)) lastDrawTool = 0
+        } else {
+            if (tool == 7 || tool == 8) chooseTool(0)
+            if (lastDrawTool == 7 || lastDrawTool == 8) lastDrawTool = 0
+        }
+        showToolSub = false
+        if (!v) {
+            showTilingObjects = false
+        } else {
+            showLayers = false
+        }
         onScratchMode?.invoke(v)
+    }
+
+    // ---- 平铺化 13 块自动衔接 ----
+    fun changeTilingInner(v: Boolean) {
+        if (v == tilingInner) return
+        tilingInner = v
+        onTilingInnerChanged?.invoke(v)
+    }
+
+    /** 可作为 13 块平铺模板的地块集块(3×7 / 3×10), 顺序与 buildTilingMeta 一致. */
+    fun tilingTemplateBlocks(): List<MapTilesetBlock> = tilesetBlocks.filter {
+        it.cols == 3 && (it.rows == 7 || it.rows == 10) &&
+            it.atlasCols > 0 && it.atlasRow >= 0 && it.w > 0 && it.h > 0
+    }
+
+    /** 由当前图集分块生成 13 块模板(3×7 / 3×10 地块集整块): flat=[count,(cols,rows,id...)*]. */
+    fun buildTilingMeta(): IntArray {
+        val tw = tsTileW.coerceAtLeast(1)
+        val list = tilingTemplateBlocks()
+        if (list.isEmpty()) return IntArray(0)
+        val out = ArrayList<Int>(1 + list.size * 32)
+        out.add(list.size)
+        for (b in list) {
+            out.add(b.cols); out.add(b.rows)
+            val colOff = b.x / tw
+            for (r in 0 until b.rows) {
+                for (c in 0 until b.cols) {
+                    out.add((b.atlasRow + r) * b.atlasCols + (colOff + c) + 1)
+                }
+            }
+        }
+        return out.toIntArray()
+    }
+
+    fun pushTilingMeta() {
+        onTilingMeta?.invoke(buildTilingMeta())
+    }
+
+    // ---- 平铺对象(可平铺处理单元) ----
+    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String): TilingObject {
+        val tw = tsTileW.coerceAtLeast(1)
+        val colOff = block.x / tw
+        val ids = ArrayList<Int>(block.cols * block.rows)
+        for (r in 0 until block.rows) {
+            for (c in 0 until block.cols) {
+                ids.add((block.atlasRow + r) * block.atlasCols + (colOff + c) + 1)
+            }
+        }
+        val center = ids.getOrElse(1 * block.cols + 1) { 0 }
+        return TilingObject(
+            id = id, name = name, props = "", layerIndex = -1,
+            blockName = block.name, centerId = center, tileIds = ids
+        )
+    }
+
+    fun createTilingObject(block: MapTilesetBlock): TilingObject {
+        val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
+        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"))
+        tilingObjects.add(o)
+        persistTilingObjects()
+        return o
+    }
+
+    /** 左栏「新建平铺对象」: 打开平铺衔接对象面板并请求新建(识别到源地块集后自动弹编辑框). */
+    fun openNewTilingObject() {
+        showTilingObjects = true
+        requestNewTilingObject = true
+        showLayers = false
+        showMinimap = false
+        showMoreTools = false
+        showAdjust = false
+        showSettingsMenu = false
+        showToolSub = false
+    }
+
+    /** 启用/检查平铺对象(单选): 再点一次取消; 只有启用后外八/内四工具可用. */
+    fun toggleTilingEnabled(id: Int) {
+        val next = if (enabledTilingId == id) -1 else id
+        enabledTilingId = next
+        activeTab()?.tilingEnabledId = next
+        saveNow()
+        pushTilingForced()
+    }
+
+    fun changeTilingMode(m: Int) {
+        val v = if (m == 1) 1 else 0
+        if (v == tilingMode) return
+        tilingMode = v
+        onTilingModeChanged?.invoke(v)
+    }
+
+    /** 启用的平铺对象对应的模板下标(与 buildTilingMeta / tilingTemplateBlocks 顺序一致); -1=未启用/找不到. */
+    fun enabledTilingTemplateIndex(): Int {
+        val o = tilingObjects.firstOrNull { it.id == enabledTilingId } ?: return -1
+        val first = o.tileIds.firstOrNull() ?: return -1
+        val tw = tsTileW.coerceAtLeast(1)
+        return tilingTemplateBlocks().indexOfFirst { b ->
+            (b.atlasRow * b.atlasCols + (b.x / tw) + 1) == first
+        }
+    }
+
+    fun pushTilingForced() {
+        onTilingForced?.invoke(enabledTilingTemplateIndex())
+    }
+
+    fun updateTilingObject(id: Int, name: String, props: String, layerIndex: Int) {
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        tilingObjects[i] = tilingObjects[i].copy(
+            name = name, props = props, layerIndex = layerIndex.coerceAtLeast(-1)
+        )
+        persistTilingObjects()
+    }
+
+    fun deleteTilingObject(id: Int) {
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        tilingObjects.removeAt(i)
+        if (enabledTilingId == id) enabledTilingId = -1
+        persistTilingObjects()
+    }
+
+    /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
+    fun loadTilingObjects(tab: MapTabInfo?) {
+        tilingObjects.clear()
+        if (tab != null) tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
+        val en = tab?.tilingEnabledId ?: -1
+        enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
+        pushTilingAutoIds()
+        pushTilingForced()
+        onTilingModeChanged?.invoke(tilingMode)
+    }
+
+    private fun persistTilingObjects() {
+        val tab = activeTab()
+        if (tab != null) {
+            tab.tilingJson = tilingObjectsToJson()
+            tab.tilingEnabledId = enabledTilingId
+        }
+        saveNow()
+        pushTilingAutoIds()
+        pushTilingForced()
+    }
+
+    fun pushTilingAutoIds() {
+        val ids = LinkedHashSet<Int>()
+        for (o in tilingObjects) ids.addAll(o.tileIds)
+        onTilingAutoIds?.invoke(ids.toIntArray())
+    }
+
+    private fun tilingObjectsToJson(): String {
+        val arr = JSONArray()
+        for (o in tilingObjects) {
+            arr.put(JSONObject().apply {
+                put("id", o.id); put("name", o.name); put("props", o.props)
+                put("layer", o.layerIndex); put("block", o.blockName)
+                put("center", o.centerId)
+                put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun tilingObjectsFromJson(raw: String?): List<TilingObject> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<TilingObject>(arr.length())
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val id = j.optInt("id", 0)
+                if (id <= 0) continue
+                val idsArr = j.optJSONArray("ids") ?: JSONArray()
+                val ids = ArrayList<Int>(idsArr.length())
+                for (k in 0 until idsArr.length()) ids.add(idsArr.optInt(k, 0))
+                out.add(TilingObject(
+                    id = id,
+                    name = j.optString("name", ""),
+                    props = j.optString("props", ""),
+                    layerIndex = j.optInt("layer", -1),
+                    blockName = j.optString("block", ""),
+                    centerId = j.optInt("center", 0),
+                    tileIds = ids,
+                ))
+            }
+            out
+        } catch (_: Throwable) { emptyList() }
     }
 
     fun applyScratch() { onScratchApply?.invoke() }
@@ -372,12 +607,14 @@ object MapHub {
     fun updateTilesetBlocks(blocks: List<MapTilesetBlock>) {
         tilesetBlocks = blocks
         activeTab()?.blocksJson = tilesetBlocksToJson(blocks)
+        pushTilingMeta()
     }
 
     /** 切地图/冷启动 reload 时从当前标签恢复分块; 空或越界则回退整图默认块. */
     fun restoreTilesetBlocks(atlasW: Int, atlasH: Int, cols: Int, rows: Int) {
         if (atlasW <= 0 || atlasH <= 0) {
             tilesetBlocks = emptyList()
+            pushTilingMeta()
             return
         }
         val parsed = tilesetBlocksFromJson(activeTab()?.blocksJson)
@@ -390,6 +627,7 @@ object MapHub {
             defaultTilesetBlock(atlasW, atlasH, cols, rows)
         )
         if (!valid) activeTab()?.blocksJson = tilesetBlocksToJson(tilesetBlocks)
+        pushTilingMeta()
     }
 
     /** 当前图集分块 JSON(导出地图模板时写进 TMX, 重开模板时恢复分块总览). */
@@ -468,6 +706,8 @@ object MapHub {
                 put("created", t.createdAt)
                 put("blocks", t.blocksJson)
                 put("auto", t.autoJson)
+                put("tiling", t.tilingJson)
+                put("tilingOn", t.tilingEnabledId)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
@@ -499,6 +739,8 @@ object MapHub {
                     createdAt = j.optLong("created", System.currentTimeMillis()),
                     blocksJson = j.optString("blocks", ""),
                     autoJson = j.optString("auto", ""),
+                    tilingJson = j.optString("tiling", ""),
+                    tilingEnabledId = j.optInt("tilingOn", -1),
                     viewZ = j.optDouble("vz", 0.0).toFloat(),
                     viewX = j.optDouble("vx", 0.0).toFloat(),
                     viewY = j.optDouble("vy", 0.0).toFloat(),

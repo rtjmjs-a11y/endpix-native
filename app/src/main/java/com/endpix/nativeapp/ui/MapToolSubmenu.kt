@@ -1,5 +1,6 @@
 package com.endpix.nativeapp.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -29,7 +31,8 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
-    if (tool != 0 && tool != 1 && tool != 2 && tool != 3 && tool != 5) return
+    if (tool != 0 && tool != 1 && tool != 2 && tool != 3 && tool != 5 &&
+        tool != 7 && tool != 8) return
     Column(
         modifier.width(210.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
@@ -92,6 +95,51 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         MapHub.changeShapeFill(!MapHub.shapeFill)
                     }, selected = MapHub.shapeFill)
                 }
+            }
+            7 -> {
+                // 平铺化·中间地块: 用源地块集块的中间瓦片铺地形, 抬笔自动重排 13 块
+                Text(i18n("中间地块"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                MapSubSizeSlider(MapHub.brushSize) { MapHub.changeBrushSize(it) }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    i18n("用中间地块铺地形，抬笔自动衔接外八角与内四角"),
+                    color = Ep.Sub, fontSize = 8.sp, maxLines = 2
+                )
+            }
+            8 -> {
+                // 平铺化·外八/内四切换工具: 只有勾选启用平铺对象后才能处理当前平铺对象
+                val ctx = LocalContext.current
+                val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
+                Text(i18n("外八 / 内四"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SquareBtn(96, i18n("外八角"), {
+                        MapHub.changeTilingMode(0)
+                    }, selected = MapHub.tilingMode == 0)
+                    SquareBtn(97, i18n("内四角"), {
+                        MapHub.changeTilingMode(1)
+                    }, selected = MapHub.tilingMode == 1)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SquareBtn(68, i18n("处理整张"), {
+                        if (MapHub.enabledTilingId <= 0) {
+                            Toast.makeText(ctx, i18n("先在平铺衔接对象里勾选启用一个平铺对象"), Toast.LENGTH_SHORT).show()
+                        } else {
+                            MapInput.tilingApply?.invoke()
+                            MapHub.showToolSub = false
+                        }
+                    })
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (enabledObj == null)
+                        i18n("先在平铺衔接对象里勾选启用一个平铺对象，才能用外八/内四处理")
+                    else
+                        i18n("当前平铺对象：${enabledObj.name}；点按地图按${if (MapHub.tilingMode == 1) "内四角" else "外八角"}处理"),
+                    color = Ep.Sub, fontSize = 8.sp, maxLines = 2
+                )
             }
             else -> {
                 Text(i18n("触发器"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)

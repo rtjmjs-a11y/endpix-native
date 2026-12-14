@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "endpix", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "endpix", __VA_ARGS__)
@@ -1053,6 +1054,239 @@ void Engine::mapAutoTileRect(int layer, int x0, int y0, int x1, int y1) {
     }
 }
 
+// ---- 平铺化 13 块自动衔接(中心 / 8方向 / 4内角) ----
+static bool tilingIdInTpl(const Engine::TilingTemplate& t, uint32_t id) {
+    if (!id) return false;
+    for (uint32_t v : t.ids) if (v == id) return true;
+    return false;
+}
+
+// 校验草稿里完整放着某模板的整块(3×7 / 3×10): 作为源图块占位, 不参与自动衔接/不被中心笔改写
+static bool tilingBlockMatches(const MapDoc& doc, const Engine::TilingTemplate& t, int ax, int ay) {
+    if (t.cols != 3 || t.rows < 7 || (int)t.ids.size() < t.cols * t.rows) return false;
+    if (ax < 0 || ay < 0 || ax + t.cols > doc.scratchW || ay + t.rows > doc.scratchH) return false;
+    for (int r = 0; r < t.rows; r++) {
+        for (int c = 0; c < t.cols; c++) {
+            const uint32_t want = t.at(c, r);
+            if (!want || doc.get(MapDoc::SCRATCH_LAYER, ax + c, ay + r) != want) return false;
+        }
+    }
+    return true;
+}
+
+// 13 块角色位掩码: 顺序 N,NE,E,SE,S,SW,W,NW (与 dx/dy 一致)
+struct TilingMaskRole { int local; int m[8]; };
+static const TilingMaskRole kTilingRoles[13] = {
+    {4,  {1,1,1,1,1,1,1,1}},
+    {1,  {0,0,1,1,1,1,1,0}},
+    {5,  {1,0,0,0,1,1,1,1}},
+    {7,  {1,1,1,0,0,0,1,1}},
+    {3,  {1,1,1,1,1,0,0,0}},
+    {0,  {0,0,1,1,1,0,0,0}},
+    {2,  {0,0,0,0,1,1,1,0}},
+    {6,  {1,1,1,0,0,0,0,0}},
+    {8,  {1,0,0,0,0,0,1,1}},
+    {12, {1,1,1,1,1,1,1,0}},
+    {14, {1,0,1,1,1,1,1,1}},
+    {18, {1,1,1,1,1,0,1,1}},
+    {20, {1,1,1,0,1,1,1,1}},
+};
+
+static uint32_t tilingPickTile(const Engine::TilingTemplate& t, const bool nb[8], bool innerOn) {
+    const int oN = nb[0] ? 1 : 0, oE = nb[2] ? 1 : 0;
+    const int oS = nb[4] ? 1 : 0, oW = nb[6] ? 1 : 0;
+    const int orth = oN + oE + oS + oW;
+    if (orth == 4) {
+        if (innerOn) {
+            // 四条边都连上, 某个斜角断开 → 内角(缺角处露出底层地形)
+            if (!nb[7]) return t.atLocal(12);
+            if (!nb[1]) return t.atLocal(14);
+            if (!nb[5]) return t.atLocal(18);
+            if (!nb[3]) return t.atLocal(20);
+        }
+        return t.atLocal(4);
+    }
+    if (orth == 3) {
+        if (!oN) return t.atLocal(1);
+        if (!oW) return t.atLocal(3);
+        if (!oE) return t.atLocal(5);
+        return t.atLocal(7);
+    }
+    if (orth == 2) {
+        if (oE && oS) return t.atLocal(0);
+        if (oS && oW) return t.atLocal(2);
+        if (oN && oE) return t.atLocal(6);
+        if (oN && oW) return t.atLocal(8);
+    }
+    if (orth == 0) return t.atLocal(4);
+    // 对边/孤立等 13 块覆盖不到的形状: 按 8 邻域加权汉明距离取最接近的角色
+    int desired[8];
+    for (int i = 0; i < 8; i++) desired[i] = nb[i] ? 1 : 0;
+    int bestLocal = 4, bestD = 1 << 30;
+    for (const auto& role : kTilingRoles) {
+        if (!innerOn && (role.local == 12 || role.local == 14 ||
+                         role.local == 18 || role.local == 20)) continue;
+        int d = 0;
+        for (int i = 0; i < 8; i++) {
+            if (role.m[i] != desired[i]) d += (i % 2 == 0) ? 2 : 1;
+        }
+        if (d < bestD) { bestD = d; bestLocal = role.local; }
+    }
+    return t.atLocal(bestLocal);
+}
+
+void Engine::mapTilingPrepare() {
+    mapTilingPrepared_ = false;
+    mapTilingActiveTpl_ = -1;
+    mapTilingActiveOut_.store(-1);
+    mapTilingCenterId_ = 0;
+    const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
+    if (sw <= 0 || sh <= 0) { mapTilingPrepared_ = true; return; }
+    mapTilingPalette_.assign((size_t)sw * (size_t)sh, 0);
+    std::vector<TilingTemplate> tpls;
+    { std::lock_guard<std::mutex> lk(tilingMu_); tpls = tilingTemplates_; }
+    if (tpls.empty()) { mapTilingPrepared_ = true; return; }
+    const uint32_t sel = mapTileId_.load();
+    int firstDet = -1, selDet = -1, selAny = -1;
+    for (size_t ti = 0; ti < tpls.size(); ti++) {
+        const TilingTemplate& t = tpls[ti];
+        if (t.cols != 3 || t.rows < 7 || (int)t.ids.size() < t.cols * t.rows) continue;
+        const bool hasSel = sel && tilingIdInTpl(t, sel);
+        if (hasSel && selAny < 0) selAny = (int)ti;
+        for (int ay = 0; ay + t.rows <= sh; ay++) {
+            for (int ax = 0; ax + t.cols <= sw; ax++) {
+                if (mapDoc_.get(MapDoc::SCRATCH_LAYER, ax, ay) != t.at(0, 0)) continue;
+                if (!tilingBlockMatches(mapDoc_, t, ax, ay)) continue;
+                for (int r = 0; r < t.rows; r++)
+                    for (int c = 0; c < t.cols; c++)
+                        mapTilingPalette_[(size_t)(ay + r) * (size_t)sw + (size_t)(ax + c)] = 1;
+                if (firstDet < 0) firstDet = (int)ti;
+                if (hasSel && selDet < 0) selDet = (int)ti;
+            }
+        }
+    }
+    const int forced = mapTilingForced_.load();
+    if (forced >= 0 && forced < (int)tpls.size() &&
+        tpls[(size_t)forced].cols == 3 && tpls[(size_t)forced].rows >= 7) {
+        mapTilingActiveTpl_ = forced;
+    } else {
+        mapTilingActiveTpl_ = selDet >= 0 ? selDet : (firstDet >= 0 ? firstDet : selAny);
+    }
+    mapTilingActiveOut_.store(mapTilingActiveTpl_);
+    if (mapTilingActiveTpl_ >= 0) {
+        mapTilingCenterId_ = tpls[(size_t)mapTilingActiveTpl_].atLocal(4);
+    }
+    mapTilingPrepared_ = true;
+}
+
+void Engine::mapComputeAutoCells() {
+    static thread_local std::vector<int> out;
+    out.clear();
+    {
+        std::lock_guard<std::mutex> lk(mapAutoMarkMu_);
+        if (!mapAutoMarkIds_.empty() && mapDoc_.layerCount > 0 && mapDoc_.wTiles > 0 &&
+            mapDoc_.hTiles > 0 && mapDoc_.tileW > 0 && mapDoc_.tileH > 0 &&
+            display_.viewW() > 0 && display_.viewH() > 0) {
+            float cx0 = 0.f, cy0 = 0.f, cx1 = 0.f, cy1 = 0.f;
+            display_.screenToCanvasF(0.f, 0.f, &cx0, &cy0);
+            display_.screenToCanvasF((float)display_.viewW(), (float)display_.viewH(), &cx1, &cy1);
+            if (cx1 < cx0) std::swap(cx0, cx1);
+            if (cy1 < cy0) std::swap(cy0, cy1);
+            const int tx0 = std::max(0, (int)std::floor(cx0 / (float)mapDoc_.tileW));
+            const int ty0 = std::max(0, (int)std::floor(cy0 / (float)mapDoc_.tileH));
+            const int tx1 = std::min(mapDoc_.wTiles - 1, (int)std::floor(cx1 / (float)mapDoc_.tileW));
+            const int ty1 = std::min(mapDoc_.hTiles - 1, (int)std::floor(cy1 / (float)mapDoc_.tileH));
+            const std::vector<uint32_t>& ids = mapAutoMarkIds_;
+            for (int y = ty0; y <= ty1; y++) {
+                for (int x = tx0; x <= tx1; x++) {
+                    bool hit = false;
+                    for (int l = mapDoc_.layerCount - 1; l >= 0 && !hit; l--) {
+                        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                        if (!lay.visible || lay.type != 0) continue;
+                        const uint32_t id = mapDoc_.get(l, x, y);
+                        if (id && std::binary_search(ids.begin(), ids.end(), id)) hit = true;
+                    }
+                    if (hit) {
+                        if (out.empty()) out.push_back(0);
+                        out.push_back(x);
+                        out.push_back(y);
+                        out[0]++;
+                    }
+                }
+            }
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(mapAutoCellsMu_);
+        if (mapAutoCellsOut_ != out) mapAutoCellsOut_ = out;
+    }
+}
+
+static bool tilingIsInnerRole(const Engine::TilingTemplate& t, uint32_t id) {
+    if (!id) return false;
+    return id == t.atLocal(12) || id == t.atLocal(14) ||
+           id == t.atLocal(18) || id == t.atLocal(20);
+}
+
+int Engine::mapTilingApplyAll(int mode) {
+    const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
+    if (sw <= 0 || sh <= 0) return 0;
+    if (!mapTilingPrepared_ || (int)mapTilingPalette_.size() != sw * sh) mapTilingPrepare();
+    std::vector<TilingTemplate> tpls;
+    { std::lock_guard<std::mutex> lk(tilingMu_); tpls = tilingTemplates_; }
+    if (tpls.empty()) return 0;
+    // 启用了平铺对象时只处理它对应的源地块集模板
+    int forced = mapTilingForced_.load();
+    if (forced >= 0 && forced < (int)tpls.size() &&
+        (tpls[(size_t)forced].cols != 3 || tpls[(size_t)forced].rows < 7)) forced = -1;
+    std::unordered_map<uint32_t, int> idTpl;
+    for (size_t ti = 0; ti < tpls.size(); ti++) {
+        if (forced >= 0 && (int)ti != forced) continue;
+        const TilingTemplate& t = tpls[ti];
+        if (t.cols != 3 || t.rows < 7) continue;
+        for (uint32_t id : t.ids) if (id) idTpl.emplace(id, (int)ti);
+    }
+    if (idTpl.empty()) return 0;
+    // mode: 0=完整(按内角开关) 1=外八角处理(不含内角) 2=内四角处理(仅改内角格)
+    const bool innerOn = (mode == 2) ? true : (mode == 1 ? false : mapTilingInner_.load());
+    const bool innerOnly = (mode == 2);
+    std::vector<uint32_t> orig((size_t)sw * (size_t)sh, 0);
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            orig[(size_t)y * (size_t)sw + (size_t)x] =
+                mapDoc_.get(MapDoc::SCRATCH_LAYER, x, y);
+        }
+    }
+    auto tplOf = [&](int x, int y) -> int {
+        if (x < 0 || y < 0 || x >= sw || y >= sh) return -1;
+        const size_t i = (size_t)y * (size_t)sw + (size_t)x;
+        if (mapTilingPalette_[i]) return -1;
+        const uint32_t id = orig[i];
+        if (!id) return -1;
+        auto it = idTpl.find(id);
+        return it == idTpl.end() ? -1 : it->second;
+    };
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    int changed = 0;
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            const int ti = tplOf(x, y);
+            if (ti < 0) continue;
+            const TilingTemplate& t = tpls[(size_t)ti];
+            bool nb[8];
+            for (int i = 0; i < 8; i++) nb[i] = (tplOf(x + dx[i], y + dy[i]) == ti);
+            const uint32_t nid = tilingPickTile(t, nb, innerOn);
+            const uint32_t cur = orig[(size_t)y * (size_t)sw + (size_t)x];
+            if (innerOnly && !tilingIsInnerRole(t, nid) && !tilingIsInnerRole(t, cur)) continue;
+            if (nid && nid != cur) {
+                if (mapDoc_.set(MapDoc::SCRATCH_LAYER, x, y, nid)) changed++;
+            }
+        }
+    }
+    return changed;
+}
+
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
     const bool scratch = mapScratchMode_;
@@ -1067,8 +1301,15 @@ void Engine::mapPaintTile(int tx, int ty) {
     }
     const int tool = mapTool_.load();
     uint32_t id = tool == 1 ? 0u : mapTileId_.load();
-    if (tool == 0 && id == 0) return;
-    if (tool == 0 && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
+    if (tool == 7) {
+        // 中心地块: 用当前源地块集块的中心瓦片铺地形, 抬笔整体重排 13 块衔接
+        if (!scratch) return;
+        if (!mapTilingPrepared_) mapTilingPrepare();
+        id = mapTilingCenterId_;
+        if (id == 0) return;
+    }
+    if ((tool == 0 || tool == 7) && id == 0) return;
+    if ((tool == 0 || tool == 7) && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
     // 印章模式: 选过多格印章时, 以落点格为左上角整块盖下(越界格自动裁掉)
     if (tool == 0) {
         std::unique_lock<std::mutex> lk(stampMu_);
@@ -1106,14 +1347,22 @@ void Engine::mapPaintTile(int tx, int ty) {
     }
     // 画笔/橡皮支持方形大小(1..16 格), 以落点为中心; 1 格时与原行为完全一致
     int size = 1;
-    if (tool == 0) size = mapBrushSize_.load();
+    if (tool == 0 || tool == 7) size = mapBrushSize_.load();
     else if (tool == 1) size = mapEraseSize_.load();
     size = size < 1 ? 1 : (size > 16 ? 16 : size);
     const int off = size / 2;
     bool any = false;
     for (int yy = 0; yy < size; yy++) {
         for (int xx = 0; xx < size; xx++) {
-            if (mapDoc_.set(l, tx - off + xx, ty - off + yy, id)) any = true;
+            const int px = tx - off + xx, py = ty - off + yy;
+            // 中心地块笔不覆盖源地块集整块(它只是模板) 
+            if (tool == 7 && scratch && mapTilingPrepared_) {
+                if (px >= 0 && py >= 0 && px < mapDoc_.scratchW && py < mapDoc_.scratchH) {
+                    const size_t pi = (size_t)py * (size_t)mapDoc_.scratchW + (size_t)px;
+                    if (pi < mapTilingPalette_.size() && mapTilingPalette_[pi]) continue;
+                }
+            }
+            if (mapDoc_.set(l, px, py, id)) any = true;
         }
     }
     if (any) {
@@ -1166,6 +1415,23 @@ void Engine::mapTouch(int action, float sx, float sy) {
     const int tool = mapTool_.load();
     if (action == 0) {
         if (!inside) return;
+        if (scratchOn && tool == 7) {
+            mapTilingPrepare();
+            if (mapTilingCenterId_ == 0) return;
+            const int l = MapDoc::SCRATCH_LAYER;
+            mapDoc_.beginStroke(l);
+            mapStroke_ = true;
+            mapStrokeLayer_ = l;
+            mapStrokeMinX_ = tx; mapStrokeMaxX_ = tx;
+            mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
+            mapLastTx_ = tx; mapLastTy_ = ty;
+            mapPaintTile(tx, ty);
+            return;
+        }
+        if (scratchOn && (tool == 8 || tool == 9)) {
+            mapTilingTap_ = true;
+            return;
+        }
         if (tool == 5) {
             const float fx = fcx / (float)std::max(1, mapDoc_.tileW);
             const float fy = fcy / (float)std::max(1, mapDoc_.tileH);
@@ -1435,6 +1701,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
             return;
         }
         if (tool == 0 || tool == 1) {
+            if (scratchOn && tool == 1) mapTilingPrepare();   // 橡皮前先标记源地块集占位
             const int l = scratchOn ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
             mapDoc_.beginStroke(l);
             mapStroke_ = true;
@@ -1554,13 +1821,29 @@ void Engine::mapTouch(int action, float sx, float sy) {
             }
             return;
         }
-        if (mapStroke_ && (tool == 0 || tool == 1) && inside) {
+        if (mapStroke_ && (tool == 0 || tool == 1 || tool == 7) && inside) {
             mapStrokeTo(tx, ty);
             mapLastTx_ = tx; mapLastTy_ = ty;
         }
         return;
     }
     if (action == 2) {
+        if (tool == 8 || tool == 9) {
+            // 平铺化: 点按地图 = 按 8 邻域把草稿里的地块整体重排成 13 块衔接
+            if (mapTilingTap_ && mapScratchMode_ && mapTilingForced_.load() >= 0) {
+                mapTilingTap_ = false;
+                mapTilingPrepare();
+                mapDoc_.beginStroke(MapDoc::SCRATCH_LAYER);
+                const int mode = mapTilingMode_.load() == 1 ? 2 : 1;
+                const int ch = mapTilingApplyAll(mode);
+                if (ch > 0) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
+                mapUndoN_.store(mapDoc_.undoCount());
+                mapRedoN_.store(mapDoc_.redoCount());
+                mapViewDirty_ = true;
+            }
+            mapTilingTap_ = false;
+            return;
+        }
         if (tool == 3) {
             const int type = mapShapeType_.load();
             if (type == 4 && mapShapeDrag_) return;    // 多边形: 松手不清, 等点回起点
@@ -1667,8 +1950,16 @@ void Engine::mapTouch(int action, float sx, float sy) {
         }
         if (mapStroke_) {
             mapStroke_ = false;
-            // 自动平铺: 抬笔后按最终邻域统一重算整笔包围盒(画/擦都生效); 草稿层只放原样瓷砖不重算
-            if (!mapScratchMode_ && mapAutoTile_.load() && mapStrokeMaxX_ >= mapStrokeMinX_) {
+            if (mapScratchMode_ && mapStrokeLayer_ == MapDoc::SCRATCH_LAYER) {
+                // 平铺化: 中心地块笔 / 橡皮抬笔后, 整张草稿按 13 块(中心/8方向/4内角)重排
+                if (tool == 7 || tool == 1) {
+                    if (!mapTilingPrepared_) mapTilingPrepare();
+                    mapTilingApplyAll();
+                }
+                mapStrokeMinX_ = 0; mapStrokeMaxX_ = -1;
+                mapStrokeMinY_ = 0; mapStrokeMaxY_ = -1;
+            } else if (!mapScratchMode_ && mapAutoTile_.load() && mapStrokeMaxX_ >= mapStrokeMinX_) {
+                // 自动平铺: 抬笔后按最终邻域统一重算整笔包围盒(画/擦都生效)
                 const int l = mapStrokeLayer_;
                 if (l >= 0 && l < mapDoc_.layerCount) {
                     mapAutoTileRect(l, mapStrokeMinX_, mapStrokeMinY_,
@@ -1732,6 +2023,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
             mapViewDirty_ = true;
         }
         mapBucket_ = false;
+        mapTilingTap_ = false;
     }
 }
 
@@ -2159,6 +2451,9 @@ void Engine::handleMapAction(const Ev& e) {
             mapScratchMode_ = true;
             mapDoc_.scratchView = true;
             mapDoc_.scratchVisible = false;
+            mapTilingPrepared_ = false;
+            mapTilingPalette_.clear();
+            mapTilingTap_ = false;
             const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
             const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
             display_.resizeCanvas(mw, mh);
@@ -2184,6 +2479,9 @@ void Engine::handleMapAction(const Ev& e) {
             if (!mapScratchMode_) return;
             mapScratchMode_ = false;
             mapDoc_.scratchView = false;
+            mapTilingPrepared_ = false;
+            mapTilingPalette_.clear();
+            mapTilingTap_ = false;
             const int mw = std::max(1, mapDoc_.wTiles * mapDoc_.tileW);
             const int mh = std::max(1, mapDoc_.hTiles * mapDoc_.tileH);
             display_.resizeCanvas(mw, mh);
@@ -2239,9 +2537,29 @@ void Engine::handleMapAction(const Ev& e) {
     if (e.action == 150) {   // 清空草稿空地图
         mapDoc_.scratchClear();
         mapDoc_.scratchDropHistory();
+        mapTilingPrepared_ = false;
+        mapTilingPalette_.clear();
+        mapTilingTap_ = false;
         mapUndoN_.store(mapDoc_.undoCount());
         mapRedoN_.store(mapDoc_.redoCount());
         mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 151) {   // 平铺化: 按外八/内四模式处理启用的平铺对象
+        if (!mapScratchMode_ || mapTilingForced_.load() < 0) return;
+        mapTilingPrepare();
+        mapDoc_.beginStroke(MapDoc::SCRATCH_LAYER);
+        const int mode = mapTilingMode_.load() == 1 ? 2 : 1;
+        const int ch = mapTilingApplyAll(mode);
+        if (ch > 0) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        mapViewDirty_ = true;
+        return;
+    }
+    if (e.action == 152) {   // 平铺化: 重新识别源地块集整块(面板显示平铺衔接对象)
+        if (!mapScratchMode_) { mapTilingActiveOut_.store(-1); return; }
+        mapTilingPrepare();
         return;
     }
     if (e.action == 121) {
@@ -5992,7 +6310,8 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 150) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 152 && e.action != 141 && e.action != 142 &&
+            e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;
@@ -7845,6 +8164,8 @@ void Engine::loop() {
         // 空闲(无脏区/无动画/无选区蚂蚁线)时不再每 vsync 重画同一帧:
         // 跳过 draw 并小睡, 输入来了下一轮立刻醒; 省掉常驻 120fps 的空转 GPU/CPU。
         // 停手后再热 400ms 再睡: 避免刚停下就降频/丢缓存, 下一笔/下一次平移的第一帧变慢。
+        if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
+            mapAutoMarkDirty_.exchange(false)) mapViewDirty_ = true;
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
                                 sel_.active() || playing_.load() || viewAnimActive_ ||
@@ -7869,6 +8190,7 @@ void Engine::loop() {
                 mapVH_.store(mv.vh);
                 mapVInL_.store(mv.inL);
                 mapVInT_.store(mv.inT);
+                if (!mapScratchMode_) mapComputeAutoCells();
                 const bool more = mapR_.draw(mapDoc_, mv);
                 display_.present();
                 mapViewDirty_ = more;
