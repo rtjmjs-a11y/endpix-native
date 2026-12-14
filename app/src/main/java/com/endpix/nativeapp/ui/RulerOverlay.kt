@@ -76,17 +76,20 @@ fun CanvasRulerOverlay(
     )
 }
 
-/** 地图标尺: 单位 = 格; 没有活动地图/tileW<=0 时整层不组合. */
+/** 地图标尺: 单位 = 格; 没有活动地图/tileW<=0 时整层不组合. 草稿地图视图按草稿地图自己的尺寸画. */
 @Composable
 fun MapRulerOverlay(modifier: Modifier = Modifier) {
     if (!RulerPrefs.mapOn) return
     val tab = MapHub.activeTab() ?: return
     if (tab.tileW <= 0 || tab.tileH <= 0) return
     if (tab.wTiles <= 0 || tab.hTiles <= 0) return
+    val scratch = MapHub.scratchMode
+    val contentW = if (scratch) MapHub.scratchW else tab.wTiles
+    val contentH = if (scratch) MapHub.scratchH else tab.hTiles
     RulerOverlay(
         viewProvider = MapInput.view,
         unitW = tab.tileW.toFloat(), unitH = tab.tileH.toFloat(),
-        contentW = tab.wTiles, contentH = tab.hTiles,
+        contentW = contentW, contentH = contentH,
         step = RulerPrefs.mapStep,
         outward = RulerPrefs.mapOut,
         modifier = modifier
@@ -218,7 +221,10 @@ private fun RulerOverlay(
             var drawn = 0
             var lastRight = Float.NEGATIVE_INFINITY
             // 向内 = 数字在上边缘下方(内容里); 向外 = 上边缘上方(内容外)
-            val boxT = if (outward) oy - gapPx - boxH else oy + gapPx
+            // 向外标签会被顶部标签栏/屏幕顶挡住时, 自动画到内容内侧(下方), 保证完整显示
+            val topSafe = with(density) { 76.dp.toPx() }
+            val useOutX = outward && (oy - gapPx - boxH) >= topSafe
+            val boxT = if (useOutX) oy - gapPx - boxH else oy + gapPx
             while (n <= nMax && drawn < 120) {
                 val value = n * stepUse
                 val sx = (ox.toDouble() + value.toDouble() * ppuX.toDouble()).toFloat()
@@ -226,12 +232,16 @@ private fun RulerOverlay(
                 if (sx >= 0f) {
                     val label = value.toString()
                     val half = textPaint.measureText(label) * 0.5f
-                    val boxL = sx - half - padPx
-                    val boxR = sx + half + padPx
+                    var boxL = sx - half - padPx
+                    var boxR = sx + half + padPx
+                    // 贴屏幕左右边缘的标签夹回屏内, 保证 0 等贴边数字完整显示
+                    if (boxL < 0f) { boxR += -boxL; boxL = 0f }
+                    if (boxR > size.width) { boxL -= (boxR - size.width); boxR = size.width }
+                    if (boxL < 0f) boxL = 0f
                     // 只画内容范围内、屏幕可见且不与上一标签重叠的值; 向外时上方放不下就跳过
                     if (boxR >= 0f && boxL <= size.width && boxT + boxH >= 0f &&
                         boxL >= lastRight + labelGapPx) {
-                        if (outward) nc.drawLine(sx, oy - tickPx, sx, oy, tickPaint)
+                        if (useOutX) nc.drawLine(sx, oy - tickPx, sx, oy, tickPaint)
                         else nc.drawLine(sx, oy, sx, oy + tickPx, tickPaint)
                         rect.set(boxL, boxT, boxR, boxT + boxH)
                         nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
@@ -263,15 +273,21 @@ private fun RulerOverlay(
                     val label = value.toString()
                     val textW = textPaint.measureText(label)
                     // 向内 = 数字在左边缘右侧(内容里); 向外 = 左边缘左侧(内容外)
-                    val boxR = if (outward) ox - gapPx else ox + gapPx + textW + padPx * 2f
-                    val boxL = if (outward) boxR - textW - padPx * 2f else ox + gapPx
-                    val boxT = sy - boxH * 0.5f
+                    // 向外标签会被左侧工具栏/屏幕左缘挡住时, 自动画到内容内侧(右边), 保证完整显示
+                    val railSafe = with(density) { 56.dp.toPx() }
+                    val outL = ox - gapPx - textW - padPx * 2f
+                    val useOut = outward && outL >= railSafe
+                    val boxL = if (useOut) outL else ox + gapPx
+                    val boxR = boxL + textW + padPx * 2f
+                    var boxT = sy - boxH * 0.5f
+                    if (boxT < 0f) boxT = 0f
+                    if (boxT + boxH > size.height) boxT = size.height - boxH
                     // 向外时左边放不下就跳过该值; 向内时右边超出屏幕则停止
-                    if (outward && boxL < 0f) { n++; continue }
-                    if (!outward && boxR > size.width) break
+                    if (useOut && boxL < 0f) { n++; continue }
+                    if (!useOut && boxR > size.width) break
                     if (boxT + boxH >= 0f && boxT <= size.height &&
                         boxT >= lastBottom + labelGapPx) {
-                        if (outward) nc.drawLine(ox - tickPx, sy, ox, sy, tickPaint)
+                        if (useOut) nc.drawLine(ox - tickPx, sy, ox, sy, tickPaint)
                         else nc.drawLine(ox, sy, ox + tickPx, sy, tickPaint)
                         rect.set(boxL, boxT, boxR, boxT + boxH)
                         nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)

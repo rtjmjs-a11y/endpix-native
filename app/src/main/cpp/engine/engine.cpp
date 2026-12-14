@@ -2130,10 +2130,17 @@ void Engine::handleMapAction(const Ev& e) {
             display_.setMinZoomOverride(2.f / (float)std::max(1, mapDoc_.tileW));
             display_.resetView();
             const float minZ = display_.minZoomOverride();
-            if (minZ > 0.f && display_.zoom() < minZ) {
-                const float vw = (float)display_.viewW(), vh = (float)display_.viewH();
-                display_.setView(minZ, (float)mw * 0.5f - vw * 0.5f / minZ,
-                                 (float)mh * 0.5f - vh * 0.5f / minZ);
+            const float vw = (float)display_.viewW(), vh = (float)display_.viewH();
+            // 草稿地图初始视图留边距: 左/上给标尺和左工具栏让位(标尺贴着内容边缘画, 贴屏会被挡/裁)
+            if (vw > 0.f && vh > 0.f) {
+                // 向外标尺的数字画在内容左/上边缘外侧: 左侧还要避开工具栏, 留足左右各 210px
+                const float padX = 420.f, padY = 120.f;
+                float fitZ = std::min((vw - padX) / (float)mw, (vh - padY) / (float)mh);
+                if (fitZ < minZ) fitZ = minZ;
+                if (fitZ > 0.f) {
+                    display_.setView(fitZ, (float)mw * 0.5f - vw * 0.5f / fitZ,
+                                     (float)mh * 0.5f - vh * 0.5f / fitZ);
+                }
             }
             mapViewDirty_ = true;
             screenFull_ = true;

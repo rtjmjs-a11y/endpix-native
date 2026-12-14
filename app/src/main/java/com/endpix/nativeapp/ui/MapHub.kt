@@ -157,6 +157,9 @@ object MapHub {
     var viewZoomPct by mutableIntStateOf(100)
     // 草稿空地图(独立尺寸的临时工作区, 只用于自动平铺前摆瓷砖, 不存档/不导出/不进图层列表)
     var scratchMode by mutableStateOf(false)
+    // 草稿地图自身尺寸(格, 与当前地图无关, 默认与引擎一致 32×32; 标尺等 UI 用)
+    var scratchW by mutableIntStateOf(32)
+    var scratchH by mutableIntStateOf(32)
     var onScratchMode: ((Boolean) -> Unit)? = null
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
