@@ -100,8 +100,8 @@ fun UpdatePromptHost() {
                 ) { Text(i18n("稍后"), color = Ep.Text, fontSize = 10.sp) }
                 val primaryText = when {
                     ready -> i18n("立即安装")
-                    downloading -> i18n("后台下载 $pct%", "Download in background $pct%",
-                        "Unduh di latar belakang $pct%")
+                    downloading -> i18n("下载中 $pct%", "Downloading $pct%",
+                        "Mengunduh $pct%")
                     partial -> if (pct > 0) i18n("继续下载 $pct%", "Resume $pct%",
                         "Lanjutkan unduhan $pct%") else i18n("继续下载")
                     else -> i18n("立即更新")

@@ -74,14 +74,14 @@ object UpdateHub {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
     } catch (_: Throwable) { "" }
 
-    private fun conn(u: String, follow: Boolean, useProxy: Boolean): HttpURLConnection {
+    private fun conn(u: String, follow: Boolean, useProxy: Boolean, connectMs: Int = 10000, readMs: Int = 15000): HttpURLConnection {
         val port = try { ProxyHub.activePort() } catch (_: Throwable) { 0 }
         val c = if (useProxy && port > 0) {
             URL(u).openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
         } else URL(u).openConnection()
         val h = c as HttpURLConnection
-        h.connectTimeout = 10000
-        h.readTimeout = 15000
+        h.connectTimeout = connectMs
+        h.readTimeout = readMs
         h.instanceFollowRedirects = follow
         h.setRequestProperty("User-Agent", "endpix-updater")
         h.setRequestProperty("Accept", "application/vnd.github+json")
@@ -356,147 +356,64 @@ object UpdateHub {
         Thread { runDownload(app) }.start()
     }
 
+    private fun logLine(ctx: Context, msg: String) {
+        try {
+            val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+            val lf = File(dir, "update_log.txt")
+            if (lf.length() > 512 * 1024) { try { lf.delete() } catch (_: Throwable) { } }
+            val ts = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            lf.appendText("$ts $msg\n")
+        } catch (_: Throwable) { }
+    }
+
+    /** 线路测速: 试取前 192KB, 返回 KB/s; 不可用返回 -1. */
+    private fun probeRoute(url: String, useProxy: Boolean): Long {
+        var h: HttpURLConnection? = null
+        return try {
+            h = conn(url, true, useProxy, connectMs = 5000, readMs = 5000)
+            h.setRequestProperty("Range", "bytes=0-196607")
+            val code = h.responseCode
+            if (code !in 200..299) return -1
+            var got = 0L
+            val t0 = System.currentTimeMillis()
+            h.inputStream.use { input ->
+                val buf = ByteArray(32 * 1024)
+                while (got < 196608L) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    got += n
+                    if (System.currentTimeMillis() - t0 > 5000L) break
+                }
+            }
+            val ms = (System.currentTimeMillis() - t0).coerceAtLeast(100L)
+            if (got < 8192L) -1 else (got * 1000L / ms) / 1024L
+        } catch (_: Throwable) { -1 } finally {
+            try { h?.disconnect() } catch (_: Throwable) { }
+        }
+    }
+
     private fun runDownload(ctx: Context) {
         val f = apkFile(ctx)
+        val startedAt = System.currentTimeMillis()
+        logLine(ctx, "start v=${currentVersion(ctx)} tag=$latestTag size=$expectedSize sha=${expectedSha.take(16)} url=$apkUrl")
+        var wake: android.os.PowerManager.WakeLock? = null
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            wake = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "endpix:update")
+            wake?.setReferenceCounted(false)
+            wake?.acquire(20 * 60 * 1000L)
+        } catch (_: Throwable) { wake = null }
         var ok = false
-        var start = if (f.exists()) f.length() else 0L
-        // 文件比预期还大/等于预期: 先校验, 坏了就重下
-        if (start > 0 && expectedSize > 0 && start >= expectedSize) {
-            if (packageOk(ctx, f)) {
-                ui {
-                    progress = 100
-                    readyToInstall = true
-                    pausedPartial = false
-                    downloading = false
-                    status = i18n("更新已下载完成，点「立即安装」")
-                }
-                persist(ctx, "ready")
-                install(ctx, f)
-                return
-            }
-            try { f.delete() } catch (_: Throwable) { }
-            start = 0
-        }
-        val port = try { ProxyHub.activePort() } catch (_: Throwable) { 0 }
-        // 实测(2026-11-29 本机): github 直连 200 / ghfast.top 200 / gh-proxy.com 200;
-        // ghproxy.net 长期超时, 不再放在线路列表里白白等 10s。
-        val urls = listOf(
-            apkUrl,
-            "https://ghfast.top/$apkUrl",
-            "https://gh-proxy.com/$apkUrl"
-        ).distinct()
         var lastErr = i18n("网络错误")
-        // VPN/线路切换时连接会中途断: 每次尝试都从**文件真实长度**续传(Range),
-        // 连续多次 0 进度就停下报错, 不再无限换线路。
-        var zeroProgressStreak = 0
-        // 空闲超时(不是总时限): VPN 慢但一直在走就继续下, 连续 2 分钟没有任何新字节才放弃
-        var lastProgressMs = System.currentTimeMillis()
-        outer@ for ((idx, u) in urls.withIndex()) {
-            if (ok) break
-            ui {
-                status = when {
-                    idx > 0 -> i18n("正在下载更新（备用线路 ${idx + 1}/${urls.size}）…",
-                        "Downloading update (mirror ${idx + 1}/${urls.size})…",
-                        "Mengunduh pembaruan (mirror ${idx + 1}/${urls.size})…")
-                    else -> if (start > 0) i18n("正在继续下载更新…") else i18n("正在下载更新…")
-                }
-            }
-            val order = if (u == apkUrl && port > 0) listOf(true, false) else listOf(false)
-            for (p in order) {
-                if (ok) break
-                if (System.currentTimeMillis() - lastProgressMs > 120_000L) {
-                    lastErr = i18n("连续 2 分钟没有下载进度")
-                    break@outer
-                }
-                // 续传点 = 当前文件长度; 已到预期大小则先校验, 通过就直接完成, 坏了清掉重来
-                start = if (f.exists()) f.length() else 0L
-                if (start > 0 && expectedSize > 0 && start >= expectedSize) {
-                    if (packageOk(ctx, f)) { ok = true; break }
-                    try { f.delete() } catch (_: Throwable) { }
-                    start = 0
-                }
-                var wrote = 0L
-                var h: HttpURLConnection? = null
-                try {
-                    h = conn(u, true, p)
-                    if (start > 0) h.setRequestProperty("Range", "bytes=$start-")
-                    val code = h.responseCode
-                    if (code !in 200..299) {
-                        lastErr = i18n("线路返回 HTTP $code", "Mirror returned HTTP $code",
-                            "Mirror mengembalikan HTTP $code")
-                    } else {
-                        var append = start > 0 && code == 206
-                        if (append && expectedSize > 0) {
-                            // 206 但 Content-Range 起点不对: 按不支持续传处理, 从头写
-                            val cr = h.getHeaderField("Content-Range") ?: ""
-                            val from = Regex("bytes\\s+(\\d+)-").find(cr)
-                                ?.groupValues?.get(1)?.toLongOrNull()
-                            if (from != null && from != start) append = false
-                        }
-                        if (!append) start = 0   // 服务器不支持 Range/起点不对: 从头写
-                        val remain = h.contentLengthLong
-                        val total = when {
-                            expectedSize > 0 -> expectedSize
-                            remain > 0 -> start + remain
-                            else -> 0L
-                        }
-                        if (expectedSize <= 0 && total > 0) expectedSize = total
-                        // 边写边落盘: 中途被杀/线路切换也能从当前字节继续
-                        FileOutputStream(f, append).use { o ->
-                            h.inputStream.use { input ->
-                                val buf = ByteArray(64 * 1024)
-                                var read = start
-                                var lastPct = -1
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    o.write(buf, 0, n)
-                                    wrote += n
-                                    lastProgressMs = System.currentTimeMillis()
-                                    read += n
-                                    if (total > 0) {
-                                        val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
-                                        if (pct != lastPct) {
-                                            lastPct = pct
-                                            val shown = pct
-                                            ui { progress = shown }
-                                        }
-                                    }
-                                    saveBytesThrottled(ctx)
-                                }
-                            }
-                            o.flush()
-                        }
-                        if (packageOk(ctx, f)) {
-                            ok = true
-                            break
-                        }
-                        lastErr = if (expectedSize > 0 && f.length() < expectedSize)
-                            i18n("线路中断（已下 ${f.length() * 100 / expectedSize}%）",
-                                "Mirror dropped (${f.length() * 100 / expectedSize}% downloaded)",
-                                "Mirror terputus (${f.length() * 100 / expectedSize}% terunduh)")
-                        else i18n("下载文件不完整")
-                    }
-                } catch (e: Throwable) {
-                    lastErr = e.message ?: i18n("网络错误")
-                } finally {
-                    try { h?.disconnect() } catch (_: Throwable) { }
-                }
-                if (ok) break
-                // 本次尝试后真实文件长度; 超出预期大小或已到预期但校验不过(坏包)立即作废
-                if (f.exists() && expectedSize > 0 && f.length() >= expectedSize) {
-                    if (f.length() > expectedSize || !packageOk(ctx, f)) {
-                        try { f.delete() } catch (_: Throwable) { }
-                    }
-                }
-                if (wrote > 0) zeroProgressStreak = 0 else zeroProgressStreak++
-                if (zeroProgressStreak >= 3) {
-                    lastErr = i18n("连续 ${zeroProgressStreak} 次线路无响应或中断",
-                        "No response or dropped $zeroProgressStreak times in a row",
-                        "Tidak ada respons atau terputus $zeroProgressStreak kali berturut-turut")
-                    break@outer
-                }
-            }
+        try {
+            val r = downloadWithRetry(ctx, f)
+            ok = r.first
+            lastErr = r.second
+        } catch (e: Throwable) {
+            lastErr = e.message ?: "error"
+        } finally {
+            try { wake?.release() } catch (_: Throwable) { }
+            logLine(ctx, "done ok=$ok elapsed=${(System.currentTimeMillis() - startedAt) / 1000}s file=${if (f.exists()) f.length() else 0} err=$lastErr")
         }
         if (ok) {
             persist(ctx, "ready")
@@ -525,6 +442,201 @@ object UpdateHub {
                     "Unduhan gagal: $lastErr")
             }
         }
+    }
+
+    /**
+     * 多线路 + 自动续传下载:
+     *  - 先用 Range 头测速, 按速度排序线路(直连/镜像);
+     *  - 线路断了就从文件真实长度 Range 续传, 只要还在出字节就一直换线路重试;
+     *  - 速度看门狗: 单条线路 20s 平均 <3KB/s 就放弃换下一条(保留已写字节);
+     *  - 连续 3 分钟没有任何新字节或总时长超 15 分钟才失败;
+     *  - 每步写到 externalFilesDir/update_log.txt 供排查.
+     */
+    private fun downloadWithRetry(ctx: Context, f: File): Pair<Boolean, String> {
+        var lastErr = i18n("网络错误")
+        val t0All = System.currentTimeMillis()
+        var start0 = if (f.exists()) f.length() else 0L
+        if (start0 > 0 && expectedSize > 0 && start0 >= expectedSize) {
+            if (packageOk(ctx, f)) return Pair(true, "")
+            try { f.delete() } catch (_: Throwable) { }
+            start0 = 0
+        }
+        val port = try { ProxyHub.activePort() } catch (_: Throwable) { 0 }
+        val rawRoutes = ArrayList<Pair<String, Boolean>>()
+        if (apkUrl.isNotBlank()) {
+            if (port > 0) rawRoutes.add(apkUrl to true)
+            rawRoutes.add(apkUrl to false)
+            rawRoutes.add("https://ghfast.top/$apkUrl" to false)
+            rawRoutes.add("https://gh-proxy.com/$apkUrl" to false)
+        }
+        val routes = rawRoutes.distinct()
+        // 测速排序(并行开销小: 每条最多 5s)
+        val probed = routes.map { r ->
+            val sp = probeRoute(r.first, r.second)
+            logLine(ctx, "probe ${if (r.second) "proxy" else "direct"} ${r.first.take(76)} -> ${if (sp < 0) "fail" else "${sp}KB/s"}")
+            Triple(r.first, r.second, sp)
+        }
+        val ranked = probed.filter { it.third >= 0 }.sortedByDescending { it.third }
+            .map { it.first to it.second }
+            .ifEmpty { routes }
+        val idxOf = HashMap<String, Int>()
+        ranked.forEachIndexed { i, r -> idxOf[r.first + "|" + r.second] = i + 1 }
+        var lastProgressMs = System.currentTimeMillis()
+        var attempt = 0
+        var round = 0
+        val idleCapMs = 180_000L
+        val hardCapMs = 15 * 60 * 1000L
+        while (true) {
+            if (System.currentTimeMillis() - lastProgressMs > idleCapMs) {
+                lastErr = i18n("连续 3 分钟没有下载进度", "No download progress for 3 minutes", "Tidak ada kemajuan unduhan selama 3 menit")
+                break
+            }
+            if (System.currentTimeMillis() - t0All > hardCapMs) {
+                lastErr = i18n("下载总时长超过 15 分钟", "Download exceeded 15 minutes", "Unduhan melebihi 15 menit")
+                break
+            }
+            round++
+            var roundWrote = 0L
+            for ((u, useProxy) in ranked) {
+                if (System.currentTimeMillis() - lastProgressMs > idleCapMs) break
+                if (System.currentTimeMillis() - t0All > hardCapMs) break
+                attempt++
+                var start = if (f.exists()) f.length() else 0L
+                if (start > 0 && expectedSize > 0 && start >= expectedSize) {
+                    if (packageOk(ctx, f)) return Pair(true, "")
+                    try { f.delete() } catch (_: Throwable) { }
+                    start = 0
+                }
+                val routeNo = idxOf[u + "|" + useProxy] ?: 1
+                ui {
+                    status = when {
+                        routeNo > 1 -> i18n("正在下载更新（备用线路 $routeNo/${ranked.size}）…",
+                            "Downloading update (mirror $routeNo/${ranked.size})…",
+                            "Mengunduh pembaruan (mirror $routeNo/${ranked.size})…")
+                        else -> if (start > 0) i18n("正在继续下载更新…") else i18n("正在下载更新…")
+                    }
+                }
+                var wrote = 0L
+                var h: HttpURLConnection? = null
+                var abortSlow = false
+                try {
+                    h = conn(u, true, useProxy)
+                    if (start > 0) h.setRequestProperty("Range", "bytes=$start-")
+                    val code = h.responseCode
+                    if (code !in 200..299) {
+                        lastErr = i18n("线路返回 HTTP $code", "Mirror returned HTTP $code",
+                            "Mirror mengembalikan HTTP $code")
+                        logLine(ctx, "try#$attempt r$round http=$code start=$start url=${u.take(72)}")
+                    } else {
+                        var append = start > 0 && code == 206
+                        var routeMismatch = false
+                        val cr = h.getHeaderField("Content-Range") ?: ""
+                        if (append && expectedSize > 0) {
+                            val from = Regex("bytes\\s+(\\d+)-").find(cr)
+                                ?.groupValues?.get(1)?.toLongOrNull()
+                            if (from != null && from != start) append = false
+                            val totCr = Regex("/(\\d+)\\s*$").find(cr)?.groupValues?.get(1)?.toLongOrNull()
+                            if (totCr != null && totCr != expectedSize) routeMismatch = true
+                        } else if (expectedSize > 0 && code == 206) {
+                            val totCr = Regex("/(\\d+)\\s*$").find(cr)?.groupValues?.get(1)?.toLongOrNull()
+                            if (totCr != null && totCr != expectedSize) routeMismatch = true
+                        }
+                        if (routeMismatch) {
+                            lastErr = i18n("线路缓存版本不一致", "Mirror cache version mismatch", "Versi cache mirror tidak cocok")
+                            logLine(ctx, "try#$attempt r$round mismatch cr=$cr expected=$expectedSize")
+                        } else {
+                            if (!append) start = 0
+                            val remain = h.contentLengthLong
+                            val total = when {
+                                expectedSize > 0 -> expectedSize
+                                remain > 0 -> start + remain
+                                else -> 0L
+                            }
+                            if (expectedSize <= 0 && total > 0) expectedSize = total
+                            val t0 = System.currentTimeMillis()
+                            var lastUiMs = 0L
+                            FileOutputStream(f, append).use { o ->
+                                h.inputStream.use { input ->
+                                    val buf = ByteArray(64 * 1024)
+                                    var read = start
+                                    var lastPct = -1
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        o.write(buf, 0, n)
+                                        wrote += n
+                                        val nowMs = System.currentTimeMillis()
+                                        lastProgressMs = nowMs
+                                        read += n
+                                        if (total > 0) {
+                                            val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
+                                            if (nowMs - lastUiMs >= 1000L || pct != lastPct) {
+                                                lastUiMs = nowMs
+                                                lastPct = pct
+                                                val secs = ((nowMs - t0) / 1000L).coerceAtLeast(1L)
+                                                val kbps = wrote / 1024L / secs
+                                                ui {
+                                                    progress = pct
+                                                    if (downloading) status = i18n(
+                                                        "正在下载更新… $pct%（${kbps}KB/s）",
+                                                        "Downloading update… $pct% (${kbps}KB/s)",
+                                                        "Mengunduh pembaruan… $pct% (${kbps}KB/s)")
+                                                }
+                                            }
+                                        }
+                                        saveBytesThrottled(ctx)
+                                        // 速度看门狗: 20 秒平均不足 3KB/s 且还没下完 -> 放弃这条线路, 保留已写字节
+                                        val el = nowMs - t0
+                                        if (el > 20_000L && (total <= 0 || read < total) && wrote < el * 3L) {
+                                            abortSlow = true
+                                            break
+                                        }
+                                    }
+                                }
+                                o.flush()
+                            }
+                            if (packageOk(ctx, f)) return Pair(true, "")
+                            if (abortSlow) {
+                                lastErr = i18n("线路速度过慢，已切换线路", "Route too slow, switching",
+                                    "Rute terlalu lambat, beralih")
+                            } else if (expectedSize > 0 && f.length() < expectedSize) {
+                                lastErr = i18n("线路中断（已下 ${f.length() * 100 / expectedSize}%）",
+                                    "Mirror dropped (${f.length() * 100 / expectedSize}% downloaded)",
+                                    "Mirror terputus (${f.length() * 100 / expectedSize}% terunduh)")
+                            } else {
+                                lastErr = i18n("下载文件不完整")
+                            }
+                            logLine(ctx, "try#$attempt r$round code=$code start=$start wrote=$wrote file=${if (f.exists()) f.length() else 0} slow=$abortSlow")
+                        }
+                    }
+                } catch (e: Throwable) {
+                    lastErr = e.message ?: i18n("网络错误")
+                    logLine(ctx, "try#$attempt r$round start=$start wrote=$wrote ex=${e.javaClass.simpleName}:${e.message}")
+                } finally {
+                    try { h?.disconnect() } catch (_: Throwable) { }
+                }
+                roundWrote += wrote
+                // 超出预期大小或到预期但校验不过(坏包) 立即作废
+                if (f.exists() && expectedSize > 0 && f.length() >= expectedSize) {
+                    if (f.length() > expectedSize || !packageOk(ctx, f)) {
+                        try { f.delete() } catch (_: Throwable) { }
+                    }
+                }
+            }
+            if (System.currentTimeMillis() - t0All > hardCapMs) {
+                lastErr = i18n("下载总时长超过 15 分钟", "Download exceeded 15 minutes", "Unduhan melebihi 15 menit")
+                break
+            }
+            if (roundWrote == 0L) {
+                if (System.currentTimeMillis() - lastProgressMs > idleCapMs) break
+                if (round > 40) {
+                    lastErr = i18n("多轮重试仍无响应", "No response after many retries", "Tidak ada respons setelah banyak percobaan")
+                    break
+                }
+                try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+            }
+        }
+        return Pair(false, lastErr)
     }
 
     private fun install(ctx: Context, f: File) {
