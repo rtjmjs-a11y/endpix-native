@@ -15,6 +15,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import java.util.zip.ZipFile
 
 /** Rusted Warfare 内置的一张地图(assets/maps/**/xxx.tmx). */
@@ -67,6 +70,9 @@ data class RwLevelData(
  * 做法: 把 TMX 里用到的所有图集按 20px 地块重新拼成一张图集, 重映射 gid 后交给地图编辑器。
  */
 object RwImport {
+    // 模板库「地图」列表刷新信号
+    var rev by mutableIntStateOf(0)
+    fun bump() { rev++ }
     var choices: List<RwMapEntry> = emptyList()
     var apkChoices: List<RwApkChoice> = emptyList()
     var onPickApk: ((RwApkChoice) -> Unit)? = null

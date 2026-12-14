@@ -253,8 +253,18 @@ fun TemplateGalleryPanel(
     val items = remember(rev, hidden) { loadTemplates(ctx, hidden) }
     var pendingDelete by remember { mutableStateOf<TemplateEntry?>(null) }
     var pendingExport by remember { mutableStateOf<TemplateEntry?>(null) }
+    var tab by remember { mutableIntStateOf(0) }   // 0=画布模板 1=地图模板
 
     Column(Modifier.fillMaxWidth()) {
+        // 模板库分类: 画布 / 地图
+        Row(Modifier.fillMaxWidth().height(28.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TemplateTab(i18n("画布"), tab == 0) { tab = 0 }
+            TemplateTab(i18n("地图"), tab == 1) { tab = 1 }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (tab == 1) {
+            RwMapTemplateContent()
+        } else {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 356.dp).verticalScroll(rememberScrollState())
         ) {
@@ -304,6 +314,7 @@ fun TemplateGalleryPanel(
             }
             Spacer(Modifier.weight(1f))
             Text(i18n("${items.size} 个", "${items.size} templates", "${items.size} templat"), color = Ep.Sub, fontSize = 8.5.sp)
+        }
         }
     }
 
@@ -417,6 +428,124 @@ private fun TinyAction(text: String, onClick: () -> Unit) {
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(text, color = Ep.Sub, fontSize = 8.sp) }
+}
+
+@Composable
+private fun TemplateTab(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(28.dp)
+            .background(if (active) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (active) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = if (active) Ep.Bg else Ep.Text, fontSize = 10.sp, maxLines = 1) }
+}
+
+/** 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图, 不采用其它地图格式. */
+object RwTemplateBridge {
+    var onPickApk: (() -> Unit)? = null
+    // 上次选过的安装包缓存(cacheDir/rw_game.apk): 打开地图分类时自动读取, 无需再选
+    var ensureCachedApk: (() -> Unit)? = null
+}
+
+@Composable
+private fun RwMapTemplateContent() {
+    val rev = RwImport.rev
+    val hasApk = RwImport.apk != null
+    LaunchedEffect(rev, hasApk) {
+        if (!hasApk) RwTemplateBridge.ensureCachedApk?.invoke()
+    }
+    val maps = remember(rev) { RwImport.choices }
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 356.dp).verticalScroll(rememberScrollState())
+        ) {
+            if (maps.isEmpty()) {
+                Text(
+                    if (hasApk) i18n("安装包里没有找到地图（assets/maps/*.tmx）",
+                        "No maps found in the APK (assets/maps/*.tmx)",
+                        "Tidak ada peta di APK (assets/maps/*.tmx)")
+                    else i18n(
+                        "地图模板只使用 Rusted Warfare 的地图格式（TMX/TSX/PNG）。选择游戏安装包后直接读取里面的地图，不内置也不复制任何素材。",
+                        "Map templates use the Rusted Warfare map format only (TMX/TSX/PNG). Pick the game APK to read its maps directly; nothing is bundled or copied.",
+                        "Templat peta hanya memakai format Rusted Warfare (TMX/TSX/PNG). Pilih APK game untuk membaca petanya langsung; tidak ada aset yang dibundel."),
+                    color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                )
+            } else {
+                maps.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { m ->
+                            RwMapCard(m, Modifier.weight(1f)) {
+                                StudioHub.mode = -1
+                                RwImport.onPickMap?.invoke(m)
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.height(30.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        RwTemplateBridge.onPickApk?.invoke()
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (hasApk) i18n("更换安装包", "Change APK", "Ganti APK")
+                    else i18n("选择 RW 安装包", "Pick RW APK", "Pilih APK RW"),
+                    color = Ep.Text, fontSize = 10.sp
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text("${maps.size} 张", color = Ep.Sub, fontSize = 8.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun RwMapCard(m: RwMapEntry, modifier: Modifier = Modifier, onPick: () -> Unit) {
+    Column(
+        modifier
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(interactionSource = null, indication = null) { onPick() }
+            .padding(6.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(84.dp)
+                .background(Color(0xFF0B0E13), RoundedCornerShape(3.dp))
+        ) {
+            val img = remember(m.thumb) { m.thumb?.asImageBitmap() }
+            if (img != null) {
+                Image(img, contentDescription = null,
+                    modifier = Modifier.fillMaxSize().padding(3.dp),
+                    contentScale = ContentScale.Fit)
+            } else {
+                EpIcon(9, Ep.Sub, size = 24.dp, modifier = Modifier.align(Alignment.Center))
+            }
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(3.dp)
+                    .background(Color(0xAA000000), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+            ) { Text("RW", color = Ep.Sub, fontSize = 7.sp) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(m.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+        Text("${m.w}×${m.h} · ${m.tile}px", color = Ep.Sub, fontSize = 8.sp)
+        if (m.category.isNotBlank()) {
+            Text(m.category, color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1)
+        }
+    }
 }
 
 private fun loadTemplates(ctx: android.content.Context, hidden: Set<String>): List<TemplateEntry> {

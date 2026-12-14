@@ -1708,6 +1708,31 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
+    /** 模板库「地图」分类: 选 RW 安装包, 只列出其中的 TMX 地图。 */
+    private fun loadRwApkForTemplate(uri: android.net.Uri) {
+        android.widget.Toast.makeText(this, i18n("正在读取游戏 APK…"), android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                com.endpix.nativeapp.ui.RwImport.apk = f
+                val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.RwImport.choices = list
+                    com.endpix.nativeapp.ui.RwImport.bump()
+                    android.widget.Toast.makeText(this,
+                        i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("读取 APK 失败: ${e.message}", "Failed to read APK: ${e.message}", "Gagal membaca APK: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun flattenAutoMeta(json: String): IntArray {
         val m = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(json)
         var total = 1
@@ -2010,6 +2035,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
             if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
+        }
+
+        // 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图
+        com.endpix.nativeapp.ui.RwTemplateBridge.onPickApk = {
+            rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+        }
+        com.endpix.nativeapp.ui.RwTemplateBridge.ensureCachedApk = {
+            if (com.endpix.nativeapp.ui.RwImport.apk == null) {
+                val f = java.io.File(cacheDir, "rw_game.apk")
+                if (f.isFile && f.length() > 0L) {
+                    Thread {
+                        try {
+                            val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                            runOnUiThread {
+                                com.endpix.nativeapp.ui.RwImport.apk = f
+                                com.endpix.nativeapp.ui.RwImport.choices = list
+                                com.endpix.nativeapp.ui.RwImport.bump()
+                            }
+                        } catch (_: Throwable) { }
+                    }.start()
+                }
+            }
         }
         com.endpix.nativeapp.ui.MapHub.onShapeParamsChanged = { t, fill ->
             if (started) try {
@@ -5386,6 +5433,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val recordTabs = HashMap<Int, Boolean>()
     private val recordedFramesState = mutableIntStateOf(0)
     private val timelineOpenState = mutableStateOf(false)
+
     private val playBrushState = mutableStateOf(false)
     private var timelinePrevView: FloatArray? = null
     private val minimapOnState = mutableStateOf(false)
@@ -6516,6 +6564,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 } catch (_: Exception) { }
             }
+        }
+        rwTplApkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) loadRwApkForTemplate(uri)
         }
         mapTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -8274,6 +8325,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         started = false
     }
 
+    // 模板库「地图」分类: 选 RW 安装包
+    private var rwTplApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var dbgLoadDone = false
     // --es loadPath <绝对路径>: 启动后直接走「加载文件」(正式包也可用, 供自动化/调试)
     private var loadPathDone = false
