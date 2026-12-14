@@ -353,6 +353,12 @@ object MapHub {
         if (!valid) activeTab()?.blocksJson = tilesetBlocksToJson(tilesetBlocks)
     }
 
+    /** 当前图集分块 JSON(导出地图模板时写进 TMX, 重开模板时恢复分块总览). */
+    fun currentBlocksJson(): String = tilesetBlocksToJson(tilesetBlocks)
+
+    /** 解析 blocksJson(来自标签持久化或模板 TMX 的 endpix_blocks 属性). */
+    fun parseBlocksJson(raw: String?): List<MapTilesetBlock> = tilesetBlocksFromJson(raw)
+
     private fun tilesetBlocksToJson(blocks: List<MapTilesetBlock>): String {
         if (blocks.isEmpty()) return ""
         val arr = JSONArray()

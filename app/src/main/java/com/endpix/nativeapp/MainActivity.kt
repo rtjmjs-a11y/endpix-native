@@ -1146,6 +1146,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.chooseTile(1)
         saveMapPrefs()
         val layerData = lv.layers
+        val blocksJson = hub.currentBlocksJson()
         Thread {
             try {
                 val w = lv.atlas.width
@@ -1172,6 +1173,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "m_${System.currentTimeMillis()}_" +
                             "${com.endpix.nativeapp.ui.MapTemplateFiles.safeName(templateName)}.tmx")
                     tplOk = try { nativeMapExportTmx(tf.absolutePath) } catch (_: Throwable) { false }
+                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson)
                     if (!tplOk) try { tf.delete() } catch (_: Throwable) { }
                 }
                 runOnUiThread {
@@ -1728,14 +1730,39 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
+    /**
+     * 给 nativeMapExportTmx 导出的 TMX 注入源地块集分块元数据(endpix_blocks),
+     * 这样模板重开时总览还能按源地块集分块显示(而不是整张图集变成一块).
+     */
+    private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String): Boolean {
+        return try {
+            if (blocksJson.isBlank() || !f.isFile) return blocksJson.isBlank()
+            var s = f.readText(Charsets.UTF_8)
+            if (s.contains("name=\"endpix_blocks\"")) return true
+            val idx = s.indexOf("</properties>")
+            if (idx < 0) return false
+            val esc = blocksJson
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            val prop = "<property name=\"endpix_blocks\">$esc</property>"
+            s = s.substring(0, idx) + prop + s.substring(idx)
+            val tmp = java.io.File(f.absolutePath + ".meta.tmp")
+            tmp.writeText(s, Charsets.UTF_8)
+            try { f.delete() } catch (_: Throwable) { }
+            if (!tmp.renameTo(f)) { tmp.copyTo(f, true); tmp.delete() }
+            true
+        } catch (_: Throwable) { false }
+    }
+
     /** 地图编辑器 ⚙→存为模板: 导出成自包含 TMX(m_<millis>_<名称>.tmx), 出现在模板库地图分类. */
     private fun saveMapAsTemplate() {
         val hub = com.endpix.nativeapp.ui.MapHub
         val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(hub.activeTab()?.name ?: "map")
         val dir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
         val f = java.io.File(dir, "m_${System.currentTimeMillis()}_$name.tmx")
+        val blocksJson = hub.currentBlocksJson()
         Thread {
             val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
+            if (ok) patchTmxBlocksMeta(f, blocksJson)
             if (!ok) try { f.delete() } catch (_: Throwable) { }
             runOnUiThread {
                 if (ok) com.endpix.nativeapp.ui.RwImport.bump()

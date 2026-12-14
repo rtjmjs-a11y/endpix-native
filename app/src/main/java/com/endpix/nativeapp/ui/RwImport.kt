@@ -361,9 +361,11 @@ object RwImport {
             } catch (_: Throwable) { com.endpix.nativeapp.ui.TilesetAutoMeta() }
         }
         val autoJson = com.endpix.nativeapp.ui.TilesetAutoMeta.merge(autoMetas).toJson()
+        // 地图模板自带的分块元数据(exportTmx 后写入的 endpix_blocks): 重开模板时恢复源地块集分块
+        val finalBlocks = parseEndpixBlocks(xml, atlasW, atlasH) ?: rwBlocks
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings, rwBlocks, autoJson,
+            atlasCols, totalRows, warnings, finalBlocks, autoJson,
         )
     }
 
@@ -532,6 +534,38 @@ object RwImport {
         // (<property name="embedded_png">…</property>), 不依赖外部文件.
         val embedded: ByteArray? = null,
     )
+
+    /**
+     * 地图模板的源地块集分块元数据: 导出模板时把分块 JSON 写进 TMX 的
+     * <property name="endpix_blocks">…</property>, 重开模板时恢复每个源地块集成一块.
+     * 缺失/越界返回 null(走默认整块).
+     */
+    private fun parseEndpixBlocks(xml: String, atlasW: Int, atlasH: Int): List<RwTilesetBlock>? {
+        val m = Regex("(?s)<property\\b[^>]*name=\"endpix_blocks\"[^>]*?(?:/>|>(.*?)</property>)")
+            .find(xml) ?: return null
+        val raw = m.groupValues.getOrNull(1).orEmpty().ifBlank {
+            attrs(m.groupValues[0])["value"].orEmpty()
+        }
+        if (raw.isBlank()) return null
+        val text = raw
+            .replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&apos;", "'")
+            .replace("&amp;", "&")
+        val parsed = MapHub.parseBlocksJson(text)
+        if (parsed.isEmpty()) return null
+        val valid = parsed.all { b ->
+            b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0 &&
+                b.x + b.w <= atlasW && b.y + b.h <= atlasH &&
+                b.cols > 0 && b.rows > 0 && b.atlasCols > 0 && b.atlasRow >= 0
+        }
+        if (!valid) return null
+        return parsed.map {
+            RwTilesetBlock(
+                name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
+                cols = it.cols, rows = it.rows, atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+            )
+        }
+    }
 
     /** 从 tileset 的 XML 片段里取 embedded_png 属性(base64 内嵌 PNG). */
     private fun embeddedPng(xml: String): ByteArray? {
