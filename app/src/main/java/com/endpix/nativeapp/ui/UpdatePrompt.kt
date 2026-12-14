@@ -111,9 +111,12 @@ fun UpdatePromptHost() {
                         .background(if (busy && !ready) Ep.Panel2 else Ep.Accent,
                             RoundedCornerShape(4.dp))
                         .clickable(enabled = !busy || ready) {
-                            UpdatePromptHub.hide()
                             when {
-                                ready -> UpdateHub.installNow(ctx)
+                                ready -> {
+                                    UpdatePromptHub.hide()
+                                    UpdateHub.installNow(ctx)
+                                }
+                                // 不关闭卡片: 直接留在卡片上显示下载进度/速度
                                 else -> UpdateHub.downloadAndInstall(ctx)
                             }
                         },

@@ -640,6 +640,7 @@ object UpdateHub {
     }
 
     private fun install(ctx: Context, f: File) {
+        logLine(ctx, "install launch file=${f.length()} pkg=${f.absolutePath}")
         try {
             val uri: Uri = FileProvider.getUriForFile(
                 ctx, ctx.packageName + ".fileprovider", f
@@ -650,6 +651,7 @@ object UpdateHub {
             ctx.startActivity(i)
             ui { status = i18n("已打开系统安装器，请确认安装") }
         } catch (e: Throwable) {
+            logLine(ctx, "install fail ex=${e.javaClass.simpleName}:${e.message}")
             ui { status = i18n("无法打开安装器：${e.message ?: "请允许安装未知应用"}",
                 "Cannot open installer: ${e.message ?: "Allow installing unknown apps"}",
                 "Tidak bisa membuka installer: ${e.message ?: "Izinkan pemasangan aplikasi tak dikenal"}") }
