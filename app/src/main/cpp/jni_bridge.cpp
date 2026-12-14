@@ -1654,6 +1654,15 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSave(JNIEnv* env, jobject, jstri
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapExportTmx(JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine || !jpath) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    return gEngine->mapExportTmxSync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLoad(JNIEnv* env, jobject, jstring jpath) {
     if (!gEngine || !jpath) return JNI_FALSE;
     const char* p = env->GetStringUTFChars(jpath, nullptr);

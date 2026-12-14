@@ -447,45 +447,74 @@ object RwTemplateBridge {
     var onPickApk: (() -> Unit)? = null
     // 上次选过的安装包缓存(cacheDir/rw_game.apk): 打开地图分类时自动读取, 无需再选
     var ensureCachedApk: (() -> Unit)? = null
+    // 我的地图模板(m_*.tmx): 打开 / 导出文件 / 删除
+    var onOpenTemplate: ((String) -> Unit)? = null
+    var onExportTemplate: ((String) -> Unit)? = null
+    var onDeleteTemplate: ((String) -> Unit)? = null
 }
 
 @Composable
 private fun RwMapTemplateContent() {
+    val ctx = LocalContext.current
     val rev = RwImport.rev
     val hasApk = RwImport.apk != null
+    val myTemplates = remember(rev) { MapTemplateFiles.list(ctx) }
+    val maps = remember(rev) { RwImport.choices }
     LaunchedEffect(rev, hasApk) {
         if (!hasApk) RwTemplateBridge.ensureCachedApk?.invoke()
     }
-    val maps = remember(rev) { RwImport.choices }
     Column(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 356.dp).verticalScroll(rememberScrollState())
         ) {
-            if (maps.isEmpty()) {
-                Text(
-                    if (hasApk) i18n("安装包里没有找到地图（assets/maps/*.tmx）",
-                        "No maps found in the APK (assets/maps/*.tmx)",
-                        "Tidak ada peta di APK (assets/maps/*.tmx)")
-                    else i18n(
-                        "地图模板只使用 Rusted Warfare 的地图格式（TMX/TSX/PNG）。选择游戏安装包后直接读取里面的地图，不内置也不复制任何素材。",
-                        "Map templates use the Rusted Warfare map format only (TMX/TSX/PNG). Pick the game APK to read its maps directly; nothing is bundled or copied.",
-                        "Templat peta hanya memakai format Rusted Warfare (TMX/TSX/PNG). Pilih APK game untuk membaca petanya langsung; tidak ada aset yang dibundel."),
-                    color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-                )
-            } else {
-                maps.chunked(2).forEach { row ->
+            if (myTemplates.isNotEmpty()) {
+                Text(i18n("我的地图模板", "My map templates", "Templat peta saya"),
+                    color = Ep.Sub, fontSize = 8.5.sp,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                myTemplates.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { m ->
-                            RwMapCard(m, Modifier.weight(1f)) {
-                                StudioHub.mode = -1
-                                RwImport.onPickMap?.invoke(m)
-                            }
+                        row.forEach { t ->
+                            MyMapTemplateCard(
+                                t = t, modifier = Modifier.weight(1f),
+                                onPick = { RwTemplateBridge.onOpenTemplate?.invoke(t.id) },
+                                onExport = { RwTemplateBridge.onExportTemplate?.invoke(t.id) },
+                                onDelete = { RwTemplateBridge.onDeleteTemplate?.invoke(t.id) }
+                            )
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+            if (maps.isNotEmpty()) {
+                Text(i18n("安装包地图（Rusted Warfare）", "APK maps (Rusted Warfare)", "Peta APK (Rusted Warfare)"),
+                    color = Ep.Sub, fontSize = 8.5.sp,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+            }
+            maps.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { m ->
+                        RwMapCard(m, Modifier.weight(1f)) {
+                            StudioHub.mode = -1
+                            RwImport.onPickMap?.invoke(m)
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            if (myTemplates.isEmpty() && maps.isEmpty()) {
+                Text(
+                    if (hasApk) i18n("安装包里没有找到地图（assets/maps/*.tmx）",
+                        "No maps found in the APK (assets/maps/*.tmx)",
+                        "Tidak ada peta di APK (assets/maps/*.tmx)")
+                    else i18n(
+                        "地图模板只使用 Rusted Warfare 的地图格式（TMX/TSX/PNG）。选择游戏安装包后直接读取里面的地图；地图编辑器 ⚙→存为模板 也会出现在这里。",
+                        "Map templates use the Rusted Warfare map format only (TMX/TSX/PNG). Pick the game APK to read its maps; maps saved via ⚙→Save as template appear here.",
+                        "Templat peta hanya memakai format Rusted Warfare (TMX/TSX/PNG). Pilih APK game untuk membaca petanya; peta dari ⚙→Simpan sebagai templat muncul di sini."),
+                    color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -507,8 +536,47 @@ private fun RwMapTemplateContent() {
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text("${maps.size} 张", color = Ep.Sub, fontSize = 8.5.sp)
+            Text("${myTemplates.size + maps.size} 个", color = Ep.Sub, fontSize = 8.5.sp)
         }
+    }
+}
+
+@Composable
+private fun MyMapTemplateCard(
+    t: MyMapTemplateEntry,
+    modifier: Modifier = Modifier,
+    onPick: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .clickable(interactionSource = null, indication = null) { onPick() }
+            .padding(6.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(84.dp)
+                .background(Color(0xFF0B0E13), RoundedCornerShape(3.dp))
+        ) {
+            EpIcon(9, Ep.Sub, size = 24.dp, modifier = Modifier.align(Alignment.Center))
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                TinyAction("↑") { onExport() }
+                TinyAction("✕") { onDelete() }
+            }
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(3.dp)
+                    .background(Color(0xAA000000), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+            ) { Text(i18n("模板"), color = Ep.Sub, fontSize = 7.sp) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(t.name, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+        Text("${t.w}×${t.h} · ${t.tileW}px", color = Ep.Sub, fontSize = 8.sp)
     }
 }
 

@@ -317,6 +317,10 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.onSave?.invoke()
                 },
+                onTemplate = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.onSaveAsTemplate?.invoke()
+                },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2

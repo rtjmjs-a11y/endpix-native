@@ -1708,6 +1708,80 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
+    /** 地图编辑器 ⚙→存为模板: 导出成自包含 TMX(m_<millis>_<名称>.tmx), 出现在模板库地图分类. */
+    private fun saveMapAsTemplate() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(hub.activeTab()?.name ?: "map")
+        val dir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
+        val f = java.io.File(dir, "m_${System.currentTimeMillis()}_$name.tmx")
+        Thread {
+            val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
+            if (!ok) try { f.delete() } catch (_: Throwable) { }
+            runOnUiThread {
+                if (ok) com.endpix.nativeapp.ui.RwImport.bump()
+                android.widget.Toast.makeText(this,
+                    if (ok) i18n("已存为地图模板：$name", "Saved as map template: $name", "Disimpan sebagai templat peta: $name")
+                    else i18n("存为模板失败", "Failed to save template", "Gagal menyimpan templat"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    /** 打开“我的地图模板”(.tmx): 打包成临时 zip 后走 RW 导入流程. */
+    private fun openMapTmxTemplate(id: String) {
+        val dir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
+        val src = java.io.File(dir, id)
+        if (!src.isFile) return
+        val entries = com.endpix.nativeapp.ui.MapTemplateFiles.list(this)
+        val meta = entries.firstOrNull { it.id == id }
+        val zip = java.io.File(cacheDir, "map_tpl_open.zip")
+        try {
+            java.util.zip.ZipOutputStream(zip.outputStream()).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("map.tmx"))
+                src.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(this,
+                i18n("模板读取失败: ${t.message}", "Template read failed: ${t.message}", "Gagal membaca templat: ${t.message}"),
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        com.endpix.nativeapp.ui.StudioHub.mode = -1
+        com.endpix.nativeapp.ui.RwImport.apk = zip
+        com.endpix.nativeapp.ui.RwImport.onPickMap?.invoke(
+            com.endpix.nativeapp.ui.RwMapEntry(
+                "map.tmx",
+                meta?.name ?: com.endpix.nativeapp.ui.MapTemplateFiles.displayName(id),
+                i18n("模板"), meta?.w ?: 0, meta?.h ?: 0, meta?.tileW ?: 20
+            )
+        )
+    }
+
+    private fun exportTplTmxTo(uri: android.net.Uri) {
+        val id = pendingTplTmxExport ?: return
+        pendingTplTmxExport = null
+        Thread {
+            try {
+                val src = java.io.File(com.endpix.nativeapp.ui.MapTemplateFiles.dir(this), id)
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { it.copyTo(out) }
+                }
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("地图模板已导出", "Map template exported", "Templat peta diekspor"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("导出失败: ${t.message}", "Export failed: ${t.message}", "Ekspor gagal: ${t.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     /** 模板库「地图」分类: 选 RW 安装包, 只列出其中的 TMX 地图。 */
     private fun loadRwApkForTemplate(uri: android.net.Uri) {
         android.widget.Toast.makeText(this, i18n("正在读取游戏 APK…"), android.widget.Toast.LENGTH_SHORT).show()
@@ -2040,6 +2114,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图
         com.endpix.nativeapp.ui.RwTemplateBridge.onPickApk = {
             rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+        }
+        com.endpix.nativeapp.ui.MapHub.onSaveAsTemplate = { saveMapAsTemplate() }
+        com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
+        com.endpix.nativeapp.ui.RwTemplateBridge.onExportTemplate = { id ->
+            pendingTplTmxExport = id
+            tplTmxExportLauncher?.launch(id.removeSuffix(".tmx").removePrefix("m_"))
+        }
+        com.endpix.nativeapp.ui.RwTemplateBridge.onDeleteTemplate = { id ->
+            try { java.io.File(com.endpix.nativeapp.ui.MapTemplateFiles.dir(this), id).delete() } catch (_: Throwable) { }
+            com.endpix.nativeapp.ui.RwImport.bump()
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.ensureCachedApk = {
             if (com.endpix.nativeapp.ui.RwImport.apk == null) {
@@ -6568,6 +6652,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         rwTplApkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadRwApkForTemplate(uri)
         }
+        tplTmxExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+            if (uri != null) exportTplTmxTo(uri)
+        }
         mapTilesetLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 try {
@@ -8327,6 +8414,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // 模板库「地图」分类: 选 RW 安装包
     private var rwTplApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var tplTmxExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var pendingTplTmxExport: String? = null
     private var dbgLoadDone = false
     // --es loadPath <绝对路径>: 启动后直接走「加载文件」(正式包也可用, 供自动化/调试)
     private var loadPathDone = false
@@ -8694,6 +8783,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetShape(type: Int, fill: Int)
     private external fun nativeMapShapeState(out: IntArray)
     private external fun nativeMapShapePoints(out: IntArray): Int
+    private external fun nativeMapExportTmx(path: String): Boolean
     private external fun nativeMapSetAutoTile(on: Int)
     private external fun nativeMapSetAutoMeta(flat: IntArray)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)

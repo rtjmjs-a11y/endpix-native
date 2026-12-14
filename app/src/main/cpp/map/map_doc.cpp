@@ -1223,4 +1223,102 @@ int MapDoc::loadHistory(const std::string& path) {
     return (int)(undo_.size() + redo_.size());
 }
 
+
+// ---- 导出为自包含 TMX(模板/分享用) ----
+static void tmxB64Append(std::string& out, const uint8_t* data, size_t n) {
+    static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    out.reserve(out.size() + ((n + 2) / 3) * 4);
+    size_t i = 0;
+    for (; i + 2 < n; i += 3) {
+        const uint32_t v = ((uint32_t)data[i] << 16) | ((uint32_t)data[i + 1] << 8) | data[i + 2];
+        out.push_back(tbl[(v >> 18) & 63]); out.push_back(tbl[(v >> 12) & 63]);
+        out.push_back(tbl[(v >> 6) & 63]); out.push_back(tbl[v & 63]);
+    }
+    if (i + 1 == n) {
+        const uint32_t v = (uint32_t)data[i] << 16;
+        out.push_back(tbl[(v >> 18) & 63]); out.push_back(tbl[(v >> 12) & 63]);
+        out.push_back('='); out.push_back('=');
+    } else if (i + 2 == n) {
+        const uint32_t v = ((uint32_t)data[i] << 16) | ((uint32_t)data[i + 1] << 8);
+        out.push_back(tbl[(v >> 18) & 63]); out.push_back(tbl[(v >> 12) & 63]);
+        out.push_back(tbl[(v >> 6) & 63]); out.push_back('=');
+    }
+}
+
+static std::string tmxEscape(const std::string& in) {
+    std::string o;
+    o.reserve(in.size() + 8);
+    for (char c : in) {
+        switch (c) {
+            case '&': o += "&amp;"; break;
+            case '<': o += "&lt;"; break;
+            case '>': o += "&gt;"; break;
+            case '"': o += "&quot;"; break;
+            case '\'': o += "&apos;"; break;
+            default: o.push_back(c);
+        }
+    }
+    return o;
+}
+
+bool MapDoc::exportTmx(const std::string& path) const {
+    if (path.empty() || layerCount <= 0 || tsCols <= 0 || tsRows <= 0) return false;
+    if (atlasPng.empty()) return false;
+    std::string out;
+    out.reserve(atlasPng.size() * 2 + (size_t)wTiles * hTiles * 3 + 4096);
+    char head[512];
+    snprintf(head, sizeof(head),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+             "<map version=\"1.2\" orientation=\"orthogonal\" renderorder=\"right-down\" "
+             "width=\"%d\" height=\"%d\" tilewidth=\"%d\" tileheight=\"%d\">\n",
+             wTiles, hTiles, tileW, tileH);
+    out += head;
+    snprintf(head, sizeof(head),
+             " <tileset firstgid=\"1\" name=\"atlas\" tilewidth=\"%d\" tileheight=\"%d\" "
+             "columns=\"%d\" tilecount=\"%d\">\n"
+             "  <properties><property name=\"embedded_png\">",
+             tileW, tileH, tsCols, tsCols * tsRows);
+    out += head;
+    tmxB64Append(out, atlasPng.data(), atlasPng.size());
+    out += "</property></properties>\n </tileset>\n";
+    std::vector<uint8_t> raw((size_t)wTiles * hTiles * 4);
+    std::vector<uint8_t> comp;
+    for (int l = 0; l < layerCount; l++) {
+        const Layer& lay = layers[(size_t)l];
+        for (int y = 0; y < hTiles; y++) {
+            for (int x = 0; x < wTiles; x++) {
+                const uint32_t v = get(l, x, y);
+                const size_t o = ((size_t)y * wTiles + x) * 4;
+                raw[o] = (uint8_t)(v & 255);
+                raw[o + 1] = (uint8_t)((v >> 8) & 255);
+                raw[o + 2] = (uint8_t)((v >> 16) & 255);
+                raw[o + 3] = (uint8_t)((v >> 24) & 255);
+            }
+        }
+        uLongf csz = compressBound((uLong)raw.size());
+        comp.resize((size_t)csz);
+        if (compress2(comp.data(), &csz, raw.data(), (uLong)raw.size(), 1) != Z_OK) return false;
+        char attr[512];
+        snprintf(attr, sizeof(attr),
+                 " <layer name=\"%s\" width=\"%d\" height=\"%d\" visible=\"%d\" opacity=\"%.3f\">\n"
+                 "  <data encoding=\"base64\" compression=\"zlib\">",
+                 tmxEscape(lay.name.empty() ? ("Layer" + std::to_string(l + 1)) : lay.name).c_str(),
+                 wTiles, hTiles, lay.visible ? 1 : 0, (double)lay.opacity);
+        out += attr;
+        tmxB64Append(out, comp.data(), (size_t)csz);
+        out += "</data>\n </layer>\n";
+    }
+    out += "</map>\n";
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    const bool wok = fwrite(out.data(), 1, out.size(), f) == out.size();
+    fflush(f);
+    fsync(fileno(f));
+    fclose(f);
+    if (!wok) { remove(tmp.c_str()); return false; }
+    remove(path.c_str());
+    return rename(tmp.c_str(), path.c_str()) == 0;
+}
+
 } // namespace endpix

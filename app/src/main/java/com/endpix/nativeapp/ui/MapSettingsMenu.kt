@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
     onSave: () -> Unit,
+    onTemplate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -39,6 +40,7 @@ fun MapSettingsMenu(
     ) {
         MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
         MapSettingsMenuRow(41, i18n("保存"), onSave)
+        MapSettingsMenuRow(48, i18n("存为模板"), onTemplate)
     }
 }
 

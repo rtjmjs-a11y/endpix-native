@@ -166,6 +166,7 @@ public:
     void requestMapUndo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({117, 0, 0, 0}); }
     void requestMapRedo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({118, 0, 0, 0}); }
     bool mapSaveSync(const std::string& path);
+    bool mapExportTmxSync(const std::string& path);
     bool mapLoadSync(const std::string& path);
     bool mapSaveHistorySync(const std::string& path);
     // 异步落盘撤销/重做历史(不阻塞 UI; 引擎线程写)

@@ -605,6 +605,24 @@ bool Engine::mapSaveSync(const std::string& path) {
     return ok;
 }
 
+bool Engine::mapExportTmxSync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({147, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapLoadSync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -1926,6 +1944,22 @@ void Engine::handleMapAction(const Ev& e) {
             path = mapSyncPath_;
         }
         if (!path.empty()) ok = mapDoc_.saveHistory(path);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 147) {
+        bool ok = false;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            path = mapSyncPath_;
+        }
+        if (!path.empty()) ok = mapDoc_.exportTmx(path);
         {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
             mapSyncOk_ = ok;
@@ -5772,7 +5806,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 138) { handleMapAction(e); continue; }
+        if (e.action >= 110 && e.action <= 147) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;

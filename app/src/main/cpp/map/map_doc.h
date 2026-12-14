@@ -120,6 +120,8 @@ public:
     // EPM1 原子存读; 失败自动回退 .bak
     bool save(const std::string& path) const;
     bool load(const std::string& path);
+    // 导出为自包含 TMX(单 tileset, 图集以 embedded_png 内嵌, 供模板/分享, 仍属 RW/Tiled 格式)
+    bool exportTmx(const std::string& path) const;
 
     size_t tileCount() const;
 

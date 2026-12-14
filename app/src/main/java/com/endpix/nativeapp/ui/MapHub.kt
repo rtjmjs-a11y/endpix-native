@@ -162,6 +162,7 @@ object MapHub {
     var onClose: ((Int) -> Unit)? = null
     var onExit: (() -> Unit)? = null
     var onSave: (() -> Unit)? = null
+    var onSaveAsTemplate: (() -> Unit)? = null   // 存为地图模板(自包含 TMX)
     var onUndo: (() -> Unit)? = null
     var onRedo: (() -> Unit)? = null
     var onLayerOp: ((Int, Int, Int) -> Unit)? = null                // op 0 vis 1 lock 2 active
