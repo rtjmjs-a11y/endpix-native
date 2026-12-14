@@ -245,11 +245,11 @@ object RwImport {
                     "Opasitas lapisan ${it.name} ${(it.opacity * 100).toInt()}% diabaikan"))
         }
 
-        // 只保留用到的 gid 范围, 拼图集
+        // 只保留用到的 gid 范围, 拼图集; 全空地图(如空地图模板)没有用到的 gid 时保留全部地块集
         val used = BooleanArray(1 shl 21)
         var maxGid = 0
         rawLayers.forEach { l -> l.ids.forEach { g -> if (g > 0 && g < used.size) { used[g] = true; if (g > maxGid) maxGid = g } } }
-        val usedTs = tsList.filter { ts ->
+        val usedTs = if (maxGid == 0) tsList else tsList.filter { ts ->
             val next = tsList.filter { it.firstgid > ts.firstgid }
                 .minOfOrNull { it.firstgid } ?: (maxGid + 1)
             val hi = if (ts.tilecount > 0)
@@ -363,6 +363,159 @@ object RwImport {
         val autoJson = com.endpix.nativeapp.ui.TilesetAutoMeta.merge(autoMetas).toJson()
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
+            atlasCols, totalRows, warnings, rwBlocks, autoJson,
+        )
+    }
+
+    /** APK 里是否有 assets/tilesets 下的 TSX(用于避开“打开模板时临时 zip 被当成安装包”的情况). */
+    fun hasTilesets(apk: File): Boolean = try {
+        ZipFile(apk).use { zip ->
+            val en = zip.entries()
+            var ok = false
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (!e.isDirectory && e.name.startsWith("assets/tilesets/") &&
+                    e.name.endsWith(".tsx", true)) { ok = true; break }
+            }
+            ok
+        }
+    } catch (_: Throwable) { false }
+
+    /**
+     * 「模板库 → 地图 → 空地图」: 用安装包里 assets/tilesets 下的**全部地块集**拼成一张图集,
+     * 生成一张 RW 格式的空地图(默认 135×125·20px, 3 个标准地块层 Ground/Items/Units, 全空),
+     * 存为模板后可从模板库反复开新图。只读用户自己的游戏 APK, 不复制/打包任何游戏素材。
+     */
+    fun buildAllTilesetsBlankLevel(
+        apk: File,
+        wTiles: Int = 135,
+        hTiles: Int = 125,
+        tileW: Int = 20,
+        tileH: Int = 20,
+        layerNames: List<String> = listOf("Ground", "Items", "Units"),
+    ): RwLevelData {
+        val warnings = ArrayList<String>()
+        val tsxNames = ZipFile(apk).use { zip ->
+            val en = zip.entries()
+            val names = ArrayList<String>()
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (!e.isDirectory && e.name.startsWith("assets/tilesets/") &&
+                    e.name.endsWith(".tsx", true)) names.add(e.name)
+            }
+            names.sorted()
+        }
+        if (tsxNames.isEmpty()) throw IllegalStateException(
+            i18n("安装包里没有地块集(assets/tilesets/*.tsx)",
+                "No tilesets in the APK (assets/tilesets/*.tsx)",
+                "Tidak ada tileset di APK (assets/tilesets/*.tsx)"))
+
+        // 全部 TSX 定义(保持文件名顺序, 图集布局稳定)
+        val defs = ArrayList<TsDef>()
+        ZipFile(apk).use { zip ->
+            for (p in tsxNames) {
+                val e = zip.getEntry(p) ?: continue
+                val text = try {
+                    zip.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
+                } catch (_: Throwable) { continue }
+                val tag = Regex("<tileset\\b[^>]*>").find(text)?.value ?: continue
+                val a = attrs(tag)
+                val imgTag = Regex("<image\\b[^>]*>").find(text)?.value ?: ""
+                val ia = attrs(imgTag)
+                defs.add(TsDef(
+                    defs.size + 1,
+                    a["name"] ?: p.substringAfterLast('/').removeSuffix(".tsx"),
+                    a["tilewidth"]?.toIntOrNull() ?: tileW,
+                    a["tileheight"]?.toIntOrNull() ?: tileH,
+                    a["margin"]?.toIntOrNull() ?: 0, a["spacing"]?.toIntOrNull() ?: 0,
+                    a["columns"]?.toIntOrNull() ?: 0, a["tilecount"]?.toIntOrNull() ?: 0,
+                    ia["source"] ?: "", ia["trans"] ?: "",
+                    ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
+                    text,
+                    embeddedPng(text),
+                ))
+            }
+        }
+        if (defs.isEmpty()) throw IllegalStateException(i18n("没有可解析的地块集定义"))
+
+        // 与 loadLevel 相同的纵向拼接布局, 但不过滤“用到的 gid”: 全部地块集都进图集
+        val blocks = ArrayList<Block>()
+        var totalRows = 0
+        var atlasCols = 1
+        for (ts in defs) {
+            val src = loadTilesetBitmap(apk, ts)
+            if (src == null) {
+                warnings.add(i18n("缺少图集图片 ${ts.image}",
+                    "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan"))
+                continue
+            }
+            if (ts.tw != tileW || ts.th != tileH) {
+                warnings.add(i18n("图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与 $tileW x $tileH 不一致，已跳过",
+                    "Tileset ${ts.name} size ${ts.tw}x${ts.th} != $tileW x $tileH, skipped",
+                    "Tileset ${ts.name} ${ts.tw}x${ts.th} != $tileW x $tileH, dilewati"))
+                src.recycle()
+                continue
+            }
+            val cols = if (ts.columns > 0) ts.columns
+                       else ((src.width - 2 * ts.margin + ts.spacing) / (tileW + ts.spacing)).coerceAtLeast(1)
+            val rows = if (ts.tilecount > 0 && cols > 0) ((ts.tilecount + cols - 1) / cols)
+                       else ((src.height - 2 * ts.margin + ts.spacing) / (tileH + ts.spacing)).coerceAtLeast(1)
+            blocks.add(Block(ts, src, cols, rows, totalRows))
+            totalRows += rows
+            if (cols > atlasCols) atlasCols = cols
+        }
+        if (blocks.isEmpty()) throw IllegalStateException(i18n("没有可用的地块集图片"))
+        val atlasW = atlasCols * tileW
+        val atlasH = totalRows * tileH
+        if (atlasW > 16383 || atlasH > 16383) {
+            blocks.forEach { it.bmp.recycle() }
+            throw IllegalStateException(
+                i18n("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限",
+                    "Stitched atlas ${atlasW}x${atlasH} exceeds the texture limit",
+                    "Atlas gabungan ${atlasW}x${atlasH} melebihi batas tekstur"))
+        }
+        val rwBlocks = blocks.mapIndexed { i, b ->
+            RwTilesetBlock(
+                name = b.ts.name.ifBlank { "tileset${i + 1}" },
+                x = 0,
+                y = b.blockRow * tileH,
+                w = b.cols * tileW,
+                h = b.rows * tileH,
+                cols = b.cols,
+                rows = b.rows,
+                atlasCols = atlasCols,
+                atlasRow = b.blockRow,
+            )
+        }
+        val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(atlas)
+        val paint = Paint().apply { isFilterBitmap = false }
+        for (b in blocks) {
+            val ts = b.ts
+            for (r in 0 until b.rows) {
+                for (c in 0 until b.cols) {
+                    val sx = ts.margin + c * (tileW + ts.spacing)
+                    val sy = ts.margin + r * (tileH + ts.spacing)
+                    if (sx + tileW > b.bmp.width || sy + tileH > b.bmp.height) continue
+                    val srcR = Rect(sx, sy, sx + tileW, sy + tileH)
+                    val dx = c * tileW
+                    val dy = (b.blockRow + r) * tileH
+                    val dst = Rect(dx, dy, dx + tileW, dy + tileH)
+                    canvas.drawBitmap(b.bmp, srcR, dst, paint)
+                }
+            }
+            b.bmp.recycle()
+        }
+        // 空地图: 所有层全 0
+        val layers = layerNames.map { RwLayerData(it, true, 1f, IntArray(wTiles * hTiles)) }
+        val autoMetas = blocks.map { b ->
+            try {
+                TilesetAutoMeta.parseTilesetXml(b.ts.xml, b.ts.firstgid, null)
+            } catch (_: Throwable) { TilesetAutoMeta() }
+        }
+        val autoJson = TilesetAutoMeta.merge(autoMetas).toJson()
+        return RwLevelData(
+            "RW空地图", wTiles, hTiles, tileW, tileH, layers, atlas,
             atlasCols, totalRows, warnings, rwBlocks, autoJson,
         )
     }

@@ -451,6 +451,8 @@ object RwTemplateBridge {
     var onOpenTemplate: ((String) -> Unit)? = null
     var onExportTemplate: ((String) -> Unit)? = null
     var onDeleteTemplate: ((String) -> Unit)? = null
+    // 空地图模板: 用安装包里的全部地块集生成一张 RW 空地图并自动存为模板
+    var onCreateBlankMap: (() -> Unit)? = null
 }
 
 @Composable
@@ -534,6 +536,21 @@ private fun RwMapTemplateContent() {
                     else i18n("选择 RW 安装包", "Pick RW APK", "Pilih APK RW"),
                     color = Ep.Text, fontSize = 10.sp
                 )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.height(30.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .clickable(interactionSource = null, indication = null) {
+                        StudioHub.mode = -1
+                        RwTemplateBridge.onCreateBlankMap?.invoke()
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(i18n("空地图模板", "Blank map template", "Templat peta kosong"),
+                    color = Ep.Text, fontSize = 10.sp)
             }
             Spacer(Modifier.weight(1f))
             Text("${myTemplates.size + maps.size} 个", color = Ep.Sub, fontSize = 8.5.sp)

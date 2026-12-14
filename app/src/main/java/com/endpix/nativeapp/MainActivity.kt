@@ -1099,7 +1099,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
-    private fun importRwLevel(lv: com.endpix.nativeapp.ui.RwLevelData) {
+    private fun importRwLevel(lv: com.endpix.nativeapp.ui.RwLevelData, templateName: String? = null) {
         val hub = com.endpix.nativeapp.ui.MapHub
         if (!started) return
         val layersN = lv.layers.size.coerceIn(1, 8)
@@ -1164,16 +1164,36 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val ok = try {
                     nativeMapSave(mapFile(id).absolutePath)
                 } catch (_: Throwable) { false }
+                // 空地图模板: 导入完成后立即导出成自包含 TMX, 出现在模板库「我的地图模板」
+                var tplOk = false
+                if (ok && templateName != null) {
+                    val tdir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
+                    val tf = java.io.File(tdir,
+                        "m_${System.currentTimeMillis()}_" +
+                            "${com.endpix.nativeapp.ui.MapTemplateFiles.safeName(templateName)}.tmx")
+                    tplOk = try { nativeMapExportTmx(tf.absolutePath) } catch (_: Throwable) { false }
+                    if (!tplOk) try { tf.delete() } catch (_: Throwable) { }
+                }
                 runOnUiThread {
                     hub.dirty = false
                     refreshMapInfo()
                     pushAutoForActiveMap()
                     saveMapPrefs()
+                    if (tplOk) com.endpix.nativeapp.ui.RwImport.bump()
                     android.widget.Toast.makeText(
                         this,
-                        if (ok) i18n("已导入 ${lv.name}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）",
-                            "Imported ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)", "Diimpor ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} lapisan)")
-                        else i18n("地图已载入，但保存失败"),
+                        when {
+                            templateName != null && tplOk -> i18n(
+                                "已生成空地图模板：${lv.wTiles}×${lv.hTiles}，${layerData.size} 层，${lv.blocks.size} 个地块集",
+                                "Blank map template created: ${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers, ${lv.blocks.size} tilesets",
+                                "Templat peta kosong dibuat: ${lv.wTiles}×${lv.hTiles}, ${layerData.size} lapisan, ${lv.blocks.size} tileset")
+                            templateName != null -> i18n("空地图已载入，但模板保存失败",
+                                "Blank map loaded, but saving the template failed",
+                                "Peta kosong dimuat, tetapi menyimpan templat gagal")
+                            ok -> i18n("已导入 ${lv.name}（${lv.wTiles}×${lv.hTiles}，${layerData.size} 层）",
+                                "Imported ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} layers)", "Diimpor ${lv.name} (${lv.wTiles}×${lv.hTiles}, ${layerData.size} lapisan)")
+                            else -> i18n("地图已载入，但保存失败")
+                        },
                         android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
@@ -1727,6 +1747,33 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 模板库「地图」→空地图模板: 读安装包全部地块集, 生成 RW 空地图并自动存为模板. */
+    private fun createBlankAllTilesetsMap() {
+        android.widget.Toast.makeText(this, i18n("正在读取全部地块集…", "Loading all tilesets…", "Memuat semua tileset…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                // RwImport.apk 可能被“打开模板”临时 zip 占用, 只接受含 assets/tilesets 的包
+                val cached = java.io.File(cacheDir, "rw_game.apk")
+                val candidates = ArrayList<java.io.File>()
+                com.endpix.nativeapp.ui.RwImport.apk?.let { candidates.add(it) }
+                candidates.add(cached)
+                val apk = candidates.firstOrNull {
+                    it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
+                } ?: throw IllegalStateException(i18n("没有找到含地块集的 RW 安装包",
+                    "No RW APK with tilesets found", "APK RW dengan tileset tidak ditemukan"))
+                val lv = com.endpix.nativeapp.ui.RwImport.buildAllTilesetsBlankLevel(apk)
+                runOnUiThread { importRwLevel(lv, templateName = "RW空地图") }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("空地图生成失败: ${e.message}", "Failed to build the blank map: ${e.message}", "Gagal membuat peta kosong: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     /** 打开“我的地图模板”(.tmx): 打包成临时 zip 后走 RW 导入流程. */
     private fun openMapTmxTemplate(id: String) {
         val dir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
@@ -2115,6 +2162,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.RwTemplateBridge.onPickApk = {
             rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
         }
+        com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
         com.endpix.nativeapp.ui.MapHub.onSaveAsTemplate = { saveMapAsTemplate() }
         com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
         com.endpix.nativeapp.ui.RwTemplateBridge.onExportTemplate = { id ->
