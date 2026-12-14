@@ -1133,6 +1133,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 listOf(hub.defaultTilesetBlock(lv.atlas.width, lv.atlas.height, lv.cols, lv.rows))
             }
         )
+        // 自动拼接/宏瓷砖元数据(wangsets/terraintypes, 已按 gid 重映射), 随标签持久化
+        hub.activeTab()?.autoJson = lv.autoJson
+        val autoMeta = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(lv.autoJson)
+        if (!autoMeta.isEmpty) {
+            android.widget.Toast.makeText(this, i18n(
+                "已读取自动拼接: ${autoMeta.wangSets.size} 组 Wang / ${autoMeta.terrains.size} 个地形",
+                "Auto-tile: ${autoMeta.wangSets.size} Wang sets / ${autoMeta.terrains.size} terrains",
+                "Auto-tile: ${autoMeta.wangSets.size} Wang / ${autoMeta.terrains.size} terrain"),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
         hub.chooseTile(1)
         saveMapPrefs()
         val layerData = lv.layers

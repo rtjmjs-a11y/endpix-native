@@ -23,6 +23,8 @@ data class MapTabInfo(
     val createdAt: Long,
     // 当前地图图集的源地块集分块(JSON; 手工导入时为空 → 单块覆盖整张 atlas)
     var blocksJson: String = "",
+    // 自动拼接/宏瓷砖元数据(JSON: wangsets/terrains/macros; 空=tileset 无此信息)
+    var autoJson: String = "",
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
     var viewX: Float = 0f,
@@ -407,6 +409,7 @@ object MapHub {
                 put("tw", t.tileW); put("th", t.tileH)
                 put("created", t.createdAt)
                 put("blocks", t.blocksJson)
+                put("auto", t.autoJson)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
@@ -437,6 +440,7 @@ object MapHub {
                     tileH = j.optInt("th", 16),
                     createdAt = j.optLong("created", System.currentTimeMillis()),
                     blocksJson = j.optString("blocks", ""),
+                    autoJson = j.optString("auto", ""),
                     viewZ = j.optDouble("vz", 0.0).toFloat(),
                     viewX = j.optDouble("vx", 0.0).toFloat(),
                     viewY = j.optDouble("vy", 0.0).toFloat(),

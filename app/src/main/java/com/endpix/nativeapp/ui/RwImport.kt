@@ -57,6 +57,8 @@ data class RwLevelData(
     val rows: Int,
     val warnings: List<String>,
     val blocks: List<RwTilesetBlock> = emptyList(),
+    // 自动拼接/宏瓷砖元数据(wangsets/terrains), 已按 gid 重映射到拼好的图集
+    val autoJson: String = "",
 )
 
 /**
@@ -174,6 +176,7 @@ object RwImport {
                     attrs(imgTag)["source"] ?: "", attrs(imgTag)["trans"] ?: "",
                     attrs(imgTag)["width"]?.toIntOrNull() ?: 0,
                     attrs(imgTag)["height"]?.toIntOrNull() ?: 0,
+                    body,
                     embeddedPng(body),
                 )
             }
@@ -344,9 +347,17 @@ object RwImport {
             }
             RwLayerData(l.name, l.visible, l.opacity, ids)
         }
+        // 自动拼接/宏瓷砖元数据: 各源 tileset 的 wangsets/terraintypes 按 gidMap 重映射后合并
+        val autoMetas = blocks.map { b ->
+            try {
+                com.endpix.nativeapp.ui.TilesetAutoMeta.parseTilesetXml(
+                    b.ts.xml, b.ts.firstgid, gidMap)
+            } catch (_: Throwable) { com.endpix.nativeapp.ui.TilesetAutoMeta() }
+        }
+        val autoJson = com.endpix.nativeapp.ui.TilesetAutoMeta.merge(autoMetas).toJson()
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings, rwBlocks,
+            atlasCols, totalRows, warnings, rwBlocks, autoJson,
         )
     }
 
@@ -356,6 +367,8 @@ object RwImport {
         val firstgid: Int, val name: String, val tw: Int, val th: Int,
         val margin: Int, val spacing: Int, val columns: Int, val tilecount: Int,
         val image: String, val trans: String, val imgW: Int, val imgH: Int,
+        // 原始 XML(含 wangsets/terraintypes, 供自动拼接元数据解析)
+        val xml: String = "",
         // 部分 RW 地图作者把图集 PNG 以 base64 内嵌在 TMX/TSX 里
         // (<property name="embedded_png">…</property>), 不依赖外部文件.
         val embedded: ByteArray? = null,
@@ -393,6 +406,7 @@ object RwImport {
             a["columns"]?.toIntOrNull() ?: 0, a["tilecount"]?.toIntOrNull() ?: 0,
             ia["source"] ?: "", ia["trans"] ?: "",
             ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
+            text,
             embeddedPng(text),
         )
     }
