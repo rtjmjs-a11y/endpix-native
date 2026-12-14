@@ -1069,6 +1069,41 @@ void Engine::mapPaintTile(int tx, int ty) {
     uint32_t id = tool == 1 ? 0u : mapTileId_.load();
     if (tool == 0 && id == 0) return;
     if (tool == 0 && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
+    // 印章模式: 选过多格印章时, 以落点格为左上角整块盖下(越界格自动裁掉)
+    if (tool == 0) {
+        std::unique_lock<std::mutex> lk(stampMu_);
+        if (mapStampW_ > 0 && mapStampH_ > 0 &&
+            (int)mapStampIds_.size() == mapStampW_ * mapStampH_) {
+            const int sw = mapStampW_, sh = mapStampH_;
+            bool any = false;
+            for (int yy = 0; yy < sh; yy++) {
+                for (int xx = 0; xx < sw; xx++) {
+                    const uint32_t sid = mapStampIds_[(size_t)yy * (size_t)sw + (size_t)xx];
+                    if (!sid) continue;
+                    if (mapDoc_.set(l, tx + xx, ty + yy, sid)) any = true;
+                }
+            }
+            lk.unlock();
+            if (any) {
+                if (!scratch) {
+                    mapDocDirty_ = true;
+                    mapUnsaved_.store(true);
+                }
+                mapViewDirty_ = true;
+                const int bx0 = tx, by0 = ty, bx1 = tx + sw - 1, by1 = ty + sh - 1;
+                if (mapStrokeMaxX_ < mapStrokeMinX_) {
+                    mapStrokeMinX_ = bx0; mapStrokeMaxX_ = bx1;
+                    mapStrokeMinY_ = by0; mapStrokeMaxY_ = by1;
+                } else {
+                    mapStrokeMinX_ = std::min(mapStrokeMinX_, bx0);
+                    mapStrokeMaxX_ = std::max(mapStrokeMaxX_, bx1);
+                    mapStrokeMinY_ = std::min(mapStrokeMinY_, by0);
+                    mapStrokeMaxY_ = std::max(mapStrokeMaxY_, by1);
+                }
+            }
+            return;
+        }
+    }
     // 画笔/橡皮支持方形大小(1..16 格), 以落点为中心; 1 格时与原行为完全一致
     int size = 1;
     if (tool == 0) size = mapBrushSize_.load();

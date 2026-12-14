@@ -160,6 +160,10 @@ object MapHub {
     // 草稿地图自身尺寸(格, 与当前地图无关, 默认与引擎一致 32×32; 标尺等 UI 用)
     var scratchW by mutableIntStateOf(32)
     var scratchH by mutableIntStateOf(32)
+    // 印章(多格瓦片): 在地块集放大态长按拖选的一块瓦片; 0×0=未启用(普通单瓦片)
+    var stampW by mutableIntStateOf(0)
+    var stampH by mutableIntStateOf(0)
+    var onStampChanged: ((Int, Int, IntArray?) -> Unit)? = null
     var onScratchMode: ((Boolean) -> Unit)? = null
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
@@ -241,6 +245,21 @@ object MapHub {
     fun applyScratch() { onScratchApply?.invoke() }
 
     fun clearScratch() { onScratchClear?.invoke() }
+
+    // ---- 印章(多块瓦片) ----
+    fun setStamp(w: Int, h: Int, ids: IntArray) {
+        if (w <= 0 || h <= 0 || ids.size != w * h) { clearStamp(); return }
+        stampW = w
+        stampH = h
+        onStampChanged?.invoke(w, h, ids)
+    }
+
+    fun clearStamp() {
+        if (stampW == 0 && stampH == 0) return
+        stampW = 0
+        stampH = 0
+        onStampChanged?.invoke(0, 0, null)
+    }
 
     fun addRecentLoad(name: String, uri: String, folder: Boolean) {
         if (uri.isBlank()) return
@@ -326,6 +345,7 @@ object MapHub {
     }
 
     fun chooseTile(id: Int) {
+        clearStamp()   // 点选单个瓦片: 退出印章模式
         selectedTile = id.coerceAtLeast(0)
         // 记录最近使用(去重, 最新在前, 最多 3 片)
         if (selectedTile > 0) {

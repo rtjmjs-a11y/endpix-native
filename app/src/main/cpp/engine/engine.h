@@ -248,6 +248,15 @@ public:
     }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
+    // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
+    void mapSetStamp(int w, int h, std::vector<uint32_t>&& ids) {
+        std::lock_guard<std::mutex> lk(stampMu_);
+        if (w <= 0 || h <= 0 || (int)ids.size() != w * h) {
+            mapStampW_ = 0; mapStampH_ = 0; mapStampIds_.clear();
+        } else {
+            mapStampW_ = w; mapStampH_ = h; mapStampIds_ = std::move(ids);
+        }
+    }
     void mapSetBrushSize(int s) { mapBrushSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
     void mapSetEraseSize(int s) { mapEraseSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
     // 图形工具: type 0=直线 1=矩形 2=椭圆 3=套索填充 4=多边形套索; fill 0=空心 1=填充
@@ -710,6 +719,9 @@ private:
     std::atomic<bool> mapUnsaved_{false};
     std::atomic<int> mapTool_{0};            // 0笔 1橡皮 2桶(区域消除) 3图形 4移动 5触发器
     std::atomic<uint32_t> mapTileId_{0};     // 1-based 图集 tile id, 0=空
+    mutable std::mutex stampMu_;
+    std::vector<uint32_t> mapStampIds_;
+    int mapStampW_ = 0, mapStampH_ = 0;
     std::atomic<int> mapBrushSize_{1};       // 画笔边长(格): 1..16
     std::atomic<int> mapEraseSize_{1};       // 橡皮边长(格): 1..16
     // 图形工具(拖出直线/矩形/椭圆, 松开落笔为当前地块)

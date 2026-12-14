@@ -338,18 +338,39 @@ fun MapEditorScreen(
             )
         }
 
-        // 草稿地图视图角标(独立尺寸单层, 不存档): 提示当前正在草稿地图里绘制
-        if (MapHub.scratchMode) {
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
-                    .background(Ep.Accent.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
-                    .border(1.dp, Ep.Bg.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+        // 顶部状态角标: 草稿地图视图 / 印章模式
+        if (MapHub.scratchMode || MapHub.stampW > 0) {
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    i18n("草稿地图（独立尺寸·单层·不存档）"),
-                    color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
-                )
+                if (MapHub.scratchMode) {
+                    Box(
+                        Modifier
+                            .background(Ep.Accent.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Bg.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            i18n("草稿地图（独立尺寸·单层·不存档）"),
+                            color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                if (MapHub.stampW > 0 && MapHub.stampH > 0) {
+                    Box(
+                        Modifier
+                            .background(Ep.Panel.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Accent.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            i18n("印章 ${MapHub.stampW}×${MapHub.stampH}（点选单个瓦片取消）"),
+                            color = Ep.Accent, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
 

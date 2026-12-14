@@ -13,7 +13,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -394,7 +397,21 @@ fun TilesetOverviewDialog() {
                                         .height(viewH.dp)
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
-                                    onPicked = { returnNow() }
+                                    onPicked = { returnNow() },
+                                    onStampPicked = { c0, r0, c1, r1 ->
+                                        val sw = (c1 - c0 + 1).coerceAtLeast(1)
+                                        val sh = (r1 - r0 + 1).coerceAtLeast(1)
+                                        val ids = IntArray(sw * sh)
+                                        for (yy in 0 until sh) {
+                                            for (xx in 0 until sw) {
+                                                val c = c0 + xx
+                                                val r = r0 + yy
+                                                ids[yy * sw + xx] = (f.atlasRow + r) * f.atlasCols + c + 1
+                                            }
+                                        }
+                                        MapHub.setStamp(sw, sh, ids)
+                                        returnNow()
+                                    }
                                 )
                             }
                         }
@@ -466,6 +483,7 @@ private fun TilesetBlockView(
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
     onPicked: () -> Unit = {},
+    onStampPicked: ((Int, Int, Int, Int) -> Unit)? = null,
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
     val labelPaint = remember {
@@ -475,32 +493,90 @@ private fun TilesetBlockView(
     val stepY = (tileH + spacing).coerceAtLeast(1)
     // 手势不随重组重启, 始终调用最新的选中回调
     val currentOnPicked by rememberUpdatedState(onPicked)
+    val currentOnStamp by rememberUpdatedState(onStampPicked)
+    // 长按拖选中的矩形(块内列/行, 含端点): [c0,r0,c1,r1], null=未在框选
+    var selRect by remember { mutableStateOf<IntArray?>(null) }
     // 总览态不注册地块手势: 点击交给外层块 Box 进入放大态
     val tapModifier = if (interactive) {
         Modifier.pointerInput(block, atlas, tileW, tileH, margin, spacing) {
-            detectTapGestures { p ->
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
                 val fit = fitBlock(size.width.toFloat(), size.height.toFloat(), block.w, block.h)
-                if (fit.width <= 0f || fit.height <= 0f) return@detectTapGestures
-                // 点击位置 → 块内源像素坐标
-                val lx = (p.x - fit.left) / fit.scale
-                val ly = (p.y - fit.top) / fit.scale
-                if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) {
-                    return@detectTapGestures
+                fun cellAt(p: Offset): IntArray? {
+                    if (fit.width <= 0f || fit.height <= 0f) return null
+                    // 点击位置 → 块内源像素坐标
+                    val lx = (p.x - fit.left) / fit.scale
+                    val ly = (p.y - fit.top) / fit.scale
+                    if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) return null
+                    if (lx < margin || ly < margin) return null
+                    val c = ((lx - margin) / stepX).toInt()
+                    val r = ((ly - margin) / stepY).toInt()
+                    if (c !in 0 until block.cols || r !in 0 until block.rows) return null
+                    val x0 = margin + c * stepX
+                    val y0 = margin + r * stepY
+                    // 点在 tile 之间的 margin/spacing 空隙里不算
+                    if (lx >= x0 + tileW || ly >= y0 + tileH) return null
+                    return intArrayOf(c, r)
                 }
-                if (lx < margin || ly < margin) return@detectTapGestures
-                val c = ((lx - margin) / stepX).toInt()
-                val r = ((ly - margin) / stepY).toInt()
-                if (c !in 0 until block.cols || r !in 0 until block.rows) {
-                    return@detectTapGestures
+                val start = cellAt(down.position)
+                if (start == null) {
+                    waitForUpOrCancellation()
+                    return@awaitEachGesture
                 }
-                val x0 = margin + c * stepX
-                val y0 = margin + r * stepY
-                // 点在 tile 之间的 margin/spacing 空隙里不选片
-                if (lx >= x0 + tileW || ly >= y0 + tileH) return@detectTapGestures
-                val globalId = (block.atlasRow + r) * block.atlasCols + c + 1
-                MapHub.chooseTile(globalId)
-                // 选中后由调用方决定是否自动回总览
-                currentOnPicked()
+                // 第一阶段(320ms): 期间抬手=普通点选单片; 明显滑动=放弃; 超时=进入印章框选
+                val early = withTimeoutOrNull(320) {
+                    var moved = false
+                    var upPos: Offset? = null
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) { upPos = ch.position; break }
+                        if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true; break
+                        }
+                    }
+                    Pair(moved, upPos)
+                }
+                if (early == null) {
+                    // 长按成立: 在当前地块集内拖选印章区域(松手生效)
+                    if (currentOnStamp == null) {
+                        waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
+                    val c0 = start[0]; val r0 = start[1]
+                    var c1 = c0; var r1 = r0
+                    selRect = intArrayOf(c0, r0, c0, r0)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        val cur = cellAt(ch.position)
+                        if (cur != null) {
+                            c1 = cur[0]; r1 = cur[1]
+                            selRect = intArrayOf(
+                                minOf(c0, c1), minOf(r0, r1),
+                                maxOf(c0, c1), maxOf(r0, r1)
+                            )
+                        }
+                        if (!ch.pressed) {
+                            val rect = selRect
+                            selRect = null
+                            if (rect != null) currentOnStamp?.invoke(rect[0], rect[1], rect[2], rect[3])
+                            break
+                        }
+                    }
+                    return@awaitEachGesture
+                }
+                val upPos0 = early.second
+                if (!early.first && upPos0 != null) {
+                    // 普通点击: 选单片
+                    val c = cellAt(upPos0) ?: start
+                    val globalId = (block.atlasRow + c[1]) * block.atlasCols + c[0] + 1
+                    MapHub.chooseTile(globalId)
+                    // 选中后由调用方决定是否自动回总览
+                    currentOnPicked()
+                } else {
+                    waitForUpOrCancellation()
+                }
             }
         }
     } else {
@@ -630,6 +706,20 @@ private fun TilesetBlockView(
                         text, lx + padH, ly + padV - fm.ascent, labelPaint
                     )
                 }
+            }
+
+            // 长按框选印章: 高亮选区
+            selRect?.let { rr ->
+                val sx0 = margin + rr[0] * stepX
+                val sy0 = margin + rr[1] * stepY
+                val sx1 = margin + rr[2] * stepX + tileW
+                val sy1 = margin + rr[3] * stepY + tileH
+                val dl = fit.left + sx0 * fit.scale
+                val dt = fit.top + sy0 * fit.scale
+                val dw = (sx1 - sx0) * fit.scale
+                val dh = (sy1 - sy0) * fit.scale
+                drawRect(Ep.Accent.copy(alpha = 0.30f), Offset(dl, dt), Size(dw, dh))
+                drawRect(Ep.Accent, Offset(dl, dt), Size(dw, dh), style = Stroke(2.dp.toPx()))
             }
         }
     }

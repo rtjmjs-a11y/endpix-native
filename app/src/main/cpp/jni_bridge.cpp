@@ -1382,6 +1382,22 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTile(JNIEnv*, jobject, jint i
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetStamp(JNIEnv* env, jobject, jint w, jint h, jintArray ids) {
+    if (!gEngine) return;
+    std::vector<uint32_t> v;
+    if (ids && w > 0 && h > 0) {
+        const jsize n = env->GetArrayLength(ids);
+        if (n == w * h) {
+            std::vector<jint> tmp((size_t)n, 0);
+            env->GetIntArrayRegion(ids, 0, n, tmp.data());
+            v.resize((size_t)n);
+            for (jsize i = 0; i < n; i++) v[(size_t)i] = (uint32_t)tmp[(size_t)i];
+        }
+    }
+    gEngine->mapSetStamp((int)w, (int)h, std::move(v));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetBrushSize(JNIEnv*, jobject, jint size) {
     if (gEngine) gEngine->mapSetBrushSize((int)size);
 }

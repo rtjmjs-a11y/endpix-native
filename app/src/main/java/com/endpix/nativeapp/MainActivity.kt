@@ -2128,6 +2128,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onToolChanged = { t -> if (started) nativeMapSetTool(t) }
         hub.onTileChanged = { tid -> if (started) nativeMapSetTile(tid) }
+        hub.onStampChanged = { w, h, ids ->
+            if (started) try { nativeMapSetStamp(w, h, ids ?: IntArray(0)) } catch (_: Throwable) { }
+        }
         hub.onBrushSizeChanged = { v ->
             prefs?.edit()?.putInt("mapBrushSize", v)?.apply()
             if (started) nativeMapSetBrushSize(v)
@@ -8869,6 +8872,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapAtlasPng(): ByteArray?
     private external fun nativeMapSetTool(tool: Int)
     private external fun nativeMapSetTile(id: Int)
+    private external fun nativeMapSetStamp(w: Int, h: Int, ids: IntArray)
     private external fun nativeMapSetBrushSize(size: Int)
     private external fun nativeMapSetEraseSize(size: Int)
     private external fun nativeMapSetShape(type: Int, fill: Int)
