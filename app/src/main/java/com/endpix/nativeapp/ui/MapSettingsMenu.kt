@@ -31,8 +31,6 @@ fun MapSettingsMenu(
     onTemplate: () -> Unit = {},
     scratchOn: Boolean = false,
     onScratchToggle: () -> Unit = {},
-    onScratchApply: () -> Unit = {},
-    onScratchClear: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -51,10 +49,6 @@ fun MapSettingsMenu(
             onScratchToggle,
             accent = scratchOn
         )
-        if (scratchOn) {
-            MapSettingsMenuRow(41, i18n("平铺化应用到当前层"), onScratchApply)
-            MapSettingsMenuRow(36, i18n("清空平铺化"), onScratchClear)
-        }
     }
 }
 

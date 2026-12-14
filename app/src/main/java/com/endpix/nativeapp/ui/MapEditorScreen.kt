@@ -323,14 +323,6 @@ fun MapEditorScreen(
                 },
                 scratchOn = MapHub.scratchMode,
                 onScratchToggle = { MapHub.changeScratchMode(!MapHub.scratchMode) },
-                onScratchApply = {
-                    MapHub.showSettingsMenu = false
-                    MapHub.applyScratch()
-                },
-                onScratchClear = {
-                    MapHub.showSettingsMenu = false
-                    MapHub.clearScratch()
-                },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2
