@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// 地图编辑器 ⚙ 子菜单: 调整设置 / 保存 / 存为模板 / 草稿空地图
+// 地图编辑器 ⚙ 子菜单: 调整设置 / 保存 / 存为模板 / 平铺化
 @Composable
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
@@ -47,13 +47,13 @@ fun MapSettingsMenu(
         MapSettingsMenuRow(48, i18n("存为模板"), onTemplate)
         MapSettingsMenuRow(
             48,
-            if (scratchOn) i18n("切回当前地图") else i18n("切换到草稿地图"),
+            if (scratchOn) i18n("切回当前地图") else i18n("切换到平铺化"),
             onScratchToggle,
             accent = scratchOn
         )
         if (scratchOn) {
-            MapSettingsMenuRow(41, i18n("草稿应用到当前层"), onScratchApply)
-            MapSettingsMenuRow(36, i18n("清空草稿"), onScratchClear)
+            MapSettingsMenuRow(41, i18n("平铺化应用到当前层"), onScratchApply)
+            MapSettingsMenuRow(36, i18n("清空平铺化"), onScratchClear)
         }
     }
 }

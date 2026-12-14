@@ -353,7 +353,7 @@ fun MapEditorScreen(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            i18n("草稿地图（独立尺寸·单层·不存档）"),
+                            i18n("平铺化（独立尺寸·单层·不存档）"),
                             color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
