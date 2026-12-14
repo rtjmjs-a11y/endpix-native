@@ -16,8 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -51,8 +52,8 @@ import kotlin.math.roundToInt
  * - 放大态: 只显示该块并尽量铺满中间区域, 顶部改为 返回/块名/提示 + ✕, 底部按钮隐藏;
  *   点地块选中后自动回总览, 点块外边缘/返回键回总览, 只有 ✕ 或总览态返回键关闭整个总览.
  * - 外层只有 0.68 黑遮罩, 地块直接画在遮罩上; 除块自身蓝框/格线外无任何总览边框或底板.
- * - 多块用**可滚动大块网格**: 2 列(宽屏 3 列), 每块按原始宽高比(高宽比 0.5..3 夹取)放大显示;
- *   地块集名称放在块边界**上方**(单行省略), 不再压在地块画面上.
+ * - 多块用**可滚动大块网格**: 每行块数由顶部滑动条控制(2..10, 且不超过地块集数量/2; 数量≤5 时固定 2 不显示滑动条),
+ *   每块按原始宽高比(高宽比 0.5..3 夹取)放大显示; 地块集名称放在块边界**上方**(单行省略), 不再压在地块画面上.
  * - 每块只裁源矩形(block.x/y/w/h), 不拆 tile、不做单片预览.
  * - 块外框用 Ep.Accent 1.5dp; 块内按 tileW/H/margin/spacing 画地块格线(含最后行/列).
  * - 点击按 local col/row 换算全局 id = (atlasRow + localRow)*atlasCols + localCol + 1.
@@ -61,6 +62,17 @@ import kotlin.math.roundToInt
 fun TilesetOverviewDialog() {
     if (!MapHub.showTilesetOverview) return
 
+    // 每行显示几块地块集: 滑动条范围 2..地块集数量/2(数量≤5、除不尽时上下限都为 2 则不显示滑动条);
+    // 全局记忆, 默认每行 2 块
+    val ctx = LocalContext.current
+    val sp = remember(ctx) { ctx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE) }
+    var tsPerRow by remember { mutableIntStateOf(sp.getInt("mapTsPerRow", 2).coerceAtLeast(2)) }
+    val setPerRow: (Int) -> Unit = { v ->
+        if (v != tsPerRow) {
+            tsPerRow = v
+            sp.edit().putInt("mapTsPerRow", v).apply()
+        }
+    }
     // 当前放大的块(null=总览态); 关闭总览时随本层一起销毁
     var focused by remember { mutableStateOf<MapTilesetBlock?>(null) }
     // 打开/关闭进度: 系统 animator_duration_scale=0 时 Compose 动画会瞬间跳到终点,
@@ -157,6 +169,9 @@ fun TilesetOverviewDialog() {
         focusing = false
     }
     val focus = focused
+    // 每行块数上限 = min(10, 当前地块集数量 / 2)(数量 ≤ 5 时上限就是 2, 不显示滑动条)
+    val maxPerRow = minOf(10, maxOf(2, blocks.size / 2))
+    val perRow = tsPerRow.coerceIn(2, maxPerRow)
 
     Box(Modifier.fillMaxSize()) {
         // 遮罩层: 只负责背景与点空白关闭; 透明度随打开/关闭动画同步 0→0.68→0
@@ -241,9 +256,24 @@ fun TilesetOverviewDialog() {
                                 "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
+
+            // 每行地块集数量滑动条: 2..10(且不超过地块集数量/2; 数量≤5 时上限=2, 不显示)
+            if (focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                    SubSlider(
+                        i18n("每行"),
+                        ((perRow - 2).toFloat() / (maxPerRow - 2).toFloat()).coerceIn(0f, 1f),
+                        "$perRow",
+                        { f ->
+                            setPerRow(2 + (f * (maxPerRow - 2)).roundToInt().coerceIn(0, maxPerRow - 2))
+                        },
+                        gestureKey = maxPerRow
+                    ) { drawRect(Color(0xFF30363D)) }
                 }
             }
 
@@ -259,31 +289,49 @@ fun TilesetOverviewDialog() {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val areaW = maxWidth
                         val areaH = maxHeight
-                        // 总览网格: 2 列(宽屏 3 列)可滚动, 每块按原始宽高比放大显示;
-                        // 地块集名称放在块边界上方, 不再压在地块上
-                        val gridCols = if (areaW.value > 520f) 3 else 2
+                        // 总览网格: 每行块数由滑动条控制(2..10, 且不超过地块集数量/2); 可滚动
+                        // 地块集名称紧贴块边界上方(中间不留空), 列数越多字体越小、贴得越紧;
+                        // 内容不足一屏时(高列数)垂直居中
+                        val gridCols = perRow
+                        // 列数多时缩小块间距, 保证每块仍可见
+                        val gap = when {
+                            gridCols >= 8 -> 2.dp
+                            gridCols >= 5 -> 4.dp
+                            else -> 8.dp
+                        }
+                        val nameFont = if (gridCols >= 6) 7.sp else 8.5.sp
                         val rowsN = blocks.chunked(gridCols)
-                        LazyColumn(
-                            Modifier.fillMaxSize().graphicsLayer { alpha = 1f - focusP },
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(4.dp)
+                        val scrollState = rememberScrollState()
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState)
+                                .heightIn(min = areaH)
+                                .graphicsLayer { alpha = 1f - focusP }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            items(rowsN.size) { ri ->
-                                val row = rowsN[ri]
+                            rowsN.forEachIndexed { ri, row ->
+                                if (ri > 0) Spacer(Modifier.height(if (gridCols >= 8) 6.dp else 10.dp))
                                 Row(
                                     Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(gap)
                                 ) {
                                     row.forEach { block ->
                                         Column(Modifier.weight(1f)) {
+                                            // 名称标签紧贴块上边界(无间隔)
                                             Text(
                                                 block.name.ifBlank { i18n("地块集") },
-                                                color = Ep.Text, fontSize = 8.5.sp,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                color = Ep.Text,
+                                                fontSize = nameFont,
+                                                lineHeight = nameFont,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.fillMaxWidth()
-                                                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                    .padding(horizontal = 2.dp)
                                             )
-                                            Spacer(Modifier.height(2.dp))
                                             Box(
                                                 Modifier.fillMaxWidth()
                                                     .aspectRatio(
