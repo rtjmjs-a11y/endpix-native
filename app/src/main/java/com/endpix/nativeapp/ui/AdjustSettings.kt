@@ -51,6 +51,15 @@ import kotlin.math.roundToInt
 
 data class UiTab(val id: Int, val name: String)
 
+// 地图+画布标签合并排列的一条目(按创建时间混合排序)
+private data class MergedTabEntry(
+    val isMap: Boolean,
+    val id: Int,
+    val createdAt: Long,
+    val tab: UiTab? = null,
+    val map: MapTabInfo? = null,
+)
+
 // 顶部画布标签栏(旧 BuildTabBar 适配): 缩略图 + 标签 + 新建; 长按标签重命名
 @Composable
 fun CanvasTabBar(
@@ -151,24 +160,67 @@ fun CanvasTabBar(
                     .background(Ep.Line)
             )
         }
-        // 地图标签组(独立于画布): 多开/切换/关闭; 点地图标签进入地图场景
-        if (MapHub.tabs.isNotEmpty()) {
-            val mapScroll = rememberScrollState()
-            // 新建/切换地图标签时把当前标签滚进可视区(组宽只显示约 2 个)
-            androidx.compose.runtime.LaunchedEffect(MapHub.activeId, MapHub.tabs.size,
-                mapScroll.maxValue) {
-                val idx = MapHub.tabs.indexOfFirst { it.id == MapHub.activeId }
-                if (idx >= 0 && mapScroll.maxValue > 0) {
-                    val target = if (MapHub.tabs.size <= 1) 0
-                        else (mapScroll.maxValue.toFloat() * idx / (MapHub.tabs.size - 1)).toInt()
-                    mapScroll.animateScrollTo(target.coerceIn(0, mapScroll.maxValue))
+        // 地图与画布标签合并: 不分隔, 按创建时间混合排在同一条可滚动标签栏里
+        val tabPrefs = tabCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
+        val mergedTabs = ArrayList<MergedTabEntry>(MapHub.tabs.size + tabs.size)
+        MapHub.tabs.forEach { mt ->
+            mergedTabs.add(MergedTabEntry(true, mt.id, mt.createdAt, map = mt))
+        }
+        tabs.forEachIndexed { idx, tab ->
+            val ts = tabPrefs.getLong("tabCreated_${tab.id}", 0L)
+            mergedTabs.add(MergedTabEntry(false, tab.id, if (ts > 0L) ts else Long.MAX_VALUE - idx, tab = tab))
+        }
+        mergedTabs.sortBy { it.createdAt }
+        val tabScroll = rememberScrollState()
+        // 新建/切换标签时把当前标签滚进可视区
+        androidx.compose.runtime.LaunchedEffect(
+            MapHub.activeId, MapHub.tabs.size, MapHub.visible,
+            activeId, tabs.size, tabScroll.maxValue
+        ) {
+            val activeIndex = if (MapHub.visible)
+                mergedTabs.indexOfFirst { it.isMap && it.id == MapHub.activeId }
+            else
+                mergedTabs.indexOfFirst { !it.isMap && it.id == activeId }
+            if (activeIndex >= 0 && mergedTabs.size > 1 && tabScroll.maxValue > 0) {
+                val target = (tabScroll.maxValue.toFloat() * activeIndex /
+                    (mergedTabs.size - 1)).toInt()
+                tabScroll.animateScrollTo(target.coerceIn(0, tabScroll.maxValue))
+            }
+        }
+        Row(
+            Modifier.weight(1f, fill = false).horizontalScroll(tabScroll),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (replayAvailable) {
+                Row(
+                    Modifier.padding(horizontal = 1.dp)
+                        .background(
+                            if (replaySelected) Ep.HighlightSel else Color.Transparent,
+                            RoundedCornerShape(3.dp)
+                        )
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { onReplaySelect() },
+                                onLongPress = { onReplayClose() }
+                            )
+                        }
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EpIcon(11, if (replaySelected) Color.Black else Ep.Accent, size = 13.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Column(verticalArrangement = Arrangement.Center) {
+                        Text(i18n("回放"), color = if (replaySelected) Color.Black else Ep.Text,
+                            fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)
+                        Text(i18n("过程回放"),
+                            color = if (replaySelected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
+                            fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
-            Row(
-                Modifier.widthIn(max = 132.dp).horizontalScroll(mapScroll),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MapHub.tabs.forEach { mt ->
+            mergedTabs.forEach { entry ->
+                if (entry.isMap) {
+                    val mt = entry.map ?: return@forEach
                     val on = MapHub.visible && MapHub.activeId == mt.id
                     Row(
                         Modifier.padding(horizontal = 1.dp)
@@ -202,89 +254,50 @@ fun CanvasTabBar(
                                 },
                             size = 12.dp)
                     }
-                }
-            }
-            Box(
-                Modifier.padding(horizontal = 4.dp).width(1.dp).height(18.dp)
-                    .background(Ep.Line)
-            )
-        }
-        // 画布标签组: 独立滚动区; fill=false 让整条标签栏随内容自适应长度,
-        // 只有内容超出屏幕时才吃掉剩余宽度并滚动。
-        Row(
-            Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            if (replayAvailable) {
-                Row(
-                    Modifier.padding(horizontal = 1.dp)
-                        .background(
-                            if (replaySelected) Ep.HighlightSel else Color.Transparent,
-                            RoundedCornerShape(3.dp)
-                        )
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { onReplaySelect() },
-                                onLongPress = { onReplayClose() }
-                            )
-                        }
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    EpIcon(11, if (replaySelected) Color.Black else Ep.Accent, size = 13.dp)
-                    Spacer(Modifier.width(4.dp))
-                    Column(verticalArrangement = Arrangement.Center) {
-                        Text(i18n("回放"), color = if (replaySelected) Color.Black else Ep.Text,
-                            fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)
-                        Text(i18n("过程回放"),
-                            color = if (replaySelected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
-                            fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-            tabs.forEach { tab ->
-                val on = tab.id == activeId
-                val tabBg by androidx.compose.animation.animateColorAsState(
-                    if (on) Ep.HighlightSel else Color.Transparent,
-                    androidx.compose.animation.core.tween(160), label = "tab-bg"
-                )
-                Row(
-                    Modifier
-                        .padding(horizontal = 1.dp)
-                        .background(tabBg, RoundedCornerShape(3.dp))
-                        .pointerInput(tab.id) {
-                            detectTapGestures(
-                                onTap = { onSelect(tab.id) },
-                                onLongPress = { renameTab = tab }
-                            )
-                        }
-                        .padding(start = 4.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TabThumb(tab.id, tabThumb, nonce)
-                    Spacer(Modifier.width(4.dp))
-                    val sz = tabSize(tab.id)
-                    Column(verticalArrangement = Arrangement.Center) {
-                        Text(tab.name, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp,
-                            lineHeight = 10.sp, maxLines = 1, softWrap = false)
-                        if (sz != null && sz.first > 0 && sz.second > 0) {
-                            Text("${sz.first}×${sz.second}",
-                                color = if (on) Color.Black.copy(alpha = 0.72f)
-                                        else Ep.Sub,
-                                fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
-                        }
-                    }
-                    // 与地图标签一致: 每个画布标签都显示关闭按钮(不再只在当前标签显示)
-                    EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
-                        modifier = Modifier.padding(start = 5.dp, end = 2.dp)
+                } else {
+                    val tab = entry.tab ?: return@forEach
+                    val on = tab.id == activeId
+                    val tabBg by androidx.compose.animation.animateColorAsState(
+                        if (on) Ep.HighlightSel else Color.Transparent,
+                        androidx.compose.animation.core.tween(160), label = "tab-bg"
+                    )
+                    Row(
+                        Modifier
+                            .padding(horizontal = 1.dp)
+                            .background(tabBg, RoundedCornerShape(3.dp))
                             .pointerInput(tab.id) {
-                                detectTapGestures(onTap = {
-                                    ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
-                                    CloseTabHub.request(tab.id, tab.name)
-                                })
-                            },
-                        size = 13.dp)
+                                detectTapGestures(
+                                    onTap = { onSelect(tab.id) },
+                                    onLongPress = { renameTab = tab }
+                                )
+                            }
+                            .padding(start = 4.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TabThumb(tab.id, tabThumb, nonce)
+                        Spacer(Modifier.width(4.dp))
+                        val sz = tabSize(tab.id)
+                        Column(verticalArrangement = Arrangement.Center) {
+                            Text(tab.name, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp,
+                                lineHeight = 10.sp, maxLines = 1, softWrap = false)
+                            if (sz != null && sz.first > 0 && sz.second > 0) {
+                                Text("${sz.first}×${sz.second}",
+                                    color = if (on) Color.Black.copy(alpha = 0.72f)
+                                            else Ep.Sub,
+                                    fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        // 与地图标签一致: 每个画布标签都显示关闭按钮(不再只在当前标签显示)
+                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                            modifier = Modifier.padding(start = 5.dp, end = 2.dp)
+                                .pointerInput(tab.id) {
+                                    detectTapGestures(onTap = {
+                                        ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
+                                        CloseTabHub.request(tab.id, tab.name)
+                                    })
+                                },
+                            size = 13.dp)
+                    }
                 }
             }
         }
