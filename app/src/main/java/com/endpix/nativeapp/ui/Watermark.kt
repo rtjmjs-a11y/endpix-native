@@ -178,8 +178,10 @@ fun drawSignatureNative(
     val tsSize = if (s.sigDate && !timestamp.isNullOrBlank())
         (s.sigSize * 0.62f * scale).coerceAtLeast(7f) else 0f
     val dateH = if (tsSize > 0f) tsSize * 1.35f else 0f
+    // 日期区与签名主体之间留分界条: divGap 中间画一条细分界线隔开两者
+    val divGap = if (tsSize > 0f && !timestamp.isNullOrBlank()) 6f * scale else 0f
     val bw = iconW + gap + maxW + padX * 2
-    val bh = blockH + padY * 2 + dateH
+    val bh = blockH + padY * 2 + divGap + dateH
     val margin = 16f * scale
     var left = if (s.sigCorner == 1 || s.sigCorner == 3) x1 - margin - bw else x0 + margin
     var top = when (s.sigCorner) {
@@ -201,6 +203,16 @@ fun drawSignatureNative(
         (s.sigBg and 0x00FFFFFF) or 0xB2000000.toInt(),
         stripeBandPx, stripePhase
     )
+    // 日期与签名主体分界线
+    if (divGap > 0f) {
+        val sepY = top + padY + blockH + divGap * 0.5f
+        val sep = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            alpha = 80
+            strokeWidth = 1f * scale
+        }
+        cv.drawLine(left + padX, sepY, left + bw - padX, sepY, sep)
+    }
     val iconLeft = left + padX
     val iconTop = top + padY
     if (icon != null) {
@@ -233,7 +245,7 @@ fun drawSignatureNative(
         val maxTw = bw - padX * 2
         val tw = tp.measureText(timestamp)
         if (tw > maxTw) tp.textSize = tsSize * maxTw / tw
-        val baseline = top + padY + blockH + tsSize * 1.05f
+        val baseline = top + padY + blockH + divGap + tsSize * 1.05f
         cv.drawText(timestamp, left + bw - padX, baseline, tp)
     }
 }
