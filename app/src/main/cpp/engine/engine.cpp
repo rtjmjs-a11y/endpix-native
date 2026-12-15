@@ -2593,6 +2593,28 @@ void Engine::handleMapAction(const Ev& e) {
         mapViewDirty_ = true;
         return;
     }
+    if (e.action == 155) {   // 重置草稿空地图(独立草稿切换: 清空并恢复 32×32 默认尺寸)
+        mapDoc_.scratchClear();
+        mapDoc_.scratchDropHistory();
+        mapDoc_.scratchW = 32;
+        mapDoc_.scratchH = 32;
+        mapScratchDirty_.store(true);
+        mapTilingPrepared_ = false;
+        mapTilingPalette_.clear();
+        mapTilingTap_ = false;
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        if (mapScratchMode_) {
+            const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
+            const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+            display_.resizeCanvas(mw, mh);
+            display_.resetView();
+        }
+        mapViewDirty_ = true;
+        screenFull_ = true;
+        fullBurst_ = 30;
+        return;
+    }
     if (e.action == 151) {   // 平铺化: 按外八/内四模式处理启用的平铺对象
         if (!mapScratchMode_ || mapTilingForced_.load() < 0) return;
         mapTilingPrepare();
@@ -6444,7 +6466,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 154 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 155 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

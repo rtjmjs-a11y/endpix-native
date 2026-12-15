@@ -1485,6 +1485,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetScratchMode(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchReset(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapScratchReset();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapScratchApply(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapScratchApply();
 }

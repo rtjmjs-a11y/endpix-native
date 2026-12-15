@@ -335,8 +335,8 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.onSaveCache?.invoke()
                 },
-                scratchOn = MapHub.scratchMode,
-                onScratchToggle = { MapHub.changeScratchMode(!MapHub.scratchMode) },
+                draftKind = MapHub.draftKind,
+                onDraftSwitch = { MapHub.switchDraft(it) },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2
@@ -359,7 +359,10 @@ fun MapEditorScreen(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            i18n("平铺化（独立尺寸·单层·不存档）"),
+                            if (MapHub.draftKind == 2)
+                                i18n("拼装块（独立尺寸·单层·不存档）", "Assembly blocks (separate size · single layer · not saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tidak disimpan)")
+                            else
+                                i18n("平铺化（独立尺寸·单层·不存档）", "Tiling draft (separate size · single layer · not saved)", "Draf penataan (ukuran terpisah · satu lapisan · tidak disimpan)"),
                             color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }

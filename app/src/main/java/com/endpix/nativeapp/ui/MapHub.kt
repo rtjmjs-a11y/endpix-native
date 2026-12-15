@@ -187,8 +187,11 @@ object MapHub {
     var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)
-    // 草稿空地图(独立尺寸的临时工作区, 只用于自动平铺前摆瓷砖, 不存档/不导出/不进图层列表)
-    var scratchMode by mutableStateOf(false)
+    // 草稿工作区: draftKind 0=当前地图 1=平铺化 2=拼装块(各自独立草稿地图/独立 EPS 文件)
+    // scratchMode 兼容旧 UI 判断: 任一草稿工作区激活时为 true
+    var draftKind by mutableIntStateOf(0)
+    val scratchMode: Boolean get() = draftKind != 0
+    var onDraftSwitch: ((Int, Int) -> Unit)? = null
     // 草稿地图自身尺寸(格, 与当前地图无关, 默认与引擎一致 32×32; 标尺等 UI 用)
     var scratchW by mutableIntStateOf(32)
     var scratchH by mutableIntStateOf(32)
@@ -290,24 +293,27 @@ object MapHub {
     private fun toolAllowedInScratch(t: Int): Boolean =
         t == 0 || t == 1 || t == 4 || t == 7 || t == 8
 
-    fun changeScratchMode(v: Boolean) {
-        if (v == scratchMode) return
-        scratchMode = v
-        if (v) {
-            // 普通工具栏的油漆桶/图形/触发器 → 平铺化工具栏没有, 换回画笔
+    fun switchDraft(target: Int) {
+        val t = target.coerceIn(0, 2)
+        if (t == draftKind) return
+        val prev = draftKind
+        draftKind = t
+        if (t != 0) {
+            // 普通工具栏的油漆桶/图形/触发器 → 草稿工具栏没有, 换回画笔
             if (!toolAllowedInScratch(tool)) chooseTool(0)
             if (!toolAllowedInScratch(lastDrawTool)) lastDrawTool = 0
+            showLayers = false
         } else {
             if (tool == 7 || tool == 8) chooseTool(0)
             if (lastDrawTool == 7 || lastDrawTool == 8) lastDrawTool = 0
+            showTilingObjects = false
         }
         showToolSub = false
-        if (!v) {
-            showTilingObjects = false
-        } else {
-            showLayers = false
-        }
-        onScratchMode?.invoke(v)
+        onDraftSwitch?.invoke(prev, t)
+    }
+
+    fun changeScratchMode(v: Boolean) {
+        switchDraft(if (v) 1 else 0)
     }
 
     // ---- 平铺化 13 块自动衔接 ----

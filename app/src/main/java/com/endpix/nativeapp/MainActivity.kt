@@ -650,6 +650,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapThumbFile(id: Int) = java.io.File(mapDir(), "map_$id.webp")
     private fun mapNameFile(id: Int) = java.io.File(mapDir(), "map_$id.name")
     private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
+    private fun mapAssembleFile(id: Int) = java.io.File(mapDir(), "assemble_$id.eps")
+    /** 草稿工作区独立文件: kind 1=平铺化 scratch_<id>.eps, 2=拼装块 assemble_<id>.eps */
+    private fun draftFile(kind: Int, id: Int) =
+        if (kind == 2) mapAssembleFile(id) else mapScratchFile(id)
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
     private fun writeMapThumb(id: Int) {
@@ -734,7 +738,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         captureMapView()
         val sid = com.endpix.nativeapp.ui.MapHub.activeId
         if (sid > 0) try {
-            if (nativeMapScratchDirty()) nativeMapScratchSave(mapScratchFile(sid).absolutePath)
+            if (nativeMapScratchDirty()) {
+                val k = com.endpix.nativeapp.ui.MapHub.draftKind
+                nativeMapScratchSave(draftFile(if (k == 0) 1 else k, sid).absolutePath)
+            }
         } catch (_: Throwable) { }
         val f = mapActiveFile() ?: return
         try {
@@ -1915,9 +1922,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapLoadIntoScene(id: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val t = hub.tab(id) ?: return
-        // 切地图标签时退出草稿空地图模式(草稿只属于当前会话/当前地图)
-        if (hub.scratchMode) {
-            hub.scratchMode = false
+        // 切地图标签时退出草稿工作区(草稿只属于当前会话/当前地图)
+        if (hub.draftKind != 0) {
+            hub.draftKind = 0
             hub.showTilingObjects = false
             if (hub.tool == 7 || hub.tool == 8 || hub.tool == 9) hub.chooseTool(0)
             if (hub.lastDrawTool == 7 || hub.lastDrawTool == 8 || hub.lastDrawTool == 9) {
@@ -2031,7 +2038,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.layerCount = layers; hub.activeLayer = 0
         hub.visMask = (1 shl layers) - 1; hub.lockMask = 0
         hub.undoCount = 0; hub.redoCount = 0; hub.dirty = false
-        hub.scratchMode = false
+        hub.draftKind = 0
         hub.chooseTool(0)
         hub.chooseTile(0)
         saveMapPrefs()
@@ -2072,6 +2079,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
             try { mapThumbFile(id).delete() } catch (_: Throwable) { }
             try { mapNameFile(id).delete() } catch (_: Throwable) { }
+            try { mapScratchFile(id).delete() } catch (_: Throwable) { }
+            try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
@@ -2258,9 +2267,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
             if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
         }
-        // 草稿空地图(独立尺寸的临时工作区): 开关 / 应用到当前层 / 清空
-        com.endpix.nativeapp.ui.MapHub.onScratchMode = { on ->
-            if (started) try { nativeMapSetScratchMode(if (on) 1 else 0) } catch (_: Throwable) { }
+        // 草稿工作区切换(平铺化/拼装块各自独立草稿地图与 EPS 文件)
+        com.endpix.nativeapp.ui.MapHub.onDraftSwitch = { prev, next ->
+            if (started) try {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                val id = hub.activeId
+                // 离开旧草稿: 有改动先存到旧草稿自己的文件
+                if (prev != 0 && id > 0 && nativeMapScratchDirty()) {
+                    nativeMapScratchSave(draftFile(prev, id).absolutePath)
+                }
+                if (next == 0) {
+                    nativeMapSetScratchMode(0)
+                } else {
+                    if (prev == 0) nativeMapSetScratchMode(1)
+                    val f = if (id > 0) draftFile(next, id) else null
+                    val loaded = if (f != null && f.exists() && f.length() >= 12) {
+                        try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
+                    } else false
+                    if (!loaded) nativeMapScratchReset()
+                }
+            } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onScratchApply = {
             if (started) try { nativeMapScratchApply() } catch (_: Throwable) { }
@@ -2308,8 +2334,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.scratchPoll = {
             try {
                 val hub = com.endpix.nativeapp.ui.MapHub
-                if (started && hub.scratchMode && hub.activeId > 0 && nativeMapScratchDirty()) {
-                    nativeMapScratchSave(mapScratchFile(hub.activeId).absolutePath)
+                if (started && hub.draftKind != 0 && hub.activeId > 0 && nativeMapScratchDirty()) {
+                    nativeMapScratchSave(draftFile(hub.draftKind, hub.activeId).absolutePath)
                 }
             } catch (_: Throwable) { }
         }
@@ -3081,6 +3107,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
         try { mapThumbFile(id).delete() } catch (_: Throwable) { }
         try { mapNameFile(id).delete() } catch (_: Throwable) { }
+        try { mapScratchFile(id).delete() } catch (_: Throwable) { }
+        try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
@@ -9109,6 +9137,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetScratchMode(on: Int)
     private external fun nativeMapScratchApply()
     private external fun nativeMapScratchClear()
+    private external fun nativeMapScratchReset()
     private external fun nativeMapSetTilingMeta(flat: IntArray)
     private external fun nativeMapSetTilingInner(on: Int)
     private external fun nativeMapTilingApply()

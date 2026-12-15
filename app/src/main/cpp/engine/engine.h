@@ -172,6 +172,11 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({150, 0.0f, 0.0f, 0.0f});
     }
+    // 重置草稿为空白 32×32 (拼装块/平铺化独立草稿切换用)
+    void requestMapScratchReset() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({155, 0.0f, 0.0f, 0.0f});
+    }
     // 平铺化: 立即按 13 块模板重排整张草稿(八向衔接)
     void requestMapTilingApply() {
         std::lock_guard<std::mutex> lk(mu_);
