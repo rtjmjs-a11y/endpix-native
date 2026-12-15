@@ -1,5 +1,7 @@
 package com.endpix.nativeapp.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -121,6 +123,25 @@ fun DeclarationCategory(versionName: String) {
         Text("C++20 / NEON / GLES3", color = Ep.Text, fontSize = 12.sp,
             modifier = Modifier.weight(1f))
         Text("v2", color = Ep.Accent, fontSize = 11.sp)
+    }
+    Text(i18n("项目链接", "Project link", "Tautan proyek"),
+        color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+        fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
+        .clickable {
+            try {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/rtjmjs-a11y/endpix-native")))
+            } catch (_: Throwable) { }
+        },
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(i18n("GitHub 开源项目", "GitHub open-source project", "Proyek sumber terbuka GitHub"),
+                color = Ep.Text, fontSize = 12.sp)
+            Text("https://github.com/rtjmjs-a11y/endpix-native",
+                color = Ep.Accent, fontSize = 8.5.sp, lineHeight = 11.sp)
+        }
+        Text(i18n("打开", "Open", "Buka"), color = Ep.Accent, fontSize = 10.sp)
     }
     Text(i18n("权限"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
