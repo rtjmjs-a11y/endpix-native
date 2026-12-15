@@ -51,6 +51,8 @@ object StudioShareHub {
     var shareTemplate: ((String) -> Unit)? = null
     var exportCache: ((String) -> Unit)? = null
     var shareCache: ((String) -> Unit)? = null
+    // 画布 ⚙ → 导出 → 导出为模板: 把当前画布合成图存成模板库 u_*.webp
+    var saveCanvasTemplate: (() -> Unit)? = null
 }
 
 fun projectCacheDir(ctx: Context): File =
@@ -104,7 +106,8 @@ private fun loadMapCaches(ctx: Context): List<CacheProject> {
         val id = f.name.removeSuffix(".emap")
         val num = id.removePrefix("map_").toIntOrNull() ?: 0
         val tab = MapHub.tabs.firstOrNull { it.id == num }
-        val name = tab?.name ?: i18n("地图 $num", "Map $num", "Peta $num")
+        val sideName = try { File(dir, "$id.name").takeIf { it.isFile }?.readText()?.trim() } catch (_: Throwable) { null }
+        val name = tab?.name ?: sideName?.ifBlank { null } ?: i18n("地图 $num", "Map $num", "Peta $num")
         val w = meta[0]; val h = meta[1]; val layers = meta[4]
         val thumb = File(dir, "$id.webp").takeIf { it.exists() }
         out.add(CacheProject(id, name, w, h, f.lastModified(), f, thumb, f.length(), 2,

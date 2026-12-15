@@ -648,6 +648,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapDir() = java.io.File(filesDir, "maps").apply { mkdirs() }
     private fun mapFile(id: Int) = java.io.File(mapDir(), "map_$id.emap")
     private fun mapThumbFile(id: Int) = java.io.File(mapDir(), "map_$id.webp")
+    private fun mapNameFile(id: Int) = java.io.File(mapDir(), "map_$id.name")
     private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
@@ -2070,6 +2071,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { mapFile(id).delete() } catch (_: Throwable) { }
             try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
             try { mapThumbFile(id).delete() } catch (_: Throwable) { }
+            try { mapNameFile(id).delete() } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
@@ -2080,6 +2082,55 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (hub.activeId == id && hub.visible) mapSaveActive()
         mapExportId = id
         try { mapExportLauncher?.launch("map_$id.emap") } catch (_: Throwable) { }
+    }
+
+    /** 地图导出子菜单「存缓存」: 把当前地图复制成独立缓存文件, 出现在缓存列表 (可随时重开). */
+    private fun saveActiveMapToCache() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val id = hub.activeId
+        if (!started || id <= 0) {
+            android.widget.Toast.makeText(this, i18n("没有活动地图", "No active map", "Tidak ada peta aktif"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        mapSaveActive()
+        val src = mapFile(id)
+        if (!src.exists() || src.length() < 16) {
+            android.widget.Toast.makeText(this, i18n("存缓存失败", "Failed to cache", "Gagal menyimpan cache"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val name = hub.activeTab()?.name ?: i18n("地图$id", "Map $id", "Peta $id")
+        val fileMax = mapDir().listFiles()?.mapNotNull {
+            if (it.name.startsWith("map_") && it.name.endsWith(".emap"))
+                it.name.removePrefix("map_").removeSuffix(".emap").toIntOrNull() else null
+        }?.maxOrNull() ?: 0
+        val newId = maxOf(hub.tabs.maxOfOrNull { it.id } ?: 0, fileMax) + 1
+        Thread {
+            var ok = false
+            try {
+                val dst = mapFile(newId)
+                src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+                val th = mapThumbFile(id)
+                if (th.exists() && th.length() > 0) {
+                    val dth = mapThumbFile(newId)
+                    th.inputStream().use { i -> dth.outputStream().use { o -> i.copyTo(o) } }
+                }
+                mapNameFile(newId).writeText(name)
+                ok = true
+            } catch (_: Throwable) { ok = false }
+            runOnUiThread {
+                if (ok) {
+                    com.endpix.nativeapp.ui.ProjectCacheHub.bump()
+                    android.widget.Toast.makeText(this,
+                        i18n("已存缓存：$name", "Saved to cache: $name", "Disimpan ke cache: $name"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this, i18n("存缓存失败", "Failed to cache", "Gagal menyimpan cache"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
     }
 
     private fun installMapHooks() {
@@ -2278,7 +2329,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
+        com.endpix.nativeapp.ui.MapHub.onExportSave = {
+            val id = com.endpix.nativeapp.ui.MapHub.activeId
+            if (id > 0) exportMapFile(id)
+        }
         com.endpix.nativeapp.ui.MapHub.onSaveAsTemplate = { saveMapAsTemplate() }
+        com.endpix.nativeapp.ui.MapHub.onSaveCache = { saveActiveMapToCache() }
         com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
         com.endpix.nativeapp.ui.RwTemplateBridge.onExportTemplate = { id ->
             pendingTplTmxExport = id
@@ -2631,6 +2687,66 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         templateRevState.intValue++
     }
 
+    /** 画布 ⚙→导出→导出为模板: 把当前画布合成图存成模板库 u_<millis>_<名称>.webp. */
+    private fun saveActiveCanvasAsTemplate() {
+        if (!started) return
+        val tabId = activeTabState.intValue
+        val rawName = tabsState.value.firstOrNull { it.id == tabId }?.name
+            ?: i18n("画布$tabId", "Canvas $tabId", "Kanvas $tabId")
+        val safe = rawName.take(24).filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == ' ' }
+            .trim().ifBlank { i18n("模板", "Template", "Templat") }
+        android.widget.Toast.makeText(this,
+            i18n("正在导出为模板…", "Exporting as template…", "Mengekspor sebagai templat…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            var ok = false
+            var ow = 0
+            var oh = 0
+            val tmp = java.io.File(cacheDir, "canvas_template_tmp.png")
+            try {
+                if (tmp.exists()) tmp.delete()
+                nativeExportPng(tmp.absolutePath, 1)
+                if (tmp.exists() && tmp.length() > 0) {
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, opts)
+                    if (opts.outWidth > 0 && opts.outHeight > 0) {
+                        val maxDim = maxOf(opts.outWidth, opts.outHeight)
+                        val o2 = android.graphics.BitmapFactory.Options().apply {
+                            inSampleSize = maxOf(1, maxDim / 4096)
+                        }
+                        val bmp = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, o2)
+                        if (bmp != null) {
+                            ow = bmp.width; oh = bmp.height
+                            val dir = java.io.File(filesDir, "templates").apply { mkdirs() }
+                            val f = java.io.File(dir, "u_${System.currentTimeMillis()}_$safe.webp")
+                            f.outputStream().use { out ->
+                                val fmt = if (android.os.Build.VERSION.SDK_INT >= 30)
+                                    android.graphics.Bitmap.CompressFormat.WEBP_LOSSLESS
+                                else android.graphics.Bitmap.CompressFormat.WEBP
+                                bmp.compress(fmt, 100, out)
+                            }
+                            bmp.recycle()
+                            ok = f.exists() && f.length() > 0
+                        }
+                    }
+                }
+            } catch (_: Throwable) { ok = false }
+            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) { }
+            runOnUiThread {
+                if (ok) {
+                    templateRevState.intValue++
+                    android.widget.Toast.makeText(this,
+                        i18n("已导出为模板：$safe（$ow×$oh）", "Exported as template: $safe ($ow×$oh)", "Diekspor sebagai templat: $safe ($ow×$oh)"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    android.widget.Toast.makeText(this,
+                        i18n("导出为模板失败", "Failed to export template", "Gagal mengekspor templat"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
     private fun tabThumb(id: Int): IntArray? {
         return try {
             val f = java.io.File(tabFile(id).absolutePath + ".thumb")
@@ -2964,6 +3080,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { mapFile(id).delete() } catch (_: Throwable) { }
         try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
         try { mapThumbFile(id).delete() } catch (_: Throwable) { }
+        try { mapNameFile(id).delete() } catch (_: Throwable) { }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
@@ -6571,6 +6688,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.StudioShareHub.shareTemplate = { id -> shareTemplate(id) }
         com.endpix.nativeapp.ui.StudioShareHub.exportCache = { id -> launchCacheExport(id) }
         com.endpix.nativeapp.ui.StudioShareHub.shareCache = { id -> shareCache(id) }
+        com.endpix.nativeapp.ui.StudioShareHub.saveCanvasTemplate = { saveActiveCanvasAsTemplate() }
         // 过程 / 回放 → 导出到缓存: 当前录制打包为 r_*.replay 进缓存列表
         com.endpix.nativeapp.ui.ReplayCacheHub.cacheNow = { doCacheReplay() }
         com.endpix.nativeapp.ui.CloseTabHub.close = { id -> closeTab(id) }

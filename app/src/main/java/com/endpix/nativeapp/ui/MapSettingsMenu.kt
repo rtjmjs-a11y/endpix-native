@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,38 +27,67 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// 地图编辑器 ⚙ 子菜单: 调整设置 / 保存 / 存为模板 / 平铺化
+// 地图编辑器 ⚙ 子菜单: 调整设置 / 导出(箭头子菜单: 导出（保存）/ 存模板 / 存缓存) / 平铺化
 @Composable
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
-    onSave: () -> Unit,
+    onExportSave: () -> Unit,
     onTemplate: () -> Unit = {},
+    onSaveCache: () -> Unit = {},
     scratchOn: Boolean = false,
     onScratchToggle: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier.width(156.dp)
-            .epMenuBackground(RoundedCornerShape(4.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .padding(5.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp)
+    var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
+        Column(
+            Modifier.width(156.dp)
+                .epMenuBackground(RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                .padding(5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
+            MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
+            MapSettingsMenuRow(
+                48,
+                if (scratchOn) i18n("切回当前地图") else i18n("切换到平铺化"),
+                onScratchToggle,
+                accent = scratchOn
+            )
+        }
+        if (sub == 1) {
+            Column(
+                Modifier.padding(top = 36.dp).width(110.dp)
+                    .epMenuBackground(RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .padding(5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                MapSettingsSubItem(i18n("导出（保存）", "Export (save)", "Ekspor (simpan)"), onExportSave)
+                MapSettingsSubItem(i18n("存模板", "Save template", "Simpan templat"), onTemplate)
+                MapSettingsSubItem(i18n("存缓存", "Save cache", "Simpan cache"), onSaveCache)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapSettingsSubItem(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(26.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .clickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
-        MapSettingsMenuRow(41, i18n("保存"), onSave)
-        MapSettingsMenuRow(48, i18n("存为模板"), onTemplate)
-        MapSettingsMenuRow(
-            48,
-            if (scratchOn) i18n("切回当前地图") else i18n("切换到平铺化"),
-            onScratchToggle,
-            accent = scratchOn
-        )
+        Text(label, color = Ep.Text, fontSize = 9.sp, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
 private fun MapSettingsMenuRow(
-    icon: Int, label: String, onClick: () -> Unit, accent: Boolean = false
+    icon: Int, label: String, onClick: () -> Unit, accent: Boolean = false, arrow: Boolean = false
 ) {
     Row(
         Modifier.fillMaxWidth().height(30.dp)
@@ -73,6 +106,7 @@ private fun MapSettingsMenuRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )
+        if (arrow) EpIcon(96, if (accent) Color.Black else Ep.Sub, size = 11.dp)
     }
 }
 

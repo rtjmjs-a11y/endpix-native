@@ -323,13 +323,17 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.showAdjust = true
                 },
-                onSave = {
+                onExportSave = {
                     MapHub.showSettingsMenu = false
-                    MapHub.onSave?.invoke()
+                    MapHub.onExportSave?.invoke()
                 },
                 onTemplate = {
                     MapHub.showSettingsMenu = false
                     MapHub.onSaveAsTemplate?.invoke()
+                },
+                onSaveCache = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.onSaveCache?.invoke()
                 },
                 scratchOn = MapHub.scratchMode,
                 onScratchToggle = { MapHub.changeScratchMode(!MapHub.scratchMode) },

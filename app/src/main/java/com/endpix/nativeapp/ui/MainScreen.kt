@@ -934,6 +934,7 @@ fun MainScreen(
                 onExportPng = { showSettingsMenu = false; showExportPngDialog = true },
                 onExportWebp = { showSettingsMenu = false; showExportPngDialog = true },
                 onExportProject = { showSettingsMenu = false; onExportProject() },
+                onExportTemplate = { showSettingsMenu = false; StudioShareHub.saveCanvasTemplate?.invoke() },
                 onExportCache = { showSettingsMenu = false; ProjectCacheHub.saveActive { } },
                 onExportPsd = { showSettingsMenu = false; onExportPsd() },
                 onExportReplay = { showSettingsMenu = false; showProcessDialog = true },

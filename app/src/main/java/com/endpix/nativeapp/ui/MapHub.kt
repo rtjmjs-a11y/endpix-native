@@ -223,7 +223,9 @@ object MapHub {
     var onClose: ((Int) -> Unit)? = null
     var onExit: (() -> Unit)? = null
     var onSave: (() -> Unit)? = null
-    var onSaveAsTemplate: (() -> Unit)? = null   // 存为地图模板(自包含 TMX)
+    var onExportSave: (() -> Unit)? = null       // 导出子菜单: 导出（保存）(.emap 到用户选择位置)
+    var onSaveAsTemplate: (() -> Unit)? = null   // 存模板: 自包含 TMX 存到模板库
+    var onSaveCache: (() -> Unit)? = null        // 存缓存: 当前地图复制进缓存列表
     var onUndo: (() -> Unit)? = null
     var onRedo: (() -> Unit)? = null
     var onLayerOp: ((Int, Int, Int) -> Unit)? = null                // op 0 vis 1 lock 2 active
