@@ -2405,6 +2405,27 @@ fun LandscapeScreen(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var sigSettingsOpen by remember { mutableStateOf(false) }
+    // 几秒无触摸自动隐藏 ☰ 设置按钮(不影响功能), 再次点击屏幕后重新显示
+    var idleHidden by remember { mutableStateOf(false) }
+    var lastActive by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    LaunchedEffect(lastActive, idleHidden) {
+        if (idleHidden) return@LaunchedEffect
+        while (true) {
+            val left = 3000L - (android.os.SystemClock.uptimeMillis() - lastActive)
+            if (left <= 0L) {
+                idleHidden = true
+                menuOpen = false
+                break
+            }
+            kotlinx.coroutines.delay(left.coerceAtMost(500L))
+        }
+    }
+    LaunchedEffect(sigSettingsOpen) {
+        if (!sigSettingsOpen) {
+            idleHidden = false
+            lastActive = android.os.SystemClock.uptimeMillis()
+        }
+    }
     LaunchedEffect(LandscapeRefHub.chromeHidden) {
         if (LandscapeRefHub.chromeHidden) {
             menuOpen = false
@@ -2425,6 +2446,12 @@ fun LandscapeScreen(
                     if (e.changes.count { it.pressed } >= 3) {
                         LandscapeRefHub.hideChromeTemporarily(1800L)
                     }
+                    // 任意触摸: 重新显示 ☰ 并重置空闲计时
+                    if (e.changes.any { it.pressed }) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (idleHidden) idleHidden = false
+                        if (now - lastActive >= 400L) lastActive = now
+                    }
                 }
             }
         }
@@ -2434,14 +2461,14 @@ fun LandscapeScreen(
         // 横屏水印/签名按旧项目铺满整个屏幕(而不是画布 bbox)
         WatermarkOverlay(screenRect, watermark.copy(wmOn = wmOn, sigOn = sigOn), sigIcon)
         // 横屏 ☰ 子菜单打开时: 点子菜单外任意处关闭子菜单(子菜单/☰ 在其上层, 自身点击不受影响)
-        if (menuOpen && !LandscapeRefHub.chromeHidden) {
+        if (menuOpen && !LandscapeRefHub.chromeHidden && !idleHidden) {
             Box(
                 Modifier.fillMaxSize().clickable(
                     interactionSource = null, indication = null
                 ) { menuOpen = false }
             )
         }
-        if (!LandscapeRefHub.chromeHidden) {
+        if (!LandscapeRefHub.chromeHidden && !idleHidden) {
             Column(
                 Modifier.align(Alignment.BottomStart).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
