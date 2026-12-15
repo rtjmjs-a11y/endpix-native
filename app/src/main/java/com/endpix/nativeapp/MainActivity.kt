@@ -8045,8 +8045,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // 地图编辑器: 触摸交给 Compose 地图层(由它转发给原生地图场景)
-        if (com.endpix.nativeapp.ui.MapHub.visible) {
+        // 地图编辑器: 竖屏时触摸交给 Compose 地图层(由它转发给原生地图场景);
+        // 横屏模式(画布同款 LandscapeScreen)不落笔: 单指给 Compose(☰/额外图片),
+        // 双指继续往下走 forcedMultiGesture, 与画布横屏一样缩放/平移地图视口。
+        if (com.endpix.nativeapp.ui.MapHub.visible && !landscapeModeState.value) {
             composeViewRef?.dispatchTouchEvent(ev)
             return true
         }
@@ -8105,8 +8107,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             gestureDownMs = android.os.SystemClock.uptimeMillis()
             val x = ev.x
             val y = ev.y
-            val inPanel = (refOnState.value && refBoundsPx?.contains(x, y) == true) ||
-                (minimapOnState.value && minimapBoundsPx?.contains(x, y) == true)
+            val inPanel = !landscapeModeState.value && (
+                (refOnState.value && refBoundsPx?.contains(x, y) == true) ||
+                (minimapOnState.value && minimapBoundsPx?.contains(x, y) == true))
             if (inPanel) {
                 uiTouchRouting = true
                 composeViewRef?.dispatchTouchEvent(ev)
