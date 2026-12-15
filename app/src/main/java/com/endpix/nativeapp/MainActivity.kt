@@ -3905,7 +3905,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (s.sigOn) {
             com.endpix.nativeapp.ui.drawSignatureNative(
                 cv, s, sigIcon, 0f, 0f, W, H, scale.toFloat(),
-                timestamp = com.endpix.nativeapp.ui.currentStamp()
+                timestamp = com.endpix.nativeapp.ui.currentStamp(),
+                stripeBandPx = 6f * resources.displayMetrics.density
             )
         }
     }

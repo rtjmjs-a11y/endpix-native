@@ -3251,7 +3251,7 @@ private fun BrandWatermark(
     // 竖屏不绑定「向中心收拢」: 只按签名位置(四角)贴边; 收拢距离仅用于横屏/导出
     Column(
         modifier = modifier
-            .background(Color(settings.sigBg), RoundedCornerShape(2.dp))
+            .epSignatureBg(settings.sigBg, RoundedCornerShape(2.dp))
             .padding(horizontal = (5 * wmScale).dp, vertical = (2 * wmScale).dp),
         horizontalAlignment = Alignment.End
     ) {

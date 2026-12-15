@@ -3,9 +3,18 @@ package com.endpix.nativeapp.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.dp
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -142,6 +151,8 @@ fun drawSignatureNative(
     x0: Float, y0: Float, x1: Float, y1: Float,
     scale: Float = 1f,
     timestamp: String? = null,
+    stripeBandPx: Float = 6f * 2.625f * scale,
+    stripePhase: Float = 0f,
 ) {
     val lines = s.sigText.ifEmpty { i18n("Century Craftsmanship\n世纪工艺") }
         .replace("\r", "").split("\n").filter { it.isNotEmpty() }.take(2)
@@ -184,11 +195,12 @@ fun drawSignatureNative(
         left += (cx - (left + bw * 0.5f)) * distPct
         top += (cy - (top + bh * 0.5f)) * distPct
     }
-    // 旧项目签名底色不透明度固定 70%, 设置里只调 RGB
-    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = (s.sigBg and 0x00FFFFFF) or 0xB2000000.toInt()
-    }
-    cv.drawRoundRect(RectF(left, top, left + bw, top + bh), 2f * scale, 2f * scale, bg)
+    // 旧项目签名底色不透明度固定 70%, 设置里只调 RGB; 叠加与子菜单一致的 45° 斜带背景
+    drawSignaturePlateNative(
+        cv, RectF(left, top, left + bw, top + bh), 2f * scale,
+        (s.sigBg and 0x00FFFFFF) or 0xB2000000.toInt(),
+        stripeBandPx, stripePhase
+    )
     val iconLeft = left + padX
     val iconTop = top + padY
     if (icon != null) {
@@ -226,6 +238,100 @@ fun drawSignatureNative(
     }
 }
 
+// 签名底板: 底色圆角矩形 + 与子菜单同款 45° 斜带(黑 70%/50% 交替, 条宽 6dp, 相位可滚动)
+private fun drawSignaturePlateNative(
+    cv: android.graphics.Canvas,
+    rect: RectF,
+    radius: Float,
+    baseColor: Int,
+    bandPx: Float,
+    phase: Float,
+) {
+    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = baseColor
+        style = Paint.Style.FILL
+    }
+    cv.drawRoundRect(rect, radius, radius, bg)
+    if (bandPx <= 0f || rect.width() <= 0f || rect.height() <= 0f) return
+    val save = cv.save()
+    val clip = android.graphics.Path()
+    clip.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+    cv.clipPath(clip)
+    cv.translate(rect.left, rect.top)
+    val w = rect.width()
+    val h = rect.height()
+    val sa = kotlin.math.sin(Math.PI / 4.0).toFloat()
+    val ca = kotlin.math.cos(Math.PI / 4.0).toFloat()
+    val period = bandPx * 2f
+    val cMax = w * sa + h * ca
+    val shift = phase * period
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+        strokeWidth = bandPx
+        color = 0xFF000000.toInt()
+    }
+    var k = -6
+    var c = k * bandPx + shift
+    while (c < cMax + period) {
+        p.alpha = if ((k and 1) == 0) 178 else 127
+        val pts = ArrayList<Float>(8)
+        fun add(x: Float, y: Float) {
+            if (x >= -0.5f && x <= w + 0.5f && y >= -0.5f && y <= h + 0.5f) {
+                pts.add(x); pts.add(y)
+            }
+        }
+        if (ca > 1e-5f) { add(0f, c / ca); add(w, (c - w * sa) / ca) }
+        if (sa > 1e-5f) { add(c / sa, 0f); add((c - h * ca) / sa, h) }
+        if (pts.size >= 4) {
+            var best = -1f
+            var ax = pts[0]; var ay = pts[1]; var bx = pts[2]; var by = pts[3]
+            var i = 0
+            while (i < pts.size) {
+                var j = i + 2
+                while (j < pts.size) {
+                    val dx = pts[i] - pts[j]
+                    val dy = pts[i + 1] - pts[j + 1]
+                    val d = dx * dx + dy * dy
+                    if (d > best) {
+                        best = d
+                        ax = pts[i]; ay = pts[i + 1]; bx = pts[j]; by = pts[j + 1]
+                    }
+                    j += 2
+                }
+                i += 2
+            }
+            cv.drawLine(ax, ay, bx, by, p)
+        }
+        k++
+        c += bandPx
+    }
+    cv.restoreToCount(save)
+}
+
+/** 竖屏品牌签名底板: 与子菜单同款滚动斜带背景(底色仍用签名背景颜色). */
+@Composable
+fun Modifier.epSignatureBg(baseColor: Int, shape: Shape): Modifier {
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val periodNs = 900_000_000L
+        var t0 = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (t0 == 0L) t0 = now
+                phase.floatValue = ((now - t0) % periodNs).toFloat() / periodNs
+            }
+        }
+    }
+    return this.clip(shape).drawBehind {
+        val native = drawContext.canvas.nativeCanvas
+        drawSignaturePlateNative(
+            native, RectF(0f, 0f, size.width, size.height), 2.dp.toPx(),
+            baseColor, 6.dp.toPx(), phase.floatValue
+        )
+    }
+}
+
 // 画布区域屏幕矩形来自引擎 stats: cv=x0,y0,x1,y1
 @Composable
 fun WatermarkOverlay(
@@ -248,7 +354,22 @@ fun WatermarkOverlay(
             tsState.value = tsFmt.format(java.util.Date())
         }
     }
+    // 签名底板斜带与子菜单同款滚动(900ms 一组, withFrameNanos 推进相位)
+    val stripePhase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(s.sigOn) {
+        if (!s.sigOn) return@LaunchedEffect
+        val periodNs = 900_000_000L
+        var t0 = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (t0 == 0L) t0 = now
+                stripePhase.floatValue = ((now - t0) % periodNs).toFloat() / periodNs
+            }
+        }
+    }
+    val bandPx = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
     Canvas(modifier.fillMaxSize()) {
+        val sigPhase = stripePhase.floatValue
         val x0 = rect[0].toFloat()
         val y0 = rect[1].toFloat()
         val x1 = rect[2].toFloat()
@@ -291,7 +412,7 @@ fun WatermarkOverlay(
             }
             if (s.sigOn) {
                 drawSignatureNative(native, s, sigIcon, x0, y0, x1, y1,
-                    timestamp = tsState.value)
+                    timestamp = tsState.value, stripeBandPx = bandPx, stripePhase = sigPhase)
             }
         }
     }
