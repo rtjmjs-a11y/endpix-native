@@ -6186,6 +6186,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.LandscapeRefHub.pinned =
             prefs?.getBoolean("landscapeRefPinned", false) ?: false
+        // 横屏图片变换(大小/旋转/位置)持久化: 进横屏/重启不再重置回默认值
+        com.endpix.nativeapp.ui.LandscapeRefHub.persistTransform = { sc, rot, ox, oy ->
+            prefs?.edit()
+                ?.putFloat("landscapeRefScale", sc)
+                ?.putFloat("landscapeRefRot", rot)
+                ?.putFloat("landscapeRefX", ox)
+                ?.putFloat("landscapeRefY", oy)
+                ?.apply()
+        }
+        com.endpix.nativeapp.ui.LandscapeRefHub.restoreTransform(
+            prefs?.getFloat("landscapeRefScale", 1f) ?: 1f,
+            prefs?.getFloat("landscapeRefRot", 0f) ?: 0f,
+            prefs?.getFloat("landscapeRefX", 0f) ?: 0f,
+            prefs?.getFloat("landscapeRefY", 0f) ?: 0f
+        )
         // 横屏单指拖屏幕视口(图片范围外): 画布/地图场景都由引擎 action 5 平移
         com.endpix.nativeapp.ui.LandscapeRefHub.panBy = { dx, dy ->
             if (started) try { nativePan(dx, dy) } catch (_: Throwable) { }
@@ -8269,6 +8284,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        try { com.endpix.nativeapp.ui.LandscapeRefHub.flushPersist() } catch (_: Throwable) { }
         try { if (started) { if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab() } } catch (_: Throwable) { }   // 退场前最后落盘
         try { saveMapPrefs() } catch (_: Throwable) { }
         try { unregisterReceiver(batteryRc) } catch (_: Throwable) { }
@@ -8680,6 +8696,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         super.onPause()
+        try { com.endpix.nativeapp.ui.LandscapeRefHub.flushPersist() } catch (_: Throwable) { }
         pauseTabUsage()   // 离开应用先结算当前标签使用时长
         com.endpix.nativeapp.ui.BrowserHub.onHostPause()
         // 更新弹窗只属于本次启动: 退到后台时收起, 回来不再弹
@@ -8708,6 +8725,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onStop() {
         super.onStop()
+        try { com.endpix.nativeapp.ui.LandscapeRefHub.flushPersist() } catch (_: Throwable) { }
         if (started) {
             if (com.endpix.nativeapp.ui.MapHub.visible) {
                 mapSaveActive()

@@ -27,10 +27,56 @@ object LandscapeRefHub {
     var pinned by mutableStateOf(false)
     var persistPinned: ((Boolean) -> Unit)? = null
     var bitmap by mutableStateOf<ImageBitmap?>(null)
-    var scale by mutableFloatStateOf(1f)
-    var rotation by mutableFloatStateOf(0f)   // 角度, 可连续旋转; 显示时按 360 归一
-    var offsetX by mutableFloatStateOf(0f)
-    var offsetY by mutableFloatStateOf(0f)
+    // 变换(缩放/旋转/位置)落盘: 每次修改 250ms 防抖持久化, 横屏进出/重启不再重置
+    private val scaleState = mutableFloatStateOf(1f)
+    private val rotState = mutableFloatStateOf(0f)
+    private val offXState = mutableFloatStateOf(0f)
+    private val offYState = mutableFloatStateOf(0f)
+    var scale: Float
+        get() = scaleState.floatValue
+        set(v) {
+            if (scaleState.floatValue != v) { scaleState.floatValue = v; schedulePersist() }
+        }
+    var rotation: Float   // 角度, 可连续旋转; 显示时按 360 归一
+        get() = rotState.floatValue
+        set(v) {
+            if (rotState.floatValue != v) { rotState.floatValue = v; schedulePersist() }
+        }
+    var offsetX: Float
+        get() = offXState.floatValue
+        set(v) {
+            if (offXState.floatValue != v) { offXState.floatValue = v; schedulePersist() }
+        }
+    var offsetY: Float
+        get() = offYState.floatValue
+        set(v) {
+            if (offYState.floatValue != v) { offYState.floatValue = v; schedulePersist() }
+        }
+    var persistTransform: ((Float, Float, Float, Float) -> Unit)? = null
+    private val persistHandler = Handler(Looper.getMainLooper())
+    private val persistRunnable = Runnable {
+        persistTransform?.invoke(scaleState.floatValue, rotState.floatValue,
+            offXState.floatValue, offYState.floatValue)
+    }
+
+    private fun schedulePersist() {
+        persistHandler.removeCallbacks(persistRunnable)
+        persistHandler.postDelayed(persistRunnable, 250L)
+    }
+
+    /** 立即把当前变换写盘(退后台/退出横屏前调用, 避免防抖窗口内被杀丢状态). */
+    fun flushPersist() {
+        persistHandler.removeCallbacks(persistRunnable)
+        persistRunnable.run()
+    }
+
+    /** 启动时从 prefs 恢复变换, 不触发再次写盘. */
+    fun restoreTransform(sc: Float, rot: Float, ox: Float, oy: Float) {
+        scaleState.floatValue = sc
+        rotState.floatValue = rot
+        offXState.floatValue = ox
+        offYState.floatValue = oy
+    }
     // 系统截屏时临时隐藏横屏菜单/☰, 让截图干净; 1.5s 后自动恢复
     var chromeHidden by mutableStateOf(false)
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -94,10 +140,11 @@ object LandscapeRefHub {
     }
 
     fun resetTransform() {
-        scale = 1f
-        rotation = 0f
-        offsetX = 0f
-        offsetY = 0f
+        scaleState.floatValue = 1f
+        rotState.floatValue = 0f
+        offXState.floatValue = 0f
+        offYState.floatValue = 0f
+        schedulePersist()
     }
 }
 
