@@ -445,22 +445,37 @@ private fun MapChromeBottomBar(
             onClick = { MapHub.onExit?.invoke() }
         )
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
-        // 平铺化视图: 此按钮改为「平铺衔接对象」面板(中间地块/外八角/内四角)
+        // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 拼装块视图: 改为「额外地块集」面板
         if (MapHub.scratchMode) {
+            val isAssemble = MapHub.draftKind == 2
             MapBottomIcon(
                 9,
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                active = MapHub.showTilingObjects,
+                active = if (isAssemble) MapHub.showExtraTilesets else MapHub.showTilingObjects,
                 onClick = {
-                    MapHub.showTilingObjects = !MapHub.showTilingObjects
-                    if (MapHub.showTilingObjects) {
-                        MapHub.showLayers = false
-                        MapHub.showMinimap = false
-                        MapHub.showMoreTools = false
-                        MapHub.showAdjust = false
-                        MapHub.showSettingsMenu = false
-                        MapHub.showToolSub = false
+                    if (isAssemble) {
+                        MapHub.showExtraTilesets = !MapHub.showExtraTilesets
+                        if (MapHub.showExtraTilesets) {
+                            MapHub.showTilingObjects = false
+                            MapHub.showLayers = false
+                            MapHub.showMinimap = false
+                            MapHub.showMoreTools = false
+                            MapHub.showAdjust = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showToolSub = false
+                        }
+                    } else {
+                        MapHub.showTilingObjects = !MapHub.showTilingObjects
+                        if (MapHub.showTilingObjects) {
+                            MapHub.showExtraTilesets = false
+                            MapHub.showLayers = false
+                            MapHub.showMinimap = false
+                            MapHub.showMoreTools = false
+                            MapHub.showAdjust = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showToolSub = false
+                        }
                     }
                 }
             )

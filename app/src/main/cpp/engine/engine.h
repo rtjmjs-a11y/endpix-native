@@ -177,6 +177,11 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({155, 0.0f, 0.0f, 0.0f});
     }
+    // 调整地图瓦片尺寸(按锚点对齐; 裁切/新增空白)
+    void requestMapResize(int w, int h, int ax, int ay) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({156, (float)w, (float)h, (float)ax, (int64_t)ay});
+    }
     // 平铺化: 立即按 13 块模板重排整张草稿(八向衔接)
     void requestMapTilingApply() {
         std::lock_guard<std::mutex> lk(mu_);

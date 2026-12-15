@@ -104,6 +104,48 @@ void MapDoc::create(int w, int h, int tw, int th, int layersN) {
     activeLayer = 0;
 }
 
+void MapDoc::resizeTiles(int newW, int newH, int ax, int ay) {
+    newW = std::max(1, std::min(newW, 16384));
+    newH = std::max(1, std::min(newH, 16384));
+    ax = std::max(0, std::min(ax, 2));
+    ay = std::max(0, std::min(ay, 2));
+    if (newW == wTiles && newH == hTiles) return;
+    const int dx = ((newW - wTiles) * ax) / 2;
+    const int dy = ((newH - hTiles) * ay) / 2;
+    for (Layer& lay : layers) {
+        std::unordered_map<uint64_t, std::vector<uint32_t>> nc;
+        for (const auto& kv : lay.chunks) {
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)(kv.first >> 32);
+            const auto& src = kv.second;
+            for (int ty = 0; ty < CHUNK; ty++) {
+                const int gy = cy * CHUNK + ty;
+                if (gy >= hTiles) break;
+                for (int tx = 0; tx < CHUNK; tx++) {
+                    const int gx = cx * CHUNK + tx;
+                    if (gx >= wTiles) break;
+                    const uint32_t id = src[(size_t)ty * CHUNK + tx];
+                    if (!id) continue;
+                    const int nx = gx + dx, ny = gy + dy;
+                    if (nx < 0 || ny < 0 || nx >= newW || ny >= newH) continue;
+                    const uint64_t nk = chunkKey(nx / CHUNK, ny / CHUNK);
+                    auto it = nc.find(nk);
+                    if (it == nc.end())
+                        it = nc.emplace(nk, std::vector<uint32_t>(CHUNK_TILES, 0u)).first;
+                    it->second[(size_t)(ny % CHUNK) * CHUNK + (nx % CHUNK)] = id;
+                }
+            }
+        }
+        lay.chunks.swap(nc);
+        for (auto& o : lay.objects) { o.x += dx * 1000; o.y += dy * 1000; }
+    }
+    wTiles = newW;
+    hTiles = newH;
+    dirtyChunks.clear();
+    clearHistory();
+    rev++;
+}
+
 // ---- 草稿空地图(独立尺寸的临时工作区) ----
 void MapDoc::scratchClear() {
     for (const auto& kv : scratch.chunks) {

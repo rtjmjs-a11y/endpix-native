@@ -335,6 +335,10 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.onSaveCache?.invoke()
                 },
+                onResize = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.showResize = true
+                },
                 draftKind = MapHub.draftKind,
                 onDraftSwitch = { MapHub.switchDraft(it) },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
@@ -396,9 +400,15 @@ fun MapEditorScreen(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
         }
-        if (MapHub.showTilingObjects && MapHub.scratchMode) {
+        if (MapHub.showTilingObjects && MapHub.draftKind == 1) {
             MapTilingObjectsPanel(
                 onClose = { MapHub.showTilingObjects = false },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
+            )
+        }
+        if (MapHub.showExtraTilesets && MapHub.draftKind == 2) {
+            MapExtraTilesetsPanel(
+                onClose = { MapHub.showExtraTilesets = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )
         }
@@ -453,7 +463,34 @@ fun MapEditorScreen(
         if (editObj && MapHub.selectedObject != null) {
             TriggerEditDialog(MapHub.selectedObject!!) { editObj = false }
         }
-        if (MapHub.showTileProp) {
+        if (MapHub.showResize) {
+        val rtab = MapHub.activeTab()
+        MapDialogFrame(
+            i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta"),
+            { MapHub.showResize = false }
+        ) {
+            if (rtab != null) {
+                Text(
+                    i18n("当前 ${rtab.wTiles} × ${rtab.hTiles} 格 · 调整不可撤销",
+                        "Current ${rtab.wTiles} × ${rtab.hTiles} tiles · Cannot be undone",
+                        "Saat ini ${rtab.wTiles} × ${rtab.hTiles} ubin · Tidak dapat dibatalkan"),
+                    color = Ep.Sub, fontSize = 8.5.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                ResizeCanvasPanel(
+                    currentW = rtab.wTiles, currentH = rtab.hTiles,
+                    onDismiss = { MapHub.showResize = false },
+                    onApply = { w, h, ax, ay ->
+                        MapHub.showResize = false
+                        MapHub.onResizeMap?.invoke(w, h, ax, ay)
+                    },
+                    thumb = null
+                )
+            }
+        }
+    }
+
+    if (MapHub.showTileProp) {
             TilePropDialog()
         }
     }

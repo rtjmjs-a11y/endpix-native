@@ -1926,6 +1926,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (hub.draftKind != 0) {
             hub.draftKind = 0
             hub.showTilingObjects = false
+            hub.showExtraTilesets = false
             if (hub.tool == 7 || hub.tool == 8 || hub.tool == 9) hub.chooseTool(0)
             if (hub.lastDrawTool == 7 || hub.lastDrawTool == 8 || hub.lastDrawTool == 9) {
                 hub.lastDrawTool = 0
@@ -2142,8 +2143,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    private fun resizeActiveMap(w: Int, h: Int, ax: Int, ay: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val id = hub.activeId
+        val t = hub.activeTab() ?: return
+        if (!started || id <= 0 || hub.draftKind != 0) return
+        val nw = w.coerceIn(1, 8192)
+        val nh = h.coerceIn(1, 8192)
+        try {
+            nativeMapResize(nw, nh, ax.coerceIn(0, 2), ay.coerceIn(0, 2))
+            t.wTiles = nw
+            t.hTiles = nh
+            t.viewZ = 0f; t.viewX = 0f; t.viewY = 0f
+            // nativeMapSave 是同步请求: 队列在 resize 之后, 保证按新尺寸落盘
+            nativeMapSave(mapFile(id).absolutePath)
+            hub.dirty = false
+            writeMapThumb(id)
+            saveMapPrefs()
+            refreshMapInfo()
+            hub.onRefresh?.invoke()
+            android.widget.Toast.makeText(this,
+                i18n("地图尺寸已调整为 ${nw}×${nh}", "Map resized to ${nw}×${nh}", "Ukuran peta diubah ke ${nw}×${nh}"),
+                android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) { }
+    }
+
     private fun installMapHooks() {
         val hub = com.endpix.nativeapp.ui.MapHub
+        hub.onResizeMap = { w, h, ax, ay -> resizeActiveMap(w, h, ax, ay) }
         hub.onCreate = { w, h, tw, th, layers -> mapNewTab(w, h, tw, th, layers) }
         hub.onSelect = { id -> mapSelectTab(id) }
         hub.onClose = { id -> mapCloseTab(id) }
@@ -9150,6 +9177,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapScratchDirty(): Boolean
     private external fun nativeMapScratchSave(path: String): Boolean
     private external fun nativeMapScratchLoad(path: String): Boolean
+    private external fun nativeMapResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

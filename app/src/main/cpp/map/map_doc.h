@@ -71,6 +71,8 @@ public:
 
     void create(int w, int h, int tw, int th, int layers);
     void clear();
+    // 调整地图瓦片尺寸(内容按锚点 ax/ay 0..2 对齐; 裁切/新增空白; 不可撤销)
+    void resizeTiles(int newW, int newH, int ax, int ay);
 
     // 草稿层(虚拟层号 SCRATCH_LAYER): 清空/统计; 写入走 set(SCRATCH_LAYER,...)
     void scratchClear();

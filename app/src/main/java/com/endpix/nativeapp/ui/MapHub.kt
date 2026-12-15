@@ -31,6 +31,9 @@ data class MapTabInfo(
     var tilingEnabledId: Int = -1,
     // 草稿板·组装块(JSON: cols/rows/cells 瓦片 id; 仅快捷显示与选片, 不改原图集/分块)
     var assembledJson: String = "",
+    // 拼装块·额外地块集列表(JSON) + 当前启用 id
+    var extraTilesetsJson: String = "",
+    var extraTilesetEnabledId: Int = -1,
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
     var viewX: Float = 0f,
@@ -74,6 +77,17 @@ data class TilingObject(
 ) {
     val previewReady: Boolean get() = outerSet && innerSet
 }
+
+/** 拼装块·额外地块集: 用户创建后才能使用(自定义名称, 来源地图图集分块). */
+data class ExtraTileset(
+    val id: Int,
+    val name: String = "",
+    val blockName: String = "",
+    val cols: Int = 1,
+    val rows: Int = 1,
+    val centerId: Int = 0,
+    val tileIds: List<Int> = emptyList(),
+)
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
 data class MapObjMeta(
@@ -208,6 +222,12 @@ object MapHub {
     var onTilingMeta: ((IntArray) -> Unit)? = null
     // 平铺化视图下右下「图层」按钮改为显示平铺衔接对象(平铺对象列表/可平铺图层)
     var showTilingObjects by mutableStateOf(false)
+    // 拼装块视图下右下「图层」按钮改为显示额外地块集(创建后才能使用)
+    var showExtraTilesets by mutableStateOf(false)
+    var showResize by mutableStateOf(false)
+    var onResizeMap: ((Int, Int, Int, Int) -> Unit)? = null
+    val extraTilesets = mutableStateListOf<ExtraTileset>()
+    var enabledExtraTilesetId by mutableIntStateOf(-1)
     // 当前地图标签的平铺对象列表 + 给原生下发 AUTO 标记瓦片 id 集合
     val tilingObjects = mutableStateListOf<TilingObject>()
     var onTilingAutoIds: ((IntArray) -> Unit)? = null
@@ -298,6 +318,9 @@ object MapHub {
         if (t == draftKind) return
         val prev = draftKind
         draftKind = t
+        showTilingObjects = false
+        showExtraTilesets = false
+        showResize = false
         if (t != 0) {
             // 普通工具栏的油漆桶/图形/触发器 → 草稿工具栏没有, 换回画笔
             if (!toolAllowedInScratch(tool)) chooseTool(0)
@@ -306,7 +329,6 @@ object MapHub {
         } else {
             if (tool == 7 || tool == 8) chooseTool(0)
             if (lastDrawTool == 7 || lastDrawTool == 8) lastDrawTool = 0
-            showTilingObjects = false
         }
         showToolSub = false
         onDraftSwitch?.invoke(prev, t)
@@ -449,9 +471,104 @@ object MapHub {
         val en = tab?.tilingEnabledId ?: -1
         enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
         assembledBoard = assembledFromJson(tab?.assembledJson)
+        loadExtraTilesets(tab)
         pushTilingAutoIds()
         pushTilingForced()
         onTilingModeChanged?.invoke(tilingMode)
+    }
+
+    // ---- 拼装块·额外地块集 ----
+    private fun extraTilesetFromBlock(block: MapTilesetBlock, id: Int, name: String): ExtraTileset {
+        val tw = tsTileW.coerceAtLeast(1)
+        val colOff = block.x / tw
+        val ids = ArrayList<Int>(block.cols * block.rows)
+        for (r in 0 until block.rows) {
+            for (c in 0 until block.cols) {
+                ids.add((block.atlasRow + r) * block.atlasCols + (colOff + c) + 1)
+            }
+        }
+        val center = ids.getOrElse((block.rows / 2) * block.cols + (block.cols / 2)) { 0 }
+        return ExtraTileset(id, name, block.name, block.cols, block.rows, center, ids)
+    }
+
+    fun createExtraTileset(block: MapTilesetBlock): ExtraTileset {
+        val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
+        val nm = block.name.ifBlank { i18n("额外地块集$id", "Extra tileset $id", "Tileset tambahan $id") }
+        val o = extraTilesetFromBlock(block, id, nm)
+        extraTilesets.add(o)
+        persistExtraTilesets()
+        return o
+    }
+
+    fun renameExtraTileset(id: Int, name: String) {
+        val i = extraTilesets.indexOfFirst { it.id == id }
+        if (i < 0) return
+        extraTilesets[i] = extraTilesets[i].copy(name = name)
+        persistExtraTilesets()
+    }
+
+    fun deleteExtraTileset(id: Int) {
+        val i = extraTilesets.indexOfFirst { it.id == id }
+        if (i < 0) return
+        extraTilesets.removeAt(i)
+        if (enabledExtraTilesetId == id) enabledExtraTilesetId = -1
+        persistExtraTilesets()
+    }
+
+    fun toggleExtraTilesetEnabled(id: Int) {
+        enabledExtraTilesetId = if (enabledExtraTilesetId == id) -1 else id
+        persistExtraTilesets()
+    }
+
+    private fun loadExtraTilesets(tab: MapTabInfo?) {
+        extraTilesets.clear()
+        if (tab != null) extraTilesets.addAll(extraTilesetsFromJson(tab.extraTilesetsJson))
+        val en = tab?.extraTilesetEnabledId ?: -1
+        enabledExtraTilesetId = if (extraTilesets.any { it.id == en }) en else -1
+    }
+
+    private fun persistExtraTilesets() {
+        val tab = activeTab()
+        if (tab != null) {
+            tab.extraTilesetsJson = extraTilesetsToJson()
+            tab.extraTilesetEnabledId = enabledExtraTilesetId
+        }
+        saveNow()
+    }
+
+    private fun extraTilesetsToJson(): String {
+        if (extraTilesets.isEmpty()) return ""
+        val arr = JSONArray()
+        for (o in extraTilesets) {
+            arr.put(JSONObject().apply {
+                put("id", o.id); put("name", o.name); put("block", o.blockName)
+                put("cols", o.cols); put("rows", o.rows); put("center", o.centerId)
+                put("tiles", JSONArray().apply { for (v in o.tileIds) put(v) })
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun extraTilesetsFromJson(raw: String?): List<ExtraTileset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<ExtraTileset>(arr.length())
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val id = j.optInt("id", 0)
+                if (id <= 0) continue
+                val tarr = j.optJSONArray("tiles") ?: JSONArray()
+                val tiles = ArrayList<Int>(tarr.length())
+                for (k in 0 until tarr.length()) tiles.add(tarr.optInt(k, 0))
+                out.add(ExtraTileset(
+                    id = id, name = j.optString("name", ""), blockName = j.optString("block", ""),
+                    cols = j.optInt("cols", 1), rows = j.optInt("rows", 1),
+                    centerId = j.optInt("center", 0), tileIds = tiles,
+                ))
+            }
+            out
+        } catch (_: Throwable) { emptyList() }
     }
 
     // ---- 草稿板·组装块 ----
@@ -829,6 +946,8 @@ object MapHub {
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
                 put("assembled", t.assembledJson)
+                put("extraTs", t.extraTilesetsJson)
+                put("extraTsOn", t.extraTilesetEnabledId)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
@@ -863,6 +982,8 @@ object MapHub {
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
                     assembledJson = j.optString("assembled", ""),
+                    extraTilesetsJson = j.optString("extraTs", ""),
+                    extraTilesetEnabledId = j.optInt("extraTsOn", -1),
                     viewZ = j.optDouble("vz", 0.0).toFloat(),
                     viewX = j.optDouble("vx", 0.0).toFloat(),
                     viewY = j.optDouble("vy", 0.0).toFloat(),
