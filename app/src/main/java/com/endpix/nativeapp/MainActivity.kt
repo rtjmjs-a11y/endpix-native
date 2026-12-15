@@ -6180,6 +6180,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.LandscapeRefHub.visible =
             prefs?.getBoolean("landscapeRefOn", false) ?: false
+        com.endpix.nativeapp.ui.LandscapeRefHub.persistPinned = { v ->
+            prefs?.edit()?.putBoolean("landscapeRefPinned", v)?.apply()
+        }
+        com.endpix.nativeapp.ui.LandscapeRefHub.pinned =
+            prefs?.getBoolean("landscapeRefPinned", false) ?: false
         loadSavedLandscapeImage()
         // 单项目模式: 打开/新建/模板/缓存都替换当前标签的画布
         com.endpix.nativeapp.ui.SingleProjectPrefs.on =

@@ -25,6 +25,9 @@ import android.os.Looper
  */
 object LandscapeRefHub {
     var visible by mutableStateOf(false)
+    // 固定图片: 图片保持显示但不接收触摸(不再妨碍屏幕操作)
+    var pinned by mutableStateOf(false)
+    var persistPinned: ((Boolean) -> Unit)? = null
     var bitmap by mutableStateOf<ImageBitmap?>(null)
     var scale by mutableFloatStateOf(1f)
     var rotation by mutableFloatStateOf(0f)   // 角度, 可连续旋转; 显示时按 360 归一
@@ -55,6 +58,11 @@ object LandscapeRefHub {
         persistVisible?.invoke(visible)
     }
 
+    fun togglePinned() {
+        pinned = !pinned
+        persistPinned?.invoke(pinned)
+    }
+
     fun setBitmap(bmp: ImageBitmap, show: Boolean = true) {
         bitmap = bmp
         visible = show
@@ -75,15 +83,14 @@ object LandscapeRefHub {
 fun LandscapeRefLayer(modifier: Modifier = Modifier) {
     val bmp = LandscapeRefHub.bitmap
     if (!LandscapeRefHub.visible || bmp == null) return
-    Box(
-        modifier.fillMaxSize().pointerInput(bmp) {
-            detectDragGestures { change, drag ->
-                change.consume()
-                LandscapeRefHub.offsetX += drag.x
-                LandscapeRefHub.offsetY += drag.y
-            }
+    val dragMod = if (LandscapeRefHub.pinned) Modifier else Modifier.pointerInput(bmp) {
+        detectDragGestures { change, drag ->
+            change.consume()
+            LandscapeRefHub.offsetX += drag.x
+            LandscapeRefHub.offsetY += drag.y
         }
-    ) {
+    }
+    Box(modifier.fillMaxSize().then(dragMod)) {
         Image(
             bmp, contentDescription = null,
             modifier = Modifier.fillMaxSize().graphicsLayer {

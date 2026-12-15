@@ -2459,6 +2459,12 @@ fun LandscapeScreen(
                         ) {
                             com.endpix.nativeapp.ui.LandscapeRefHub.toggle()
                         }
+                        // 固定图片: 保持显示但不再拦截触摸, 不妨碍横屏下的屏幕操作
+                        LandscapeMenuRow(
+                            (if (com.endpix.nativeapp.ui.LandscapeRefHub.pinned) "● " else "○ ") + i18n("固定图片")
+                        ) {
+                            com.endpix.nativeapp.ui.LandscapeRefHub.togglePinned()
+                        }
                         if (com.endpix.nativeapp.ui.LandscapeRefHub.bitmap != null) {
                             val sc = com.endpix.nativeapp.ui.LandscapeRefHub.scale
                             LandscapeMenuSlider(

@@ -187,4 +187,5 @@ internal val I18nIdPart6: Map<String, String> = mapOf(
     "下载完成，正在打开安装器…" to "Unduhan selesai, membuka penginstal...",
     "左上" to "Kiri atas",
     "压缩包里没有地图项目（需要 TMX + _map.png）" to "Tidak ada proyek peta dalam arsip (perlu TMX + _map.png)",
+    "固定图片" to "Kunci gambar",
 )
