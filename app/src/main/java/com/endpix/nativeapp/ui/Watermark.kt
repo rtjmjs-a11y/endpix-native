@@ -286,7 +286,8 @@ private fun drawSignaturePlateNative(
     var k = -6
     var c = k * bandPx + shift
     while (c < cMax + period) {
-        p.alpha = if ((k and 1) == 0) 178 else 127
+        // 比子菜单更淡的黑色斜带(35%/15%), 保留签名自定义底色可见
+        p.alpha = if ((k and 1) == 0) 90 else 38
         val pts = ArrayList<Float>(8)
         fun add(x: Float, y: Float) {
             if (x >= -0.5f && x <= w + 0.5f && y >= -0.5f && y <= h + 0.5f) {

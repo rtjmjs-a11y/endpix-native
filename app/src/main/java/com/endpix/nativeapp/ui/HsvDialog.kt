@@ -158,6 +158,7 @@ fun HsvDialog(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    down.consume()
                     magX = down.position.x
                     magY = down.position.y
                     magOn = true
@@ -669,18 +670,18 @@ private fun SvSquare(
 }
 
 // 色环模式（旧: 外环角度=H，内部 SV 方块；按下锁定区域，移动全程跟手）
+// 横屏时 pickerH 只有 ~118dp: 色环/内部方块/三角形按可用最小边自适应缩放, 不再用固定 173/264dp 被裁掉
 @Composable
 private fun WheelPick(
     h: Float, s: Float, v: Float, hue: Color, shape: Int, modifier: Modifier,
     onChange: (Float, Float, Float) -> Unit,
 ) {
-    val ringW = 18.dp
     // pointerInput(Unit) 只创建一次: 必须读最新 h/s/v, 否则拖环会把 s/v 重置成打开时的值
     val hNow = rememberUpdatedState(h)
     val sNow = rememberUpdatedState(s)
     val vNow = rememberUpdatedState(v)
     val tmpW = FloatArray(3)
-    Box(
+    BoxWithConstraints(
         modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -690,21 +691,24 @@ private fun WheelPick(
                     val hh = size.height.toFloat()
                     val cx = w / 2f
                     val cy = hh / 2f
-                    val outerR = min(w, hh) / 2f
+                    val minDim = min(w, hh)
+                    val outerR = minDim / 2f
+                    val ringPx = (if (minDim < 160.dp.toPx()) 12.dp else 18.dp).toPx()
                     val dx = p.x - cx
                     val dy = p.y - cy
                     val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    if (zone < 0) zone = if (dist > outerR - ringW.toPx()) 1 else 2
+                    if (zone < 0) zone = if (dist > outerR - ringPx) 1 else 2
                     if (zone == 1) {
                         val ang = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                         onChange((ang + 360f) % 360f, sNow.value, vNow.value)
                     } else if (shape == 0) {
-                        val half = 173.dp.toPx() / 2f
+                        val innerD = (minDim - ringPx * 2f).coerceAtLeast(1f)
+                        val half = (innerD * (173f / 264f)) / 2f
                         val nx = dx.coerceIn(-half, half)
                         val ny = dy.coerceIn(-half, half)
                         onChange(hNow.value, nx / half * 0.5f + 0.5f, 1f - (ny / half * 0.5f + 0.5f))
                     } else {
-                        val rc = outerR - ringW.toPx()   // 色环内半径
+                        val rc = outerR - ringPx   // 色环内半径
                         triBary(dx / rc, dy / rc, tmpW)
                         val a = tmpW[0].coerceIn(0f, 1f)
                         val b = tmpW[1].coerceIn(0f, 1f)
@@ -723,14 +727,20 @@ private fun WheelPick(
             }
         }
     ) {
+        val minSide = if (maxWidth < maxHeight) maxWidth else maxHeight
+        val compactWheel = minSide < 160.dp
+        val ringDp = if (compactWheel) 12.dp else 18.dp
+        val innerD = (minSide - ringDp * 2).coerceAtLeast(1.dp)
+        val squareSide = innerD * (173f / 264f)
         Canvas(Modifier.fillMaxSize()) {
-            val rad = size.minDimension / 2f - ringW.toPx() / 2f
+            val ringPx = ringDp.toPx()
+            val rad = size.minDimension / 2f - ringPx / 2f
             drawCircle(
                 Brush.sweepGradient(
                     listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan,
                         Color.Blue, Color.Magenta, Color.Red)
                 ),
-                rad, Offset(size.width / 2f, size.height / 2f), style = Stroke(ringW.toPx())
+                rad, Offset(size.width / 2f, size.height / 2f), style = Stroke(ringPx)
             )
             val ang = Math.toRadians(h.toDouble())
             drawCircle(
@@ -743,7 +753,7 @@ private fun WheelPick(
         // 内部显示（交互统一交给上面的手势）
         if (shape == 0) {
             Box(
-                Modifier.align(Alignment.Center).size(173.dp).clip(RoundedCornerShape(2.dp))
+                Modifier.align(Alignment.Center).size(squareSide).clip(RoundedCornerShape(2.dp))
                     .background(Brush.horizontalGradient(listOf(Color.White, hue)))
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
             ) {
@@ -760,8 +770,8 @@ private fun WheelPick(
             val tri = remember(triHue) {
                 buildTri(AColor.HSVToColor(floatArrayOf(triHue % 360f, 1f, 1f)), 256)
             }
-            // 三角形外接圆 = 色环内圈（300dp 高 - 2*18dp 环宽 → 内径 264dp）
-            Box(Modifier.align(Alignment.Center).size(264.dp)) {
+            // 三角形外接圆 = 色环内圈: 盒子边长 = 内径(2*Rc)
+            Box(Modifier.align(Alignment.Center).size(innerD)) {
                 androidx.compose.foundation.Image(
                     tri, null, Modifier.fillMaxSize(),
                     contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low

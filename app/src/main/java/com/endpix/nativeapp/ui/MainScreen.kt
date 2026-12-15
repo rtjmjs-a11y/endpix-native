@@ -2461,6 +2461,8 @@ fun LandscapeScreen(
             // 菜单/☰/滑条等子控件先消费按下事件(awaitFirstDown requireUnconsumed=true), 不会触发平移.
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+                // HSV 调色板等全屏浮层打开时: 触摸只操作浮层, 不拖动图片/平移屏幕
+                if (HsvHub.open) return@awaitEachGesture
                 val onImage = LandscapeRefHub.hitImage(
                     down.position.x, down.position.y,
                     size.width.toFloat(), size.height.toFloat()
