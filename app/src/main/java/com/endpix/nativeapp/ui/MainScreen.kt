@@ -2408,13 +2408,13 @@ fun LandscapeScreen(
     // 几秒无触摸自动隐藏 ☰ 设置按钮(不影响功能), 再次点击屏幕后重新显示
     var idleHidden by remember { mutableStateOf(false) }
     var lastActive by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
-    LaunchedEffect(lastActive, idleHidden) {
-        if (idleHidden) return@LaunchedEffect
+    LaunchedEffect(lastActive, idleHidden, menuOpen) {
+        // 子菜单打开期间不允许自动隐藏; 只有子菜单关闭时才计时隐藏 ☰
+        if (idleHidden || menuOpen) return@LaunchedEffect
         while (true) {
             val left = 3000L - (android.os.SystemClock.uptimeMillis() - lastActive)
             if (left <= 0L) {
                 idleHidden = true
-                menuOpen = false
                 break
             }
             kotlinx.coroutines.delay(left.coerceAtMost(500L))
@@ -2446,11 +2446,11 @@ fun LandscapeScreen(
                     if (e.changes.count { it.pressed } >= 3) {
                         LandscapeRefHub.hideChromeTemporarily(1800L)
                     }
-                    // 任意触摸: 重新显示 ☰ 并重置空闲计时
+                    // 任意触摸: 重新显示 ☰ 并重置空闲计时(子菜单打开时计时会被暂停)
                     if (e.changes.any { it.pressed }) {
                         val now = android.os.SystemClock.uptimeMillis()
                         if (idleHidden) idleHidden = false
-                        if (now - lastActive >= 400L) lastActive = now
+                        if (now - lastActive >= 250L) lastActive = now
                     }
                 }
             }
@@ -2461,23 +2461,31 @@ fun LandscapeScreen(
         // 横屏水印/签名按旧项目铺满整个屏幕(而不是画布 bbox)
         WatermarkOverlay(screenRect, watermark.copy(wmOn = wmOn, sigOn = sigOn), sigIcon)
         // 横屏 ☰ 子菜单打开时: 点子菜单外任意处关闭子菜单(子菜单/☰ 在其上层, 自身点击不受影响)
-        if (menuOpen && !LandscapeRefHub.chromeHidden && !idleHidden) {
+        if (menuOpen && !LandscapeRefHub.chromeHidden && (!idleHidden || menuOpen)) {
             Box(
                 Modifier.fillMaxSize().clickable(
                     interactionSource = null, indication = null
-                ) { menuOpen = false }
+                ) {
+                    menuOpen = false
+                    lastActive = android.os.SystemClock.uptimeMillis()
+                }
             )
         }
-        if (!LandscapeRefHub.chromeHidden && !idleHidden) {
+        if (!LandscapeRefHub.chromeHidden && (!idleHidden || menuOpen)) {
+            // 子菜单限高可滚动: 横屏高度有限, 防止菜单把 ☰ 按钮顶出屏幕
+            val menuMaxH = (cfg.screenHeightDp - 16 - 16 - 48 - 6).coerceAtLeast(160).dp
             Column(
-                Modifier.align(Alignment.BottomStart).padding(16.dp),
+                Modifier.align(Alignment.BottomStart).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (menuOpen) {
                     Column(
-                        Modifier.width(180.dp).epMenuBackground(RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)).padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Modifier.width(180.dp).heightIn(max = menuMaxH)
+                            .epMenuBackground(RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         LandscapeMenuRow((if (wmOn) "● " else "○ ") + i18n("全屏水印")) {
                             onToggleWm()
@@ -2523,10 +2531,23 @@ fun LandscapeScreen(
                     }
                 }
                 Box(
-                    Modifier.size(44.dp).background(Color(0xCC333340), RoundedCornerShape(6.dp))
-                        .clickable(interactionSource = null, indication = null) { menuOpen = !menuOpen },
+                    Modifier.size(48.dp)
+                        .background(
+                            if (menuOpen) Ep.Accent else Ep.Panel.copy(alpha = 0.92f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .border(
+                            1.dp,
+                            if (menuOpen) Ep.Accent else Ep.Line,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable(interactionSource = null, indication = null) {
+                            menuOpen = !menuOpen
+                            idleHidden = false
+                            lastActive = android.os.SystemClock.uptimeMillis()
+                        },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(12, Color.White, size = 24.dp) }
+                ) { EpIcon(12, if (menuOpen) Ep.Bg else Ep.Text, size = 26.dp) }
             }
         }
         // 横屏快捷签名设置: 直接复用「调整设置 → 水印与横屏 → 画布签名」的同一套设置项
@@ -2546,7 +2567,7 @@ fun LandscapeScreen(
 @Composable
 private fun LandscapeMenuRow(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(30.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
+        Modifier.fillMaxWidth().height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
