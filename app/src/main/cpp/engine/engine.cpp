@@ -1426,6 +1426,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
             mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
             mapLastTx_ = tx; mapLastTy_ = ty;
             mapPaintTile(tx, ty);
+            if (mapTilingApplyAll(0) > 0) mapViewDirty_ = true;   // 实时显示衔接
             return;
         }
         if (scratchOn && (tool == 8 || tool == 9)) {
@@ -1710,6 +1711,7 @@ void Engine::mapTouch(int action, float sx, float sy) {
             mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
             mapLastTx_ = tx; mapLastTy_ = ty;
             mapPaintTile(tx, ty);
+            if (scratchOn && tool == 1 && mapTilingApplyAll(0) > 0) mapViewDirty_ = true;
         }
         return;
     }
@@ -1824,6 +1826,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
         if (mapStroke_ && (tool == 0 || tool == 1 || tool == 7) && inside) {
             mapStrokeTo(tx, ty);
             mapLastTx_ = tx; mapLastTy_ = ty;
+            // 平铺化: 中间地块笔/橡皮拖动时每帧立即重排衔接(实时显示, 不等松手)
+            if (scratchOn && (tool == 7 || tool == 1)) {
+                if (mapTilingApplyAll(0) > 0) mapViewDirty_ = true;
+            }
         }
         return;
     }
@@ -8190,7 +8196,6 @@ void Engine::loop() {
                 mapVH_.store(mv.vh);
                 mapVInL_.store(mv.inL);
                 mapVInT_.store(mv.inT);
-                if (!mapScratchMode_) mapComputeAutoCells();
                 const bool more = mapR_.draw(mapDoc_, mv);
                 display_.present();
                 mapViewDirty_ = more;

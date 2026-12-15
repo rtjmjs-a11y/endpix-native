@@ -401,7 +401,7 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TilingTileSwatch(id: Int, size: Dp) {
+internal fun TilingTileSwatch(id: Int, size: Dp) {
     val bmp = MapHub.tileset
     val cols = MapHub.tsCols
     val tw = MapHub.tsTileW

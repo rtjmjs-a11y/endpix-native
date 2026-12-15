@@ -1,6 +1,7 @@
 package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
+import android.graphics.Paint
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -205,6 +207,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val shortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing) {
         mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, emptyList(), 3)
     }
+    val autoIds = MapHub.allTilingCenterIds()
 
     Column(
         modifier.width(EpLayout.swatch),
@@ -222,7 +225,8 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                     sy = margin + row * (th + spacing),
                     tileW = tw,
                     tileH = th,
-                    tileId = id
+                    tileId = id,
+                    auto = autoIds.contains(id)
                 )
             } else {
                 // 空槽位保持 3 个快捷按钮的排列稳定; 没有图集时点它直接进图集总览
@@ -324,8 +328,25 @@ private fun MapTileCell(
     tileW: Int,
     tileH: Int,
     tileId: Int,
+    auto: Boolean = false,
 ) {
     val selected = MapHub.selectedTile == tileId
+    val autoFill = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val autoStroke = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCC000000.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
     Box(
         Modifier.size(EpLayout.swatch)
             .background(Ep.Panel2, RoundedCornerShape(2.dp))
@@ -361,6 +382,18 @@ private fun MapTileCell(
                 dstSize = IntSize(dstW, dstH),
                 filterQuality = FilterQuality.None
             )
+            if (auto) {
+                // 具备平铺对象的瓦片: 格中心标白色 AUTO(不画在地图上)
+                val fontPx = minOf(availW, availH) * 0.26f
+                autoFill.textSize = fontPx
+                autoStroke.textSize = fontPx
+                autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.5f)
+                val fm = autoFill.fontMetrics
+                val baseY = availH * 0.5f - (fm.ascent + fm.descent) * 0.5f
+                val nc = drawContext.canvas.nativeCanvas
+                nc.drawText("AUTO", availW * 0.5f, baseY, autoStroke)
+                nc.drawText("AUTO", availW * 0.5f, baseY, autoFill)
+            }
         }
     }
 }

@@ -438,6 +438,17 @@ object MapHub {
         onTilingAutoIds?.invoke(ids.toIntArray())
     }
 
+    /** 平铺对象的中间地块 id 集合: 地块集界面只给中间地块标白色 AUTO(外八/内四不标). */
+    fun allTilingCenterIds(): Set<Int> {
+        if (tilingObjects.isEmpty()) return emptySet()
+        val out = HashSet<Int>()
+        for (o in tilingObjects) {
+            val c = if (o.centerId > 0) o.centerId else o.tileIds.getOrElse(4) { 0 }
+            if (c > 0) out.add(c)
+        }
+        return out
+    }
+
     private fun tilingObjectsToJson(): String {
         val arr = JSONArray()
         for (o in tilingObjects) {

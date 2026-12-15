@@ -289,9 +289,6 @@ fun MapEditorScreen(
         // 边缘坐标标尺: 手势层之上、工具栏/面板之下, 纯绘制不吃触摸
         MapRulerOverlay()
 
-        // 地图 AUTO 标记: 具备平铺对象的地块中心写 AUTO(平铺化视图不显示)
-        MapAutoOverlay()
-
         // 触发器小字标签: 画布之上、工具栏/面板之下, 纯绘制不吃触摸
         TriggerLabelOverlay()
 

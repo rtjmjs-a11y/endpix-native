@@ -141,6 +141,8 @@ fun TilesetOverviewDialog() {
 
     val bmp = MapHub.tileset
     val img = remember(bmp) { bmp?.asImageBitmap() }
+    // 仅平铺对象的中间地块: 格中心标白色 AUTO(外八/内四不标)
+    val autoIds = MapHub.allTilingCenterIds()
     val cols = MapHub.tsCols
     val rows = MapHub.tsRows
     val tileW = MapHub.tsTileW
@@ -247,7 +249,7 @@ fun TilesetOverviewDialog() {
                 ) {
                     if (focus != null) {
                         Text(
-                            i18n("选中自动返回"),
+                            i18n("点选地块（留在当前地块集）· 长按拖选印章"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -311,6 +313,8 @@ fun TilesetOverviewDialog() {
                                 .verticalScroll(scrollState)
                                 .heightIn(min = areaH)
                                 .graphicsLayer { alpha = 1f - focusP }
+                                // 点地块外(空白/间隙)关闭整个地块集总览
+                                .clickable(interactionSource = null, indication = null) { requestClose() }
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -353,7 +357,8 @@ fun TilesetOverviewDialog() {
                                                     margin = margin,
                                                     spacing = spacing,
                                                     modifier = Modifier.fillMaxSize(),
-                                                    interactive = false
+                                                    interactive = false,
+                                                    autoIds = autoIds
                                                 )
                                             }
                                         }
@@ -368,14 +373,12 @@ fun TilesetOverviewDialog() {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 val settled = !focusing && focusP > 0.9f
                                 // 放大块四周的吃点击层: 点边缘回总览, 不关整个总览
-                                if (settled) {
-                                    Box(
-                                        Modifier.fillMaxSize()
-                                            .clickable(interactionSource = null, indication = null) {
-                                                exitFocus()
-                                            }
-                                    )
-                                }
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .clickable(interactionSource = null, indication = null) {
+                                            if (settled) exitFocus()
+                                        }
+                                )
                                 // 按地块集原始宽高比算出精确显示尺寸, 不留 letterbox 死区
                                 val maxW = (areaW * 0.94f).value
                                 val maxH = (areaH * 0.90f).value
@@ -397,7 +400,8 @@ fun TilesetOverviewDialog() {
                                         .height(viewH.dp)
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
-                                    onPicked = { returnNow() },
+                                    autoIds = autoIds,
+                                    onPicked = { /* 点选地块留在当前地块集, 不自动返回总览 */ },
                                     onStampPicked = { c0, r0, c1, r1 ->
                                         val sw = (c1 - c0 + 1).coerceAtLeast(1)
                                         val sh = (r1 - r0 + 1).coerceAtLeast(1)
@@ -482,12 +486,29 @@ private fun TilesetBlockView(
     spacing: Int,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    autoIds: Set<Int> = emptySet(),
     onPicked: () -> Unit = {},
     onStampPicked: ((Int, Int, Int, Int) -> Unit)? = null,
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    }
+    val autoFill = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val autoStroke = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCC000000.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
     }
     val stepX = (tileW + spacing).coerceAtLeast(1)
     val stepY = (tileH + spacing).coerceAtLeast(1)
@@ -649,6 +670,34 @@ private fun TilesetBlockView(
                 size = Size(fit.width, fit.height),
                 style = Stroke(1.5.dp.toPx())
             )
+
+            // 具备平铺对象的 13 个角色瓦片(中间地块/外八角/内四角): 格中心写白色 AUTO
+            if (autoIds.isNotEmpty() && block.atlasCols > 0) {
+                val cellW = tileW * fit.scale
+                val cellH = tileH * fit.scale
+                if (cellW > 2f && cellH > 2f) {
+                    val fontPx = (minOf(cellW, cellH) * 0.30f)
+                        .coerceIn(2.5.dp.toPx(), 14.dp.toPx())
+                    autoFill.textSize = fontPx
+                    autoStroke.textSize = fontPx
+                    autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.2f)
+                    val fm = autoFill.fontMetrics
+                    val baseOff = -(fm.ascent + fm.descent) * 0.5f
+                    val nc = drawContext.canvas.nativeCanvas
+                    for (r in 0 until block.rows) {
+                        for (c in 0 until block.cols) {
+                            val gid = (block.atlasRow + r) * block.atlasCols + c + 1
+                            if (gid !in autoIds) continue
+                            val dx = fit.left + (margin + c * stepX) * fit.scale
+                            val dy = fit.top + (margin + r * stepY) * fit.scale
+                            val cx = dx + cellW * 0.5f
+                            val cy = dy + cellH * 0.5f
+                            nc.drawText("AUTO", cx, cy + baseOff, autoStroke)
+                            nc.drawText("AUTO", cx, cy + baseOff, autoFill)
+                        }
+                    }
+                }
+            }
 
             // 选中片只画在所属块内: 黑底描边 + 2dp 白框
             val selZero = MapHub.selectedTile - 1

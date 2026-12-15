@@ -122,6 +122,19 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                     }, selected = MapHub.tilingMode == 1)
                 }
                 Spacer(Modifier.height(6.dp))
+                if (enabledObj != null) {
+                    // 当前平铺对象的地块方向与使用区域(外八/内四各自的瓦片与方向)
+                    Text(i18n("地块方向 / 使用区域"), color = Ep.Sub, fontSize = 8.sp)
+                    Spacer(Modifier.height(4.dp))
+                    TilingDirectionGrid(MapHub.tilingMode, enabledObj)
+                    Spacer(Modifier.height(6.dp))
+                } else {
+                    Text(
+                        i18n("先在平铺衔接对象里勾选启用一个平铺对象，才能用外八/内四处理"),
+                        color = Ep.Sub, fontSize = 8.sp, maxLines = 2
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SquareBtn(68, i18n("处理整张"), {
                         if (MapHub.enabledTilingId <= 0) {
@@ -132,14 +145,13 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         }
                     })
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (enabledObj == null)
-                        i18n("先在平铺衔接对象里勾选启用一个平铺对象，才能用外八/内四处理")
-                    else
+                if (enabledObj != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
                         i18n("当前平铺对象：${enabledObj.name}；点按地图按${if (MapHub.tilingMode == 1) "内四角" else "外八角"}处理"),
-                    color = Ep.Sub, fontSize = 8.sp, maxLines = 2
-                )
+                        color = Ep.Sub, fontSize = 8.sp, maxLines = 2
+                    )
+                }
             }
             else -> {
                 Text(i18n("触发器"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -210,5 +222,82 @@ private fun MapSubSizeSlider(cur: Int, onChange: (Int) -> Unit) {
         drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(
             listOf(Ep.Accent.copy(alpha = 0.35f), Ep.Accent)
         ))
+    }
+}
+
+// 平铺化 外八/内四 当前平铺对象的方向与使用区域(3×3 邻域示意: 格位=使用区域, 文字=方向)
+@Composable
+private fun TilingDirectionGrid(mode: Int, obj: TilingObject) {
+    val ids = obj.tileIds
+    fun idAt(local: Int): Int = ids.getOrElse(local) { 0 }
+    if (mode == 0) {
+        // 外八角: 3×3 外圈 = 上/下/左/右四边 + 四角外角, 中间为中间地块
+        val cells = listOf(
+            Pair(0, i18n("左上外角")), Pair(1, i18n("上边")), Pair(2, i18n("右上外角")),
+            Pair(3, i18n("左边")), Pair(4, i18n("中间")), Pair(5, i18n("右边")),
+            Pair(6, i18n("左下外角")), Pair(7, i18n("下边")), Pair(8, i18n("右下外角")),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (r in 0..2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (c in 0..2) {
+                        val (local, label) = cells[r * 3 + c]
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            TilingTileSwatch(idAt(local), 30.dp)
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                label,
+                                color = if (local == 4) Ep.Sub else Ep.Text,
+                                fontSize = 7.sp, maxLines = 1, softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(i18n("外八角：四周四边 + 四个外角使用区"), color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1)
+    } else {
+        // 内四角: 3×3 示意, 四个角落放内角瓦片, 其余格为占位
+        val corners = mapOf(
+            0 to Pair(12, i18n("左上内角")), 2 to Pair(14, i18n("右上内角")),
+            6 to Pair(18, i18n("左下内角")), 8 to Pair(20, i18n("右下内角")),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (r in 0..2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (c in 0..2) {
+                        val idx = r * 3 + c
+                        val corner = corners[idx]
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (corner != null) {
+                                TilingTileSwatch(idAt(corner.first), 30.dp)
+                                Spacer(Modifier.height(1.dp))
+                                Text(corner.second, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
+                            } else {
+                                Box(
+                                    Modifier.size(30.dp)
+                                        .background(Ep.Panel2.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                                        .border(1.dp, Ep.Line.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    if (idx == 4) i18n("中间") else i18n("—"),
+                                    color = Ep.Sub.copy(alpha = 0.6f), fontSize = 7.sp, maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(i18n("内四角：四角内侧使用区（对角缺相邻时）"), color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1)
     }
 }
