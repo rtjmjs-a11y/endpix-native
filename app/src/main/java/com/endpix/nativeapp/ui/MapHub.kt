@@ -29,6 +29,8 @@ data class MapTabInfo(
     var tilingJson: String = "",
     // 当前启用(勾选)的平铺对象 id; -1=未启用(外八/内四工具不可用)
     var tilingEnabledId: Int = -1,
+    // 草稿板·组装块(JSON: cols/rows/cells 瓦片 id; 仅快捷显示与选片, 不改原图集/分块)
+    var assembledJson: String = "",
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
     var viewX: Float = 0f,
@@ -50,6 +52,13 @@ data class MapTilesetBlock(
 
 /** 图层属性(名称/类型/透明度‰/对象数). */
 data class MapLayerMeta(val name: String, val type: Int, val opacity: Int, val objects: Int)
+
+/** 草稿板·组装块: 基于当前图集把散落的地块重新组装进一块小网格, 不改原图集/分块, 仅快捷显示与选片. */
+data class AssembledBoard(
+    val cols: Int = 5,
+    val rows: Int = 5,
+    val cells: List<Int> = List(25) { 0 },
+)
 
 /** 平铺对象: 绑定一块源地块集(中间地块 + 十三块布局), 有名称/属性/使用层分类. */
 data class TilingObject(
@@ -202,6 +211,8 @@ object MapHub {
     var requestNewTilingObject by mutableStateOf(false)
     var onTilingForced: ((Int) -> Unit)? = null
     var onTilingModeChanged: ((Int) -> Unit)? = null
+    // 草稿板·组装块
+    var assembledBoard by mutableStateOf(AssembledBoard())
 
     // ---- 由 MainActivity 注入 ----
     var onCreate: ((Int, Int, Int, Int, Int) -> Unit)? = null       // w,h,tw,th,layers
@@ -420,9 +431,69 @@ object MapHub {
         if (tab != null) tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
         val en = tab?.tilingEnabledId ?: -1
         enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
+        assembledBoard = assembledFromJson(tab?.assembledJson)
         pushTilingAutoIds()
         pushTilingForced()
         onTilingModeChanged?.invoke(tilingMode)
+    }
+
+    // ---- 草稿板·组装块 ----
+    fun setAssembledCell(idx: Int, tileId: Int) {
+        val b = assembledBoard
+        if (idx < 0 || idx >= b.cols * b.rows) return
+        val cs = b.cells.toMutableList()
+        while (cs.size < b.cols * b.rows) cs.add(0)
+        cs[idx] = tileId.coerceAtLeast(0)
+        assembledBoard = b.copy(cells = cs)
+        persistAssembled()
+    }
+
+    fun swapAssembledCells(a: Int, bIdx: Int) {
+        val b = assembledBoard
+        val n = b.cols * b.rows
+        if (a < 0 || bIdx < 0 || a >= n || bIdx >= n || a == bIdx) return
+        val cs = b.cells.toMutableList()
+        while (cs.size < n) cs.add(0)
+        val t = cs[a]; cs[a] = cs[bIdx]; cs[bIdx] = t
+        assembledBoard = b.copy(cells = cs)
+        persistAssembled()
+    }
+
+    fun clearAssembledCell(idx: Int) {
+        val b = assembledBoard
+        if (idx < 0 || idx >= b.cols * b.rows) return
+        val cs = b.cells.toMutableList()
+        while (cs.size < b.cols * b.rows) cs.add(0)
+        if (cs[idx] == 0) return
+        cs[idx] = 0
+        assembledBoard = b.copy(cells = cs)
+        persistAssembled()
+    }
+
+    private fun persistAssembled() {
+        activeTab()?.assembledJson = assembledToJson()
+        saveNow()
+    }
+
+    private fun assembledToJson(): String {
+        val b = assembledBoard
+        return JSONObject().apply {
+            put("cols", b.cols); put("rows", b.rows)
+            put("cells", JSONArray().apply { for (v in b.cells) put(v) })
+        }.toString()
+    }
+
+    private fun assembledFromJson(raw: String?): AssembledBoard {
+        if (raw.isNullOrBlank()) return AssembledBoard()
+        return try {
+            val o = JSONObject(raw)
+            val cols = o.optInt("cols", 5).coerceIn(1, 16)
+            val rows = o.optInt("rows", 5).coerceIn(1, 16)
+            val arr = o.optJSONArray("cells") ?: JSONArray()
+            val cells = ArrayList<Int>(cols * rows)
+            for (i in 0 until cols * rows) cells.add(arr.optInt(i, 0))
+            AssembledBoard(cols, rows, cells)
+        } catch (_: Throwable) { AssembledBoard() }
     }
 
     private fun persistTilingObjects() {
@@ -740,6 +811,7 @@ object MapHub {
                 put("auto", t.autoJson)
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
+                put("assembled", t.assembledJson)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
@@ -773,6 +845,7 @@ object MapHub {
                     autoJson = j.optString("auto", ""),
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
+                    assembledJson = j.optString("assembled", ""),
                     viewZ = j.optDouble("vz", 0.0).toFloat(),
                     viewX = j.optDouble("vx", 0.0).toFloat(),
                     viewY = j.optDouble("vy", 0.0).toFloat(),

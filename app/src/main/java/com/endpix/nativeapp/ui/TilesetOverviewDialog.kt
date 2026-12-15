@@ -78,6 +78,12 @@ fun TilesetOverviewDialog() {
     }
     // 当前放大的块(null=总览态); 关闭总览时随本层一起销毁
     var focused by remember { mutableStateOf<MapTilesetBlock?>(null) }
+    // 草稿板·组装块: 基于当前总览地块集的散片重组装(不改原图集/分块), 仅用于快捷显示与选片
+    var boardMode by remember { mutableStateOf(false) }
+    var boardSel by remember { mutableIntStateOf(-1) }
+    var boardPicking by remember { mutableStateOf(false) }
+    var boardSwapMode by remember { mutableStateOf(false) }
+    var boardSwapFirst by remember { mutableIntStateOf(-1) }
     // 打开/关闭进度: 系统 animator_duration_scale=0 时 Compose 动画会瞬间跳到终点,
     // 这里改用 withFrameNanos 逐帧插值, 不依赖系统动画缩放
     var openProgress by remember { mutableFloatStateOf(0f) }
@@ -213,7 +219,25 @@ fun TilesetOverviewDialog() {
                     Modifier.fillMaxWidth().height(32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (focus != null) {
+                    if (boardMode) {
+                        // 30dp 半透明方钮: 回总览
+                        Box(
+                            Modifier.size(30.dp)
+                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                .clickable(interactionSource = null, indication = null) {
+                                    boardMode = false; boardSel = -1; boardSwapMode = false; boardSwapFirst = -1
+                                },
+                            contentAlignment = Alignment.Center
+                        ) { EpIcon(95, Ep.Sub, size = 15.dp) }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            i18n("草稿板 · 组装块"),
+                            color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.weight(1f))
+                    } else if (focus != null) {
                         // 30dp 半透明方钮: 回总览
                         Box(
                             Modifier.size(30.dp)
@@ -247,16 +271,26 @@ fun TilesetOverviewDialog() {
                     Modifier.fillMaxWidth().weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (focus != null) {
+                    if (boardMode) {
                         Text(
-                            i18n("点选地块（留在当前地块集）· 长按拖选印章"),
+                            i18n("把散落的地块重新组装成一块(不改原地块集) · 点格选中/选片/交换"),
+                            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (focus != null) {
+                        Text(
+                            if (boardPicking) i18n("点选地块放入组装块选中格")
+                            else i18n("点选地块（留在当前地块集）· 长按拖选印章"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                     } else if (bmp != null) {
                         Text(
-                            i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
+                            if (boardPicking)
+                                i18n("组装块选片：先点一个地块集块 → 在放大块里点选要放入的地块")
+                            else i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
                                 "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px",
                                 "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
@@ -268,7 +302,7 @@ fun TilesetOverviewDialog() {
             }
 
             // 每行地块集数量滑动条: 2..10(且不超过地块集数量/2; 数量≤5 时上限=2, 不显示)
-            if (focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
+            if (!boardMode && focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                     SubSlider(
                         i18n("每行"),
@@ -286,7 +320,55 @@ fun TilesetOverviewDialog() {
 
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
-                if (img == null || blocks.isEmpty()) {
+                if (boardMode) {
+                    AssembledBoardView(
+                        board = MapHub.assembledBoard,
+                        sel = boardSel,
+                        swapMode = boardSwapMode,
+                        swapFirst = boardSwapFirst,
+                        onCell = { idx ->
+                            if (boardSwapMode) {
+                                if (boardSwapFirst < 0) {
+                                    boardSwapFirst = idx
+                                } else {
+                                    if (boardSwapFirst != idx) MapHub.swapAssembledCells(boardSwapFirst, idx)
+                                    boardSwapFirst = -1
+                                    boardSwapMode = false
+                                    boardSel = idx
+                                }
+                            } else {
+                                boardSel = idx
+                            }
+                        },
+                        onPick = {
+                            if (boardSel >= 0) {
+                                boardMode = false
+                                boardPicking = true
+                                boardSwapMode = false; boardSwapFirst = -1
+                            }
+                        },
+                        onClear = { if (boardSel >= 0) MapHub.clearAssembledCell(boardSel) },
+                        onSwapToggle = {
+                            boardSwapMode = !boardSwapMode
+                            boardSwapFirst = -1
+                        },
+                        onUse = {
+                            val id = MapHub.assembledBoard.cells.getOrElse(boardSel) { 0 }
+                            if (id > 0) {
+                                MapHub.chooseTile(id)
+                                boardSel = -1
+                                requestClose()
+                            }
+                        },
+                        onBack = {
+                            boardMode = false
+                            boardSel = -1
+                            boardSwapMode = false
+                            boardSwapFirst = -1
+                            boardPicking = false
+                        }
+                    )
+                } else if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
                     }
@@ -401,7 +483,18 @@ fun TilesetOverviewDialog() {
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
                                     autoIds = autoIds,
-                                    onPicked = { /* 点选地块留在当前地块集, 不自动返回总览 */ },
+                                    onPicked = {
+                                        if (boardPicking) {
+                                            // 组装块选片: 把点中的地块放入选中格, 回到草稿板
+                                            val picked = MapHub.selectedTile
+                                            if (boardSel >= 0 && picked > 0) MapHub.setAssembledCell(boardSel, picked)
+                                            boardPicking = false
+                                            boardSel = -1
+                                            boardMode = true
+                                            returnNow()
+                                        }
+                                        // 平时: 点选地块留在当前地块集, 不自动返回总览
+                                    },
                                     onStampPicked = { c0, r0, c1, r1 ->
                                         val sw = (c1 - c0 + 1).coerceAtLeast(1)
                                         val sh = (r1 - r0 + 1).coerceAtLeast(1)
@@ -425,7 +518,7 @@ fun TilesetOverviewDialog() {
 
             // 底部胶囊按钮: 总览态展开, 放大态收起; fade + 高度伸缩, 不瞬移
             AnimatedVisibility(
-                visible = focus == null,
+                visible = focus == null && !boardMode,
                 enter = fadeIn(tween(160)) + expandVertically(),
                 exit = fadeOut(tween(120)) + shrinkVertically(),
                 label = "tilesetTools"
@@ -448,6 +541,13 @@ fun TilesetOverviewDialog() {
                             OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
                             OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
                             OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
+                            OverviewToolBtn(i18n("组装块"), 9) {
+                                boardMode = true
+                                boardSel = -1
+                                boardPicking = false
+                                boardSwapMode = false
+                                boardSwapFirst = -1
+                            }
                             OverviewToolBtn(i18n("换图"), 31) { MapHub.onPickTileset?.invoke() }
                         }
                     }
@@ -810,5 +910,147 @@ private suspend fun animateProgress(
         val e = easing(t).coerceIn(0f, 1f)
         set(from + (to - from) * e)
         if (t >= 1f) break
+    }
+}
+
+/**
+ * 草稿板·组装块视图: 把当前总览地块集里散落的地块重新组装到一块 5×5 网格里,
+ * 仅用于快捷显示/选片, 不会修改原图集或原地块集分块.
+ * 点格选中 → 选片(从原地块集放大块点一片填入) / 交换(点两格互换) / 清空格 / 选用(选为画笔瓦片并关闭总览).
+ */
+@Composable
+private fun AssembledBoardView(
+    board: AssembledBoard,
+    sel: Int,
+    swapMode: Boolean,
+    swapFirst: Int,
+    onCell: (Int) -> Unit,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    onSwapToggle: () -> Unit,
+    onUse: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(2.dp))
+        Text(
+            if (swapMode) {
+                if (swapFirst >= 0) i18n("交换：再点另一格与第 ${swapFirst + 1} 格互换")
+                else i18n("交换：点两格互换位置")
+            } else {
+                i18n("点一格选中，再选片 / 交换 / 清空 / 选用")
+            },
+            color = if (swapMode) Ep.Accent else Ep.Sub, fontSize = 8.5.sp, maxLines = 1
+        )
+        Spacer(Modifier.height(8.dp))
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            val cols = board.cols.coerceAtLeast(1)
+            val rows = board.rows.coerceAtLeast(1)
+            val gap = 3.dp
+            val cell = minOf(
+                (maxWidth - gap * (cols - 1)) / cols,
+                (maxHeight - gap * (rows - 1)) / rows,
+                66.dp
+            ).coerceAtLeast(28.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                for (r in 0 until rows) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        for (c in 0 until cols) {
+                            val idx = r * cols + c
+                            val id = board.cells.getOrElse(idx) { 0 }
+                            val isSel = sel == idx
+                            val isSwap = swapFirst == idx
+                            val hot = isSel || isSwap
+                            Box(
+                                Modifier.size(cell)
+                                    .background(
+                                        if (hot) Ep.Accent.copy(alpha = 0.20f) else Ep.Panel2,
+                                        RoundedCornerShape(3.dp)
+                                    )
+                                    .border(
+                                        if (hot) 2.dp else 1.dp,
+                                        if (hot) Ep.Accent else Ep.Line,
+                                        RoundedCornerShape(3.dp)
+                                    )
+                                    .clickable(interactionSource = null, indication = null) { onCell(idx) }
+                                    .padding(3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (id > 0) {
+                                    TilingTileSwatch(id, (cell - 8.dp).coerceAtLeast(16.dp))
+                                } else {
+                                    Text(
+                                        "+", color = Ep.Sub.copy(alpha = 0.5f), fontSize = 10.sp,
+                                        fontWeight = FontWeight.Light
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val hasTile = board.cells.getOrElse(sel) { 0 } > 0
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoardBtn(i18n("选片"), sel >= 0 && !swapMode, onPick)
+            BoardBtn(i18n("交换"), true, onSwapToggle, active = swapMode)
+            BoardBtn(i18n("清空格"), sel >= 0 && !swapMode && hasTile, onClear)
+            BoardBtn(i18n("选用"), sel >= 0 && !swapMode && hasTile, onUse)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            i18n("组装块只用于快捷显示与选片，不会修改当前地块集"),
+            color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
+        )
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun BoardBtn(
+    label: String, enabled: Boolean, onClick: () -> Unit, active: Boolean = false,
+) {
+    Box(
+        Modifier.height(30.dp)
+            .background(
+                when {
+                    active -> Ep.Accent
+                    enabled -> Ep.Panel2
+                    else -> Ep.Panel2.copy(alpha = 0.4f)
+                },
+                RoundedCornerShape(4.dp)
+            )
+            .border(
+                1.dp,
+                when {
+                    active -> Ep.Accent
+                    enabled -> Ep.Line
+                    else -> Ep.Line.copy(alpha = 0.4f)
+                },
+                RoundedCornerShape(4.dp)
+            )
+            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = when {
+                active -> Ep.Bg
+                enabled -> Ep.Text
+                else -> Ep.Sub.copy(alpha = 0.5f)
+            },
+            fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false
+        )
     }
 }
