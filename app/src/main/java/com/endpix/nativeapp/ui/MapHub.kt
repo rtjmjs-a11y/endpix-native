@@ -60,7 +60,11 @@ data class TilingObject(
     val blockName: String = "",
     val centerId: Int = 0,             // 中间地块瓦片 id(列表缩略图)
     val tileIds: List<Int> = emptyList(), // 源地块集整块瓦片 id(AUTO 标记判定)
-)
+    val outerSet: Boolean = false,     // 外八角已设置(在 外八/内四 工具里点过外八角)
+    val innerSet: Boolean = false,     // 内四角已设置(在 外八/内四 工具里点过内四角)
+) {
+    val previewReady: Boolean get() = outerSet && innerSet
+}
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
 data class MapObjMeta(
@@ -438,15 +442,29 @@ object MapHub {
         onTilingAutoIds?.invoke(ids.toIntArray())
     }
 
-    /** 平铺对象的中间地块 id 集合: 地块集界面只给中间地块标白色 AUTO(外八/内四不标). */
+    /** 平铺对象的中间地块 id 集合(仅已设置外八+内四的对象): 地块集界面给中间地块标白色 AUTO. */
     fun allTilingCenterIds(): Set<Int> {
         if (tilingObjects.isEmpty()) return emptySet()
         val out = HashSet<Int>()
         for (o in tilingObjects) {
+            if (!o.previewReady) continue
             val c = if (o.centerId > 0) o.centerId else o.tileIds.getOrElse(4) { 0 }
             if (c > 0) out.add(c)
         }
         return out
+    }
+
+    /** 在 外八/内四 工具里设置当前启用平铺对象的外八角(mode=0) / 内四角(mode=1). */
+    fun markTilingRoleSet(mode: Int) {
+        val id = enabledTilingId
+        if (id <= 0) return
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val o = tilingObjects[i]
+        val n = if (mode == 1) o.copy(innerSet = true) else o.copy(outerSet = true)
+        if (n == o) return
+        tilingObjects[i] = n
+        persistTilingObjects()
     }
 
     private fun tilingObjectsToJson(): String {
@@ -456,6 +474,7 @@ object MapHub {
                 put("id", o.id); put("name", o.name); put("props", o.props)
                 put("layer", o.layerIndex); put("block", o.blockName)
                 put("center", o.centerId)
+                put("outerSet", o.outerSet); put("innerSet", o.innerSet)
                 put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
             })
         }
@@ -482,6 +501,8 @@ object MapHub {
                     blockName = j.optString("block", ""),
                     centerId = j.optInt("center", 0),
                     tileIds = ids,
+                    outerSet = j.optBoolean("outerSet", false),
+                    innerSet = j.optBoolean("innerSet", false),
                 ))
             }
             out

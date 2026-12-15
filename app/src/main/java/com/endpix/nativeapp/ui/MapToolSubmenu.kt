@@ -115,19 +115,33 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SquareBtn(96, i18n("外八角"), {
+                        MapHub.markTilingRoleSet(0)
                         MapHub.changeTilingMode(0)
                     }, selected = MapHub.tilingMode == 0)
                     SquareBtn(97, i18n("内四角"), {
+                        MapHub.markTilingRoleSet(1)
                         MapHub.changeTilingMode(1)
                     }, selected = MapHub.tilingMode == 1)
                 }
                 Spacer(Modifier.height(6.dp))
                 if (enabledObj != null) {
-                    // 当前平铺对象的地块方向与使用区域(外八/内四各自的瓦片与方向)
-                    Text(i18n("地块方向 / 使用区域"), color = Ep.Sub, fontSize = 8.sp)
-                    Spacer(Modifier.height(4.dp))
-                    TilingDirectionGrid(MapHub.tilingMode, enabledObj)
-                    Spacer(Modifier.height(6.dp))
+                    // 当前平铺对象的地块方向与使用区域(需先点对应按钮完成设置)
+                    val modeSet = if (MapHub.tilingMode == 1) enabledObj.innerSet else enabledObj.outerSet
+                    if (modeSet) {
+                        Text(i18n("地块方向 / 使用区域"), color = Ep.Sub, fontSize = 8.sp)
+                        Spacer(Modifier.height(4.dp))
+                        TilingDirectionGrid(MapHub.tilingMode, enabledObj)
+                        Spacer(Modifier.height(6.dp))
+                    } else {
+                        Text(
+                            if (MapHub.tilingMode == 1)
+                                i18n("点「内四角」设置当前对象的内四角方向与使用区域")
+                            else
+                                i18n("点「外八角」设置当前对象的外八角方向与使用区域"),
+                            color = Ep.Sub, fontSize = 8.sp, maxLines = 2
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                 } else {
                     Text(
                         i18n("先在平铺衔接对象里勾选启用一个平铺对象，才能用外八/内四处理"),

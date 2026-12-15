@@ -88,6 +88,8 @@ object MapInput {
     var tilingActive: (() -> Int)? = null
     // 地图 AUTO 标记: 可见视口内具备平铺对象的格(扁平 [count,x,y,...])
     var autoCells: (() -> IntArray?)? = null
+    // 平铺化草稿地图周期落盘
+    var scratchPoll: (() -> Unit)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
     // 套索/多边形顶点: out[0]=n, 之后成对坐标; 返回 n
@@ -256,6 +258,7 @@ fun MapEditorScreen(
         while (true) {
             // 触发器工具: 拖动对象时 10Hz 刷新, 标签/选中框跟手; 其它工具 3Hz 足够
             if (tick % 3 == 0 || MapHub.tool == 5) MapHub.onRefresh?.invoke()
+            if (tick % 3 == 0) MapInput.scratchPoll?.invoke()
             try {
                 val v = MapInput.view?.invoke()
                 if (v != null && v.size >= 7 && v[0] > 0.001f) {

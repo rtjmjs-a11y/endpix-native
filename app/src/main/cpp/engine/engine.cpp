@@ -606,6 +606,42 @@ bool Engine::mapSaveSync(const std::string& path) {
     return ok;
 }
 
+bool Engine::mapScratchSaveSync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({153, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
+bool Engine::mapScratchLoadSync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({154, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapExportTmxSync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -1284,6 +1320,7 @@ int Engine::mapTilingApplyAll(int mode) {
             }
         }
     }
+    if (changed > 0) mapScratchDirty_.store(true);
     return changed;
 }
 
@@ -1329,6 +1366,8 @@ void Engine::mapPaintTile(int tx, int ty) {
                 if (!scratch) {
                     mapDocDirty_ = true;
                     mapUnsaved_.store(true);
+                } else {
+                    mapScratchDirty_.store(true);
                 }
                 mapViewDirty_ = true;
                 const int bx0 = tx, by0 = ty, bx1 = tx + sw - 1, by1 = ty + sh - 1;
@@ -1369,6 +1408,8 @@ void Engine::mapPaintTile(int tx, int ty) {
         if (!scratch) {
             mapDocDirty_ = true;
             mapUnsaved_.store(true);
+        } else {
+            mapScratchDirty_.store(true);
         }
         mapViewDirty_ = true;
         // 记录笔画包围盒; 自动平铺在抬笔时统一重算(逐步重算会过早定型)
@@ -2543,6 +2584,7 @@ void Engine::handleMapAction(const Ev& e) {
     if (e.action == 150) {   // 清空草稿空地图
         mapDoc_.scratchClear();
         mapDoc_.scratchDropHistory();
+        mapScratchDirty_.store(true);
         mapTilingPrepared_ = false;
         mapTilingPalette_.clear();
         mapTilingTap_ = false;
@@ -2566,6 +2608,92 @@ void Engine::handleMapAction(const Ev& e) {
     if (e.action == 152) {   // 平铺化: 重新识别源地块集整块(面板显示平铺衔接对象)
         if (!mapScratchMode_) { mapTilingActiveOut_.store(-1); return; }
         mapTilingPrepare();
+        return;
+    }
+    if (e.action == 153) {   // 平铺化草稿地图保存(独立文件, 原子写)
+        bool ok = false;
+        std::string path;
+        { std::lock_guard<std::mutex> lk(mapSyncMu_); path = mapSyncPath_; }
+        const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
+        if (!path.empty() && sw > 0 && sh > 0) {
+            const std::string tmp = path + ".tmp";
+            FILE* f = fopen(tmp.c_str(), "wb");
+            if (f) {
+                const uint32_t magic = 0x31535045u;   // "EPS1"
+                const int32_t hdr[2] = {sw, sh};
+                fwrite(&magic, 4, 1, f);
+                fwrite(hdr, 4, 2, f);
+                std::vector<uint32_t> row((size_t)sw);
+                for (int y = 0; y < sh; y++) {
+                    for (int x = 0; x < sw; x++)
+                        row[(size_t)x] = mapDoc_.get(MapDoc::SCRATCH_LAYER, x, y);
+                    fwrite(row.data(), 4, (size_t)sw, f);
+                }
+                fflush(f);
+                const int fd = fileno(f);
+                if (fd >= 0) fsync(fd);
+                fclose(f);
+                ok = (rename(tmp.c_str(), path.c_str()) == 0);
+                if (ok) mapScratchDirty_.store(false);
+            }
+        }
+        { std::lock_guard<std::mutex> lk(mapSyncMu_); mapSyncOk_ = ok; mapSyncDone_ = true; }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 154) {   // 平铺化草稿地图读取
+        bool ok = false;
+        std::string path;
+        { std::lock_guard<std::mutex> lk(mapSyncMu_); path = mapSyncPath_; }
+        if (!path.empty()) {
+            FILE* f = fopen(path.c_str(), "rb");
+            if (f) {
+                uint32_t magic = 0;
+                int32_t hdr[2] = {0, 0};
+                if (fread(&magic, 4, 1, f) == 1 && magic == 0x31535045u &&
+                    fread(hdr, 4, 2, f) == 2) {
+                    const int w = hdr[0], h = hdr[1];
+                    if (w > 0 && h > 0 && w <= 512 && h <= 512) {
+                        std::vector<uint32_t> row((size_t)w);
+                        mapDoc_.scratchClear();
+                        mapDoc_.scratchW = w;
+                        mapDoc_.scratchH = h;
+                        bool readOk = true;
+                        for (int y = 0; y < h && readOk; y++) {
+                            if (fread(row.data(), 4, (size_t)w, f) != (size_t)w) {
+                                readOk = false;
+                                break;
+                            }
+                            for (int x = 0; x < w; x++) {
+                                const uint32_t id = row[(size_t)x];
+                                if (id) mapDoc_.set(MapDoc::SCRATCH_LAYER, x, y, id);
+                            }
+                        }
+                        if (readOk) {
+                            ok = true;
+                            mapDoc_.scratchDropHistory();
+                            mapScratchDirty_.store(false);
+                        }
+                    }
+                }
+                fclose(f);
+            }
+        }
+        if (ok) {
+            mapTilingPrepared_ = false;
+            mapTilingPalette_.clear();
+            mapTilingTap_ = false;
+            if (mapScratchMode_) {
+                const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
+                const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+                display_.resizeCanvas(mw, mh);
+                display_.resetView();
+            }
+            mapViewDirty_ = true;
+            screenFull_ = true;
+        }
+        { std::lock_guard<std::mutex> lk(mapSyncMu_); mapSyncOk_ = ok; mapSyncDone_ = true; }
+        mapSyncCv_.notify_all();
         return;
     }
     if (e.action == 121) {
@@ -6316,7 +6444,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 152 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 154 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

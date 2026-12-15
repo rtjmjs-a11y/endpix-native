@@ -182,6 +182,10 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({152, 0.0f, 0.0f, 0.0f});
     }
+    // 平铺化草稿地图持久化(独立文件, 不随 .emap 丢失)
+    bool mapScratchDirty() const { return mapScratchDirty_.load(); }
+    bool mapScratchSaveSync(const std::string& path);
+    bool mapScratchLoadSync(const std::string& path);
     void requestMapLayer(int op, int layer, int value) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({116, (float)op, (float)layer, (float)value});
@@ -796,6 +800,7 @@ private:
     bool mapTilingTap_ = false;               // 工具 8 点按待抬手执行
     std::atomic<int> mapTilingForced_{-1};    // 启用平铺对象对应模板下标; -1=未启用(用自动识别)
     std::atomic<int> mapTilingMode_{0};       // 0=外八角处理 1=内四角处理
+    std::atomic<bool> mapScratchDirty_{false}; // 草稿有未落盘修改
     // 地图 AUTO 标记(平铺对象可平铺地块): id 集合 + 可见格输出
     mutable std::mutex mapAutoMarkMu_;
     std::vector<uint32_t> mapAutoMarkIds_;

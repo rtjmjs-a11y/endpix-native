@@ -648,6 +648,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapDir() = java.io.File(filesDir, "maps").apply { mkdirs() }
     private fun mapFile(id: Int) = java.io.File(mapDir(), "map_$id.emap")
     private fun mapThumbFile(id: Int) = java.io.File(mapDir(), "map_$id.webp")
+    private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
     private fun writeMapThumb(id: Int) {
@@ -730,6 +731,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapSaveActive() {
         if (!started) return
         captureMapView()
+        val sid = com.endpix.nativeapp.ui.MapHub.activeId
+        if (sid > 0) try {
+            if (nativeMapScratchDirty()) nativeMapScratchSave(mapScratchFile(sid).absolutePath)
+        } catch (_: Throwable) { }
         val f = mapActiveFile() ?: return
         try {
             nativeMapSave(f.absolutePath)
@@ -1937,6 +1942,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         restoreMapView(id)
         refreshMapInfo()
         reloadMapAtlas()
+        try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
@@ -2237,6 +2243,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapInput.autoCells = {
             try { if (started) nativeMapAutoCells() else null } catch (_: Throwable) { null }
+        }
+        // 平铺化草稿地图自动落盘: 有修改时每 ~300ms 存一次(断电/强杀不丢平铺区)
+        com.endpix.nativeapp.ui.MapInput.scratchPoll = {
+            try {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                if (started && hub.scratchMode && hub.activeId > 0 && nativeMapScratchDirty()) {
+                    nativeMapScratchSave(mapScratchFile(hub.activeId).absolutePath)
+                }
+            } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
             if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
@@ -8422,6 +8437,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 restoreMapView(hub.activeId)
                 refreshMapInfo()
                 reloadMapAtlas()
+                try { nativeMapScratchLoad(mapScratchFile(hub.activeId).absolutePath) } catch (_: Throwable) { }
                 hub.chooseTool(hub.tool)
                 hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
@@ -8522,6 +8538,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
                 restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
+                try { nativeMapScratchLoad(mapScratchFile(hub.activeId).absolutePath) } catch (_: Throwable) { }
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
@@ -8942,6 +8959,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTilingMode(mode: Int)
     private external fun nativeMapSetAutoMarkIds(ids: IntArray)
     private external fun nativeMapAutoCells(): IntArray?
+    private external fun nativeMapScratchDirty(): Boolean
+    private external fun nativeMapScratchSave(path: String): Boolean
+    private external fun nativeMapScratchLoad(path: String): Boolean
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

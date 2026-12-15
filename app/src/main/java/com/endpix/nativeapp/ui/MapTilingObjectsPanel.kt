@@ -268,13 +268,32 @@ private fun TilingObjectRow(
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TilingTileSwatch(o.centerId, 30.dp)
+            if (o.previewReady) {
+                TilingTileSwatch(o.centerId, 30.dp)
+            } else {
+                // 未设置外八/内四: 不显示中间地块预览
+                Box(
+                    Modifier.size(30.dp)
+                        .background(Ep.Panel, RoundedCornerShape(2.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(2.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("?", color = Ep.Sub, fontSize = 12.sp)
+                }
+            }
             Spacer(Modifier.width(6.dp))
             Text(
                 o.name.ifBlank { i18n("未命名") },
                 color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            if (!o.previewReady) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    i18n("待设外八/内四"), color = Ep.Sub, fontSize = 7.sp,
+                    maxLines = 1, softWrap = false
+                )
+            }
         }
     }
 }

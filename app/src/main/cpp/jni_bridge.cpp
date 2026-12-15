@@ -1545,6 +1545,30 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingForced(JNIEnv*, jobject
     if (gEngine) gEngine->mapSetTilingForced((int)idx);
 }
 
+// 平铺化草稿地图持久化(独立文件)
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchDirty(JNIEnv*, jobject) {
+    return (gEngine && gEngine->mapScratchDirty()) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchSave(JNIEnv* env, jobject, jstring path) {
+    if (!gEngine || !path) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(path, nullptr);
+    const bool ok = p ? gEngine->mapScratchSaveSync(std::string(p)) : false;
+    if (p) env->ReleaseStringUTFChars(path, p);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchLoad(JNIEnv* env, jobject, jstring path) {
+    if (!gEngine || !path) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(path, nullptr);
+    const bool ok = p ? gEngine->mapScratchLoadSync(std::string(p)) : false;
+    if (p) env->ReleaseStringUTFChars(path, p);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMode(JNIEnv*, jobject, jint mode) {
     if (gEngine) gEngine->mapSetTilingMode((int)mode);
