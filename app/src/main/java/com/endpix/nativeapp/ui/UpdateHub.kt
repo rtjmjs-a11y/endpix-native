@@ -27,7 +27,7 @@ import java.security.MessageDigest
  *  - 已经下完的 APK：校验大小/包名/可选 sha256 后显示「立即安装」，不再重新下载。
  */
 object UpdateHub {
-    private const val REPO = "rtjmjs-a11y/endpix-native-releases"
+    private const val REPO = "rtjmjs-a11y/endpix-native"
     private const val ASSET = "endpix_native_latest.apk"
     private const val PREFS = "endpix_update"
     private val main = Handler(Looper.getMainLooper())
