@@ -525,23 +525,23 @@ private fun PalStrip(colors: IntArray, modifier: Modifier = Modifier) {
 private fun PalEditSwitch(on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(24.dp)
-            .background(if (on) Ep.Panel2 else Ep.Panel, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(i18n("编辑色板"), color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("编辑色板"), color = if (on) Color.Black else Ep.Sub, fontSize = 8.5.sp)
         Spacer(Modifier.width(5.dp))
         Box(
             Modifier.width(28.dp).height(14.dp)
-                .background(if (on) Ep.Accent else Ep.Line, RoundedCornerShape(2.dp))
+                .background(if (on) Color.Black else Ep.Line, RoundedCornerShape(2.dp))
                 .padding(2.dp)
         ) {
             Box(
                 Modifier.size(10.dp)
                     .align(if (on) Alignment.CenterEnd else Alignment.CenterStart)
-                    .background(if (on) Ep.Bg else Ep.Sub, RoundedCornerShape(1.dp))
+                    .background(if (on) Ep.HighlightSel else Ep.Sub, RoundedCornerShape(1.dp))
             )
         }
     }
@@ -626,8 +626,8 @@ private fun PalNameField(
 private fun PalChoice(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center

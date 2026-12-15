@@ -108,7 +108,7 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             val canNew = sourceBlock != null
             Text(
                 i18n("+ 新建"),
-                color = if (canNew) Ep.Accent else Ep.Sub.copy(alpha = 0.55f),
+                color = if (canNew) Ep.Text else Ep.Sub.copy(alpha = 0.55f),
                 fontSize = 9.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .clickable(enabled = canNew, interactionSource = null, indication = null) {
@@ -215,7 +215,7 @@ private fun TilingLayerHeader(name: String, count: Int) {
     ) {
         Box(
             Modifier.width(3.dp).height(13.dp)
-                .background(Ep.Accent, RoundedCornerShape(1.dp))
+                .background(Ep.HighlightSel, RoundedCornerShape(1.dp))
         )
         Spacer(Modifier.width(6.dp))
         Text(
@@ -227,7 +227,7 @@ private fun TilingLayerHeader(name: String, count: Int) {
         Text(i18n("平铺层位"), color = Ep.Sub, fontSize = 7.sp, maxLines = 1, softWrap = false)
         Spacer(Modifier.weight(1f))
         if (count > 0) {
-            Text("$count", color = Ep.Accent, fontSize = 8.5.sp, fontWeight = FontWeight.Medium)
+            Text("$count", color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -240,10 +240,10 @@ private fun TilingObjectRow(
     Row(
         Modifier.fillMaxWidth().height(42.dp)
             .background(
-                if (enabled) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2,
+                if (enabled) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(3.dp)
             )
-            .border(1.dp, if (enabled) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .border(1.dp, if (enabled) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -255,11 +255,11 @@ private fun TilingObjectRow(
         ) {
             Box(
                 Modifier.size(15.dp)
-                    .background(if (enabled) Ep.Accent else Ep.Panel, RoundedCornerShape(3.dp))
-                    .border(1.dp, if (enabled) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp)),
+                    .background(if (enabled) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
+                    .border(1.dp, if (enabled) Color.Black else Ep.Line, RoundedCornerShape(3.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (enabled) Text("✓", color = Ep.Bg, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (enabled) Text("✓", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
         Row(
@@ -284,13 +284,13 @@ private fun TilingObjectRow(
             Spacer(Modifier.width(6.dp))
             Text(
                 o.name.ifBlank { i18n("未命名") },
-                color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                color = if (enabled) Color.Black else Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (!o.previewReady) {
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    i18n("待设外八/内四"), color = Ep.Sub, fontSize = 7.sp,
+                    i18n("待设外八/内四"), color = if (enabled) Color.Black.copy(alpha = 0.7f) else Ep.Sub, fontSize = 7.sp,
                     maxLines = 1, softWrap = false
                 )
             }
@@ -343,22 +343,22 @@ private fun TilingObjectEditDialog(
                         Row(
                             Modifier.fillMaxWidth().height(28.dp)
                                 .background(
-                                    if (on) Ep.Accent.copy(alpha = 0.20f) else Ep.Panel2,
+                                    if (on) Ep.HighlightSel else Ep.Panel2,
                                     RoundedCornerShape(3.dp)
                                 )
                                 .border(
-                                    1.dp, if (on) Ep.Accent else Ep.Line,
+                                    1.dp, if (on) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(3.dp)
                                 )
                                 .clickable(interactionSource = null, indication = null) { layerIdx = ci }
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(label, color = if (on) Ep.Accent else Ep.Text,
+                            Text(label, color = if (on) Color.Black else Ep.Text,
                                 fontSize = 9.5.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.weight(1f))
-                            if (on) Text(i18n("✓"), color = Ep.Accent, fontSize = 10.sp)
+                            if (on) Text(i18n("✓"), color = Color.Black, fontSize = 10.sp)
                         }
                     }
                 }

@@ -94,15 +94,15 @@ fun SamDialog() {
                             val on = SamHub.preset == i
                             Box(
                                 Modifier.weight(1f).height(22.dp)
-                                    .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-                                    .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                                    .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                                     .clickable(interactionSource = null, indication = null) {
                                         SamHub.applyPreset(i)
                                         SamHub.onTune?.invoke()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(p.name, color = if (on) Ep.Bg else Ep.Text, fontSize = 7.5.sp,
+                                Text(p.name, color = if (on) Color.Black else Ep.Text, fontSize = 7.5.sp,
                                     maxLines = 1, softWrap = false)
                             }
                         }
@@ -247,17 +247,17 @@ private fun RowScope.SamChoice(
 ) {
     Box(
         Modifier.weight(1f).height(height)
-            .background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
-            Text(label, color = if (selected) Ep.Bg else Ep.Text, fontSize = 9.sp,
+            Text(label, color = if (selected) Color.Black else Ep.Text, fontSize = 9.sp,
                 lineHeight = 11.sp, maxLines = 1, softWrap = false)
             if (sub != null) {
-                Text(sub, color = if (selected) Ep.Bg.copy(alpha = 0.72f) else Ep.Sub,
+                Text(sub, color = if (selected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                     fontSize = 7.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
             }
         }

@@ -1712,12 +1712,12 @@ fun ProxyDialog(ctx: Context) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp)
                             .background(
-                                if (sel) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel,
+                                if (sel) Ep.HighlightSel else Ep.Panel,
                                 RoundedCornerShape(4.dp)
                             )
                             .border(
                                 1.dp,
-                                if (sel) Ep.Accent else Ep.Line,
+                                if (sel) Ep.HighlightSel else Ep.Line,
                                 RoundedCornerShape(4.dp)
                             )
                             .clickable { ProxyHub.selectAndUse(ctx, idx) }
@@ -1727,7 +1727,7 @@ fun ProxyDialog(ctx: Context) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 n.name,
-                                color = Ep.Text, fontSize = 10.sp, maxLines = 1
+                                color = if (sel) Color.Black else Ep.Text, fontSize = 10.sp, maxLines = 1
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -1769,7 +1769,7 @@ fun ProxyDialog(ctx: Context) {
                                 sel -> i18n("使用中", "In use", "Dipakai")
                                 else -> i18n("连接", "Connect", "Sambung")
                             },
-                            color = if (sel) Ep.Accent else Ep.Sub,
+                            color = if (sel) Color.Black else Ep.Sub,
                             fontSize = 9.sp
                         )
                     }

@@ -139,14 +139,14 @@ fun AudioDialog() {
                             val on = AudioHub.oggKbps == br
                             Box(
                                 Modifier.weight(1f).height(24.dp)
-                                    .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-                                    .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                                    .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                                     .clickable(interactionSource = null, indication = null) {
                                         if (!AudioHub.busy) AudioHub.oggKbps = br
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("${br}k", color = if (on) Ep.Bg else Ep.Text, fontSize = 9.sp)
+                                Text("${br}k", color = if (on) Color.Black else Ep.Text, fontSize = 9.sp)
                             }
                         }
                     }
@@ -299,14 +299,14 @@ fun AudioDialog() {
 private fun RowScope.AudioFmtChip(name: String, sub: String, on: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.weight(1f).height(44.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(name, color = if (on) Ep.Bg else Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        Text(sub, color = if (on) Ep.Bg.copy(alpha = 0.75f) else Ep.Sub, fontSize = 7.5.sp)
+        Text(name, color = if (on) Color.Black else Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(sub, color = if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub, fontSize = 7.5.sp)
     }
 }
 
@@ -315,11 +315,11 @@ private fun RowScope.AudioFmtChip(name: String, sub: String, on: Boolean, onClic
 private fun RowScope.AudioOptChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.weight(1f).height(26.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (on) Ep.Bg else Ep.Text, fontSize = 9.5.sp)
+        Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.5.sp)
     }
 }

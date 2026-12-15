@@ -32,7 +32,7 @@ fun SquareBtn(
         androidx.compose.animation.core.tween(150), label = "sq-bg"
     )
     val line by androidx.compose.animation.animateColorAsState(
-        if (selected) Ep.Accent else Ep.Line,
+        if (selected) Ep.HighlightSel else Ep.Line,
         androidx.compose.animation.core.tween(150), label = "sq-line"
     )
     Column(

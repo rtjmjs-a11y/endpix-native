@@ -59,17 +59,17 @@ private fun MapSettingsMenuRow(
     Row(
         Modifier.fillMaxWidth().height(30.dp)
             .background(
-                if (accent) Ep.Accent.copy(alpha = 0.80f) else Ep.Panel2,
+                if (accent) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(3.dp)
             )
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EpIcon(icon, if (accent) Ep.Bg else Ep.Text, size = 14.dp)
+        EpIcon(icon, if (accent) Color.Black else Ep.Text, size = 14.dp)
         Spacer(Modifier.width(6.dp))
         Text(
-            label, color = if (accent) Ep.Bg else Ep.Text, fontSize = 9.5.sp,
+            label, color = if (accent) Color.Black else Ep.Text, fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )
@@ -170,12 +170,12 @@ internal fun MapSettingSmallButton(label: String, onClick: () -> Unit) {
     }
 }
 
-// 自绘开关: 开=Accent 底 + 黑色圆点靠右; 关=Panel2 底 + Sub 圆点靠左
+// 自绘开关: 开=HighlightSel 底 + 黑色圆点靠右(标签栏选中配色); 关=Panel2 底 + Sub 圆点靠左
 @Composable
 internal fun MapSettingSwitch(on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.width(34.dp).height(18.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(9.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(9.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart

@@ -129,7 +129,7 @@ fun LevelsDialog(
                     Box(
                         Modifier.weight(1f).height(26.dp)
                             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                             .clickable(interactionSource = null, indication = null) { channel = i },
                         contentAlignment = Alignment.Center
                     ) {

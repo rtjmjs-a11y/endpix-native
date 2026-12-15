@@ -602,12 +602,12 @@ private fun PresetChip(text: String, selected: Boolean, modifier: Modifier = Mod
                        onClick: () -> Unit) {
     Box(
         modifier.height(24.dp)
-            .background(if (selected) Ep.Accent.copy(alpha = 0.32f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (selected) Ep.Accent else Ep.Text, fontSize = 10.sp,
+        Text(text, color = if (selected) Color.Black else Ep.Text, fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
     }
 }
@@ -776,7 +776,7 @@ fun AdjustSettingsDialog(
                         Column(
                             Modifier.fillMaxWidth().height(56.dp)
                                 .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-                                .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+                                .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
                                 .clickable(interactionSource = null, indication = null) {
                                     cat = i; confirmClear = false
                                 },
@@ -1338,16 +1338,16 @@ fun ResizeCanvasPanel(
                             val on = ax == xx && ay == yy
                             Box(
                                 Modifier.padding(2.dp).size(26.dp)
-                                    .background(if (on) Ep.Accent.copy(alpha = 0.35f) else Ep.Panel2,
+                                    .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                         RoundedCornerShape(3.dp))
-                                    .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                                     .clickable(interactionSource = null, indication = null) {
                                         ax = xx; ay = yy
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(Modifier.size(if (on) 8.dp else 5.dp)
-                                    .background(if (on) Ep.Accent else Ep.Sub, RoundedCornerShape(4.dp)))
+                                    .background(if (on) Color.Black else Ep.Sub, RoundedCornerShape(4.dp)))
                             }
                         }
                     }
@@ -1586,26 +1586,26 @@ internal fun LanguageSettingsCategory(ctx: android.content.Context) {
 private fun LangPickRow(lang: AppLanguage, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(46.dp)
-            .background(if (selected) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2,
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(4.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(I18n.label(lang), color = if (selected) Ep.Accent else Ep.Text, fontSize = 12.sp)
+            Text(I18n.label(lang), color = if (selected) Color.Black else Ep.Text, fontSize = 12.sp)
             Text(I18n.desc(lang), color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp)
         }
         Spacer(Modifier.width(8.dp))
         // 自绘选中标记: 扁平方框 + 对勾
         Box(
             Modifier.size(18.dp)
-                .background(if (selected) Ep.Accent else Color.Transparent, RoundedCornerShape(3.dp))
-                .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp)),
+                .background(Color.Transparent, RoundedCornerShape(3.dp))
+                .border(1.dp, if (selected) Color.Black else Ep.Line, RoundedCornerShape(3.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) EpIcon(40, Ep.Bg, size = 13.dp)
+            if (selected) EpIcon(40, Color.Black, size = 13.dp)
         }
     }
 }
@@ -1663,7 +1663,7 @@ private fun MapSwatches(colors: List<Int>, cur: Int, onPick: (Int) -> Unit) {
             Box(Modifier.size(24.dp)
                 .background(Color(c), RoundedCornerShape(3.dp))
                 .border(if (on) 2.dp else 1.dp,
-                    if (on) Ep.Accent else Color(0x66FFFFFF), RoundedCornerShape(3.dp))
+                    if (on) Ep.HighlightSel else Color(0x66FFFFFF), RoundedCornerShape(3.dp))
                 .clickable(interactionSource = null, indication = null) { onPick(c) })
         }
     }
@@ -1684,12 +1684,12 @@ private fun SetRow(label: String, sub: String, control: @Composable () -> Unit) 
 private fun SetToggle(on: Boolean, onToggle: () -> Unit) {
     Box(
         Modifier.size(34.dp, 19.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(10.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(10.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(10.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(10.dp))
             .clickable(interactionSource = null, indication = null) { onToggle() }
             .padding(2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
-    ) { Box(Modifier.size(14.dp).background(Color.White, RoundedCornerShape(7.dp))) }
+    ) { Box(Modifier.size(14.dp).background(if (on) Color.Black else Color.White, RoundedCornerShape(7.dp))) }
 }
 
 @Composable

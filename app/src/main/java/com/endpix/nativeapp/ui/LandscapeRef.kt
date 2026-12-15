@@ -1,7 +1,6 @@
 package com.endpix.nativeapp.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -13,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import android.os.Handler
 import android.os.Looper
@@ -39,6 +37,31 @@ object LandscapeRefHub {
     private val restoreChrome = Runnable { chromeHidden = false }
     var pick: () -> Unit = {}
     var persistVisible: ((Boolean) -> Unit)? = null
+    // 横屏单指拖屏幕(图片外区域): 由 MainActivity 接到 nativePan
+    var panBy: ((Float, Float) -> Unit)? = null
+
+    /**
+     * 图片命中判定: 触摸点是否落在当前显示出来的图片范围内.
+     * 图片按 ContentScale.Fit 居中铺在整屏层上, 再以屏幕中心为原点缩放/旋转并叠加 offset.
+     * 图片隐藏或已固定(pinned)时一律不命中(单指全部用于平移屏幕).
+     */
+    fun hitImage(x: Float, y: Float, viewW: Float, viewH: Float): Boolean {
+        if (!visible || pinned) return false
+        val bmp = bitmap ?: return false
+        if (bmp.width <= 0 || bmp.height <= 0 || viewW <= 0f || viewH <= 0f) return false
+        val fit = minOf(viewW / bmp.width, viewH / bmp.height)
+        val w = bmp.width * fit * scale
+        val h = bmp.height * fit * scale
+        if (w <= 0f || h <= 0f) return false
+        val dx = x - (viewW * 0.5f + offsetX)
+        val dy = y - (viewH * 0.5f + offsetY)
+        val rad = Math.toRadians((-rotation).toDouble())
+        val cs = kotlin.math.cos(rad).toFloat()
+        val sn = kotlin.math.sin(rad).toFloat()
+        val rx = dx * cs - dy * sn
+        val ry = dx * sn + dy * cs
+        return kotlin.math.abs(rx) <= w * 0.5f && kotlin.math.abs(ry) <= h * 0.5f
+    }
 
     fun hideChromeTemporarily(ms: Long = 1500L) {
         chromeHidden = true
@@ -78,19 +101,15 @@ object LandscapeRefHub {
     }
 }
 
-/** 绘制在横屏画布之上的图片层; 单指拖动, 大小/旋转在横屏 ☰ 子菜单用滑条调整. */
+/**
+ * 绘制在横屏画布之上的图片层; 大小/旋转在横屏 ☰ 子菜单用滑条调整.
+ * 单指拖动由 LandscapeScreen 根手势统一分发(图片范围内拖图片, 范围外拖屏幕), 本层不再拦截触摸.
+ */
 @Composable
 fun LandscapeRefLayer(modifier: Modifier = Modifier) {
     val bmp = LandscapeRefHub.bitmap
     if (!LandscapeRefHub.visible || bmp == null) return
-    val dragMod = if (LandscapeRefHub.pinned) Modifier else Modifier.pointerInput(bmp) {
-        detectDragGestures { change, drag ->
-            change.consume()
-            LandscapeRefHub.offsetX += drag.x
-            LandscapeRefHub.offsetY += drag.y
-        }
-    }
-    Box(modifier.fillMaxSize().then(dragMod)) {
+    Box(modifier.fillMaxSize()) {
         Image(
             bmp, contentDescription = null,
             modifier = Modifier.fillMaxSize().graphicsLayer {

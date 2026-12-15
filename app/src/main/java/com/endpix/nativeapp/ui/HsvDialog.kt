@@ -566,12 +566,12 @@ private fun ModeChip(
 ) {
     Box(
         modifier.height(24.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (on) Ep.Bg else Ep.Text, fontSize = 10.sp)
+        Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp)
     }
 }
 

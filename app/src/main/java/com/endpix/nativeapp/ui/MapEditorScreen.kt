@@ -565,13 +565,13 @@ private fun TilePropDialog() {
                     val on = (flags and bit) != 0
                     Box(
                         Modifier.height(22.dp)
-                            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-                            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+                            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 flags = if (on) flags and bit.inv() else flags or bit
                             }.padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (on) Ep.Bg else Ep.Text, fontSize = 9.sp) }
+                    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp) }
                     Spacer(Modifier.width(5.dp))
                 }
             }

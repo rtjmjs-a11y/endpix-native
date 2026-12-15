@@ -943,7 +943,7 @@ private fun AssembledBoardView(
             } else {
                 i18n("点一格选中，再选片 / 交换 / 清空 / 选用")
             },
-            color = if (swapMode) Ep.Accent else Ep.Sub, fontSize = 8.5.sp, maxLines = 1
+            color = if (swapMode) Ep.HighlightSel else Ep.Sub, fontSize = 8.5.sp, maxLines = 1
         )
         Spacer(Modifier.height(8.dp))
         BoxWithConstraints(
@@ -970,12 +970,12 @@ private fun AssembledBoardView(
                             Box(
                                 Modifier.size(cell)
                                     .background(
-                                        if (hot) Ep.Accent.copy(alpha = 0.20f) else Ep.Panel2,
+                                        if (hot) Ep.HighlightSel else Ep.Panel2,
                                         RoundedCornerShape(3.dp)
                                     )
                                     .border(
                                         if (hot) 2.dp else 1.dp,
-                                        if (hot) Ep.Accent else Ep.Line,
+                                        if (hot) Color.Black else Ep.Line,
                                         RoundedCornerShape(3.dp)
                                     )
                                     .clickable(interactionSource = null, indication = null) { onCell(idx) }
@@ -1024,7 +1024,7 @@ private fun BoardBtn(
         Modifier.height(30.dp)
             .background(
                 when {
-                    active -> Ep.Accent
+                    active -> Ep.HighlightSel
                     enabled -> Ep.Panel2
                     else -> Ep.Panel2.copy(alpha = 0.4f)
                 },
@@ -1033,7 +1033,7 @@ private fun BoardBtn(
             .border(
                 1.dp,
                 when {
-                    active -> Ep.Accent
+                    active -> Ep.HighlightSel
                     enabled -> Ep.Line
                     else -> Ep.Line.copy(alpha = 0.4f)
                 },
@@ -1046,7 +1046,7 @@ private fun BoardBtn(
         Text(
             label,
             color = when {
-                active -> Ep.Bg
+                active -> Color.Black
                 enabled -> Ep.Text
                 else -> Ep.Sub.copy(alpha = 0.5f)
             },

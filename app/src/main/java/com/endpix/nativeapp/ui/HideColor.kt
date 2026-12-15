@@ -230,12 +230,12 @@ fun HideColorPanel(
             if (mode == 0) {
                 Box(
                     Modifier.height(22.dp)
-                        .background(if (lockL) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
+                        .background(if (lockL) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
                         .clickable(interactionSource = null, indication = null) { lockL = !lockL }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(i18n("锁 L"), color = if (lockL) Ep.Bg else Ep.Sub, fontSize = 9.sp)
+                    Text(i18n("锁 L"), color = if (lockL) Color.Black else Ep.Sub, fontSize = 9.sp)
                 }
             }
             Spacer(Modifier.weight(1f))

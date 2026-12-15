@@ -6185,6 +6185,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.LandscapeRefHub.pinned =
             prefs?.getBoolean("landscapeRefPinned", false) ?: false
+        // 横屏单指拖屏幕视口(图片范围外): 画布/地图场景都由引擎 action 5 平移
+        com.endpix.nativeapp.ui.LandscapeRefHub.panBy = { dx, dy ->
+            if (started) try { nativePan(dx, dy) } catch (_: Throwable) { }
+        }
         loadSavedLandscapeImage()
         // 单项目模式: 打开/新建/模板/缓存都替换当前标签的画布
         com.endpix.nativeapp.ui.SingleProjectPrefs.on =

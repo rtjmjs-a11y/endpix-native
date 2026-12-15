@@ -759,18 +759,18 @@ private fun DrawScope.drawImportChecker(r: Rect, scale: Float, style: CanvasStyl
 @Composable
 private fun ImpChip(label: String, selected: Boolean, icon: Int = -1, onClick: () -> Unit) {
     Box(
-        Modifier.background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+        Modifier.background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon >= 0) {
-                EpIcon(icon, if (selected) Ep.Bg else Ep.Text, size = 12.dp)
+                EpIcon(icon, if (selected) Color.Black else Ep.Text, size = 12.dp)
                 if (label.isNotBlank()) Spacer(Modifier.width(3.dp))
             }
             if (label.isNotBlank()) {
-                Text(label, color = if (selected) Ep.Bg else Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+                Text(label, color = if (selected) Color.Black else Ep.Text, fontSize = 9.5.sp, maxLines = 1)
             }
         }
     }

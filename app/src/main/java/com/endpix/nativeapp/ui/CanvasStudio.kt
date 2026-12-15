@@ -121,7 +121,7 @@ fun CanvasStudioDialog(
                                     val on = m == mode
                                     Box(
                                         Modifier.fillMaxWidth().height(30.dp)
-                                            .background(if (on) Ep.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                                            .background(if (on) Ep.HighlightSel else Color.Transparent,
                                                 RoundedCornerShape(3.dp))
                                             .clickable(interactionSource = null, indication = null) {
                                                 mode = m; menuOpen = false
@@ -129,7 +129,7 @@ fun CanvasStudioDialog(
                                             .padding(horizontal = 8.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
-                                        Text(m.label, color = if (on) Ep.Accent else Ep.Text, fontSize = 10.sp)
+                                        Text(m.label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp)
                                     }
                                 }
                             }
@@ -434,12 +434,12 @@ private fun TinyAction(text: String, onClick: () -> Unit) {
 private fun TemplateTab(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(28.dp)
-            .background(if (active) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (active) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (active) Ep.Bg else Ep.Text, fontSize = 10.sp, maxLines = 1) }
+    ) { Text(label, color = if (active) Color.Black else Ep.Text, fontSize = 10.sp, maxLines = 1) }
 }
 
 /** 模板库「地图」分类: 只读 Rusted Warfare 安装包里的 TMX 地图, 不采用其它地图格式. */

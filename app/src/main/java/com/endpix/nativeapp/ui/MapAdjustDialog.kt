@@ -128,7 +128,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                             RoundedCornerShape(4.dp)
                                         )
                                         .border(
-                                            1.dp, if (on) Ep.Accent else Ep.Line,
+                                            1.dp, if (on) Ep.HighlightSel else Ep.Line,
                                             RoundedCornerShape(4.dp)
                                         )
                                         .clickable(

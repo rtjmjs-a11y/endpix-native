@@ -134,14 +134,14 @@ private fun ZipModeTabs() {
 private fun ZipModeBtn(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier.height(30.dp)
-            .background(if (active) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (active) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (active) Ep.Bg else Ep.Text,
+            color = if (active) Color.Black else Ep.Text,
             fontSize = 9.sp, maxLines = 1, softWrap = false
         )
     }
@@ -172,8 +172,8 @@ private fun ZipViewModeRow() {
 private fun ZipViewModeBtn(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
-            .background(if (active) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (active) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
@@ -485,7 +485,7 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
                 Row(
                     Modifier.fillMaxWidth().height(44.dp)
                         .background(
-                            if (added) Ep.HighlightSel.copy(alpha = 0.22f) else Ep.Panel2,
+                            if (added) Ep.HighlightSel else Ep.Panel2,
                             RoundedCornerShape(3.dp)
                         )
                         .padding(horizontal = 4.dp),
@@ -496,13 +496,13 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             item.name,
-                            color = if (added) Ep.Accent else Ep.Text,
+                            color = if (added) Color.Black else Ep.Text,
                             fontSize = 9.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             "${item.w}×${item.h}",
-                            color = Ep.Sub, fontSize = 8.sp, maxLines = 1
+                            color = if (added) Color.Black.copy(alpha = 0.7f) else Ep.Sub, fontSize = 8.sp, maxLines = 1
                         )
                     }
                     Spacer(Modifier.width(4.dp))

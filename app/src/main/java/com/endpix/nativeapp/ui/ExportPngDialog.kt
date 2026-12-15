@@ -335,13 +335,13 @@ fun ExportPngDialog(
                         Text(i18n("隐藏图层不导出"), color = Ep.Sub, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
                         Text(if (ExportHub.hideHidden) i18n("开") else i18n("关"),
-                            color = if (ExportHub.hideHidden) Ep.Accent else Ep.Sub, fontSize = 10.sp)
+                            color = if (ExportHub.hideHidden) Ep.Text else Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(6.dp))
                         Box(
                             Modifier.width(44.dp).height(22.dp)
-                                .background(if (ExportHub.hideHidden) Ep.Accent else Ep.Panel2,
+                                .background(if (ExportHub.hideHidden) Ep.HighlightSel else Ep.Panel2,
                                     RoundedCornerShape(9.dp))
-                                .border(1.dp, if (ExportHub.hideHidden) Ep.Accent else Ep.Line,
+                                .border(1.dp, if (ExportHub.hideHidden) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(9.dp))
                                 .clickable(interactionSource = null, indication = null) {
                                     val v = !ExportHub.hideHidden
@@ -352,7 +352,7 @@ fun ExportPngDialog(
                             contentAlignment = if (ExportHub.hideHidden) Alignment.CenterEnd
                                                else Alignment.CenterStart
                         ) {
-                            Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(8.dp)))
+                            Box(Modifier.size(16.dp).background(if (ExportHub.hideHidden) Color.Black else Color.White, RoundedCornerShape(8.dp)))
                         }
                     }
                 }
@@ -445,13 +445,13 @@ fun ExportPngDialog(
                         )
                         Spacer(Modifier.weight(1f))
                         Text(if (ExportHub.loopOnly) i18n("开") else i18n("关"),
-                            color = if (ExportHub.loopOnly) Ep.Accent else Ep.Sub, fontSize = 10.sp)
+                            color = if (ExportHub.loopOnly) Ep.Text else Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(6.dp))
                         Box(
                             Modifier.width(44.dp).height(22.dp)
-                                .background(if (ExportHub.loopOnly) Ep.Accent else Ep.Panel2,
+                                .background(if (ExportHub.loopOnly) Ep.HighlightSel else Ep.Panel2,
                                     RoundedCornerShape(9.dp))
-                                .border(1.dp, if (ExportHub.loopOnly) Ep.Accent else Ep.Line,
+                                .border(1.dp, if (ExportHub.loopOnly) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(9.dp))
                                 .clickable(interactionSource = null, indication = null) {
                                     val v = !ExportHub.loopOnly
@@ -462,7 +462,7 @@ fun ExportPngDialog(
                             contentAlignment = if (ExportHub.loopOnly) Alignment.CenterEnd
                                                else Alignment.CenterStart
                         ) {
-                            Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(8.dp)))
+                            Box(Modifier.size(16.dp).background(if (ExportHub.loopOnly) Color.Black else Color.White, RoundedCornerShape(8.dp)))
                         }
                     }
                 }
@@ -546,13 +546,13 @@ fun ExportPngDialog(
                     Text(i18n("导出水印"), color = Ep.Sub, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
                     Text(if (ExportHub.wmOn) i18n("开") else i18n("关"),
-                        color = if (ExportHub.wmOn) Ep.Accent else Ep.Sub, fontSize = 10.sp)
+                        color = if (ExportHub.wmOn) Ep.Text else Ep.Sub, fontSize = 10.sp)
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.width(44.dp).height(22.dp)
-                            .background(if (ExportHub.wmOn) Ep.Accent else Ep.Panel2,
+                            .background(if (ExportHub.wmOn) Ep.HighlightSel else Ep.Panel2,
                                 RoundedCornerShape(9.dp))
-                            .border(1.dp, if (ExportHub.wmOn) Ep.Accent else Ep.Line,
+                            .border(1.dp, if (ExportHub.wmOn) Ep.HighlightSel else Ep.Line,
                                 RoundedCornerShape(9.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 ExportHub.wmOn = !ExportHub.wmOn
@@ -561,7 +561,7 @@ fun ExportPngDialog(
                         contentAlignment = if (ExportHub.wmOn) Alignment.CenterEnd
                                            else Alignment.CenterStart
                     ) {
-                        Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(8.dp)))
+                        Box(Modifier.size(16.dp).background(if (ExportHub.wmOn) Color.Black else Color.White, RoundedCornerShape(8.dp)))
                     }
                 }
                 if (ExportHub.wmOn) {
@@ -675,13 +675,13 @@ private fun ExpStepBtn(text: String, enabled: Boolean, onClick: () -> Unit) {
 private fun RowScope.ExpModeChip(text: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.weight(1f).height(24.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = when {
-            on -> Ep.Bg
+            on -> Color.Black
             enabled -> Ep.Text
             else -> Ep.Sub.copy(alpha = 0.55f)
         }, fontSize = 8.sp, maxLines = 1, softWrap = false)
@@ -692,12 +692,12 @@ private fun RowScope.ExpModeChip(text: String, on: Boolean, enabled: Boolean, on
 private fun ExpFmtChip(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.width(58.dp).height(24.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (on) Ep.Bg else Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)
+        Text(text, color = if (on) Color.Black else Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)
     }
 }
 

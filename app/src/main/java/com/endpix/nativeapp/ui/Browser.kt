@@ -1501,14 +1501,14 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                     val on = BrowserHub.engine == i
                     Box(
                         Modifier.weight(1f).height(30.dp)
-                            .background(if (on) Ep.Line else Ep.Panel2, RoundedCornerShape(4.dp))
-                            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+                            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 BrowserHub.setSearchEngine(i)
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(name, color = if (on) Ep.Accent else Ep.Text, fontSize = 11.sp)
+                        Text(name, color = if (on) Color.Black else Ep.Text, fontSize = 11.sp)
                     }
                 }
             }
@@ -1610,11 +1610,11 @@ private fun PanelLabel(text: String) {
 private fun AdChip(modifier: Modifier = Modifier, label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         modifier.height(30.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 10.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
 
 @Composable
@@ -1698,13 +1698,18 @@ private fun BrowserIcon(
 ) {
     Box(
         Modifier.size(30.dp)
-            .background(if (active) Ep.Line else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (active) Ep.Accent else Color.Transparent, RoundedCornerShape(3.dp))
+            .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (active) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null, enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (icon >= 0) EpIcon(icon, if (enabled) Ep.Text else Ep.Sub, size = 17.dp, enabled = enabled)
-        else Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 15.sp)
+        val tint = when {
+            !enabled -> Ep.Sub
+            active -> Color.Black
+            else -> Ep.Text
+        }
+        if (icon >= 0) EpIcon(icon, tint, size = 17.dp, enabled = enabled)
+        else Text(label, color = tint, fontSize = 15.sp)
     }
 }
 

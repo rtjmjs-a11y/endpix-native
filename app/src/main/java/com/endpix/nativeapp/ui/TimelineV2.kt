@@ -468,11 +468,11 @@ fun TimelinePanel2(
                                     val lck = (lckBits and (1L shl l)) != 0L
                                     Column(
                                         Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
-                                            .background(if (on) Ep.Accent.copy(alpha = 0.32f) else Ep.Panel2,
+                                            .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                                 RoundedCornerShape(2.dp))
                                             .onGloballyPositioned { origins["row:$l"] = it.positionInRoot() }
                                             .border(if (on) 1.dp else 0.dp,
-                                                if (on) Ep.Accent else Color.Transparent, RoundedCornerShape(2.dp))
+                                                if (on) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
                                             .clickable(interactionSource = null, indication = null) {
                                                 TimelineHub.curLayer = l
                                                 onLayerOp(2, l)
@@ -546,7 +546,7 @@ fun TimelinePanel2(
                                             Spacer(Modifier.width(3.dp))
                                             Text(
                                                 nm,
-                                                color = if (on) Color.White else Ep.Text,
+                                                color = if (on) Color.Black else Ep.Text,
                                                 fontSize = 9.sp, maxLines = 1,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
@@ -560,7 +560,7 @@ fun TimelinePanel2(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 EpIcon(if (vis) 22 else 23,
-                                                    if (on) Color.White else Ep.Sub, size = 11.dp)
+                                                    if (on) Color.Black else Ep.Sub, size = 11.dp)
                                             }
                                             // 锁定: 锁(锁定/解锁), 16dp 点击区保持不缩小
                                             Box(
@@ -571,7 +571,7 @@ fun TimelinePanel2(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 EpIcon(if (lck) 24 else 25,
-                                                    if (on) Color.White else Ep.Sub, size = 11.dp)
+                                                    if (on) Color.Black else Ep.Sub, size = 11.dp)
                                             }
                                             // 编辑/图层设置: 铅笔, 16dp 点击区保持不缩小
                                             Box(
@@ -582,19 +582,19 @@ fun TimelinePanel2(
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                EpIcon(26, if (on) Color.White else Ep.Sub, size = 11.dp)
+                                                EpIcon(26, if (on) Color.Black else Ep.Sub, size = 11.dp)
                                             }
                                         }
                                         // 图层状态: 透明度 · 图层模式 · 混合模式 · 当前层(Lx 金色)
                                         val lm = TimelineHub.layerModes.getOrElse(l) { 0 }
                                         val lb = TimelineHub.layerBlends.getOrElse(l) { 0 }
                                         val status = buildAnnotatedString {
-                                            withStyle(SpanStyle(color = Ep.Sub)) {
+                                            withStyle(SpanStyle(color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub)) {
                                                 append("${op / 10}% · ${tlLayerModeName(lm)} · ${tlBlendName(lb)} · ")
                                             }
                                             withStyle(
                                                 SpanStyle(
-                                                    color = if (on) Color(0xFFFFC24A) else Ep.Sub,
+                                                    color = if (on) Color.Black else Ep.Sub,
                                                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
                                                 )
                                             ) { append("L${l + 1}") }
@@ -628,7 +628,7 @@ fun TimelinePanel2(
                                     val on = f == frameNow
                                     Box(
                                         Modifier.width(cell).height(headH).padding(1.dp)
-                                            .background(if (on) Ep.Accent else Ep.Panel2,
+                                            .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                                 RoundedCornerShape(2.dp))
                                             .onGloballyPositioned { origins["head:$f"] = it.positionInRoot() }
                                             .clickable(interactionSource = null, indication = null) {
@@ -931,7 +931,7 @@ private fun LayerSettingsOverlay(
                             Modifier.padding(end = 5.dp).size(18.dp)
                                 .background(Color(lpToArgb(c)), RoundedCornerShape(2.dp))
                                 .border(if (gridColor == c) 2.dp else 1.dp,
-                                    if (gridColor == c) Ep.Accent else Ep.Line, RoundedCornerShape(2.dp))
+                                    if (gridColor == c) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
                                 .clickable(interactionSource = null, indication = null) { gridColor = c }
                         )
                     }
@@ -1012,12 +1012,12 @@ private fun lpToArgb(abgr: Int): Int {
 private fun LpChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.18f) else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 10.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
 
 @Composable
@@ -1065,13 +1065,13 @@ private fun TlBtn(
 ) {
     Box(
         Modifier.width(width).fillMaxHeight()
-            .background(if (selected) Ep.Accent.copy(alpha = 0.30f) else Ep.Panel2, RoundedCornerShape(2.dp))
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
             .border(if (selected) 1.dp else 0.dp,
-                if (selected) Ep.Accent else Color.Transparent, RoundedCornerShape(2.dp))
+                if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
             .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        val fg = if (!enabled) Ep.Sub.copy(alpha = 0.5f) else if (selected) Ep.Accent else Ep.Text
+        val fg = if (!enabled) Ep.Sub.copy(alpha = 0.5f) else if (selected) Color.Black else Ep.Text
         if (icon >= 0) EpIcon(icon, fg, size = 14.dp, enabled = enabled)
         else Text(label, color = fg, fontSize = 9.sp, maxLines = 1, softWrap = false)
     }
@@ -1129,11 +1129,11 @@ private fun TlCell(
 ) {
     Box(
         modifier.size(38.dp).padding(1.dp)
-            .background(if (selected) Ep.Accent.copy(alpha = 0.28f) else Color(0xFF1A1F27),
+            .background(if (selected) Ep.HighlightSel else Color(0xFF1A1F27),
                 RoundedCornerShape(2.dp))
             .border(
                 if (selected) 2.dp else 1.dp,
-                if (selected) Ep.Accent else if (currentFrame) Ep.Accent.copy(alpha = 0.45f) else Color(0xFF2A323D),
+                if (selected) Ep.HighlightSel else if (currentFrame) Ep.HighlightSel.copy(alpha = 0.45f) else Color(0xFF2A323D),
                 RoundedCornerShape(2.dp)
             )
             .clickable(interactionSource = null, indication = null) { onSelect() }

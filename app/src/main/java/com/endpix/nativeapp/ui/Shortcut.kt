@@ -216,7 +216,7 @@ fun ShortcutSettingsDialogHost() {
                                     .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                         RoundedCornerShape(3.dp))
                                     .border(1.dp,
-                                        if (on) Ep.Accent else if (boundShort || boundLong) Color(0xFF6C8FC7) else Ep.Line,
+                                        if (on) Ep.HighlightSel else if (boundShort || boundLong) Ep.Sub else Ep.Line,
                                         RoundedCornerShape(3.dp))
                                     .clickable(interactionSource = null, indication = null) {
                                         if (target == 0) shortTmp = a.id else longTmp = a.id
@@ -227,7 +227,7 @@ fun ShortcutSettingsDialogHost() {
                                     fontSize = 9.5.sp, maxLines = 1)
                                 if (boundShort || boundLong) {
                                     Text(if (boundShort && boundLong) i18n("短/长") else if (boundShort) i18n("短") else i18n("长"),
-                                        color = if (on) Color.Black.copy(alpha = 0.65f) else Ep.Accent,
+                                        color = if (on) Color.Black.copy(alpha = 0.65f) else Ep.Sub,
                                         fontSize = 7.sp,
                                         modifier = Modifier.align(Alignment.TopEnd).padding(2.dp))
                                 }
@@ -282,7 +282,7 @@ private fun RowScope.BindButton(label: String, value: String, selected: Boolean,
     Column(
         Modifier.weight(1f).height(44.dp)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.Center

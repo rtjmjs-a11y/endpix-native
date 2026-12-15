@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInWindow
@@ -1617,7 +1619,7 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
                         Text(
                             if (i == 0) i18n("一个方向", "One way", "Satu arah")
                             else i18n("全部", "All", "Semua"),
-                            color = if (i == preset) Ep.Accent else Ep.Sub,
+                            color = if (i == preset) Ep.Text else Ep.Sub,
                             fontSize = 7.sp, maxLines = 1, softWrap = false
                         )
                     }
@@ -1674,7 +1676,7 @@ private fun GradientChip(shape: Int, preset: Int, selected: Boolean, onClick: ()
             .clip(RoundedCornerShape(2.dp))
             .background(Color(0xFF14181E))
             .border(if (selected) 1.5.dp else 1.dp,
-                if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(2.dp))
+                if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -2090,7 +2092,7 @@ private fun TimelinePanel(
                 Box(
                     Modifier.size(26.dp)
                         .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                        .border(if (on) 1.dp else 1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+                        .border(if (on) 1.dp else 1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
                         .clickable(interactionSource = null, indication = null) { onFrameOp(3, i) },
                     contentAlignment = Alignment.Center
                 ) { Text("${i + 1}", color = if (on) Color.Black else Ep.Text, fontSize = 9.sp) }
@@ -2295,7 +2297,7 @@ private fun TimelineSheet(
                             val fOn = f == frameIdx
                             Row(
                                 Modifier.fillMaxWidth().height(26.dp)
-                                    .background(if (fOn) Ep.Accent.copy(alpha = 0.35f) else Ep.Panel2, RoundedCornerShape(3.dp)),
+                                    .background(if (fOn) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp)),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 EpIcon(95, Ep.Sub, size = 10.dp,
@@ -2303,7 +2305,7 @@ private fun TimelineSheet(
                                         .clickable(interactionSource = null, indication = null) {
                                             onFrameOp(3, (f - 1).coerceAtLeast(0))
                                         })
-                                Text("${f + 1}", color = Ep.Text, fontSize = 9.sp,
+                                Text("${f + 1}", color = if (fOn) Color.Black else Ep.Text, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f).clickable(interactionSource = null, indication = null) { onFrameOp(3, f) },
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 EpIcon(96, Ep.Sub, size = 10.dp,
@@ -2349,7 +2351,7 @@ private fun FrameCell(
     Box(
         Modifier.size(52.dp).padding(2.dp)
             .background(Color(0xFFCCCCCC), RoundedCornerShape(2.dp))
-            .border(if (selected) 2.dp else 1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(2.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -2378,11 +2380,11 @@ private fun ToggleRow(label: String, on: Boolean, onToggle: () -> Unit) {
         Text(label, color = Ep.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
         Box(
             Modifier.size(30.dp, 17.dp)
-                .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(9.dp))
+                .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(9.dp))
                 .padding(2.dp),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            Box(Modifier.size(13.dp).background(Color.White, RoundedCornerShape(7.dp)))
+            Box(Modifier.size(13.dp).background(if (on) Color.Black else Color.White, RoundedCornerShape(7.dp)))
         }
     }
 }
@@ -2454,6 +2456,27 @@ fun LandscapeScreen(
                     }
                 }
             }
+        }.pointerInput(Unit) {
+            // 横屏单指手势: 图片显示且按在图片实际范围内 → 拖图片; 其余(图片外/已固定/未显示) → 拖屏幕视口.
+            // 菜单/☰/滑条等子控件先消费按下事件(awaitFirstDown requireUnconsumed=true), 不会触发平移.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+                val onImage = LandscapeRefHub.hitImage(
+                    down.position.x, down.position.y,
+                    size.width.toFloat(), size.height.toFloat()
+                )
+                drag(down.id) { change ->
+                    if (change.isConsumed) return@drag
+                    val d = change.positionChange()
+                    change.consume()
+                    if (onImage) {
+                        LandscapeRefHub.offsetX += d.x
+                        LandscapeRefHub.offsetY += d.y
+                    } else {
+                        LandscapeRefHub.panBy?.invoke(d.x, d.y)
+                    }
+                }
+            }
         }
     ) {
         // 横屏额外图片层(可缩放/旋转/拖动), 画在水印下面、画布上面
@@ -2483,6 +2506,7 @@ fun LandscapeScreen(
                         Modifier.width(180.dp).heightIn(max = menuMaxH)
                             .epMenuBackground(RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .clickable(interactionSource = null, indication = null) { }
                             .verticalScroll(rememberScrollState())
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -2533,12 +2557,12 @@ fun LandscapeScreen(
                 Box(
                     Modifier.size(48.dp)
                         .background(
-                            if (menuOpen) Ep.Accent else Ep.Panel.copy(alpha = 0.92f),
+                            if (menuOpen) Ep.HighlightSel else Ep.Panel.copy(alpha = 0.92f),
                             RoundedCornerShape(8.dp)
                         )
                         .border(
                             1.dp,
-                            if (menuOpen) Ep.Accent else Ep.Line,
+                            if (menuOpen) Ep.HighlightSel else Ep.Line,
                             RoundedCornerShape(8.dp)
                         )
                         .clickable(interactionSource = null, indication = null) {
@@ -2547,7 +2571,7 @@ fun LandscapeScreen(
                             lastActive = android.os.SystemClock.uptimeMillis()
                         },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(12, if (menuOpen) Ep.Bg else Ep.Text, size = 26.dp) }
+                ) { EpIcon(12, if (menuOpen) Color.Black else Ep.Text, size = 26.dp) }
             }
         }
         // 横屏快捷签名设置: 直接复用「调整设置 → 水印与横屏 → 画布签名」的同一套设置项
@@ -2923,13 +2947,13 @@ private fun MinimapPanel(
 private fun MapIconBtn(kind: Int, selected: Boolean, enabled: Boolean = true,
                        onClick: () -> Unit) {
     Box(Modifier.size(24.dp)
-        .background(if (selected) Ep.Accent else Ep.Panel2.copy(alpha = 0.92f),
+        .background(if (selected) Ep.HighlightSel else Ep.Panel2.copy(alpha = 0.92f),
             RoundedCornerShape(3.dp))
-        .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+        .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
         .clickable(interactionSource = null, indication = null, enabled = enabled,
             onClick = onClick),
         contentAlignment = Alignment.Center) {
-        MapIcon(kind, 14.dp, if (selected) Ep.Bg else if (enabled) Ep.Text else Ep.Sub)
+        MapIcon(kind, 14.dp, if (selected) Color.Black else if (enabled) Ep.Text else Ep.Sub)
     }
 }
 

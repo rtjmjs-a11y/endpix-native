@@ -169,12 +169,12 @@ private fun Divider() {
 private fun DrawerTab(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(26.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.16f) else Ep.Panel2, RoundedCornerShape(5.dp))
-            .border(1.dp, if (on) Ep.Accent.copy(alpha = 0.9f) else Ep.Line, RoundedCornerShape(5.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(5.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(5.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 10.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
 
 // ===== 颜色调整: 拖动即实时预览 =====
@@ -349,15 +349,15 @@ private fun StrokeModeCard(label: String, m: Int, on: Boolean, size: Int,
                            color: Int, modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier.height(36.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.13f) else Ep.Panel2, RoundedCornerShape(5.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(5.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(5.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(5.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         StrokeSample(m, size, color, Modifier.size(18.dp))
         Spacer(Modifier.width(5.dp))
-        Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 9.5.sp)
+        Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.5.sp)
     }
 }
 
@@ -409,12 +409,12 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 private fun MiniChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(25.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.17f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 9.5.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.5.sp) }
 }
 
 // 十字方向键: 可多选(位掩码), 中心「全」=四向全开
@@ -449,26 +449,26 @@ private fun DirectionPad(dir: Int, onChange: (Int) -> Unit) {
 private fun DirBtn(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(23.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.2f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 10.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
 
 @Composable
 private fun BrushColorChip(c: Int, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(22.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.15f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(12.dp).background(Color(c), CircleShape).border(1.dp, Ep.Line, CircleShape))
         Spacer(Modifier.width(4.dp))
-        Text(i18n("画笔"), color = if (on) Ep.Accent else Ep.Sub, fontSize = 8.5.sp)
+        Text(i18n("画笔"), color = if (on) Color.Black else Ep.Sub, fontSize = 8.5.sp)
     }
 }
 
@@ -477,7 +477,7 @@ private fun ColorDot(c: Int, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(18.dp)
             .background(Color(c), CircleShape)
-            .border(if (on) 2.dp else 1.dp, if (on) Ep.Accent else Color.White.copy(alpha = 0.22f), CircleShape)
+            .border(if (on) 2.dp else 1.dp, if (on) Ep.HighlightSel else Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(interactionSource = null, indication = null) { onClick() }
     )
 }
@@ -766,11 +766,11 @@ private fun TextTab(
 private fun TextChip(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.height(26.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.17f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 9.sp, maxLines = 1) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp, maxLines = 1) }
 }
 
 @Composable
@@ -779,7 +779,7 @@ private fun TextQuickColor(color: Int, selected: Boolean, onClick: () -> Unit) {
         Modifier.size(20.dp)
             .background(Color(color), CircleShape)
             .border(if (selected) 2.dp else 1.dp,
-                if (selected) Ep.Accent else Ep.Line, CircleShape)
+                if (selected) Ep.HighlightSel else Ep.Line, CircleShape)
             .clickable(interactionSource = null, indication = null) { onClick() }
     )
 }
@@ -788,10 +788,10 @@ private fun TextQuickColor(color: Int, selected: Boolean, onClick: () -> Unit) {
 private fun BgChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(20.dp)
-            .background(if (on) Ep.Accent.copy(alpha = 0.2f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (on) Ep.Accent else Ep.Text, fontSize = 8.5.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 8.5.sp) }
 }

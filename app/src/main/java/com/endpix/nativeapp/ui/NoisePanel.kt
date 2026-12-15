@@ -100,15 +100,15 @@ fun NoisePanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.height(30.dp)
-                            .background(if (mix.on) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
-                            .border(1.dp, if (mix.on) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+                            .background(if (mix.on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
+                            .border(1.dp, if (mix.on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 onChange(clean(mix.copy(on = !mix.on)))
                             }
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (mix.on) i18n("停止") else i18n("播放"), color = if (mix.on) Ep.Bg else Ep.Text,
+                        Text(if (mix.on) i18n("停止") else i18n("播放"), color = if (mix.on) Color.Black else Ep.Text,
                             fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Spacer(Modifier.width(10.dp))

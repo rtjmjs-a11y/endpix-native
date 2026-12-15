@@ -417,15 +417,15 @@ private fun RulerStepInput(value: Int, enabled: Boolean, onValue: (Int) -> Unit)
 private fun RulerDirChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
-            .background(if (selected) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (!enabled) Ep.Disabled else if (selected) Ep.Bg else Ep.Text,
+            color = if (!enabled) Ep.Disabled else if (selected) Color.Black else Ep.Text,
             fontSize = 9.sp, maxLines = 1, softWrap = false
         )
     }

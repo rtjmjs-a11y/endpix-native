@@ -41,7 +41,7 @@ private fun BrushChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.width(38.dp).height(20.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .clickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -77,9 +77,9 @@ fun PenSubmenu(
             if (isPen) {
                 Box(
                     Modifier.size(22.dp)
-                        .background(if (BrushHub.enabled) Ep.Accent else Ep.Panel2,
+                        .background(if (BrushHub.enabled) Ep.HighlightSel else Ep.Panel2,
                             RoundedCornerShape(3.dp))
-                        .border(1.dp, if (BrushHub.enabled) Ep.Accent else Ep.Line,
+                        .border(1.dp, if (BrushHub.enabled) Ep.HighlightSel else Ep.Line,
                             RoundedCornerShape(3.dp))
                         .clickable(interactionSource = null, indication = null) {
                             BrushHub.setAdvancedEnabled(!BrushHub.enabled)
@@ -310,12 +310,12 @@ private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: Strin
         Text(label, color = Ep.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
         Box(
             Modifier.size(16.dp).background(
-                if (erase) Ep.Accent else Ep.Panel2,
+                if (erase) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(3.dp)
             ),
             contentAlignment = Alignment.Center
         ) {
-            if (erase) EpIcon(40, Ep.Bg, size = 12.dp)
+            if (erase) EpIcon(40, Color.Black, size = 12.dp)
         }
     }
 }

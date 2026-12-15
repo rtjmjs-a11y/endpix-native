@@ -415,7 +415,7 @@ private fun TriggerLabelSettings() {
     }
 }
 
-/** 单个标签字段勾选行: 选中为 Ep.Accent 小方块; 不可用时整体变暗. */
+/** 单个标签字段勾选行: 选中为 HighlightSel 小方块(标签栏选中色); 不可用时整体变暗. */
 @Composable
 private fun TriggerLabelFieldRow(
     label: String,
@@ -423,7 +423,7 @@ private fun TriggerLabelFieldRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val mark = if (enabled) Ep.Accent else Ep.Accent.copy(alpha = 0.35f)
+    val mark = if (enabled) Ep.HighlightSel else Ep.HighlightSel.copy(alpha = 0.35f)
     val tint = when {
         !enabled -> Ep.Sub.copy(alpha = 0.45f)
         selected -> Ep.Text

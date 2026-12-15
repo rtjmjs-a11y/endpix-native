@@ -153,10 +153,10 @@ private fun DecRow(label: String, sub: String, control: @Composable () -> Unit) 
 private fun DecToggle(on: Boolean, onToggle: () -> Unit) {
     Box(
         Modifier.size(34.dp, 19.dp)
-            .background(if (on) Ep.Accent else Ep.Panel2, RoundedCornerShape(10.dp))
-            .border(1.dp, if (on) Ep.Accent else Ep.Line, RoundedCornerShape(10.dp))
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(10.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(10.dp))
             .clickable(interactionSource = null, indication = null) { onToggle() }
             .padding(2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
-    ) { Box(Modifier.size(14.dp).background(Color.White, RoundedCornerShape(7.dp))) }
+    ) { Box(Modifier.size(14.dp).background(if (on) Color.Black else Color.White, RoundedCornerShape(7.dp))) }
 }
