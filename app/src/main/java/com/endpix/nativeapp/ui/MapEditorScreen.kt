@@ -499,7 +499,9 @@ fun MapEditorScreen(
                         MapHub.onResizeMap?.invoke(w, h, ax, ay)
                     },
                     thumb = null,
-                    thumbImage = mapThumb
+                    thumbImage = mapThumb,
+                    // 地图尺寸按"格"算: 快捷尺寸用适合地图测试(含三层满地块放置)的瓦片格数
+                    presets = listOf(16, 32, 64, 128, 256, 512, 1024, 2048)
                 )
             }
         }

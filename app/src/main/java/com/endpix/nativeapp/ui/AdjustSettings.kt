@@ -1299,13 +1299,13 @@ fun ResizeCanvasPanel(
     onDismiss: () -> Unit, onApply: (Int, Int, Int, Int) -> Unit,
     thumb: IntArray? = null,
     thumbImage: ImageBitmap? = null,
+    presets: List<Int> = listOf(64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384),
 ) {
     var w by remember { mutableStateOf(currentW.toString()) }
     var h by remember { mutableStateOf(currentH.toString()) }
     var ax by remember { mutableIntStateOf(1) }
     var ay by remember { mutableIntStateOf(1) }
     val thumbImg = thumbImage ?: remember(thumb) { thumbSquareToImage(thumb) }
-    val presets = listOf(64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384)
     Column(Modifier.fillMaxWidth()) {
         ResizePreview(currentW, currentH, w, h, ax, ay, thumbImg)
         Spacer(Modifier.height(8.dp))
