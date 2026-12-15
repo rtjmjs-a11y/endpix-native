@@ -2433,6 +2433,14 @@ fun LandscapeScreen(
         LandscapeRefLayer(Modifier.fillMaxSize())
         // 横屏水印/签名按旧项目铺满整个屏幕(而不是画布 bbox)
         WatermarkOverlay(screenRect, watermark.copy(wmOn = wmOn, sigOn = sigOn), sigIcon)
+        // 横屏 ☰ 子菜单打开时: 点子菜单外任意处关闭子菜单(子菜单/☰ 在其上层, 自身点击不受影响)
+        if (menuOpen && !LandscapeRefHub.chromeHidden) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = null, indication = null
+                ) { menuOpen = false }
+            )
+        }
         if (!LandscapeRefHub.chromeHidden) {
             Column(
                 Modifier.align(Alignment.BottomStart).padding(16.dp),
