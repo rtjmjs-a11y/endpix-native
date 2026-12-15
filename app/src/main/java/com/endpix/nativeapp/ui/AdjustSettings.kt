@@ -1252,7 +1252,7 @@ private fun SignaturePreviewRow(
     val lines = remember(wm.sigText) {
         val t = wm.sigText.replace("\r", "")
         val l = t.split("\n").filter { it.isNotEmpty() }.take(2)
-        if (t.isEmpty()) listOf("Immersion technology", i18n("浸没制造")) else l
+        if (t.isEmpty()) listOf("Century Craftsmanship", i18n("世纪工艺")) else l
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {

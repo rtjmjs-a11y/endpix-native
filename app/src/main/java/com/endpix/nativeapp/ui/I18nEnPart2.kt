@@ -22,7 +22,7 @@ internal val I18nEnPart2: Map<String, String> = mapOf(
     "压缩包里没有可识别的地图或图像" to "No recognizable map or image in the archive",
     "不是可识别的图像" to "Not a recognizable image",
     "图像" to "Image",
-    "Immersion technology\n浸没制造" to "Immersion technology\nImmersion Manufacturing",
+    "Century Craftsmanship\n世纪工艺" to "Century Craftsmanship",
     "文字已放到画布，拖动调整位置" to "Text added to canvas. Drag to adjust its position.",
     "帧数已达本机上限" to "Frame limit reached on this device",
     "网页" to "Web",

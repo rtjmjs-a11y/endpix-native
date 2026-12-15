@@ -53,7 +53,7 @@ internal val I18nIdPart3: Map<String, String> = mapOf(
     "软件更新" to "Pembaruan perangkat lunak",
     "权限" to "Izin",
     "棋盘格大小" to "Ukuran kotak-kotak",
-    "浸没制造" to "Teknologi imersi",
+    "世纪工艺" to "Century Craftsmanship",
     "上" to "Atas",
     "黑色" to "Hitam",
     "绿色" to "Hijau",

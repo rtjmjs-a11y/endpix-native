@@ -18,8 +18,8 @@ data class WatermarkSettings(
     val wmColor: Int = 0xFFFFFFFF.toInt(),
     val wmSize: Int = 28,               // px(旧项目默认 28)
     val sigOn: Boolean = false,
-    // 品牌签名 = 图标 + 最多两行文本(默认取当前"浸没制造"水印内容)
-    val sigText: String = i18n("Immersion technology\n浸没制造"),
+    // 品牌签名 = 图标 + 最多两行文本(默认取当前"世纪工艺"水印内容)
+    val sigText: String = i18n("Century Craftsmanship\n世纪工艺"),
     val sigSize: Int = 14,              // px(旧项目默认 14)
     val sigCorner: Int = 3,             // 0左上 1右上 2左下 3右下
     val sigBg: Int = 0xB21A1A1A.toInt(),// ARGB: 旧项目 #1A1A1A × 70%
@@ -143,7 +143,7 @@ fun drawSignatureNative(
     scale: Float = 1f,
     timestamp: String? = null,
 ) {
-    val lines = s.sigText.ifEmpty { i18n("Immersion technology\n浸没制造") }
+    val lines = s.sigText.ifEmpty { i18n("Century Craftsmanship\n世纪工艺") }
         .replace("\r", "").split("\n").filter { it.isNotEmpty() }.take(2)
     if (lines.isEmpty()) return
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {

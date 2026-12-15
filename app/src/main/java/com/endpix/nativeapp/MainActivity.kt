@@ -5993,7 +5993,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 wmSize = p.getInt("wmSize", 28),
                 sigOn = p.getBoolean("sigOn", false),
                 sigText = (p.getString("sigText", "") ?: "").let { st ->
-                    if (st.isEmpty() || st == "Endpix") i18n("Immersion technology\n浸没制造") else st
+                    val oldBrand = st == "Immersion technology\n浸没制造" ||
+                        st == "Immersion technology\nImmersion Manufacturing" ||
+                        st == "Immersion technology" || st == "浸没制造"
+                    if (st.isEmpty() || st == "Endpix" || oldBrand) i18n("Century Craftsmanship\n世纪工艺") else st
                 },
                 sigSize = p.getInt("sigSize", 14),
                 sigCorner = p.getInt("sigCorner", 3),

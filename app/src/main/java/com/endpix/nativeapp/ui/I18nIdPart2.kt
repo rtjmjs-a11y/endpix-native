@@ -22,7 +22,7 @@ internal val I18nIdPart2: Map<String, String> = mapOf(
     "压缩包里没有可识别的地图或图像" to "Tidak ada peta atau gambar yang dikenali dalam arsip",
     "不是可识别的图像" to "Bukan gambar yang dikenali",
     "图像" to "Gambar",
-    "Immersion technology\n浸没制造" to "Teknologi immersion\nImmersion Manufacturing",
+    "Century Craftsmanship\n世纪工艺" to "Century Craftsmanship",
     "文字已放到画布，拖动调整位置" to "Teks ditambahkan ke kanvas. Seret untuk mengatur posisinya.",
     "帧数已达本机上限" to "Batas bingkai perangkat ini tercapai",
     "网页" to "Web",

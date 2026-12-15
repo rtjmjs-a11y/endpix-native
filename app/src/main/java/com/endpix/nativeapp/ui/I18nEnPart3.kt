@@ -53,7 +53,7 @@ internal val I18nEnPart3: Map<String, String> = mapOf(
     "软件更新" to "Software update",
     "权限" to "Permissions",
     "棋盘格大小" to "Checkerboard size",
-    "浸没制造" to "Immersion technology",
+    "世纪工艺" to "Century Craftsmanship",
     "上" to "Up",
     "黑色" to "Black",
     "绿色" to "Green",

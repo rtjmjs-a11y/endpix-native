@@ -2575,7 +2575,7 @@ private fun ScreenVignette() {
     }
 }
 
-// 旧 pm950 左下角品牌水印: icon-curve + Immersion technology / 浸没制造;
+// 旧 pm950 左下角品牌水印: icon-curve + Century Craftsmanship / 世纪工艺;
 // 单击淡出切版本号, 5秒淡回, 版本态再点续5秒。
 // ===== 小地图 / 参考图(旧 MainUIController.Tabs.cs 本地化) =====
 // 缩略图数据(引擎 RGBA 打包) → ImageBitmap
@@ -3159,7 +3159,7 @@ private fun BrandWatermark(
     val lines = remember(settings.sigText) {
         val t = settings.sigText.replace("\r", "")
         val l = t.split("\n").filter { it.isNotEmpty() }.take(2)
-        if (t.isEmpty()) listOf("Immersion technology", i18n("浸没制造")) else l
+        if (t.isEmpty()) listOf("Century Craftsmanship", i18n("世纪工艺")) else l
     }
     // 竖屏签名: 只显示图标+文字, 不显示日期/时间(横屏与导出的日期在签名底板内)
     // 竖屏不绑定「向中心收拢」: 只按签名位置(四角)贴边; 收拢距离仅用于横屏/导出
