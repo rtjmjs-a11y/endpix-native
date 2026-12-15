@@ -2217,6 +2217,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onScratchClear = {
             if (started) try { nativeMapScratchClear() } catch (_: Throwable) { }
         }
+        // 更多工具·竖屏锁(与画布共用 fixedPortrait 设置): 解锁后地图旋转也走画布同款横屏模式
+        com.endpix.nativeapp.ui.MapHub.portraitLock = portraitLockState.value
+        com.endpix.nativeapp.ui.MapHub.onPortraitLockChanged = { on ->
+            portraitLockState.value = on
+            prefs?.edit()?.putBoolean("fixedPortrait", on)?.apply()
+            requestedOrientation = if (on)
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         // 平铺化 13 块自动衔接(中心/8方向/4内角)
         com.endpix.nativeapp.ui.MapInput.tilingApply = {
             if (started) try { nativeMapTilingApply() } catch (_: Throwable) { }
@@ -6587,6 +6596,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetExtremePerf(if (v) 1 else 0) } catch (_: Throwable) { }
         }
         portraitLockState.value = prefs?.getBoolean("fixedPortrait", true) ?: true
+        com.endpix.nativeapp.ui.MapHub.portraitLock = portraitLockState.value
         landscapeModeState.value = !portraitLockState.value &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         requestedOrientation = if (portraitLockState.value)
@@ -7411,6 +7421,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         portraitLock = portraitLockState.value,
                         onPortraitLock = { on ->
                             portraitLockState.value = on
+                            com.endpix.nativeapp.ui.MapHub.portraitLock = on
                             prefs?.edit()?.putBoolean("fixedPortrait", on)?.apply()
                             requestedOrientation = if (on)
                                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -8326,11 +8337,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             landscapeModeState.value = false
             return
         }
-        // 地图编辑器固定竖屏: 横屏分支不组成 MainScreen, 会丢掉地图层
-        if (com.endpix.nativeapp.ui.MapHub.visible) {
-            landscapeModeState.value = false
-            return
-        }
         // 回放中允许横屏播放, 但不启用横屏模式(不隐藏 UI/不停笔/不截横屏图)
         if (com.endpix.nativeapp.ui.ReplayHub.visible) {
             landscapeModeState.value = false
@@ -8340,7 +8346,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (land && started) {
                 // 旧项目横屏: 隐藏 UI、停止绘制。进横屏前把当前画布(含浮起选区/变换)存进快照:
                 // 不落定选区——否则转回竖屏框选状态会被吃掉; surface 若被重建也能从快照原样恢复。
-                saveActiveTab()
+                // 地图编辑器同样进入画布同款横屏模式(全屏地图 + 左下☰), 进横屏前存好地图/草稿。
+                if (com.endpix.nativeapp.ui.MapHub.visible) mapSaveActive() else saveActiveTab()
             }
             landscapeModeState.value = land
             com.endpix.nativeapp.ui.LandscapeRefHub.resetChrome()

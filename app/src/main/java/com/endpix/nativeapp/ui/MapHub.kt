@@ -179,6 +179,9 @@ object MapHub {
     var showSettingsMenu by mutableStateOf(false)
     // 更多工具(左栏第 6 项): 地图显示开关集合
     var showMoreTools by mutableStateOf(false)
+    // 竖屏锁(与画布共用 fixedPortrait 设置): 开=锁定竖屏不随重力转横屏
+    var portraitLock by mutableStateOf(true)
+    var onPortraitLockChanged: ((Boolean) -> Unit)? = null
     // 左栏工具对应子菜单(画笔/橡皮大小、油漆桶清层、触发器提示)
     var showToolSub by mutableStateOf(false)
     var showAdjust by mutableStateOf(false)
@@ -356,6 +359,12 @@ object MapHub {
             id = id, name = name, props = "", layerIndex = -1,
             blockName = block.name, centerId = center, tileIds = ids
         )
+    }
+
+    fun changePortraitLock(on: Boolean) {
+        if (portraitLock == on) return
+        portraitLock = on
+        onPortraitLockChanged?.invoke(on)
     }
 
     fun createTilingObject(block: MapTilesetBlock): TilingObject {

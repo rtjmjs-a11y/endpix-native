@@ -84,6 +84,8 @@ fun MapMoreToolsPanel(
     modifier: Modifier = Modifier,
     refOn: Boolean = false,
     onRefOn: (Boolean) -> Unit = {},
+    portraitLock: Boolean = true,
+    onPortraitLock: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier.width(184.dp)
@@ -131,6 +133,12 @@ fun MapMoreToolsPanel(
                     onClose()
                 }
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(i18n("旋转/方向"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
         }
         Spacer(Modifier.height(6.dp))
         Text(i18n("颜色/尺寸：⚙ → 调整设置"), color = Ep.Sub, fontSize = 8.sp,
