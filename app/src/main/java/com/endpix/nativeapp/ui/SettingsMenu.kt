@@ -84,7 +84,7 @@ private fun SettingsSubColumn(topPad: androidx.compose.ui.unit.Dp, items: List<S
             Box(
                 Modifier.fillMaxWidth().height(26.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { item.action() }
+                    .epClickable(interactionSource = null, indication = null) { item.action() }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -103,7 +103,7 @@ private fun SettingsMenuRow(icon: Int, label: String, arrow: Boolean = false, on
     Row(
         Modifier.fillMaxWidth().height(30.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

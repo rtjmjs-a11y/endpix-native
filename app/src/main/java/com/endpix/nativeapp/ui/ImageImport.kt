@@ -258,7 +258,7 @@ fun ImageImportDialog() {
                         fontSize = 9.sp, maxLines = 1, modifier = Modifier.weight(1f))
                     Box(Modifier.size(24.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             ImageImportHub.close(true)
                         }, contentAlignment = Alignment.Center) {
                         EpIcon(36, Ep.Sub, size = 12.dp)
@@ -761,7 +761,7 @@ private fun ImpChip(label: String, selected: Boolean, icon: Int = -1, onClick: (
     Box(
         Modifier.background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .epClickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -783,7 +783,7 @@ private fun ImpBtn(label: String, primary: Boolean, enabled: Boolean, onClick: (
             if (!enabled) Ep.Disabled else if (primary) Ep.Accent else Ep.Panel2,
             RoundedCornerShape(3.dp)
         )
-            .clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
+            .epClickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp)
     ) {
         Text(label, color = if (primary && enabled) Ep.Bg else Ep.Text, fontSize = 12.sp)

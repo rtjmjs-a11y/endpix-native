@@ -85,7 +85,7 @@ private fun MapSettingsSubItem(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(26.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -103,7 +103,7 @@ private fun MapSettingsMenuRow(
                 if (accent) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(3.dp)
             )
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -144,7 +144,7 @@ fun MapMoreToolsPanel(
             Box(
                 Modifier.size(24.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() },
+                    .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) { EpIcon(36, Ep.Sub, size = 12.dp) }
         }
@@ -204,7 +204,7 @@ internal fun MapSettingSmallButton(label: String, onClick: () -> Unit) {
         Modifier.height(22.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -218,7 +218,7 @@ internal fun MapSettingSwitch(on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.width(34.dp).height(18.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(9.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
     ) {

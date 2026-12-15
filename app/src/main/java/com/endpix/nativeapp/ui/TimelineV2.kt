@@ -330,18 +330,18 @@ fun TimelinePanel2(
                 Spacer(Modifier.width(6.dp))
                 EpIcon(95, Ep.Sub, size = 12.dp,
                     modifier = Modifier.padding(horizontal = 4.dp)
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             winF = (winF - TL_COLS).coerceAtLeast(0)
                         })
                 Text("${winF + 1}–${minOf(frameCount, winF + TL_COLS)}",
                     color = Ep.Sub, fontSize = 8.sp)
                 EpIcon(96, Ep.Sub, size = 12.dp,
                     modifier = Modifier.padding(horizontal = 4.dp)
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             winF = (winF + TL_COLS).coerceAtMost(maxWinF)
                         })
                 Spacer(Modifier.width(4.dp))
-                Box(Modifier.size(24.dp).clickable(interactionSource = null, indication = null) { onClose() },
+                Box(Modifier.size(24.dp).epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
@@ -363,7 +363,7 @@ fun TimelinePanel2(
                     if (all) i18n("全部") else "${loopA + 1}–${loopB + 1}",
                     color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
                     modifier = Modifier.width(52.dp)
-                        .clickable(interactionSource = null, indication = null) { showLoopMenu = true }
+                        .epClickable(interactionSource = null, indication = null) { showLoopMenu = true }
                 )
             }
             Spacer(Modifier.height(3.dp))
@@ -473,7 +473,7 @@ fun TimelinePanel2(
                                             .onGloballyPositioned { origins["row:$l"] = it.positionInRoot() }
                                             .border(if (on) 1.dp else 0.dp,
                                                 if (on) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
-                                            .clickable(interactionSource = null, indication = null) {
+                                            .epClickable(interactionSource = null, indication = null) {
                                                 TimelineHub.curLayer = l
                                                 onLayerOp(2, l)
                                             }
@@ -554,7 +554,7 @@ fun TimelinePanel2(
                                             // 可见: 眼睛(睁开/闭眼), 16dp 点击区保持不缩小
                                             Box(
                                                 Modifier.size(16.dp)
-                                                    .clickable(interactionSource = null, indication = null) {
+                                                    .epClickable(interactionSource = null, indication = null) {
                                                         onLayerOp(4, l)
                                                     },
                                                 contentAlignment = Alignment.Center
@@ -565,7 +565,7 @@ fun TimelinePanel2(
                                             // 锁定: 锁(锁定/解锁), 16dp 点击区保持不缩小
                                             Box(
                                                 Modifier.size(16.dp)
-                                                    .clickable(interactionSource = null, indication = null) {
+                                                    .epClickable(interactionSource = null, indication = null) {
                                                         onLayerOp(5, l)
                                                     },
                                                 contentAlignment = Alignment.Center
@@ -576,7 +576,7 @@ fun TimelinePanel2(
                                             // 编辑/图层设置: 铅笔, 16dp 点击区保持不缩小
                                             Box(
                                                 Modifier.size(16.dp)
-                                                    .clickable(interactionSource = null, indication = null) {
+                                                    .epClickable(interactionSource = null, indication = null) {
                                                         settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
                                                         settingsLayer = l
                                                     },
@@ -631,7 +631,7 @@ fun TimelinePanel2(
                                             .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                                 RoundedCornerShape(2.dp))
                                             .onGloballyPositioned { origins["head:$f"] = it.positionInRoot() }
-                                            .clickable(interactionSource = null, indication = null) {
+                                            .epClickable(interactionSource = null, indication = null) {
                                                 TimelineHub.curFrame = f
                                                 onFrameOp(3, f)
                                             }
@@ -932,7 +932,7 @@ private fun LayerSettingsOverlay(
                                 .background(Color(lpToArgb(c)), RoundedCornerShape(2.dp))
                                 .border(if (gridColor == c) 2.dp else 1.dp,
                                     if (gridColor == c) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
-                                .clickable(interactionSource = null, indication = null) { gridColor = c }
+                                .epClickable(interactionSource = null, indication = null) { gridColor = c }
                         )
                     }
                 }
@@ -948,7 +948,7 @@ private fun LayerSettingsOverlay(
                         Modifier.height(24.dp)
                             .background(Ep.Panel2, RoundedCornerShape(3.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 android.widget.Toast.makeText(uiCtx,
                                     i18n("画布当前大小不支持 2.5D（最大 500×500）"),
                                     android.widget.Toast.LENGTH_SHORT).show()
@@ -1014,7 +1014,7 @@ private fun LpChip(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
@@ -1068,7 +1068,7 @@ private fun TlBtn(
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
             .border(if (selected) 1.dp else 0.dp,
                 if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         val fg = if (!enabled) Ep.Sub.copy(alpha = 0.5f) else if (selected) Color.Black else Ep.Text
@@ -1081,7 +1081,7 @@ private fun TlBtn(
 private fun TlSmall(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.size(18.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 11.sp) }
 }
@@ -1136,7 +1136,7 @@ private fun TlCell(
                 if (selected) Ep.HighlightSel else if (currentFrame) Ep.HighlightSel.copy(alpha = 0.45f) else Color(0xFF2A323D),
                 RoundedCornerShape(2.dp)
             )
-            .clickable(interactionSource = null, indication = null) { onSelect() }
+            .epClickable(interactionSource = null, indication = null) { onSelect() }
             .pointerInput(frame, layer, playing) {
                 var total = Offset.Zero
                 detectDragGesturesAfterLongPress(
@@ -1316,7 +1316,7 @@ private fun TlLoopMenu(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(i18n("循环区间"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f))
-                EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
+                EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
             }
             Spacer(Modifier.height(10.dp))
             for (isStart in listOf(true, false)) {
@@ -1341,7 +1341,7 @@ private fun TlLoopMenu(
             Spacer(Modifier.height(6.dp))
             Box(Modifier.fillMaxWidth().height(32.dp)
                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     onChange(0, frameCount - 1)
                 }, contentAlignment = Alignment.Center) {
                 Text(i18n("重置为全部帧"), color = Ep.Text, fontSize = 11.sp)

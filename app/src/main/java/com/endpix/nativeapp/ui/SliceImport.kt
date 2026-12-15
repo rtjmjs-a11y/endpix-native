@@ -156,7 +156,7 @@ private fun SliceBtn(label: String, primary: Boolean, onClick: () -> Unit) {
     androidx.compose.foundation.layout.Box(
         Modifier
             .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .epClickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(label, color = if (primary) Ep.Bg else Ep.Text, fontSize = 12.sp)

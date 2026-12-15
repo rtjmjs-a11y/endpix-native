@@ -91,7 +91,7 @@ fun NoisePanel(
                     }
                     Box(Modifier.size(28.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onClose() },
+                        .epClickable(interactionSource = null, indication = null) { onClose() },
                         contentAlignment = Alignment.Center) {
                         EpIcon(36, Ep.Sub, size = 13.5.dp)
                     }
@@ -102,7 +102,7 @@ fun NoisePanel(
                         Modifier.height(30.dp)
                             .background(if (mix.on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, if (mix.on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 onChange(clean(mix.copy(on = !mix.on)))
                             }
                             .padding(horizontal = 16.dp),
@@ -252,7 +252,7 @@ private fun NoiseChip(text: String, on: Boolean, onClick: () -> Unit) {
         Modifier.padding(end = 3.dp).height(20.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -271,7 +271,9 @@ private fun MixSlider(label: String, value: Float, onChange: (Float) -> Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         fun apply(p: Offset) {
-                            latest.value((p.x / size.width).coerceIn(0f, 1f))
+                            val t = (p.x / size.width).coerceIn(0f, 1f)
+                            UiFeedback.slider(t)
+                            latest.value(t)
                         }
                         apply(down.position)
                         while (true) {
@@ -279,6 +281,7 @@ private fun MixSlider(label: String, value: Float, onChange: (Float) -> Unit) {
                             val ch = ev.changes.firstOrNull { it.pressed } ?: break
                             apply(ch.position)
                         }
+                        UiFeedback.sliderReset()
                     }
                 }
         ) {

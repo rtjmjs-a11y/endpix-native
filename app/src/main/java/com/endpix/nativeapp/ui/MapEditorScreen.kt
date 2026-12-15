@@ -465,6 +465,20 @@ fun MapEditorScreen(
         }
         if (MapHub.showResize) {
         val rtab = MapHub.activeTab()
+        var mapThumb by remember { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(rtab?.id) {
+            mapThumb = try {
+                val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(192) }
+                if (t != null && t.size >= 3) {
+                    val w = t[0]
+                    val h = t[1]
+                    if (w > 0 && h > 0 && t.size >= 2 + w * h) {
+                        val px = t.copyOfRange(2, 2 + w * h)
+                        Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+                    } else null
+                } else null
+            } catch (_: Throwable) { null }
+        }
         MapDialogFrame(
             i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta"),
             { MapHub.showResize = false }
@@ -484,7 +498,8 @@ fun MapEditorScreen(
                         MapHub.showResize = false
                         MapHub.onResizeMap?.invoke(w, h, ax, ay)
                     },
-                    thumb = null
+                    thumb = null,
+                    thumbImage = mapThumb
                 )
             }
         }
@@ -532,7 +547,7 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         MapInput.objUpdate?.invoke(o.layer, o.id, o.x, o.y, o.w, o.h,
                             name, type, props)
                         onClose()
@@ -542,7 +557,7 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() },
+                    .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
@@ -611,7 +626,7 @@ private fun TilePropDialog() {
                         Modifier.height(22.dp)
                             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
                             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 flags = if (on) flags and bit.inv() else flags or bit
                             }.padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
@@ -623,7 +638,7 @@ private fun TilePropDialog() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             MapInput.tilePropSet?.invoke(id, flags, name, tags)
                             MapHub.showTileProp = false
                         },
@@ -632,7 +647,7 @@ private fun TilePropDialog() {
                 Box(
                     Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             MapHub.showTileProp = false
                         },
                     contentAlignment = Alignment.Center
@@ -831,7 +846,7 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(2.dp))
             Box(
                 Modifier.size(btnS).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         bgMode = if (bgMode >= 3) 1 else bgMode + 1
                         prefs.edit().putInt("mapMmBg", bgMode).apply()
                     },
@@ -893,7 +908,7 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
 private fun MapMiniBtn(text: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(
         Modifier.size(size).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(text, color = Ep.Text, fontSize = 12.sp, maxLines = 1) }
 }
@@ -908,7 +923,7 @@ private fun MapTextBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 3.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 5.dp, vertical = 3.dp)
     )
 }
@@ -935,7 +950,7 @@ private fun MapDialogFrame(title: String, onClose: () -> Unit, content: @Composa
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) { onClose() }
+                    EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -988,7 +1003,7 @@ private fun MapNewDialog() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         val ww = w.toIntOrNull()?.coerceIn(1, 8192) ?: 64
                         val hh = h.toIntOrNull()?.coerceIn(1, 8192) ?: 64
                         val tt = tw.toIntOrNull()?.coerceIn(4, 256) ?: 16
@@ -1001,7 +1016,7 @@ private fun MapNewDialog() {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { MapHub.showNew = false },
+                    .epClickable(interactionSource = null, indication = null) { MapHub.showNew = false },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
         }
@@ -1048,8 +1063,8 @@ private fun MapBase64Dialog() {
                 Modifier.weight(1f).height(30.dp)
                     .background(if (busy || text.isBlank()) Ep.Panel2 else Ep.Accent,
                         RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
-                        if (busy || text.isBlank()) return@clickable
+                    .epClickable(interactionSource = null, indication = null) {
+                        if (busy || text.isBlank()) return@epClickable
                         busy = true
                         val raw = text
                         scope.launch {
@@ -1081,7 +1096,7 @@ private fun MapBase64Dialog() {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         if (!busy) MapHub.showBase64 = false
                     },
                 contentAlignment = Alignment.Center
@@ -1131,7 +1146,7 @@ private fun MapTilesetDialog() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         val m = margin.toIntOrNull()?.coerceIn(0, 256) ?: 0
                         val sp = spacing.toIntOrNull()?.coerceIn(0, 256) ?: 0
                         val cols = ((bmp.width - 2 * m + sp) / (fixedTw + sp)).coerceAtLeast(1)
@@ -1144,7 +1159,7 @@ private fun MapTilesetDialog() {
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         MapHub.showTileset = false; MapHub.pendingTileset = null
                     },
                 contentAlignment = Alignment.Center

@@ -97,7 +97,7 @@ fun CanvasStudioDialog(
                         Modifier.height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { menuOpen = !menuOpen }
+                            .epClickable(interactionSource = null, indication = null) { menuOpen = !menuOpen }
                             .padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -123,7 +123,7 @@ fun CanvasStudioDialog(
                                         Modifier.fillMaxWidth().height(30.dp)
                                             .background(if (on) Ep.HighlightSel else Color.Transparent,
                                                 RoundedCornerShape(3.dp))
-                                            .clickable(interactionSource = null, indication = null) {
+                                            .epClickable(interactionSource = null, indication = null) {
                                                 mode = m; menuOpen = false
                                             }
                                             .padding(horizontal = 8.dp),
@@ -172,7 +172,7 @@ fun CanvasStudioDialog(
 private fun DlgCloseLocal(onClose: () -> Unit) {
     Box(Modifier.size(24.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-        .clickable(interactionSource = null, indication = null) { onClose() },
+        .epClickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
         EpIcon(36, Ep.Sub, size = 13.5.dp)
     }
@@ -294,7 +294,7 @@ fun TemplateGalleryPanel(
                 Modifier.height(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { onImport() }
+                    .epClickable(interactionSource = null, indication = null) { onImport() }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(i18n("导入模板"), color = Ep.Text, fontSize = 10.sp) }
@@ -304,7 +304,7 @@ fun TemplateGalleryPanel(
                     Modifier.height(30.dp)
                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             prefs.edit().remove("hiddenTemplates").apply()
                             hidden = emptySet()
                         }
@@ -383,7 +383,7 @@ private fun TemplateCard(
         modifier
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onPick() }
+            .epClickable(interactionSource = null, indication = null) { onPick() }
             .padding(6.dp)
     ) {
         Box(
@@ -425,7 +425,7 @@ private fun TinyAction(text: String, onClick: () -> Unit) {
         Modifier.size(17.dp)
             .background(Color(0xCC10141A), RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(text, color = Ep.Sub, fontSize = 8.sp) }
 }
@@ -436,7 +436,7 @@ private fun TemplateTab(label: String, active: Boolean, onClick: () -> Unit) {
         Modifier.height(28.dp)
             .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (active) Color.Black else Ep.Text, fontSize = 10.sp, maxLines = 1) }
@@ -525,7 +525,7 @@ private fun RwMapTemplateContent() {
                 Modifier.height(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         RwTemplateBridge.onPickApk?.invoke()
                     }
                     .padding(horizontal = 12.dp),
@@ -542,7 +542,7 @@ private fun RwMapTemplateContent() {
                 Modifier.height(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         StudioHub.mode = -1
                         RwTemplateBridge.onCreateBlankMap?.invoke()
                     }
@@ -570,7 +570,7 @@ private fun MyMapTemplateCard(
         modifier
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onPick() }
+            .epClickable(interactionSource = null, indication = null) { onPick() }
             .padding(6.dp)
     ) {
         Box(
@@ -603,7 +603,7 @@ private fun RwMapCard(m: RwMapEntry, modifier: Modifier = Modifier, onPick: () -
         modifier
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onPick() }
+            .epClickable(interactionSource = null, indication = null) { onPick() }
             .padding(6.dp)
     ) {
         Box(
@@ -878,7 +878,7 @@ private fun ExportModeRow(title: String, subtitle: String, action: String, onCli
         Modifier.fillMaxWidth()
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -896,7 +896,7 @@ private fun CacheDlgBtn(text: String, danger: Boolean = false, onClick: () -> Un
         Modifier.height(28.dp)
             .background(if (danger) Color(0xFF3A2024) else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (danger) Color(0xFF8A3B44) else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) { Text(text, color = if (danger) Color(0xFFFF8A8A) else Ep.Text, fontSize = 10.sp) }
@@ -956,7 +956,7 @@ private fun CacheCard(
     Column(
         modifier.background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onOpen() }
+            .epClickable(interactionSource = null, indication = null) { onOpen() }
             .padding(6.dp)
     ) {
         Box(

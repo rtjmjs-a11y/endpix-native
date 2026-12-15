@@ -87,11 +87,11 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             Text(
                 i18n("刷新"), color = Ep.Sub, fontSize = 8.sp,
-                modifier = Modifier.clickable(interactionSource = null, indication = null) { tick++ }
+                modifier = Modifier.epClickable(interactionSource = null, indication = null) { tick++ }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             )
             EpIcon(36, Ep.Sub, modifier = Modifier
-                .clickable(interactionSource = null, indication = null) { onClose() }
+                .epClickable(interactionSource = null, indication = null) { onClose() }
                 .padding(horizontal = 5.dp), size = 12.dp)
         }
         Spacer(Modifier.height(4.dp))
@@ -111,8 +111,8 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 color = if (canNew) Ep.Text else Ep.Sub.copy(alpha = 0.55f),
                 fontSize = 9.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clickable(enabled = canNew, interactionSource = null, indication = null) {
-                        val b = sourceBlock ?: return@clickable
+                    .epClickable(enabled = canNew, interactionSource = null, indication = null) {
+                        val b = sourceBlock ?: return@epClickable
                         val o = MapHub.createTilingObject(b)
                         editingId = o.id
                     }
@@ -250,7 +250,7 @@ private fun TilingObjectRow(
         // 启用/检查勾选框
         Box(
             Modifier.size(30.dp)
-                .clickable(interactionSource = null, indication = null) { onToggle() },
+                .epClickable(interactionSource = null, indication = null) { onToggle() },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -264,7 +264,7 @@ private fun TilingObjectRow(
         }
         Row(
             Modifier.weight(1f).fillMaxHeight()
-                .clickable(interactionSource = null, indication = null) { onClick() }
+                .epClickable(interactionSource = null, indication = null) { onClick() }
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -321,7 +321,7 @@ private fun TilingObjectEditDialog(
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     EpIcon(36, Ep.Sub, modifier = Modifier
-                        .clickable(interactionSource = null, indication = null) { onClose() }
+                        .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -350,7 +350,7 @@ private fun TilingObjectEditDialog(
                                     1.dp, if (on) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(3.dp)
                                 )
-                                .clickable(interactionSource = null, indication = null) { layerIdx = ci }
+                                .epClickable(interactionSource = null, indication = null) { layerIdx = ci }
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -410,7 +410,7 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
         Modifier.height(26.dp)
             .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {

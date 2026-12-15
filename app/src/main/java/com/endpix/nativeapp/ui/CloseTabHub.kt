@@ -115,7 +115,7 @@ private fun CloseTabBtn(
         modifier.height(30.dp)
             .background(if (accent) Ep.Accent.copy(alpha = 0.24f) else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (accent) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {

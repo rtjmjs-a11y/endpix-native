@@ -93,7 +93,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
             EpIcon(36, Ep.Sub, modifier = Modifier
-                    .clickable(interactionSource = null, indication = null) { onClose() }
+                    .epClickable(interactionSource = null, indication = null) { onClose() }
                     .padding(horizontal = 5.dp), size = 12.dp)
         }
 
@@ -225,7 +225,7 @@ private fun RowScope.LayerActionBtn(
         Modifier.weight(1f).height(30.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -296,7 +296,7 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
 private fun LayerIconBtn(icon: Int, tint: Color, onClick: () -> Unit) {
     Box(
         Modifier.size(24.dp)
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         EpIcon(icon, tint, size = 14.dp)
@@ -431,7 +431,7 @@ private fun TriggerLabelFieldRow(
     }
     Row(
         Modifier.fillMaxWidth().height(22.dp)
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -468,7 +468,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     EpIcon(36, Ep.Sub, modifier = Modifier
-                            .clickable(interactionSource = null, indication = null) { onClose() }
+                            .epClickable(interactionSource = null, indication = null) { onClose() }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -489,7 +489,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                     Box(
                         Modifier.weight(1f).height(30.dp)
                             .background(Ep.Accent, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapInput.layerRename?.invoke(
                                     layer,
                                     text.ifBlank {
@@ -504,7 +504,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                         Modifier.weight(1f).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { onClose() },
+                            .epClickable(interactionSource = null, indication = null) { onClose() },
                         contentAlignment = Alignment.Center
                     ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
                 }

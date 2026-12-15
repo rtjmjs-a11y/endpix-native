@@ -190,7 +190,7 @@ fun TilesetOverviewDialog() {
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.68f * appear))
                 // 放大态点遮罩缩回总览, 总览态点遮罩播放淡出后关闭
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     if (focused != null) exitFocus() else requestClose()
                 }
         )
@@ -225,7 +225,7 @@ fun TilesetOverviewDialog() {
                             Modifier.size(30.dp)
                                 .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     boardMode = false; boardSel = -1; boardSwapMode = false; boardSwapFirst = -1
                                 },
                             contentAlignment = Alignment.Center
@@ -243,7 +243,7 @@ fun TilesetOverviewDialog() {
                             Modifier.size(30.dp)
                                 .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) { exitFocus() },
+                                .epClickable(interactionSource = null, indication = null) { exitFocus() },
                             contentAlignment = Alignment.Center
                         ) { EpIcon(95, Ep.Sub, size = 15.dp) }
                         Spacer(Modifier.width(6.dp))
@@ -263,7 +263,7 @@ fun TilesetOverviewDialog() {
                         Modifier.size(30.dp)
                             .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { requestClose() },
+                            .epClickable(interactionSource = null, indication = null) { requestClose() },
                         contentAlignment = Alignment.Center
                     ) { EpIcon(36, Ep.Sub, size = 14.dp) }
                 }
@@ -396,7 +396,7 @@ fun TilesetOverviewDialog() {
                                 .heightIn(min = areaH)
                                 .graphicsLayer { alpha = 1f - focusP }
                                 // 点地块外(空白/间隙)关闭整个地块集总览
-                                .clickable(interactionSource = null, indication = null) { requestClose() }
+                                .epClickable(interactionSource = null, indication = null) { requestClose() }
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -427,7 +427,7 @@ fun TilesetOverviewDialog() {
                                                         (block.w.toFloat() / block.h.coerceAtLeast(1))
                                                             .coerceIn(0.5f, 3f)
                                                     )
-                                                    .clickable(interactionSource = null, indication = null) {
+                                                    .epClickable(interactionSource = null, indication = null) {
                                                         enterFocus(block)
                                                     }
                                             ) {
@@ -881,7 +881,7 @@ private fun OverviewToolBtn(label: String, icon: Int, onClick: () -> Unit) {
         Modifier.size(width = 64.dp, height = 36.dp)
             .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -978,7 +978,7 @@ private fun AssembledBoardView(
                                         if (hot) Color.Black else Ep.Line,
                                         RoundedCornerShape(3.dp)
                                     )
-                                    .clickable(interactionSource = null, indication = null) { onCell(idx) }
+                                    .epClickable(interactionSource = null, indication = null) { onCell(idx) }
                                     .padding(3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1039,7 +1039,7 @@ private fun BoardBtn(
                 },
                 RoundedCornerShape(4.dp)
             )
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {

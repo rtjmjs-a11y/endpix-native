@@ -90,7 +90,7 @@ fun DeclarationCategory(versionName: String) {
                     if (busy) Ep.Panel2 else Ep.Accent,
                     RoundedCornerShape(4.dp)
                 )
-                .clickable(enabled = !busy) {
+                .epClickable(enabled = !busy) {
                     when {
                         UpdateHub.readyToInstall ->
                             UpdateHub.installNow(ctx)
@@ -176,7 +176,7 @@ private fun DecToggle(on: Boolean, onToggle: () -> Unit) {
         Modifier.size(34.dp, 19.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(10.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(10.dp))
-            .clickable(interactionSource = null, indication = null) { onToggle() }
+            .epClickable(interactionSource = null, indication = null) { onToggle() }
             .padding(2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
     ) { Box(Modifier.size(14.dp).background(if (on) Color.Black else Color.White, RoundedCornerShape(7.dp))) }

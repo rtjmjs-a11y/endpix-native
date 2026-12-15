@@ -42,7 +42,7 @@ private fun BrushChip(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.width(38.dp).height(20.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 8.sp,
@@ -81,7 +81,7 @@ fun PenSubmenu(
                             RoundedCornerShape(3.dp))
                         .border(1.dp, if (BrushHub.enabled) Ep.HighlightSel else Ep.Line,
                             RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             BrushHub.setAdvancedEnabled(!BrushHub.enabled)
                         },
                     contentAlignment = Alignment.Center
@@ -94,7 +94,7 @@ fun PenSubmenu(
             Box(
                 Modifier.height(22.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         val next = if (maxPx >= 60) 10 else 60
                         onMaxPx(next)
                         onPx(next.toFloat())
@@ -304,7 +304,7 @@ private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: Strin
     Row(
         Modifier.fillMaxWidth().height(26.dp)
             .clip(RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onErase(!erase) },
+            .epClickable(interactionSource = null, indication = null) { onErase(!erase) },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = Ep.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
@@ -358,7 +358,9 @@ fun SubSlider(
                         longReady = false
                         pressToken = pressToken + 1
                         fun apply(p: Offset) {
-                            onChangeLatest.value((p.x / size.width).coerceIn(0f, 1f))
+                            val t = (p.x / size.width).coerceIn(0f, 1f)
+                            UiFeedback.slider(t)
+                            onChangeLatest.value(t)
                         }
                         var fine = false
                         var moved = false
@@ -382,6 +384,7 @@ fun SubSlider(
                                 lastX = ch.position.x
                                 // 5 个轨道宽 = 整个范围, 比直接拖精细 5 倍
                                 fineValue = (fineValue + dx / (size.width * 5f)).coerceIn(0f, 1f)
+                                UiFeedback.slider(fineValue)
                                 onChangeLatest.value(fineValue)
                             } else {
                                 if (kotlin.math.abs(ch.position.x - down.position.x) > slopPx) moved = true
@@ -389,6 +392,7 @@ fun SubSlider(
                             }
                         }
                         pressing = false
+                        UiFeedback.sliderReset()
                         if (!fine && !moved) apply(down.position)   // 轻点: 松手时设值
                         fineUi = false
                     }
@@ -498,7 +502,7 @@ private fun ModeRow(icon: Int, label: String, selected: Boolean, onClick: () -> 
     Row(
         Modifier.fillMaxWidth().height(25.dp)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -513,7 +517,7 @@ private fun IconMenuRow(icon: Int, label: String, dim: Boolean, onClick: () -> U
     Row(
         Modifier.fillMaxWidth().height(25.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -527,7 +531,7 @@ private fun IconMenuRow(icon: Int, label: String, dim: Boolean, onClick: () -> U
 private fun ToggleTextRow(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(25.dp)
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -569,12 +573,12 @@ fun StretchDialog(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.weight(1f).height(34.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() },
+                    .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(34.dp).background(Ep.Accent, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onApply(wPct.roundToInt(), hPct.roundToInt()); onClose() },
+                    .epClickable(interactionSource = null, indication = null) { onApply(wPct.roundToInt(), hPct.roundToInt()); onClose() },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("确认"), color = Ep.Bg, fontSize = 11.sp) }
         }
@@ -585,7 +589,7 @@ fun StretchDialog(
 private fun DialogBtn(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.height(30.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 9.sp) }
 }
@@ -659,7 +663,7 @@ private fun MenuRow(label: String, dim: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(30.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart
     ) {

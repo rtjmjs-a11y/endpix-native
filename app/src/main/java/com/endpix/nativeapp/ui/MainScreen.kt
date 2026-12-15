@@ -1553,7 +1553,7 @@ private fun SelectionOpsPanel(
                         cb()
                     }
                 }
-            } else Modifier.clickable(interactionSource = null, indication = null) { cb() }
+            } else Modifier.epClickable(interactionSource = null, indication = null) { cb() }
             Box(base.then(tapMod), contentAlignment = Alignment.Center) {
                 EpIcon(icon, Ep.Text, size = 24.dp)
             }
@@ -1603,12 +1603,12 @@ private fun GradientPanel(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(12.dp))
             Text(i18n("取消"), color = Ep.Sub, fontSize = 11.sp,
                 modifier = Modifier
-                    .clickable(interactionSource = null, indication = null) { GradHub.onCancel() }
+                    .epClickable(interactionSource = null, indication = null) { GradHub.onCancel() }
                     .padding(horizontal = 9.dp, vertical = 8.dp))
             Spacer(Modifier.width(4.dp))
             Text(i18n("应用"), color = Ep.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clickable(interactionSource = null, indication = null) { GradHub.onApply() }
+                    .epClickable(interactionSource = null, indication = null) { GradHub.onApply() }
                     .padding(horizontal = 9.dp, vertical = 8.dp))
         }
         Spacer(Modifier.height(6.dp))
@@ -1678,7 +1678,7 @@ private fun GradientChip(shape: Int, preset: Int, selected: Boolean, onClick: ()
             .background(Color(0xFF14181E))
             .border(if (selected) 1.5.dp else 1.dp,
                 if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val light = Color(0xFFE9EDF3)
@@ -1898,7 +1898,7 @@ private fun ToolColumn(
             Box(
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = src, indication = null, enabled = t.enabled) { onTool(t.id) }
+                    .epClickable(interactionSource = src, indication = null, enabled = t.enabled) { onTool(t.id) }
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {
@@ -2051,7 +2051,7 @@ private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> 
     Box(
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = src, indication = null) { onClick() }
+            .epClickable(interactionSource = src, indication = null) { onClick() }
             .pressScale(src),
         contentAlignment = Alignment.Center
     ) {
@@ -2094,7 +2094,7 @@ private fun TimelinePanel(
                     Modifier.size(26.dp)
                         .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(if (on) 1.dp else 1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onFrameOp(3, i) },
+                        .epClickable(interactionSource = null, indication = null) { onFrameOp(3, i) },
                     contentAlignment = Alignment.Center
                 ) { Text("${i + 1}", color = if (on) Color.Black else Ep.Text, fontSize = 9.sp) }
             }
@@ -2116,7 +2116,7 @@ private fun TimelinePanel(
                     Modifier.fillMaxWidth().height(26.dp)
                         .padding(vertical = 1.dp)
                         .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onLayerOp(2, i) }
+                        .epClickable(interactionSource = null, indication = null) { onLayerOp(2, i) }
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2128,12 +2128,12 @@ private fun TimelinePanel(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
                 Modifier.weight(1f).height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
+                    .epClickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("+ 层"), color = Ep.Text, fontSize = 10.sp) }
             Box(
                 Modifier.weight(1f).height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onLayerOp(1, 0) },
+                    .epClickable(interactionSource = null, indication = null) { onLayerOp(1, 0) },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("− 层"), color = Ep.Text, fontSize = 10.sp) }
         }
@@ -2174,12 +2174,12 @@ private fun TimelineSheet(
                 Box(
                     Modifier.height(24.dp)
                         .background(if (onion) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onOnion(!onion) }
+                        .epClickable(interactionSource = null, indication = null) { onOnion(!onion) }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(i18n("洋葱"), color = if (onion) Color.Black else Ep.Text, fontSize = 9.sp) }
                 Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(26.dp).clickable(interactionSource = null, indication = null) { onClose() },
+                Box(Modifier.size(26.dp).epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
@@ -2247,13 +2247,13 @@ private fun TimelineSheet(
                     Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(i18n("图层"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
                         Box(Modifier.size(20.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
-                            .clickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
+                            .epClickable(interactionSource = null, indication = null) { onLayerOp(0, 0) },
                             contentAlignment = Alignment.Center) {
                             EpIcon(17, Ep.Text, size = 12.dp)
                         }
                         Spacer(Modifier.width(3.dp))
                         Box(Modifier.size(20.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
-                            .clickable(enabled = layers > 1, interactionSource = null, indication = null) {
+                            .epClickable(enabled = layers > 1, interactionSource = null, indication = null) {
                                 if (layers > 1) onLayerOp(1, 0)
                             },
                             contentAlignment = Alignment.Center) {
@@ -2273,21 +2273,21 @@ private fun TimelineSheet(
                             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 Text("L${l + 1}", color = if (on) Color.Black else Ep.Text, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f).padding(start = 4.dp)
-                                        .clickable(interactionSource = null, indication = null) { onLayerOp(2, l) })
+                                        .epClickable(interactionSource = null, indication = null) { onLayerOp(2, l) })
                                 EpIcon(if (vis) 22 else 23, if (on) Color.Black else Ep.Sub, size = 12.dp,
                                     modifier = Modifier.padding(horizontal = 3.dp)
-                                        .clickable(interactionSource = null, indication = null) { onLayerOp(4, l) })
+                                        .epClickable(interactionSource = null, indication = null) { onLayerOp(4, l) })
                                 EpIcon(if (lck) 24 else 25, if (on) Color.Black else Ep.Sub, size = 12.dp,
                                     modifier = Modifier.padding(end = 4.dp)
-                                        .clickable(interactionSource = null, indication = null) { onLayerOp(5, l) })
+                                        .epClickable(interactionSource = null, indication = null) { onLayerOp(5, l) })
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 EpIcon(91, if (on) Color.Black else Ep.Sub, size = 11.dp,
                                     modifier = Modifier.weight(1f).padding(start = 4.dp)
-                                        .clickable(interactionSource = null, indication = null) { onLayerOp(6, l) })
+                                        .epClickable(interactionSource = null, indication = null) { onLayerOp(6, l) })
                                 EpIcon(92, if (on) Color.Black else Ep.Sub, size = 11.dp,
                                     modifier = Modifier.padding(end = 6.dp)
-                                        .clickable(interactionSource = null, indication = null) { onLayerOp(7, l) })
+                                        .epClickable(interactionSource = null, indication = null) { onLayerOp(7, l) })
                             }
                         }
                     }
@@ -2303,15 +2303,15 @@ private fun TimelineSheet(
                             ) {
                                 EpIcon(95, Ep.Sub, size = 10.dp,
                                     modifier = Modifier.padding(start = 2.dp)
-                                        .clickable(interactionSource = null, indication = null) {
+                                        .epClickable(interactionSource = null, indication = null) {
                                             onFrameOp(3, (f - 1).coerceAtLeast(0))
                                         })
                                 Text("${f + 1}", color = if (fOn) Color.Black else Ep.Text, fontSize = 9.sp,
-                                    modifier = Modifier.weight(1f).clickable(interactionSource = null, indication = null) { onFrameOp(3, f) },
+                                    modifier = Modifier.weight(1f).epClickable(interactionSource = null, indication = null) { onFrameOp(3, f) },
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 EpIcon(96, Ep.Sub, size = 10.dp,
                                     modifier = Modifier.padding(end = 2.dp)
-                                        .clickable(interactionSource = null, indication = null) {
+                                        .epClickable(interactionSource = null, indication = null) {
                                             onFrameOp(3, (f + 1).coerceAtMost(frameCount - 1))
                                         })
                             }
@@ -2353,7 +2353,7 @@ private fun FrameCell(
         Modifier.size(52.dp).padding(2.dp)
             .background(Color(0xFFCCCCCC), RoundedCornerShape(2.dp))
             .border(if (selected) 2.dp else 1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         bmp?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
@@ -2364,7 +2364,7 @@ private fun FrameCell(
 private fun FrameBtn(label: String, modifier: Modifier = Modifier, icon: Int = -1, onClick: () -> Unit) {
     Box(
         modifier.height(24.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         if (icon >= 0) EpIcon(icon, Ep.Text, size = 12.dp)
@@ -2568,7 +2568,7 @@ fun LandscapeScreen(
                             if (menuOpen) Ep.HighlightSel else Ep.Line,
                             RoundedCornerShape(8.dp)
                         )
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             menuOpen = !menuOpen
                             idleHidden = false
                             lastActive = android.os.SystemClock.uptimeMillis()
@@ -2595,7 +2595,7 @@ fun LandscapeScreen(
 private fun LandscapeMenuRow(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
     ) { Text(label, color = Ep.Text, fontSize = 10.sp) }
@@ -2694,7 +2694,7 @@ private fun fitRect(box: Size, ratio: Float): Pair<Offset, Size> {
 private fun PanelMiniBtn(label: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(
         Modifier.size(size).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 12.sp, maxLines = 1) }
 }
@@ -2888,7 +2888,7 @@ private fun MinimapPanel(
             // 背景模式: 1=画布棋盘色A 2=棋盘色B 3=透明(默认)
             Box(
                 Modifier.size(btnS).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         onBgMode(if (bgMode >= 3) 1 else bgMode + 1)
                     },
                 contentAlignment = Alignment.Center
@@ -2953,7 +2953,7 @@ private fun MapIconBtn(kind: Int, selected: Boolean, enabled: Boolean = true,
         .background(if (selected) Ep.HighlightSel else Ep.Panel2.copy(alpha = 0.92f),
             RoundedCornerShape(3.dp))
         .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-        .clickable(interactionSource = null, indication = null, enabled = enabled,
+        .epClickable(interactionSource = null, indication = null, enabled = enabled,
             onClick = onClick),
         contentAlignment = Alignment.Center) {
         MapIcon(kind, 14.dp, if (selected) Color.Black else if (enabled) Ep.Text else Ep.Sub)
@@ -3072,7 +3072,7 @@ internal fun ReferencePanel(
         ) {
             if (imgBmp == null) {
                 Box(
-                    Modifier.fillMaxSize().clickable(
+                    Modifier.fillMaxSize().epClickable(
                         interactionSource = null, indication = null
                     ) { onPickImage() },
                     contentAlignment = Alignment.Center
@@ -3215,7 +3215,7 @@ internal fun ReferencePanel(
                     .clip(RoundedCornerShape(3.dp))
                     .background(Ep.Panel2)
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onPickImage() },
+                    .epClickable(interactionSource = null, indication = null) { onPickImage() },
                 contentAlignment = Alignment.Center
             ) {
                 if (imgBmp != null) {
@@ -3376,7 +3376,7 @@ private fun MeasureBtn(text: String, active: Boolean, enabled: Boolean, onClick:
         Modifier.height(28.dp)
             .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
             .border(1.dp, if (active) Ep.Line else Color.Transparent, RoundedCornerShape(2.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {

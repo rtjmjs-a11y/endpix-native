@@ -41,7 +41,7 @@ fun LdtkLevelsDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("导入 LDtk 关卡"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showLdtkLevels = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -74,7 +74,7 @@ fun LdtkLevelsDialog() {
                                 Modifier.fillMaxWidth().height(46.dp)
                                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         if (!bad) {
                                             LdtkImport.selected = lv
                                             MapHub.showLdtkLevels = false
@@ -124,7 +124,7 @@ fun LdtkLevelsDialog() {
                         Modifier.width(90.dp).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showLdtkLevels = false
                             },
                         contentAlignment = Alignment.Center

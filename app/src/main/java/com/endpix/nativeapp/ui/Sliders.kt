@@ -55,6 +55,7 @@ fun EpSlider(
                     val usable = (w - 2f * knob).coerceAtLeast(1f)
                     fun apply(px: Float) {
                         val t = ((px - knob) / usable).coerceIn(0f, 1f)
+                        UiFeedback.slider(t)
                         onLatest.value(lo + t * span)
                     }
                     apply(down.position.x)
@@ -65,6 +66,7 @@ fun EpSlider(
                         apply(ch.position.x)
                         ev.changes.forEach { it.consume() }
                     }
+                    UiFeedback.sliderReset()
                     finishLatest.value?.invoke()
                 }
             }

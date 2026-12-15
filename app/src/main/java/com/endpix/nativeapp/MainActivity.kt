@@ -6218,6 +6218,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val migToolY = if (oldToolY != 0) (oldToolY / 6).coerceIn(-50, 50) else 0
             toolYOffsetState.intValue = p.getInt("toolYOffsetPct", migToolY).coerceIn(-50, 50)
             sfxOnState.value = p.getBoolean("sfxOn", true)
+            com.endpix.nativeapp.ui.UiFeedback.init(this)
+            com.endpix.nativeapp.ui.UiFeedback.enabled = sfxOnState.value
             noiseMixState.value = com.endpix.nativeapp.ui.NoiseMix(
                 // 白噪音暂时停用: 即使旧偏好是开也不启动
                 on = com.endpix.nativeapp.ui.FeatureGate.WHITE_NOISE && p.getBoolean("noiseOn", false),
@@ -7986,6 +7988,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         sfxOn = sfxOnState.value,
                         onSfxOn = { on ->
                             sfxOnState.value = on
+                            com.endpix.nativeapp.ui.UiFeedback.enabled = on
                             prefs?.edit()?.putBoolean("sfxOn", on)?.apply()
                         },
                         onToolYOffset = { v ->
@@ -8335,14 +8338,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             return true
         }
-        if ((ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)
-            && sfxOnState.value && !surfaceGestureActive && ev.pointerCount <= 1) {
-            try {
-                if (uiSoundPool == null) initUiSound()
-                val sp = uiSoundPool
-                if (sp != null && uiTapSound != 0) sp.play(uiTapSound, 0.5f, 0.5f, 1, 0, 1f)
-            } catch (_: Throwable) { }
-        }
+        // 按钮音效已改为震动: 由 Compose 的 epClickable/UiFeedback 只在真实按钮/子菜单点击时触发,
+        // 面板空白点击不再震动; 滑动条由 UiFeedback.slider 渐进震动.
         if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
             // 笔画/手势结束: 350ms 后立刻落盘一次, 缩小"抬手即被杀"的丢失窗口
             handler.removeCallbacks(durableAfterInput)

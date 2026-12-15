@@ -211,14 +211,14 @@ fun HideColorPanel(
             Text(i18n("藏色"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f))
             Text(hexOf(cur), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.padding(end = 8.dp))
-            Box(Modifier.size(22.dp).clickable(interactionSource = null, indication = null) { onClose() },
+            Box(Modifier.size(22.dp).epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 16.dp) }
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.height(22.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         switchMode(if (mode == 0) 1 else 0)
                     }
                     .padding(horizontal = 8.dp),
@@ -231,7 +231,7 @@ fun HideColorPanel(
                 Box(
                     Modifier.height(22.dp)
                         .background(if (lockL) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { lockL = !lockL }
+                        .epClickable(interactionSource = null, indication = null) { lockL = !lockL }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -403,7 +403,7 @@ fun HideColorPanel(
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.height(24.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() }
+                    .epClickable(interactionSource = null, indication = null) { onClose() }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(i18n("完成"), color = Ep.Accent, fontSize = 10.sp) }

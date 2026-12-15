@@ -296,7 +296,7 @@ fun PdfViewer(ctx: Context) {
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
+                        .epClickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
@@ -304,7 +304,7 @@ fun PdfViewer(ctx: Context) {
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) { PdfHub.close() }
+                        .epClickable(interactionSource = null, indication = null) { PdfHub.close() }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
@@ -341,7 +341,7 @@ fun PdfInTab(ctx: Context) {
             Box(
                 Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
+                    .epClickable(interactionSource = null, indication = null) { PdfHub.redownload(ctx) }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
@@ -349,7 +349,7 @@ fun PdfInTab(ctx: Context) {
             Box(
                 Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         PdfHub.close()
                         BrowserHub.goHome()   // 关闭 PDF 回浏览器主页, 不退出应用
                     }

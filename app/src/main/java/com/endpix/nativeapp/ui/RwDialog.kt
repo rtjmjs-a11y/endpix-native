@@ -46,7 +46,7 @@ fun RwMapsDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("导入游戏地图"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showRwMaps = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -68,7 +68,7 @@ fun RwMapsDialog() {
                                 Modifier.fillMaxWidth().height(54.dp)
                                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         MapHub.showRwMaps = false
                                         RwImport.onPickMap?.invoke(e)
                                     }
@@ -110,7 +110,7 @@ fun RwMapsDialog() {
                         Modifier.width(90.dp).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showRwMaps = false
                             },
                         contentAlignment = Alignment.Center
@@ -141,7 +141,7 @@ fun RwApksDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("选择游戏 APK"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showRwApks = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -158,7 +158,7 @@ fun RwApksDialog() {
                             Modifier.fillMaxWidth().height(42.dp)
                                 .background(Ep.Panel2, RoundedCornerShape(4.dp))
                                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     MapHub.showRwApks = false
                                     RwImport.onPickApk?.invoke(c)
                                 }
@@ -179,7 +179,7 @@ fun RwApksDialog() {
                         Modifier.width(90.dp).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showRwApks = false
                             },
                         contentAlignment = Alignment.Center

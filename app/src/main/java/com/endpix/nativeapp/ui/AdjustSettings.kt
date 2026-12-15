@@ -314,7 +314,7 @@ fun CanvasTabBar(
         Box {
             EpIcon(17, Ep.Accent, size = 16.dp,
                 modifier = Modifier.padding(start = 6.dp, end = 7.dp)
-                    .clickable(interactionSource = null, indication = null) { addMenu = !addMenu })
+                    .epClickable(interactionSource = null, indication = null) { addMenu = !addMenu })
             if (addMenu) {
                 val dens = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.ui.window.Popup(
@@ -441,7 +441,7 @@ private fun TabMenuRow(icon: Int, title: String, sub: String, onClick: () -> Uni
     Row(
         Modifier.fillMaxWidth().height(37.dp)
             .background(if (pressed) Ep.Panel2 else Color.Transparent, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = inter, indication = null) { onClick() }
+            .epClickable(interactionSource = inter, indication = null) { onClick() }
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -573,7 +573,7 @@ fun NewCanvasPanel(defaultW: Int, defaultH: Int, onDismiss: () -> Unit,
 private fun DlgClose(onClose: () -> Unit) {
     Box(Modifier.size(22.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-        .clickable(interactionSource = null, indication = null) { onClose() },
+        .epClickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
         EpIcon(36, Ep.Sub, size = 12.dp)
     }
@@ -617,7 +617,7 @@ private fun PresetChip(text: String, selected: Boolean, modifier: Modifier = Mod
         modifier.height(24.dp)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = if (selected) Color.Black else Ep.Text, fontSize = 10.sp,
@@ -634,7 +634,7 @@ internal fun androidx.compose.foundation.layout.RowScope.DlgBtn(
         .background(if (accent) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
         .border(1.dp, if (danger) Color(0xFFE05A5A) else if (accent) Ep.Accent else Ep.Line,
             RoundedCornerShape(4.dp))
-        .clickable(interactionSource = null, indication = null) { onClick() },
+        .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center) {
         Text(text, color = if (accent) Color.Black else if (danger) Color(0xFFE05A5A) else Ep.Text,
             fontSize = 9.5.sp, fontWeight = if (accent) FontWeight.Medium else FontWeight.Normal)
@@ -774,7 +774,7 @@ fun AdjustSettingsDialog(
                 // 右上角不再放"保存"按钮: 统一用底部"保存更改"
                 Box(Modifier.size(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) { cancelColors() },
+                    .epClickable(interactionSource = null, indication = null) { cancelColors() },
                     contentAlignment = Alignment.Center) {
                     EpIcon(36, Ep.Sub, size = 14.dp)
                 }
@@ -790,7 +790,7 @@ fun AdjustSettingsDialog(
                             Modifier.fillMaxWidth().height(56.dp)
                                 .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
                                 .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     cat = i; confirmClear = false
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -859,7 +859,7 @@ fun AdjustSettingsDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
-                                        Modifier.size(26.dp).clickable(
+                                        Modifier.size(26.dp).epClickable(
                                             interactionSource = null, indication = null
                                         ) { onUiScalePct((uiScalePct - 5).coerceIn(80, 125)) },
                                         contentAlignment = Alignment.Center
@@ -870,7 +870,7 @@ fun AdjustSettingsDialog(
                                         modifier = Modifier.width(44.dp)
                                     )
                                     Box(
-                                        Modifier.size(26.dp).clickable(
+                                        Modifier.size(26.dp).epClickable(
                                             interactionSource = null, indication = null
                                         ) { onUiScalePct((uiScalePct + 5).coerceIn(80, 125)) },
                                         contentAlignment = Alignment.Center
@@ -972,7 +972,10 @@ fun AdjustSettingsDialog(
                             Spacer(Modifier.height(6.dp))
                             Text(i18n("输入与反馈"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow(i18n("UI 音效"), i18n("按钮点击的合成音")) {
+                            SetRow(i18n("按钮音效", "Button feedback", "Umpan balik tombol"),
+                                i18n("按钮/子菜单点击震动；滑动条渐进震动（由小到大）",
+                                    "Vibrate on button/submenu taps; sliders vibrate progressively (weak to strong)",
+                                    "Bergetar saat tombol/submenu diketuk; penggeser bergetar bertahap (lemah ke kuat)")) {
                                 SetToggle(sfxOn) { onSfxOn(!sfxOn) }
                             }
                             SetRow(i18n("双指回滚"), i18n("第二指落下时回滚首指笔画的时限")) {
@@ -1172,7 +1175,7 @@ fun AdjustSettingsDialog(
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.width(112.dp).height(30.dp)
                     .background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) { onClose() },
+                    .epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center) {
                     Text(i18n("保存更改"), color = Ep.Bg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
@@ -1295,12 +1298,13 @@ fun ResizeCanvasPanel(
     currentW: Int, currentH: Int,
     onDismiss: () -> Unit, onApply: (Int, Int, Int, Int) -> Unit,
     thumb: IntArray? = null,
+    thumbImage: ImageBitmap? = null,
 ) {
     var w by remember { mutableStateOf(currentW.toString()) }
     var h by remember { mutableStateOf(currentH.toString()) }
     var ax by remember { mutableIntStateOf(1) }
     var ay by remember { mutableIntStateOf(1) }
-    val thumbImg = remember(thumb) { thumbSquareToImage(thumb) }
+    val thumbImg = thumbImage ?: remember(thumb) { thumbSquareToImage(thumb) }
     val presets = listOf(64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384)
     Column(Modifier.fillMaxWidth()) {
         ResizePreview(currentW, currentH, w, h, ax, ay, thumbImg)
@@ -1354,7 +1358,7 @@ fun ResizeCanvasPanel(
                                     .background(if (on) Ep.HighlightSel else Ep.Panel2,
                                         RoundedCornerShape(3.dp))
                                     .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         ax = xx; ay = yy
                                     },
                                 contentAlignment = Alignment.Center
@@ -1516,7 +1520,7 @@ private fun DlgBtn(
                 accent -> Ep.Accent
                 else -> Ep.Line
             }, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = when {
@@ -1602,7 +1606,7 @@ private fun LangPickRow(lang: AppLanguage, selected: Boolean, onClick: () -> Uni
             .background(if (selected) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(4.dp))
             .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1677,7 +1681,7 @@ private fun MapSwatches(colors: List<Int>, cur: Int, onPick: (Int) -> Unit) {
                 .background(Color(c), RoundedCornerShape(3.dp))
                 .border(if (on) 2.dp else 1.dp,
                     if (on) Ep.HighlightSel else Color(0x66FFFFFF), RoundedCornerShape(3.dp))
-                .clickable(interactionSource = null, indication = null) { onPick(c) })
+                .epClickable(interactionSource = null, indication = null) { onPick(c) })
         }
     }
 }
@@ -1699,7 +1703,7 @@ private fun SetToggle(on: Boolean, onToggle: () -> Unit) {
         Modifier.size(34.dp, 19.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(10.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(10.dp))
-            .clickable(interactionSource = null, indication = null) { onToggle() }
+            .epClickable(interactionSource = null, indication = null) { onToggle() }
             .padding(2.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
     ) { Box(Modifier.size(14.dp).background(if (on) Color.Black else Color.White, RoundedCornerShape(7.dp))) }
@@ -1710,7 +1714,7 @@ private fun SetAction(text: String, danger: Boolean = false, onClick: () -> Unit
     Box(
         Modifier.height(26.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (danger) Color(0xFFE05A5A) else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) { Text(text, color = if (danger) Color(0xFFE05A5A) else Ep.Text, fontSize = 10.sp) }
@@ -1721,7 +1725,7 @@ private fun ColorAction(c: Int, text: String, onClick: () -> Unit) {
     Row(
         Modifier.height(26.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1737,7 +1741,7 @@ private fun SetCycle(text: String, onClick: () -> Unit) {
     Box(
         Modifier.height(26.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) { Text(text, color = Ep.Accent, fontSize = 10.sp) }
@@ -1914,7 +1918,7 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
                             Modifier.weight(1f)
                                 .background(Ep.Panel2, RoundedCornerShape(4.dp))
                                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     onPick(t.index)
                                 }
                                 .padding(6.dp)

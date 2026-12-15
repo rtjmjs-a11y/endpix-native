@@ -39,7 +39,7 @@ fun SquareBtn(
         modifier.size(38.dp)
             .background(bg, RoundedCornerShape(4.dp))
             .border(1.dp, line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = src, indication = null) { onClick() }
+            .epClickable(interactionSource = src, indication = null) { onClick() }
             .pressScale(src, pressedScale = 0.92f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center

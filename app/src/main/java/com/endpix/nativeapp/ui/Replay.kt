@@ -1087,7 +1087,7 @@ private fun RpChip(text: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(24.dp)
             .background(if (on) Ep.HighlightSel else Color(0xCC161B22), RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1101,7 +1101,7 @@ private fun RpBtn(label: String, icon: Int = -1, onClick: () -> Unit) {
         Modifier.size(26.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         if (icon >= 0) EpIcon(icon, Ep.Text, size = 13.dp)
@@ -1115,7 +1115,7 @@ private fun ReplayBtn(label: String, onClick: () -> Unit) {
         Modifier.height(30.dp).widthIn(min = 38.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 13.sp) }
@@ -1152,7 +1152,7 @@ fun ProcessDialog(
                 }
                 Box(
                     Modifier.size(26.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onClose() },
+                        .epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
                 ) { EpIcon(36, Ep.Sub, size = 13.5.dp) }
             }
@@ -1185,7 +1185,7 @@ fun ProcessDialog(
                 Box(
                     Modifier.weight(1f).height(32.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             onToggleRecord(!recordOn)
                         },
                     contentAlignment = Alignment.Center
@@ -1196,7 +1196,7 @@ fun ProcessDialog(
                     Modifier.weight(1f).height(32.dp)
                         .background(if (frameCount > 0) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             if (frameCount > 0) onSave()
                         },
                     contentAlignment = Alignment.Center
@@ -1210,7 +1210,7 @@ fun ProcessDialog(
                 Modifier.fillMaxWidth().height(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         if (frameCount > 0) onPreview()
                     },
                 contentAlignment = Alignment.Center
@@ -1223,7 +1223,7 @@ fun ProcessDialog(
                 Modifier.fillMaxWidth().height(30.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         if (frameCount > 0) ReplayCacheHub.cache()
                     },
                 contentAlignment = Alignment.Center

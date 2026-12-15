@@ -93,7 +93,7 @@ fun UpdatePromptHost() {
                     Modifier.weight(1f).height(30.dp)
                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             UpdatePromptHub.hide()
                         },
                     contentAlignment = Alignment.Center
@@ -110,7 +110,7 @@ fun UpdatePromptHost() {
                     Modifier.weight(1.3f).height(30.dp)
                         .background(if (busy && !ready) Ep.Panel2 else Ep.Accent,
                             RoundedCornerShape(4.dp))
-                        .clickable(enabled = !busy || ready) {
+                        .epClickable(enabled = !busy || ready) {
                             when {
                                 ready -> {
                                     UpdatePromptHub.hide()

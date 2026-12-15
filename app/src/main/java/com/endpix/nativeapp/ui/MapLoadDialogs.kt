@@ -39,7 +39,7 @@ fun LoadFileDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("加载文件"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showLoadFile = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -70,7 +70,7 @@ fun LoadFileDialog() {
                         Spacer(Modifier.weight(1f))
                         Text(i18n("清空"), color = Ep.Sub, fontSize = 8.sp,
                             modifier = Modifier
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     MapHub.clearRecentLoads()
                                 }
                                 .padding(horizontal = 4.dp, vertical = 2.dp))
@@ -98,7 +98,7 @@ fun LoadFileDialog() {
                         Modifier.width(90.dp).height(30.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showLoadFile = false
                             },
                         contentAlignment = Alignment.Center
@@ -115,7 +115,7 @@ private fun LoadRow(title: String, sub: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().height(52.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.Center
     ) {
@@ -130,7 +130,7 @@ private fun RecentLoadRow(item: RecentLoad) {
         Modifier.fillMaxWidth().height(38.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) {
+            .epClickable(interactionSource = null, indication = null) {
                 MapHub.showLoadFile = false
                 MapHub.onRecentLoad?.invoke(item)
             }
@@ -156,7 +156,7 @@ private fun RecentLoadRow(item: RecentLoad) {
             else i18n("置顶", "Pin", "Sematkan"),
             color = if (item.pinned) Ep.Accent else Ep.Sub, fontSize = 8.sp, maxLines = 1,
             modifier = Modifier
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     MapHub.togglePinRecentLoad(item.uri)
                 }
                 .padding(horizontal = 4.dp, vertical = 4.dp)
@@ -164,7 +164,7 @@ private fun RecentLoadRow(item: RecentLoad) {
         EpIcon(
             36, Ep.Sub, size = 12.dp,
             modifier = Modifier
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     MapHub.removeRecentLoad(item.uri)
                 }
                 .padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
@@ -200,7 +200,7 @@ fun MapImportInfoDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("确认加载项目"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showImportInfo = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -222,7 +222,7 @@ fun MapImportInfoDialog() {
                         Modifier.weight(1f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showImportInfo = false
                             },
                         contentAlignment = Alignment.Center
@@ -230,7 +230,7 @@ fun MapImportInfoDialog() {
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(Ep.Accent, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 MapHub.showImportInfo = false
                                 val cb = MapHub.onConfirmImport
                                 MapHub.onConfirmImport = null

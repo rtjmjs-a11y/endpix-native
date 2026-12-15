@@ -141,7 +141,7 @@ fun SelectionDrawer(
             Box(
                 Modifier.size(26.dp)
                     .background(Ep.Panel2, RoundedCornerShape(5.dp))
-                    .clickable(interactionSource = null, indication = null) { cancelRestore() },
+                    .epClickable(interactionSource = null, indication = null) { cancelRestore() },
                 contentAlignment = Alignment.Center
             ) { EpIcon(36, Ep.Sub, size = 17.dp) }
         }
@@ -171,7 +171,7 @@ private fun DrawerTab(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(26.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(5.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(5.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
@@ -209,7 +209,7 @@ private fun AdjustTab() {
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(i18n("重置"), color = Ep.Sub, fontSize = 9.5.sp,
-            modifier = Modifier.clickable(interactionSource = null, indication = null) {
+            modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                 touched = true
                 h = 0f; s = 1f; b = 1f; a = 1f; blur = 0f
                 preview(0f, 1f, 1f, 1f, 0f)
@@ -351,7 +351,7 @@ private fun StrokeModeCard(label: String, m: Int, on: Boolean, size: Int,
         modifier.height(36.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(5.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(5.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -411,7 +411,7 @@ private fun MiniChip(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(25.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.5.sp) }
@@ -451,7 +451,7 @@ private fun DirBtn(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.size(23.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
@@ -462,7 +462,7 @@ private fun BrushColorChip(c: Int, on: Boolean, onClick: () -> Unit) {
         Modifier.height(22.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -478,7 +478,7 @@ private fun ColorDot(c: Int, on: Boolean, onClick: () -> Unit) {
         Modifier.size(18.dp)
             .background(Color(c), CircleShape)
             .border(if (on) 2.dp else 1.dp, if (on) Ep.HighlightSel else Color.White.copy(alpha = 0.22f), CircleShape)
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
     )
 }
 
@@ -499,6 +499,7 @@ private fun EpSlider(value: Float, min: Float, max: Float, modifier: Modifier = 
     fun emit(x: Float) {
         val track = (widthState - padPx * 2).coerceAtLeast(1f)
         val f = ((x - padPx) / track).coerceIn(0f, 1f)
+        UiFeedback.slider(f)
         var v = minState + f * (maxState - minState)
         if (snapState) v = v.roundToInt().toFloat()
         onChangeState(v.coerceIn(minState, maxState))
@@ -519,6 +520,7 @@ private fun EpSlider(value: Float, min: Float, max: Float, modifier: Modifier = 
                         emit(ch.position.x)
                         ch.consume()
                     }
+                    UiFeedback.sliderReset()
                 }
             }
     ) {
@@ -571,7 +573,7 @@ private fun OutlineBtn(label: String, onClick: () -> Unit) {
         Modifier.height(27.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 9.5.sp) }
@@ -582,7 +584,7 @@ private fun AccentBtn(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(27.dp)
             .background(Ep.Accent, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = Color(0xFF0B1016), fontSize = 9.5.sp, fontWeight = FontWeight.Medium) }
@@ -747,7 +749,7 @@ private fun TextTab(
             Modifier.height(27.dp)
                 .background(if (enabled) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
                 .border(1.dp, if (enabled) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     if (enabled) {
                         TextOps.create?.invoke(text, fontIdx, mult, brushColor)
                         SelDrawer.open = false
@@ -768,7 +770,7 @@ private fun TextChip(label: String, on: Boolean, modifier: Modifier = Modifier, 
         modifier.height(26.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp, maxLines = 1) }
 }
@@ -780,7 +782,7 @@ private fun TextQuickColor(color: Int, selected: Boolean, onClick: () -> Unit) {
             .background(Color(color), CircleShape)
             .border(if (selected) 2.dp else 1.dp,
                 if (selected) Ep.HighlightSel else Ep.Line, CircleShape)
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
     )
 }
 
@@ -790,7 +792,7 @@ private fun BgChip(label: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(20.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 8.5.sp) }

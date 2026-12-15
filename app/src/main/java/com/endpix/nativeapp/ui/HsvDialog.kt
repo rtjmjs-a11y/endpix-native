@@ -568,7 +568,7 @@ private fun ModeChip(
     Box(
         modifier.height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -580,7 +580,7 @@ private fun ModeChip(
 private fun SmallBtn(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(28.dp).width(46.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 9.sp) }
 }
@@ -592,7 +592,7 @@ private fun Btn(
 ) {
     Box(
         modifier.height(if (compact) 32.dp else 40.dp).background(bg, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
 }
@@ -810,7 +810,9 @@ private fun HsvSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         fun apply(p: Offset) {
-                            onChange((p.x / size.width).coerceIn(0f, 1f))
+                            val t = (p.x / size.width).coerceIn(0f, 1f)
+                            UiFeedback.slider(t)
+                            onChange(t)
                         }
                         apply(down.position)
                         while (true) {
@@ -818,6 +820,7 @@ private fun HsvSlider(
                             val ch = ev.changes.firstOrNull { it.pressed } ?: break
                             apply(ch.position)
                         }
+                        UiFeedback.sliderReset()
                     }
                 }
         ) {

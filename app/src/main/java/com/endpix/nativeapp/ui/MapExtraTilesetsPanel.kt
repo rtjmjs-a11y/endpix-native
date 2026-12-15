@@ -51,13 +51,13 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 color = if (blocks.isEmpty()) Ep.Sub.copy(alpha = 0.55f) else Ep.Text,
                 fontSize = 9.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clickable(enabled = blocks.isNotEmpty(), interactionSource = null, indication = null) {
+                    .epClickable(enabled = blocks.isNotEmpty(), interactionSource = null, indication = null) {
                         creating = true
                     }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             )
             EpIcon(36, Ep.Sub, modifier = Modifier
-                .clickable(interactionSource = null, indication = null) { onClose() }
+                .epClickable(interactionSource = null, indication = null) { onClose() }
                 .padding(horizontal = 5.dp), size = 12.dp)
         }
         Spacer(Modifier.height(4.dp))
@@ -94,7 +94,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     ) {
                         Box(
                             Modifier.size(30.dp)
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     MapHub.toggleExtraTilesetEnabled(o.id)
                                 },
                             contentAlignment = Alignment.Center
@@ -110,7 +110,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         }
                         Row(
                             Modifier.weight(1f).fillMaxHeight()
-                                .clickable(interactionSource = null, indication = null) { editingId = o.id }
+                                .epClickable(interactionSource = null, indication = null) { editingId = o.id }
                                 .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -151,7 +151,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
                         EpIcon(36, Ep.Sub, modifier = Modifier
-                            .clickable(interactionSource = null, indication = null) { creating = false }
+                            .epClickable(interactionSource = null, indication = null) { creating = false }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                     }
                     Spacer(Modifier.height(6.dp))
@@ -171,7 +171,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                                 Modifier.fillMaxWidth().height(36.dp)
                                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         MapHub.createExtraTileset(b)
                                         creating = false
                                     }
@@ -208,7 +208,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
                         EpIcon(36, Ep.Sub, modifier = Modifier
-                            .clickable(interactionSource = null, indication = null) { editingId = null }
+                            .epClickable(interactionSource = null, indication = null) { editingId = null }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -245,7 +245,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             Modifier.height(26.dp)
                                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
                                 .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     MapHub.deleteExtraTileset(editObj.id)
                                     editingId = null
                                 }
@@ -257,7 +257,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             Modifier.height(26.dp)
                                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
                                 .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                                .clickable(interactionSource = null, indication = null) { editingId = null }
+                                .epClickable(interactionSource = null, indication = null) { editingId = null }
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) { Text(i18n("取消"), color = Ep.Text, fontSize = 9.5.sp) }
@@ -266,7 +266,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             Modifier.height(26.dp)
                                 .background(Ep.HighlightSel, RoundedCornerShape(3.dp))
                                 .border(1.dp, Ep.HighlightSel, RoundedCornerShape(3.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     MapHub.renameExtraTileset(editObj.id, name.trim())
                                     editingId = null
                                 }

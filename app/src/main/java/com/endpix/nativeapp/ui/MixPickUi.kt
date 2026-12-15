@@ -40,7 +40,7 @@ fun TwoColorMixButton(onClick: () -> Unit) {
         Modifier.size(44.dp)
             .background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(24.dp)) {

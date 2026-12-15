@@ -118,7 +118,7 @@ fun LevelsDialog(
                 }
                 Box(
                     Modifier.size(24.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) { onDismiss() },
+                        .epClickable(interactionSource = null, indication = null) { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) { EpIcon(36, Ep.Sub, size = 13.5.dp) }
             }
@@ -130,7 +130,7 @@ fun LevelsDialog(
                         Modifier.weight(1f).height(26.dp)
                             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
                             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                            .clickable(interactionSource = null, indication = null) { channel = i },
+                            .epClickable(interactionSource = null, indication = null) { channel = i },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(name, color = if (on) Color.Black else chColors[i], fontSize = 9.sp)
@@ -274,7 +274,7 @@ fun LevelsDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             blacks[channel] = 0; whites[channel] = 255; gammas[channel] = 1f
                             outBlacks[channel] = 0; outWhites[channel] = 255
                         }

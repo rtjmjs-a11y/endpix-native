@@ -102,7 +102,7 @@ private fun ZipHeader() {
         )
         Box(
             Modifier.size(24.dp)
-                .clickable(interactionSource = null, indication = null) {
+                .epClickable(interactionSource = null, indication = null) {
                     ZipImportHub.close()
                 },
             contentAlignment = Alignment.Center
@@ -136,7 +136,7 @@ private fun ZipModeBtn(label: String, active: Boolean, modifier: Modifier, onCli
         modifier.height(30.dp)
             .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -174,7 +174,7 @@ private fun ZipViewModeBtn(label: String, active: Boolean, onClick: () -> Unit) 
         Modifier.height(24.dp)
             .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (active) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -359,7 +359,7 @@ private fun ZipImageRow(item: ZipImageItem) {
     Row(
         Modifier.fillMaxWidth().height(64.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) {
+            .epClickable(interactionSource = null, indication = null) {
                 ZipImportHub.onImportImage?.invoke(item)
             }
             .padding(4.dp),
@@ -831,7 +831,7 @@ private fun ZipActionBtn(
         modifier.height(30.dp)
             .background(bg, RoundedCornerShape(3.dp))
             .border(1.dp, if (enabled && primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -864,7 +864,7 @@ private fun ZipMiniBtn(
         Modifier.height(24.dp)
             .background(bg, RoundedCornerShape(3.dp))
             .border(1.dp, if (active) Color.White else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = if (icon >= 0) 4.dp else 6.dp),
         contentAlignment = Alignment.Center
     ) {

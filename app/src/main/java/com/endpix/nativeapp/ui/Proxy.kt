@@ -1603,7 +1603,7 @@ fun ProxyDialog(ctx: Context) {
                 )
                 Spacer(Modifier.weight(1f))
                 Box(
-                    Modifier.size(24.dp).clickable(interactionSource = null, indication = null) {
+                    Modifier.size(24.dp).epClickable(interactionSource = null, indication = null) {
                         ProxyHub.dialogOpen = false
                     },
                     contentAlignment = Alignment.Center
@@ -1666,7 +1666,7 @@ fun ProxyDialog(ctx: Context) {
                 Modifier.fillMaxWidth().height(46.dp)
                     .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(5.dp))
                     .border(1.dp, Ep.Accent, RoundedCornerShape(5.dp))
-                    .clickable(interactionSource = null, indication = null) { ProxyHub.connectAuto(ctx) },
+                    .epClickable(interactionSource = null, indication = null) { ProxyHub.connectAuto(ctx) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1756,7 +1756,7 @@ fun ProxyDialog(ctx: Context) {
                             if (testing) i18n("测速中…", "Testing…", "Menguji…") else i18n("测速", "Test", "Uji"),
                             color = if (testing) Ep.Sub else Ep.Accent,
                             fontSize = 9.sp,
-                            modifier = Modifier.clickable(
+                            modifier = Modifier.epClickable(
                                 enabled = !testing,
                                 interactionSource = null,
                                 indication = null

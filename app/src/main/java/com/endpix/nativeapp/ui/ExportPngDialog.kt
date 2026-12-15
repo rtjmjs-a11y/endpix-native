@@ -242,7 +242,7 @@ fun ExportPngDialog(
                     Modifier.align(Alignment.TopStart).padding(10.dp)
                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             ExportHub.cyclePreviewBg()
                         }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -343,7 +343,7 @@ fun ExportPngDialog(
                                     RoundedCornerShape(9.dp))
                                 .border(1.dp, if (ExportHub.hideHidden) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(9.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     val v = !ExportHub.hideHidden
                                     ExportOps.setSkipHidden?.invoke(v)   // 先同步原生, 预览重算才读得到
                                     ExportHub.hideHidden = v
@@ -453,7 +453,7 @@ fun ExportPngDialog(
                                     RoundedCornerShape(9.dp))
                                 .border(1.dp, if (ExportHub.loopOnly) Ep.HighlightSel else Ep.Line,
                                     RoundedCornerShape(9.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     val v = !ExportHub.loopOnly
                                     ExportOps.setLoopOnly?.invoke(v)
                                     ExportHub.loopOnly = v
@@ -554,7 +554,7 @@ fun ExportPngDialog(
                                 RoundedCornerShape(9.dp))
                             .border(1.dp, if (ExportHub.wmOn) Ep.HighlightSel else Ep.Line,
                                 RoundedCornerShape(9.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 ExportHub.wmOn = !ExportHub.wmOn
                             }
                             .padding(2.dp),
@@ -629,7 +629,7 @@ fun ExportPngDialog(
                     Box(
                         Modifier.width(96.dp).height(34.dp)
                             .background(if (mode == 3 && !gifOk) Ep.Panel2 else Ep.Accent, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 if (!(mode == 3 && !gifOk)) {
                                     ExportHub.format = fmt
                                     ExportHub.mode = mode
@@ -650,7 +650,7 @@ fun ExportPngDialog(
                         Modifier.width(96.dp).height(34.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) { onDismiss() },
+                            .epClickable(interactionSource = null, indication = null) { onDismiss() },
                         contentAlignment = Alignment.Center
                     ) { Text(i18n("取消"), color = Ep.Text, fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
@@ -666,7 +666,7 @@ private fun ExpStepBtn(text: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(34.dp, 28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(text, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 15.sp) }
 }
@@ -677,7 +677,7 @@ private fun RowScope.ExpModeChip(text: String, on: Boolean, enabled: Boolean, on
         Modifier.weight(1f).height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = when {
@@ -694,7 +694,7 @@ private fun ExpFmtChip(text: String, on: Boolean, onClick: () -> Unit) {
         Modifier.width(58.dp).height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = if (on) Color.Black else Ep.Text, fontSize = 8.sp, maxLines = 1, softWrap = false)

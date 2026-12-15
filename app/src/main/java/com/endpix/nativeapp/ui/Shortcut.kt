@@ -183,7 +183,7 @@ fun ShortcutSettingsDialogHost() {
                 }
                 Box(Modifier.size(28.dp)
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         ShortcutPrefs.dialogOpen = false
                     },
                     contentAlignment = Alignment.Center) {
@@ -218,7 +218,7 @@ fun ShortcutSettingsDialogHost() {
                                     .border(1.dp,
                                         if (on) Ep.HighlightSel else if (boundShort || boundLong) Ep.Sub else Ep.Line,
                                         RoundedCornerShape(3.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         if (target == 0) shortTmp = a.id else longTmp = a.id
                                     },
                                 contentAlignment = Alignment.Center
@@ -242,7 +242,7 @@ fun ShortcutSettingsDialogHost() {
                 Box(Modifier.height(28.dp)
                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         shortTmp = "grid"; longTmp = "recenter"
                     }
                     .padding(horizontal = 10.dp),
@@ -253,7 +253,7 @@ fun ShortcutSettingsDialogHost() {
                 Box(Modifier.height(28.dp)
                     .background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         ShortcutPrefs.dialogOpen = false
                     }
                     .padding(horizontal = 12.dp),
@@ -263,7 +263,7 @@ fun ShortcutSettingsDialogHost() {
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.height(28.dp)
                     .background(Ep.Accent, RoundedCornerShape(4.dp))
-                    .clickable(interactionSource = null, indication = null) {
+                    .epClickable(interactionSource = null, indication = null) {
                         ShortcutPrefs.setShort(shortTmp)
                         ShortcutPrefs.setLong(longTmp)
                         ShortcutPrefs.dialogOpen = false
@@ -283,7 +283,7 @@ private fun RowScope.BindButton(label: String, value: String, selected: Boolean,
         Modifier.weight(1f).height(44.dp)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.Center
     ) {

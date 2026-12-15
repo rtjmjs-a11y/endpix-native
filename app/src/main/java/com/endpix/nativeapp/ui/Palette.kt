@@ -101,7 +101,7 @@ private fun ColorMenuBtn(icon: Int, onClick: () -> Unit) {
     Box(
         Modifier.size(44.dp).background(Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         EpIcon(icon, Ep.Text, size = 24.dp)
@@ -112,7 +112,7 @@ private fun ColorMenuBtn(icon: Int, onClick: () -> Unit) {
 private fun MenuItem(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(2.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -131,7 +131,7 @@ fun Swatch(color: Int, size: Dp, selected: Boolean, onClick: () -> Unit) {
                 if (selected) Color.White else Ep.Line,
                 RoundedCornerShape(2.dp)
             )
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
     )
 }
 
@@ -258,7 +258,7 @@ fun PaletteDialog(
                     Modifier.height(26.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) { onClose() }
+                        .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Sub, fontSize = 9.sp) }
@@ -491,7 +491,7 @@ private fun PalGrid(
                             },
                             RoundedCornerShape(2.dp)
                         )
-                        .clickable(interactionSource = null, indication = null) { onTap(i, c) }
+                        .epClickable(interactionSource = null, indication = null) { onTap(i, c) }
                 )
             }
         }
@@ -527,7 +527,7 @@ private fun PalEditSwitch(on: Boolean, onClick: () -> Unit) {
         Modifier.height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -590,7 +590,7 @@ private fun PalStep(text: String, onClick: () -> Unit) {
         Modifier.size(26.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = Ep.Text, fontSize = 13.sp, maxLines = 1)
@@ -628,7 +628,7 @@ private fun PalChoice(text: String, on: Boolean, onClick: () -> Unit) {
         Modifier.height(24.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -642,7 +642,7 @@ private fun PalBtn(text: String, enabled: Boolean, onClick: () -> Unit) {
         Modifier.height(24.dp)
             .background(if (enabled) Ep.Panel2 else Ep.Panel, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null, enabled = enabled) {
+            .epClickable(interactionSource = null, indication = null, enabled = enabled) {
                 onClick()
             }
             .padding(horizontal = 8.dp),

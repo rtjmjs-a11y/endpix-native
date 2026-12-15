@@ -123,7 +123,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
             Box(
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
-                    .clickable(interactionSource = src, indication = null) {
+                    .epClickable(interactionSource = src, indication = null) {
                         if (t.id == 105) {
                             // 新建平铺对象: 打开平铺衔接对象面板并请求新建
                             MapHub.openNewTilingObject()
@@ -234,7 +234,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                     Modifier.size(EpLayout.swatch)
                         .background(Ep.Panel2.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             MapHub.showTilesetOverview = true
                             MapHub.showToolSub = false
                         },
@@ -355,7 +355,7 @@ private fun MapTileCell(
                 if (selected) Color.White else Ep.Line,
                 RoundedCornerShape(2.dp)
             )
-            .clickable(interactionSource = null, indication = null) {
+            .epClickable(interactionSource = null, indication = null) {
                 // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
                 if (selected) {
                     MapHub.showTilesetOverview = true
@@ -633,7 +633,7 @@ private fun MapBottomIcon(
     Box(
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = src, indication = null) { onClick() }
+            .epClickable(enabled = enabled, interactionSource = src, indication = null) { onClick() }
             .pressScale(src),
         contentAlignment = Alignment.Center
     ) {

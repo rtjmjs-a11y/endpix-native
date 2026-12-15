@@ -56,7 +56,7 @@ fun SamDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("SAM 语音"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             SamHub.onStop?.invoke()
                             SamHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
@@ -96,7 +96,7 @@ fun SamDialog() {
                                 Modifier.weight(1f).height(22.dp)
                                     .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
                                     .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                                    .clickable(interactionSource = null, indication = null) {
+                                    .epClickable(interactionSource = null, indication = null) {
                                         SamHub.applyPreset(i)
                                         SamHub.onTune?.invoke()
                                     },
@@ -145,7 +145,7 @@ fun SamDialog() {
                     Box(
                         Modifier.weight(1.2f).height(32.dp)
                             .background(if (SamHub.busy) Ep.Panel2 else Ep.Accent, RoundedCornerShape(4.dp))
-                            .clickable(enabled = !SamHub.busy) {
+                            .epClickable(enabled = !SamHub.busy) {
                                 if (SamHub.playing) SamHub.onStop?.invoke()
                                 else SamHub.onPlay?.invoke()
                             },
@@ -164,7 +164,7 @@ fun SamDialog() {
                         Modifier.weight(1f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(enabled = !SamHub.busy) { SamHub.onSave?.invoke() },
+                            .epClickable(enabled = !SamHub.busy) { SamHub.onSave?.invoke() },
                         contentAlignment = Alignment.Center
                     ) { Text(i18n("保存 ${SamHub.outFormat}", "Save ${SamHub.outFormat}",
                         "Simpan ${SamHub.outFormat}"), color = Ep.Text, fontSize = 10.sp) }
@@ -172,7 +172,7 @@ fun SamDialog() {
                         Modifier.weight(0.8f).height(32.dp)
                             .background(Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 SamHub.onStop?.invoke()
                                 SamHub.open = false
                             },
@@ -249,7 +249,7 @@ private fun RowScope.SamChoice(
         Modifier.weight(1f).height(height)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null, onClick = onClick),
+            .epClickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally,

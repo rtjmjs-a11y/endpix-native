@@ -103,7 +103,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         Box(
                             Modifier.size(30.dp)
                                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     onClose()
                                 },
                             contentAlignment = Alignment.Center
@@ -131,7 +131,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                             1.dp, if (on) Ep.HighlightSel else Ep.Line,
                                             RoundedCornerShape(4.dp)
                                         )
-                                        .clickable(
+                                        .epClickable(
                                             interactionSource = null, indication = null
                                         ) {
                                             cat = i
@@ -181,7 +181,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         Box(
                             Modifier.width(112.dp).height(30.dp)
                                 .background(Ep.Accent, RoundedCornerShape(4.dp))
-                                .clickable(interactionSource = null, indication = null) {
+                                .epClickable(interactionSource = null, indication = null) {
                                     onClose()
                                 },
                             contentAlignment = Alignment.Center
@@ -303,7 +303,7 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
         Modifier.fillMaxWidth().height(28.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) {
+            .epClickable(interactionSource = null, indication = null) {
                 MapViewPrefs.resetMapDefaults()
             },
         contentAlignment = Alignment.Center
@@ -443,7 +443,7 @@ private fun MapStepButton(label: String, enabled: Boolean, onClick: () -> Unit) 
         Modifier.size(22.dp)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled, interactionSource = null, indication = null) {
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) {
                 onClick()
             },
         contentAlignment = Alignment.Center

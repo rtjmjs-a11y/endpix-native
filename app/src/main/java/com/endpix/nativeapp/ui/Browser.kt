@@ -1386,7 +1386,7 @@ private fun BrowserImageAction(label: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().height(40.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 12.sp) }
 }
@@ -1427,7 +1427,7 @@ private fun BrowserTopBar(modifier: Modifier = Modifier, menuOpen: Boolean, onMe
                     Text(i18n("图片模式 · 网址已锁定"), color = Ep.Sub, fontSize = 11.sp,
                         modifier = Modifier.weight(1f))
                     Text(i18n("退出"), color = Ep.Accent, fontSize = 11.sp,
-                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                        modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             BrowserHub.exitImageMode()
                         })
                 }
@@ -1491,7 +1491,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 Text(i18n("浏览器功能"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Box(
-                    Modifier.size(24.dp).clickable(interactionSource = null, indication = null) { onClose() },
+                    Modifier.size(24.dp).epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
                 ) { EpIcon(36, Ep.Sub, size = 17.dp) }
             }
@@ -1503,7 +1503,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                         Modifier.weight(1f).height(30.dp)
                             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
                             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-                            .clickable(interactionSource = null, indication = null) {
+                            .epClickable(interactionSource = null, indication = null) {
                                 BrowserHub.setSearchEngine(i)
                             },
                         contentAlignment = Alignment.Center
@@ -1537,7 +1537,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 Text(
                     if (AdBlockHub.updating) i18n("更新中…") else i18n("更新规则"),
                     color = Ep.Accent, fontSize = 9.sp,
-                    modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                         AdBlockHub.update(ctx) { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
                     }
                 )
@@ -1552,7 +1552,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                     Modifier.weight(1f).height(30.dp)
                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             BrowserHub.webView?.let { TranslateHub.translateSmart(it, ctx) }
                         },
                     contentAlignment = Alignment.Center
@@ -1612,7 +1612,7 @@ private fun AdChip(modifier: Modifier = Modifier, label: String, on: Boolean, on
         modifier.height(30.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 10.sp) }
 }
@@ -1627,7 +1627,7 @@ private fun PanelRow(
 ) {
     Box(
         Modifier.fillMaxWidth().height(34.dp)
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.CenterStart
     ) {
         Text(
@@ -1700,7 +1700,7 @@ private fun BrowserIcon(
         Modifier.size(30.dp)
             .background(if (active) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (active) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null, enabled = enabled) { onClick() },
+            .epClickable(interactionSource = null, indication = null, enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         val tint = when {
@@ -1718,7 +1718,7 @@ private fun BrowserBtn(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 11.sp) }

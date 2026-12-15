@@ -41,7 +41,7 @@ fun ExtraToolsDialog(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 EpIcon(36, Ep.Sub, modifier = Modifier
-                        .clickable(interactionSource = null, indication = null) { onClose() }
+                        .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp, vertical = 2.dp), size = 14.dp)
             }
             Text(i18n("SAM · 白噪音 · 音效转换"), color = Ep.Sub, fontSize = 8.5.sp,
@@ -63,7 +63,7 @@ private fun ExtraToolCard(icon: Int, title: String, desc: String, onClick: () ->
         Modifier.fillMaxWidth().height(64.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() }
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

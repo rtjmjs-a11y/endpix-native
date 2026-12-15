@@ -63,7 +63,7 @@ fun BackgroundPlateDialog() {
                 Box(
                     Modifier.width(26.dp).height(26.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .clickable(interactionSource = null, indication = null) {
+                        .epClickable(interactionSource = null, indication = null) {
                             BackgroundPlateHub.open = false
                         },
                     contentAlignment = Alignment.Center
@@ -176,7 +176,7 @@ private fun BgBtn(label: String, primary: Boolean = false, modifier: Modifier = 
         modifier.height(30.dp)
             .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
-            .clickable(interactionSource = null, indication = null) { onClick() },
+            .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
