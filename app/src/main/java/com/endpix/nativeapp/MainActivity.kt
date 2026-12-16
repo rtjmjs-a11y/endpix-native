@@ -1221,15 +1221,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun copyAndListRwApk(uri: android.net.Uri) {
         noteRecent(uri, false)
         android.widget.Toast.makeText(this, i18n("正在读取游戏 APK…"), android.widget.Toast.LENGTH_SHORT).show()
+        val name = displayName(uri)
         Thread {
             try {
-                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri, name)
                 com.endpix.nativeapp.ui.RwImport.apk = f
                 val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                Thread { cacheArchiveAssets(f, name) }.start()
                 runOnUiThread {
                     com.endpix.nativeapp.ui.RwImport.choices = list
                     com.endpix.nativeapp.ui.MapHub.showRwMaps = true
-                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
+                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图 · 已拷贝游戏包副本",
+                            "Found ${list.size} maps · package copy saved",
+                            "Ditemukan ${list.size} peta · salinan paket disimpan"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
@@ -1242,15 +1246,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun loadRwApk(uri: android.net.Uri) {
+        val name = displayName(uri)
         Thread {
             try {
-                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri, name)
                 com.endpix.nativeapp.ui.RwImport.apk = f
                 val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                Thread { cacheArchiveAssets(f, name) }.start()
                 runOnUiThread {
                     com.endpix.nativeapp.ui.RwImport.choices = list
                     com.endpix.nativeapp.ui.MapHub.showRwMaps = true
-                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
+                    android.widget.Toast.makeText(this, i18n("找到 ${list.size} 张地图 · 已拷贝游戏包副本",
+                            "Found ${list.size} maps · package copy saved",
+                            "Ditemukan ${list.size} peta · salinan paket disimpan"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
@@ -1977,6 +1985,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val cached = java.io.File(cacheDir, "rw_game.apk")
                 val candidates = ArrayList<java.io.File>()
                 com.endpix.nativeapp.ui.RwImport.apk?.let { candidates.add(it) }
+                com.endpix.nativeapp.ui.GameApkCache.latest(this)?.let { candidates.add(it) }
                 candidates.add(cached)
                 val apk = candidates.firstOrNull {
                     it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
@@ -2052,16 +2061,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     /** 模板库「地图」分类: 选 RW 安装包, 只列出其中的 TMX 地图。 */
     private fun loadRwApkForTemplate(uri: android.net.Uri) {
         android.widget.Toast.makeText(this, i18n("正在读取游戏 APK…"), android.widget.Toast.LENGTH_SHORT).show()
+        val name = displayName(uri)
         Thread {
             try {
-                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri)
+                val f = com.endpix.nativeapp.ui.RwImport.copyApk(this, uri, name)
                 com.endpix.nativeapp.ui.RwImport.apk = f
                 val list = com.endpix.nativeapp.ui.RwImport.listMaps(f)
+                Thread { cacheArchiveAssets(f, name) }.start()
                 runOnUiThread {
                     com.endpix.nativeapp.ui.RwImport.choices = list
                     com.endpix.nativeapp.ui.RwImport.bump()
                     android.widget.Toast.makeText(this,
-                        i18n("找到 ${list.size} 张地图", "Found ${list.size} maps", "Ditemukan ${list.size} peta"),
+                        i18n("找到 ${list.size} 张地图 · 已拷贝游戏包副本",
+                            "Found ${list.size} maps · package copy saved",
+                            "Ditemukan ${list.size} peta · salinan paket disimpan"),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
@@ -2683,7 +2696,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.ensureCachedApk = {
             if (com.endpix.nativeapp.ui.RwImport.apk == null) {
-                val f = java.io.File(cacheDir, "rw_game.apk")
+                val legacy = java.io.File(cacheDir, "rw_game.apk")
+                val f = com.endpix.nativeapp.ui.GameApkCache.latest(this) ?: legacy
                 if (f.isFile && f.length() > 0L) {
                     Thread {
                         try {
@@ -5558,7 +5572,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 } else if (copied && isSnapFile(tmp)) {
                     runOnUiThread { openProjectAsNewTab(tmp, name) }
                 } else if (copied && looksLikeZip(tmp, name)) {
-                    prepareZipImport(tmp, name)
+                    val lowerName = name.lowercase()
+                    val srcZip = if (lowerName.endsWith(".apk")) {
+                        try {
+                            com.endpix.nativeapp.ui.GameApkCache.saveFile(
+                                this@MainActivity, tmp, name, markLatest = true
+                            )
+                        } catch (_: Throwable) { tmp }
+                    } else tmp
+                    prepareZipImport(srcZip, name)
                 } else {
                     val b = imageBounds(uri)
                     if (b != null) {

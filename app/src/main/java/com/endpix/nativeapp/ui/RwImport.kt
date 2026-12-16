@@ -79,19 +79,9 @@ object RwImport {
     var apk: File? = null
     var onPickMap: ((RwMapEntry) -> Unit)? = null
 
-    fun copyApk(ctx: Context, uri: Uri): File {
-        val dst = File(ctx.cacheDir, "rw_game.apk")
-        val tmp = File(ctx.cacheDir, "rw_game.apk.tmp")
-        ctx.contentResolver.openInputStream(uri)?.use { ins ->
-            FileOutputStream(tmp).use { out -> ins.copyTo(out, 1 shl 16) }
-        } ?: throw IllegalStateException(i18n("无法读取 APK"))
-        if (dst.exists()) dst.delete()
-        if (!tmp.renameTo(dst)) {
-            tmp.copyTo(dst, true)
-            tmp.delete()
-        }
-        return dst
-    }
+    /** 读取游戏 APK: 持久拷贝一份原件到 game_sources/, 以后加载数据不用再依赖原 SAF 文件. */
+    fun copyApk(ctx: Context, uri: Uri, displayName: String = ""): File =
+        GameApkCache.save(ctx, uri, displayName, markLatest = true)
 
     private fun decodeZipThumb(zip: ZipFile, e: java.util.zip.ZipEntry?, maxSide: Int = 96): Bitmap? {
         if (e == null || e.isDirectory || e.size > 24L * 1024 * 1024) return null
