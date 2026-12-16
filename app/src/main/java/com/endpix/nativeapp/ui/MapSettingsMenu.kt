@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// 地图编辑器 ⚙ 子菜单: 调整设置 / 导出(导出（保存）/存模板/存缓存) / 工作区切换(平铺化/拼装块/当前地图)
+// 地图编辑器 ⚙ 子菜单: 调整设置 / 导出(导出（保存）/存模板/存缓存) / 调整尺寸(工作区切换已移至右侧专属面板)
 @Composable
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
@@ -35,8 +35,6 @@ fun MapSettingsMenu(
     onTemplate: () -> Unit = {},
     onSaveCache: () -> Unit = {},
     onResize: () -> Unit = {},
-    draftKind: Int = 0,   // 0=当前地图 1=平铺化 2=拼装块
-    onDraftSwitch: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出
@@ -52,16 +50,6 @@ fun MapSettingsMenu(
             MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
             // 地图 / 平铺化 / 拼装块 三个地方都可独立调整自己的尺寸
             MapSettingsMenuRow(43, i18n("调整尺寸"), onResize)
-            if (draftKind == 1) {
-                MapSettingsMenuRow(48, i18n("切回当前地图"), { onDraftSwitch(0) }, accent = true)
-                MapSettingsMenuRow(48, i18n("切换到拼装块"), { onDraftSwitch(2) })
-            } else if (draftKind == 2) {
-                MapSettingsMenuRow(48, i18n("切换到平铺化"), { onDraftSwitch(1) })
-                MapSettingsMenuRow(48, i18n("切回当前地图"), { onDraftSwitch(0) }, accent = true)
-            } else {
-                MapSettingsMenuRow(48, i18n("切换到平铺化"), { onDraftSwitch(1) })
-                MapSettingsMenuRow(48, i18n("切换到拼装块"), { onDraftSwitch(2) })
-            }
         }
         if (sub == 1) {
             Column(

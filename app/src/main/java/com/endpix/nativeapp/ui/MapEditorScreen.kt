@@ -354,8 +354,6 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.showResize = true
                 },
-                draftKind = MapHub.draftKind,
-                onDraftSwitch = { MapHub.switchDraft(it) },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2
