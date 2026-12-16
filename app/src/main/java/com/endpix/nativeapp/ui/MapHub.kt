@@ -329,6 +329,8 @@ object MapHub {
         val v = t.coerceIn(0, 10)
         if (v == 5) mapSwitchMode = 1
         else if (v == 10) mapSwitchMode = 0
+        if (v == 7) changeTilingMode(0)
+        else if (v == 8) changeTilingMode(1)
         if (v != 4) lastDrawTool = v
         tool = v
         onToolChanged?.invoke(tool)

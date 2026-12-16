@@ -1543,21 +1543,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
     }
     if (action == 0) {
         if (!inside) return;
-        if (scratchOn && tool == 7) {
-            mapTilingPrepare();
-            if (mapTilingCenterId_ == 0) return;
-            const int l = MapDoc::SCRATCH_LAYER;
-            mapDoc_.beginStroke(l);
-            mapStroke_ = true;
-            mapStrokeLayer_ = l;
-            mapStrokeMinX_ = tx; mapStrokeMaxX_ = tx;
-            mapStrokeMinY_ = ty; mapStrokeMaxY_ = ty;
-            mapLastTx_ = tx; mapLastTy_ = ty;
-            mapPaintTile(tx, ty);
-            if (mapTilingApplyAll(0) > 0) mapViewDirty_ = true;   // 实时显示衔接
-            return;
-        }
-        if (scratchOn && (tool == 8 || tool == 9)) {
+        // 平铺化: 外八(7) / 内四(8) 工具点按地图执行对应方向处理
+        if (scratchOn && (tool == 7 || tool == 8 || tool == 9)) {
             mapTilingTap_ = true;
             return;
         }
@@ -1962,13 +1949,14 @@ void Engine::mapTouch(int action, float sx, float sy) {
         return;
     }
     if (action == 2) {
-        if (tool == 8 || tool == 9) {
-            // 平铺化: 点按地图 = 按 8 邻域把草稿里的地块整体重排成 13 块衔接
+        if (tool == 7 || tool == 8 || tool == 9) {
+            // 平铺化: 点按地图按工具对应方向重排 —— 7=外八(仅外八) 8=内四(仅内角) 9=兼容旧模式
             if (mapTilingTap_ && mapScratchMode_ && mapTilingForced_.load() >= 0) {
                 mapTilingTap_ = false;
                 mapTilingPrepare();
                 mapDoc_.beginStroke(MapDoc::SCRATCH_LAYER);
-                const int mode = mapTilingMode_.load() == 1 ? 2 : 1;
+                const int mode = (tool == 7) ? 1
+                    : (tool == 8 ? 2 : (mapTilingMode_.load() == 1 ? 2 : 1));
                 const int ch = mapTilingApplyAll(mode);
                 if (ch > 0) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
                 mapUndoN_.store(mapDoc_.undoCount());

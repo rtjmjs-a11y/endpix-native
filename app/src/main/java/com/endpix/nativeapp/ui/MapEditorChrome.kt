@@ -101,13 +101,13 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(6, 14),
 )
 
-// 平铺化工具栏: 画笔/橡皮 + 中间地块 + 外八/内四切换工具 + 新建平铺对象 + 更多工具
+// 平铺化工具栏: 画笔/橡皮 + 外八 + 内四 + 新建平铺对象 + 更多工具
 // (换掉油漆桶/图形/触发器)
 private val MAP_SCRATCH_TOOLS = listOf(
     MapChromeTool(0, 0),
     MapChromeTool(1, 1),
-    MapChromeTool(7, 95, subIcon = true),
-    MapChromeTool(8, 96, subIcon = true),   // 图标随模式切换 96 外八 / 97 内四
+    MapChromeTool(7, 96, subIcon = true),   // 外八角处理工具
+    MapChromeTool(8, 97, subIcon = true),   // 内四角处理工具
     MapChromeTool(105, 98, subIcon = true), // 新建平铺对象(动作按钮)
     MapChromeTool(6, 14),
 )
@@ -194,13 +194,16 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
                                 Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
-                            } else if (t.id == 8 && MapHub.enabledTilingId <= 0) {
+                            } else if ((t.id == 7 || t.id == 8) && MapHub.enabledTilingId <= 0) {
                                 Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
                             // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
                             if (MapHub.tool == t.id && MapHub.showToolSub) {
                                 MapHub.showToolSub = false
                             } else {
+                                if (t.id == 7 || t.id == 8) {
+                                    MapHub.markTilingRoleSet(if (t.id == 8) 1 else 0)
+                                }
                                 MapHub.chooseTool(t.id)
                                 MapHub.showToolSub = true
                                 MapHub.showMoreTools = false
@@ -223,9 +226,6 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     // 切换工具图标随模式变化: 框选(虚线方框 5) / 触发器(旗子 92); 组装块强制框选
                     if (MapHub.draftKind != 2 && MapHub.mapSwitchMode == 1) SubIcon(92, tint, size = 24.dp)
                     else EpIcon(5, tint, size = 24.dp)
-                } else if (t.id == 8) {
-                    // 外八/内四切换工具: 主图标随当前模式切换
-                    SubIcon(if (MapHub.tilingMode == 1) 97 else 96, tint, size = 24.dp)
                 } else if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
                 else EpIcon(t.icon, tint, size = 24.dp)
             }
