@@ -445,14 +445,6 @@ fun MapEditorScreen(
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
         }
-        // 右侧三个地块下方的「切换工作区」面板(地图 / 平铺化 / 拼装块)
-        if (MapHub.showWorkspaceSwitch) {
-            MapWorkspacePanel(
-                onClose = { MapHub.showWorkspaceSwitch = false },
-                modifier = Modifier.align(Alignment.CenterEnd)
-                    .padding(end = EpLayout.edge + EpLayout.swatch + 6.dp)
-            )
-        }
         // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示、平铺化工具): 浮在对应工具右侧
         if (MapHub.visible && MapHub.showToolSub &&
             (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 ||

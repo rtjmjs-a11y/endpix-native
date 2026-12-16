@@ -55,15 +55,26 @@ fun MapEditorChrome(
     onZoomOut: () -> Unit = {},
 ) {
     if (!MapHub.visible) return
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         // 左侧工具列(同画布 ToolColumn)
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧 3 个固定非空地块快捷片(同画布 ColorColumn, 垂直居中)
+        // 右侧 3 个固定非空地块快捷片 + 工作区切换按钮(同画布 ColorColumn, 垂直居中)
+        val railSlot = EpLayout.swatch + 3.dp
+        val railH = railSlot * 4f - 3.dp
+        val switchTop = ((maxHeight - railH) / 2f).coerceAtLeast(0.dp) + railSlot * 3f
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
+        // 工作区子菜单: 面板顶部与切换按钮顶部平行
+        if (MapHub.showWorkspaceSwitch) {
+            MapWorkspacePanel(
+                onClose = { MapHub.showWorkspaceSwitch = false },
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = switchTop, end = EpLayout.edge + EpLayout.swatch + 6.dp)
+            )
+        }
         // 底部按钮组(同画布 BottomButtons 位置)
         MapChromeBottomBar(
             onZoomIn = onZoomIn,

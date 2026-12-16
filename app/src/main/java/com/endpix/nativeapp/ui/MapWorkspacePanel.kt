@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -36,6 +38,21 @@ fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             .padding(5.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
+        Row(
+            Modifier.fillMaxWidth().height(22.dp).padding(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                i18n("切换工作区"), color = Ep.Text, fontSize = 10.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(18.dp)
+                    .epClickable(interactionSource = null, indication = null) { onClose() },
+                contentAlignment = Alignment.Center
+            ) { EpIcon(36, Ep.Sub, size = 10.dp) }
+        }
         WorkspaceRow(i18n("地图"), 93, subIcon = false, current = MapHub.draftKind == 0) {
             MapHub.switchDraft(0)
         }
@@ -47,7 +64,6 @@ fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 }
-
 @Composable
 private fun WorkspaceRow(
     label: String, icon: Int, subIcon: Boolean, current: Boolean, onClick: () -> Unit,
