@@ -133,6 +133,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false
                                 MapHub.showAdjust = false
+                                MapHub.showDrawer = false
                             }
                         } else if (t.id == 3) {
                             // 图形工具: 与画笔/橡皮同一套子菜单互斥逻辑
@@ -148,6 +149,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false
                                 MapHub.showAdjust = false
+                                MapHub.showDrawer = false
                                 MapHub.showTilesetOverview = false
                             }
                         } else {
@@ -169,6 +171,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false
                                 MapHub.showAdjust = false
+                                MapHub.showDrawer = false
                                 MapHub.showTilesetOverview = false
                             }
                         }
@@ -416,6 +419,7 @@ private fun MapChromeBottomBar(
                     MapHub.showLayers = false
                     MapHub.showMoreTools = false
                     MapHub.showAdjust = false
+                    MapHub.showDrawer = false
                 }
             }
         )
@@ -427,11 +431,24 @@ private fun MapChromeBottomBar(
             enabled = false,
             onClick = { }
         )
+        // 快捷键右边: 抽屉(地图抽屉内容暂时为空)
         MapBottomIcon(
-            36,
+            16,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1),
-            onClick = { MapHub.onExit?.invoke() }
+            active = MapHub.showDrawer,
+            onClick = {
+                MapHub.showDrawer = !MapHub.showDrawer
+                if (MapHub.showDrawer) {
+                    MapHub.showSettingsMenu = false
+                    MapHub.showMoreTools = false
+                    MapHub.showAdjust = false
+                    MapHub.showToolSub = false
+                    MapHub.showLayers = false
+                    MapHub.showTilingObjects = false
+                    MapHub.showExtraTilesets = false
+                }
+            }
         )
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
         // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 拼装块视图: 改为「额外地块集」面板

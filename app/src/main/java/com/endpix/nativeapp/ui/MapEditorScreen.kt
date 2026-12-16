@@ -257,6 +257,7 @@ fun MapEditorScreen(
             MapHub.showMoreTools = false
             MapHub.showSettingsMenu = false
             MapHub.showAdjust = false
+            MapHub.showDrawer = false
         }
     }
     LaunchedEffect(Unit) {
@@ -284,13 +285,14 @@ fun MapEditorScreen(
         MapShapeOverlay()
 
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
-        if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust) {
+        if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust || MapHub.showDrawer) {
             Box(
                 Modifier.fillMaxSize()
                     .clickable(interactionSource = null, indication = null) {
                         MapHub.showSettingsMenu = false
                         MapHub.showMoreTools = false
                         MapHub.showAdjust = false
+                        MapHub.showDrawer = false
                     }
             )
         }
@@ -410,6 +412,14 @@ fun MapEditorScreen(
             MapExtraTilesetsPanel(
                 onClose = { MapHub.showExtraTilesets = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
+            )
+        }
+        // 地图抽屉(暂时为空): 位于底部按钮上方, 同画布抽屉位置
+        if (MapHub.showDrawer) {
+            MapDrawerPanel(
+                onClose = { MapHub.showDrawer = false },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = EpLayout.bottomY2 + EpLayout.btn + 6.dp)
             )
         }
         // 更多工具(左栏第 6 项): 地图显示开关面板, 浮在工具栏右侧

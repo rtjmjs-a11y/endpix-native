@@ -199,6 +199,8 @@ object MapHub {
     var showSettingsMenu by mutableStateOf(false)
     // 更多工具(左栏第 6 项): 地图显示开关集合
     var showMoreTools by mutableStateOf(false)
+    // 左下抽屉(地图版暂时为空)
+    var showDrawer by mutableStateOf(false)
     // 竖屏锁(与画布共用 fixedPortrait 设置): 开=锁定竖屏不随重力转横屏
     var portraitLock by mutableStateOf(true)
     var onPortraitLockChanged: ((Boolean) -> Unit)? = null
@@ -337,6 +339,7 @@ object MapHub {
         showExtraTilesets = false
         showResize = false
         extraQuickSelId = EXTRA_QUICK_NONE
+        showDrawer = false
         if (t != 0) {
             // 普通工具栏的油漆桶/图形/触发器 → 草稿工具栏没有, 换回画笔
             if (!toolAllowedInScratch(tool)) chooseTool(0)
