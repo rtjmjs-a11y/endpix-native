@@ -1181,7 +1181,7 @@ fun MainScreen(
                     BrowserHub.close()
                     StudioHub.mode = 2
                 },
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = tabTopDp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp).offset(y = tabTopDp)
             )
         }
         // 关闭画布标签: 关闭提示 + 导出 / 保留缓存(完整快照)
