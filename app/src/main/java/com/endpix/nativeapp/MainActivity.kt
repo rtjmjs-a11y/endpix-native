@@ -2619,6 +2619,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapInput.scratchGrid = { mapAssembledGridSnapshot() }
+        com.endpix.nativeapp.ui.MapInput.draftGrid = {
+            try {
+                if (started && com.endpix.nativeapp.ui.MapHub.draftKind == 1) nativeMapScratchGrid() else null
+            } catch (_: Throwable) { null }
+        }
         com.endpix.nativeapp.ui.MapInput.assembledGrids = { list, mapId, activeTsId, draftKind ->
             mapAssembledGridsSnapshot(list, mapId, activeTsId, draftKind)
         }
