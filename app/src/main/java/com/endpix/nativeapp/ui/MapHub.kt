@@ -79,6 +79,8 @@ data class TilingObject(
     val tileIds: List<Int> = emptyList(), // 源地块集整块瓦片 id(AUTO 标记判定)
     val outerSet: Boolean = false,     // 外八角已设置(在 外八/内四 工具里点过外八角)
     val innerSet: Boolean = false,     // 内四角已设置(在 外八/内四 工具里点过内四角)
+    val draftW: Int = 0,               // 该平铺对象独立草稿画布宽(格); 0=未初始化
+    val draftH: Int = 0,               // 该平铺对象独立草稿画布高(格)
 ) {
     val previewReady: Boolean get() = outerSet && innerSet
 }
@@ -229,6 +231,9 @@ object MapHub {
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
     var onClearMapContent: (() -> Unit)? = null
+    // 平铺对象切换/删除(平铺化视图: 保存旧对象草稿到独立文件并加载新对象自己的草稿数据)
+    var onTilingObjectSwitch: ((Int, Int) -> Unit)? = null
+    var onTilingObjectDelete: ((Int, Int) -> Unit)? = null
     // 平铺化 13 块自动衔接(中心/8方向/4内角): 模板数组下发 + 四内角开关
     var tilingInner by mutableStateOf(true)
     var onTilingInnerChanged: ((Boolean) -> Unit)? = null
@@ -395,7 +400,11 @@ object MapHub {
     fun syncDraftDims() {
         val t = activeTab()
         val (w, h) = when (draftKind) {
-            1 -> (t?.draftTilingW ?: 32) to (t?.draftTilingH ?: 32)
+            1 -> {
+                val o = tilingObjects.firstOrNull { it.id == enabledTilingId }
+                if (o != null && o.draftW > 0 && o.draftH > 0) o.draftW to o.draftH
+                else (t?.draftTilingW ?: 32) to (t?.draftTilingH ?: 32)
+            }
             2 -> {
                 val ts = extraTilesets.firstOrNull { it.id == enabledExtraTilesetId }
                 if (ts != null) ts.cols to ts.rows
@@ -448,7 +457,8 @@ object MapHub {
     }
 
     // ---- 平铺对象(可平铺处理单元) ----
-    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String): TilingObject {
+    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String,
+                                      draftW: Int = 0, draftH: Int = 0): TilingObject {
         val tw = tsTileW.coerceAtLeast(1)
         val colOff = block.x / tw
         val ids = ArrayList<Int>(block.cols * block.rows)
@@ -460,7 +470,8 @@ object MapHub {
         val center = ids.getOrElse(1 * block.cols + 1) { 0 }
         return TilingObject(
             id = id, name = name, props = "", layerIndex = -1,
-            blockName = block.name, centerId = center, tileIds = ids
+            blockName = block.name, centerId = center, tileIds = ids,
+            draftW = draftW, draftH = draftH
         )
     }
 
@@ -472,10 +483,26 @@ object MapHub {
 
     fun createTilingObject(block: MapTilesetBlock): TilingObject {
         val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
-        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"))
+        val tab = activeTab()
+        val dw = if (draftKind == 1) scratchW else (tab?.draftTilingW ?: 32)
+        val dh = if (draftKind == 1) scratchH else (tab?.draftTilingH ?: 32)
+        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"), dw.coerceIn(1, 2048), dh.coerceIn(1, 2048))
         tilingObjects.add(o)
         persistTilingObjects()
         return o
+    }
+
+    /** 更新平铺对象独立草稿画布尺寸(随该对象数据保存). */
+    fun updateTilingObjectDims(id: Int, w: Int, h: Int) {
+        if (id <= 0) return
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val cw = w.coerceIn(1, 2048)
+        val ch = h.coerceIn(1, 2048)
+        val old = tilingObjects[i]
+        if (old.draftW == cw && old.draftH == ch) return
+        tilingObjects[i] = old.copy(draftW = cw, draftH = ch)
+        persistTilingObjects()
     }
 
     /** 左栏「新建平铺对象」: 打开平铺衔接对象面板并请求新建(识别到源地块集后自动弹编辑框). */
@@ -493,19 +520,24 @@ object MapHub {
     /** 启用/检查平铺对象(单选): 再点一次取消; 只有启用后外八/内四工具可用. */
     fun toggleTilingEnabled(id: Int) {
         val next = if (enabledTilingId == id) -1 else id
+        if (next == enabledTilingId) return
+        val prev = enabledTilingId
         enabledTilingId = next
         activeTab()?.tilingEnabledId = next
         saveNow()
+        if (draftKind == 1) onTilingObjectSwitch?.invoke(prev, next) else syncDraftDims()
         pushTilingForced()
     }
 
-    /** 点击平铺对象行: 直接切换当前选中/启用的平铺对象(不取消). */
+    /** 点击平铺对象行: 直接切换当前选中/启用的平铺对象(不取消), 同时切到该对象自己的平铺草稿数据. */
     fun selectTilingEnabled(id: Int) {
         if (id <= 0 || id == enabledTilingId) return
         if (tilingObjects.none { it.id == id }) return
+        val prev = enabledTilingId
         enabledTilingId = id
         activeTab()?.tilingEnabledId = id
         saveNow()
+        if (draftKind == 1) onTilingObjectSwitch?.invoke(prev, id) else syncDraftDims()
         pushTilingForced()
     }
 
@@ -552,8 +584,12 @@ object MapHub {
     fun deleteTilingObject(id: Int) {
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
+        val mapId = activeId
+        val wasEnabled = enabledTilingId == id
         tilingObjects.removeAt(i)
-        if (enabledTilingId == id) enabledTilingId = -1
+        if (wasEnabled) enabledTilingId = -1
+        if (wasEnabled && draftKind == 1) onTilingObjectSwitch?.invoke(id, -1) else syncDraftDims()
+        onTilingObjectDelete?.invoke(mapId, id)
         persistTilingObjects()
     }
 
@@ -870,6 +906,7 @@ object MapHub {
                 put("layer", o.layerIndex); put("block", o.blockName)
                 put("center", o.centerId)
                 put("outerSet", o.outerSet); put("innerSet", o.innerSet)
+                put("dw", o.draftW); put("dh", o.draftH)
                 put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
             })
         }
@@ -898,6 +935,8 @@ object MapHub {
                     tileIds = ids,
                     outerSet = j.optBoolean("outerSet", false),
                     innerSet = j.optBoolean("innerSet", false),
+                    draftW = j.optInt("dw", 0),
+                    draftH = j.optInt("dh", 0),
                 ))
             }
             out
