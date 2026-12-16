@@ -90,6 +90,9 @@ fun TilesetOverviewDialog() {
     var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
     var asmLoading by remember { mutableStateOf(false) }
     var asmFocusId by remember { mutableStateOf<Int?>(null) }
+    // 两个视图各自保持滚动位置/放大块状态, 切换时保持当前显示
+    val sourceScrollState = rememberScrollState()
+    val asmScrollState = rememberScrollState()
     LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId) {
         if (boardMode) {
             asmLoading = true
@@ -103,8 +106,6 @@ fun TilesetOverviewDialog() {
                 } ?: emptyMap()
             } catch (_: Throwable) { emptyMap() }
             asmLoading = false
-        } else {
-            asmFocusId = null
         }
     }
     var boardSwapMode by remember { mutableStateOf(false) }
@@ -167,9 +168,12 @@ fun TilesetOverviewDialog() {
     // 不用 Dialog 窗口: 直接在 MainScreen 顶层铺满, 避免 Dialog 被系统栏顶出屏幕导致底部按钮被裁
     // 返回键: 放大态先缩回总览, 总览态才播放淡出并关闭整个总览
     BackHandler {
-        if (boardMode && asmFocusId != null) asmFocusId = null
-        else if (focused != null) exitFocus()
-        else requestClose()
+        when {
+            boardMode && asmFocusId != null -> asmFocusId = null
+            boardMode -> boardMode = false
+            focused != null -> exitFocus()
+            else -> requestClose()
+        }
     }
 
     val bmp = MapHub.tileset
@@ -290,6 +294,23 @@ fun TilesetOverviewDialog() {
                         Text(i18n("地块集总览"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
                     }
+                    // 地块集 / 组装块 切换按钮: 始终显示, 切换时保留两边当前显示(放大块/滚动位置)
+                    Row(
+                        Modifier.height(26.dp)
+                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                            .padding(1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !boardMode) {
+                            boardMode = false
+                        }
+                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan"), boardMode) {
+                            boardMode = true
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
                     // 30dp 半透明方钮: 关闭整个总览(先播放淡出)
                     Box(
                         Modifier.size(30.dp)
@@ -426,7 +447,7 @@ fun TilesetOverviewDialog() {
                             val gridCols = if (assembledList.size <= 1) 1 else 2
                             val gap = 8.dp
                             val rowsN = assembledList.chunked(gridCols)
-                            val scrollState = rememberScrollState()
+                            val scrollState = asmScrollState
                             Column(
                                 Modifier.fillMaxWidth()
                                     .verticalScroll(scrollState)
@@ -511,7 +532,7 @@ fun TilesetOverviewDialog() {
                         }
                         val nameFont = if (gridCols >= 6) 7.sp else 8.5.sp
                         val rowsN = blocks.chunked(gridCols)
-                        val scrollState = rememberScrollState()
+                        val scrollState = sourceScrollState
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -664,15 +685,6 @@ fun TilesetOverviewDialog() {
                             OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
                             OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
                             OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
-                            OverviewToolBtn(i18n("组装块"), 9) {
-                                asmGrids = emptyMap()
-                                asmFocusId = null
-                                boardMode = true
-                                boardSel = -1
-                                boardPicking = false
-                                boardSwapMode = false
-                                boardSwapFirst = -1
-                            }
                             OverviewToolBtn(i18n("换图"), 31) { MapHub.onPickTileset?.invoke() }
                         }
                     }
@@ -996,6 +1008,26 @@ private fun TilesetBlockView(
                 drawRect(Ep.Accent, Offset(dl, dt), Size(dw, dh), style = Stroke(2.dp.toPx()))
             }
         }
+    }
+}
+
+/** 顶部「地块集 / 组装块」切换按钮的一段: 当前显示高亮, 点击切换视图并保持各自状态. */
+@Composable
+private fun ViewSwitchSeg(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(22.dp)
+            .background(if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.Black else Ep.Text,
+            fontSize = 9.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, softWrap = false
+        )
     }
 }
 
