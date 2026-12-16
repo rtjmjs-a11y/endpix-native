@@ -154,11 +154,18 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                                     fontSize = 10.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
+                                val layerName = if (o.layerIndex >= 0) {
+                                    MapHub.layerMeta.getOrNull(o.layerIndex)?.name?.ifBlank { null }
+                                        ?: i18n("图层${o.layerIndex + 1}")
+                                } else i18n("未分类", "Unclassified", "Tidak terklasifikasi")
+                                val prio = MapHub.isLayerTilingPriority(o.layerIndex)
+                                val base = "${o.cols}×${o.rows} · $layerName" +
+                                    (if (prio) i18n(" · 平铺化优先", " · tiling first", " · penataan dulu") else "")
                                 Text(
-                                    if (selected) i18n("${o.cols}×${o.rows} · 当前", "${o.cols}×${o.rows} · active", "${o.cols}×${o.rows} · aktif")
-                                    else "${o.cols}×${o.rows}",
+                                    if (selected) i18n("$base · 当前", "$base · active", "$base · aktif")
+                                    else base,
                                     color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
-                                    fontSize = 7.5.sp, maxLines = 1
+                                    fontSize = 7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -230,6 +237,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         var name by remember(editObj.id) { mutableStateOf(editObj.name) }
         var cols by remember(editObj.id) { mutableStateOf(editObj.cols.toString()) }
         var rows by remember(editObj.id) { mutableStateOf(editObj.rows.toString()) }
+        var layerIdx by remember(editObj.id) { mutableStateOf(editObj.layerIndex) }
         Dialog(onDismissRequest = { editingId = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
@@ -259,6 +267,49 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         }
                     }
                     Spacer(Modifier.height(5.dp))
+                    Text(i18n("使用层", "Used on layer", "Digunakan pada lapisan"),
+                        color = Ep.Sub, fontSize = 8.5.sp)
+                    Spacer(Modifier.height(2.dp))
+                    val layerMeta = MapHub.layerMeta
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 132.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val choices = listOf(-1) + layerMeta.indices.toList()
+                        for (ci in choices) {
+                            val nm = if (ci < 0) i18n("未分类", "Unclassified", "Tidak terklasifikasi")
+                                else layerMeta.getOrNull(ci)?.name?.ifBlank { null } ?: i18n("图层${ci + 1}")
+                            val tilingFirst = MapHub.isLayerTilingPriority(ci)
+                            val label = if (tilingFirst)
+                                i18n("$nm · 平铺化优先", "$nm · tiling first", "$nm · penataan dulu")
+                            else nm
+                            val on = layerIdx == ci
+                            Row(
+                                Modifier.fillMaxWidth().height(25.dp)
+                                    .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
+                                    .epClickable(interactionSource = null, indication = null) { layerIdx = ci }
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    label, color = if (on) Color.Black else Ep.Text,
+                                    fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (on) Text("✓", color = Color.Black, fontSize = 9.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        i18n("与平铺对象同层时，平铺化优先。",
+                            "If a tiling object uses the same layer, tiling takes priority.",
+                            "Jika objek penataan memakai lapisan yang sama, penataan diprioritaskan."),
+                        color = Ep.Sub, fontSize = 7.5.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         i18n("修改尺寸按左上角保留已有地块；每个拼装块层独立存档。",
                             "Resizing keeps existing tiles anchored at top-left; each assembly layer stores its own data.",
@@ -277,7 +328,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         ExtraDialogBtn(i18n("保存", "Save", "Simpan"), true) {
                             val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editObj.cols
                             val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editObj.rows
-                            MapHub.updateExtraTileset(editObj.id, name, c, r)
+                            MapHub.updateExtraTileset(editObj.id, name, c, r, layerIdx)
                             editingId = null
                         }
                     }

@@ -2019,9 +2019,9 @@ private fun BottomButtons(
         // 右下: 时间轴 / 撤销 / 重做
         BottomIcon(19, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge, bottom = EpLayout.bottomY2), onTimeline)
         BottomIcon(7, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge2, bottom = EpLayout.bottomY1),
-            onUndo, badge = stepBadge(undoCount))
+            onUndo, badge = stepBadge(undoCount), holdRepeat = true)
         BottomIcon(8, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge, bottom = EpLayout.bottomY1),
-            onRedo, badge = stepBadge(redoCount))
+            onRedo, badge = stepBadge(redoCount), holdRepeat = true)
         // 中下 3: 单指移动/放大/缩小(可在调整设置里隐藏)
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = EpLayout.bottomY1),
@@ -2042,16 +2042,21 @@ private fun stepBadge(n: Int): String = if (n > 99) "99+" else n.toString()
 
 @Composable
 private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit,
-                       active: Boolean = false, badge: String? = null) {
+                       active: Boolean = false, badge: String? = null, holdRepeat: Boolean = false) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bg by androidx.compose.animation.animateColorAsState(
         if (active) Ep.HighlightSel else Ep.Panel2,
         androidx.compose.animation.core.tween(160), label = "bottom-bg"
     )
+    val clickMod = if (holdRepeat) {
+        Modifier.holdRepeatClick(UndoRepeatPrefs.on, onClick)
+    } else {
+        Modifier.epClickable(interactionSource = src, indication = null) { onClick() }
+    }
     Box(
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
-            .epClickable(interactionSource = src, indication = null) { onClick() }
+            .then(clickMod)
             .pressScale(src),
         contentAlignment = Alignment.Center
     ) {

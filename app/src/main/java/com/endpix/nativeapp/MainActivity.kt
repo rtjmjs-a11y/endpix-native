@@ -770,6 +770,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return intArrayOf(tw, th, 0)
     }
 
+    /** 全部组装地块集网格快照: 当前拼装块激活层用原生实时草稿网格, 其余层读取各自独立 EPS 文件. */
+    private fun mapAssembledGridsSnapshot(
+        list: List<com.endpix.nativeapp.ui.ExtraTileset>,
+        mapId: Int,
+        activeTsId: Int,
+        draftKind: Int,
+    ): Map<Int, IntArray>? {
+        val out = LinkedHashMap<Int, IntArray>()
+        val live: IntArray? = if (started && draftKind == 2) {
+            try { nativeMapScratchGrid() } catch (_: Throwable) { null }
+        } else null
+        for (ts in list) {
+            if (draftKind == 2 && ts.id == activeTsId && live != null && live.size >= 3) {
+                out[ts.id] = live
+                continue
+            }
+            val f = if (mapId > 0) assembleTsFile(mapId, ts.id) else null
+            val g = if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) else null
+            out[ts.id] = g ?: intArrayOf(ts.cols, ts.rows, 0)
+        }
+        return out
+    }
+
     /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/拼装块各自草稿/各组装地块集层). */
     private fun restoreDraftAfterMapLoad() {
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -2596,6 +2619,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapInput.scratchGrid = { mapAssembledGridSnapshot() }
+        com.endpix.nativeapp.ui.MapInput.assembledGrids = { list, mapId, activeTsId, draftKind ->
+            mapAssembledGridsSnapshot(list, mapId, activeTsId, draftKind)
+        }
         com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
             if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
         }
@@ -6299,6 +6325,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 screenCaptureCallback = cb
                 registerScreenCaptureCallback(mainExecutor, cb)
             } catch (_: Throwable) { }
+        }
+        // 长按撤销/重做按钮连续执行(画布/地图共用)
+        com.endpix.nativeapp.ui.UndoRepeatPrefs.on = prefs?.getBoolean("undoRepeatOn", true) ?: true
+        com.endpix.nativeapp.ui.UndoRepeatPrefs.persist = { v ->
+            prefs?.edit()?.putBoolean("undoRepeatOn", v)?.apply()
         }
         // 灰度观看: 只切屏幕显示, 持久化开关
         com.endpix.nativeapp.ui.GrayViewPrefs.on =

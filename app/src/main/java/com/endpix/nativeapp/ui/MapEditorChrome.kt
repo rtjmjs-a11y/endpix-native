@@ -517,6 +517,7 @@ private fun MapChromeBottomBar(
             Modifier.align(Alignment.BottomEnd)
                 .padding(end = EpLayout.edge2, bottom = EpLayout.bottomY1),
             badge = mapChromeStepBadge(MapHub.undoCount),
+            holdRepeat = true,
             onClick = { MapHub.onUndo?.invoke() }
         )
         MapBottomIcon(
@@ -524,6 +525,7 @@ private fun MapChromeBottomBar(
             Modifier.align(Alignment.BottomEnd)
                 .padding(end = EpLayout.edge, bottom = EpLayout.bottomY1),
             badge = mapChromeStepBadge(MapHub.redoCount),
+            holdRepeat = true,
             onClick = { MapHub.onRedo?.invoke() }
         )
         // 中下: 移动 / 放大 / 缩小(缩放回调待主代理接线)
@@ -736,6 +738,7 @@ private fun MapBottomIcon(
     badge: String? = null,
     subIcon: Boolean = false,
     enabled: Boolean = true,
+    holdRepeat: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
@@ -747,10 +750,15 @@ private fun MapBottomIcon(
         active -> Color.Black
         else -> Color.White
     }
+    val clickMod = if (holdRepeat) {
+        Modifier.holdRepeatClick(UndoRepeatPrefs.on, onClick)
+    } else {
+        Modifier.epClickable(enabled = enabled, interactionSource = src, indication = null) { onClick() }
+    }
     Box(
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
-            .epClickable(enabled = enabled, interactionSource = src, indication = null) { onClick() }
+            .then(clickMod)
             .pressScale(src),
         contentAlignment = Alignment.Center
     ) {

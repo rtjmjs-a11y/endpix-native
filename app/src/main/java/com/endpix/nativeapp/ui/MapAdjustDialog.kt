@@ -280,6 +280,10 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     // 画笔/橡皮方块大小(1..8 格) + 油漆桶说明
     MapAdjustDivider()
     MapAdjustSection(i18n("工具", "Tools", "Alat"))
+    MapAdjustToggleRow(
+        i18n("长按撤销/重做连续执行", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang"),
+        UndoRepeatPrefs.on
+    ) { UndoRepeatPrefs.set(!UndoRepeatPrefs.on) }
     MapToolSizeRow(
         i18n("画笔大小", "Brush size", "Ukuran kuas"),
         MapHub.brushSize

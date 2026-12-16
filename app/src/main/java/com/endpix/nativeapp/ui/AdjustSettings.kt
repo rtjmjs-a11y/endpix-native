@@ -978,6 +978,14 @@ fun AdjustSettingsDialog(
                                     "Bergetar saat tombol/submenu diketuk; penggeser bergetar bertahap (lemah ke kuat)")) {
                                 SetToggle(sfxOn) { onSfxOn(!sfxOn) }
                             }
+                            SetRow(
+                                i18n("长按连续撤销/重做", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang"),
+                                i18n("长按撤销/重做按钮连续执行；关闭后长按等同单次点击",
+                                    "Holding undo/redo repeats continuously; when off, holding acts as a single tap",
+                                    "Menahan urungkan/ulangi berulang terus; jika mati, menahan sama dengan satu ketukan")
+                            ) {
+                                SetToggle(UndoRepeatPrefs.on) { UndoRepeatPrefs.set(!UndoRepeatPrefs.on) }
+                            }
                             SetRow(i18n("双指回滚"), i18n("第二指落下时回滚首指笔画的时限")) {
                                 val label = if (pinchUndoMs <= 0) i18n("关闭")
                                     else i18n("${pinchUndoMs / 1000}秒", "${pinchUndoMs / 1000}s", "${pinchUndoMs / 1000} dtk")

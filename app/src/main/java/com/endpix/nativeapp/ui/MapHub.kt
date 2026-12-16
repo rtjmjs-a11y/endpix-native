@@ -93,6 +93,8 @@ data class ExtraTileset(
     val name: String = "",
     val cols: Int = 5,
     val rows: Int = 5,
+    // 使用层: 地图图层下标; -1=未分类; 同层若已有平铺对象则平铺化优先
+    val layerIndex: Int = -1,
 )
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
@@ -547,30 +549,31 @@ object MapHub {
 
     // ---- 拼装块·额外地块集(组装地块集: 独立层/独立尺寸/独立数据文件) ----
     /** 新建组装地块集: 不选来源地块, 直接按自定义格数创建空地块集(不同地块集可有不同尺寸). */
-    fun createExtraTileset(cols: Int, rows: Int, name: String = ""): ExtraTileset {
+    fun createExtraTileset(cols: Int, rows: Int, name: String = "", layerIndex: Int = -1): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
         val c = cols.coerceIn(1, EXTRA_MAX_DIM)
         val r = rows.coerceIn(1, EXTRA_MAX_DIM)
         val nm = name.trim().ifBlank {
             i18n("组装地块集$id", "Assembled tileset $id", "Tileset rakitan $id")
         }
-        val o = ExtraTileset(id, nm.take(24), c, r)
+        val o = ExtraTileset(id, nm.take(24), c, r, layerIndex.coerceAtLeast(-1))
         extraTilesets.add(o)
         persistExtraTilesets()
         return o
     }
 
-    /** 编辑组装地块集名称与尺寸; 尺寸变化时当前激活层会同步调整工作区(保留左上角内容). */
-    fun updateExtraTileset(id: Int, name: String, cols: Int, rows: Int) {
+    /** 编辑组装地块集名称/尺寸/使用层; 尺寸变化时当前激活层会同步调整工作区(保留左上角内容). */
+    fun updateExtraTileset(id: Int, name: String, cols: Int, rows: Int, layerIndex: Int? = null) {
         val i = extraTilesets.indexOfFirst { it.id == id }
         if (i < 0) return
         val old = extraTilesets[i]
         val c = cols.coerceIn(1, EXTRA_MAX_DIM)
         val r = rows.coerceIn(1, EXTRA_MAX_DIM)
+        val li = (layerIndex ?: old.layerIndex).coerceAtLeast(-1)
         val resized = c != old.cols || r != old.rows
         extraTilesets[i] = old.copy(
             name = name.trim().ifBlank { old.name }.take(24),
-            cols = c, rows = r
+            cols = c, rows = r, layerIndex = li
         )
         persistExtraTilesets()
         if (resized && enabledExtraTilesetId == id) {
@@ -578,6 +581,24 @@ object MapHub {
             if (draftKind == 2) onExtraTilesetResize?.invoke(id, c, r)
         }
     }
+
+    /** 图层生效来源: 1=平铺化对象(优先), 2=组装地块集, 0=无. */
+    fun layerSourceKind(layerIdx: Int): Int {
+        if (layerIdx < 0) return 0
+        if (tilingObjects.any { it.layerIndex == layerIdx }) return 1
+        if (extraTilesets.any { it.layerIndex == layerIdx }) return 2
+        return 0
+    }
+
+    /** 指定图层生效的组装地块集: 若该层有平铺对象则返回 null(平铺化优先). */
+    fun activeExtraTilesetForLayer(layerIdx: Int): ExtraTileset? {
+        if (layerIdx < 0) return null
+        if (tilingObjects.any { it.layerIndex == layerIdx }) return null
+        return extraTilesets.firstOrNull { it.layerIndex == layerIdx }
+    }
+
+    fun isLayerTilingPriority(layerIdx: Int): Boolean =
+        layerIdx >= 0 && tilingObjects.any { it.layerIndex == layerIdx }
 
     /** 拼装块「调整尺寸」应用后同步更新当前激活组装地块集的宽高(原生已 resize). */
     fun resizeExtraTilesetByWorkspace(id: Int, cols: Int, rows: Int) {
@@ -594,7 +615,7 @@ object MapHub {
 
     fun renameExtraTileset(id: Int, name: String) {
         val old = extraTilesets.firstOrNull { it.id == id } ?: return
-        updateExtraTileset(id, name, old.cols, old.rows)
+        updateExtraTileset(id, name, old.cols, old.rows, old.layerIndex)
     }
 
     fun deleteExtraTileset(id: Int) {
@@ -689,6 +710,7 @@ object MapHub {
             arr.put(JSONObject().apply {
                 put("id", o.id); put("name", o.name)
                 put("cols", o.cols); put("rows", o.rows)
+                put("layer", o.layerIndex)
             })
         }
         return arr.toString()
@@ -708,6 +730,7 @@ object MapHub {
                     name = j.optString("name", ""),
                     cols = j.optInt("cols", 5).coerceIn(1, EXTRA_MAX_DIM),
                     rows = j.optInt("rows", 5).coerceIn(1, EXTRA_MAX_DIM),
+                    layerIndex = j.optInt("layer", -1).coerceAtLeast(-1),
                 ))
             }
             out

@@ -85,16 +85,26 @@ fun TilesetOverviewDialog() {
     var boardMode by remember { mutableStateOf(false) }
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
-    // 组装块·地块集视图: 读取当前拼装块工作区/激活组装地块集的网格快照 [w,h,count,idx,id,...]
-    var asmGrid by remember { mutableStateOf<IntArray?>(null) }
+    // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
+    val assembledList = MapHub.extraTilesets.toList()
+    var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
     var asmLoading by remember { mutableStateOf(false) }
-    LaunchedEffect(boardMode) {
+    var asmFocusId by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId) {
         if (boardMode) {
             asmLoading = true
-            asmGrid = try {
-                withContext(Dispatchers.IO) { MapInput.scratchGrid?.invoke() }
-            } catch (_: Throwable) { null }
+            val list = MapHub.extraTilesets.toList()
+            val mapId = MapHub.activeId
+            val activeTs = MapHub.enabledExtraTilesetId
+            val dk = MapHub.draftKind
+            asmGrids = try {
+                withContext(Dispatchers.IO) {
+                    MapInput.assembledGrids?.invoke(list, mapId, activeTs, dk)
+                } ?: emptyMap()
+            } catch (_: Throwable) { emptyMap() }
             asmLoading = false
+        } else {
+            asmFocusId = null
         }
     }
     var boardSwapMode by remember { mutableStateOf(false) }
@@ -157,7 +167,9 @@ fun TilesetOverviewDialog() {
     // 不用 Dialog 窗口: 直接在 MainScreen 顶层铺满, 避免 Dialog 被系统栏顶出屏幕导致底部按钮被裁
     // 返回键: 放大态先缩回总览, 总览态才播放淡出并关闭整个总览
     BackHandler {
-        if (focused != null) exitFocus() else requestClose()
+        if (boardMode && asmFocusId != null) asmFocusId = null
+        else if (focused != null) exitFocus()
+        else requestClose()
     }
 
     val bmp = MapHub.tileset
@@ -241,7 +253,12 @@ fun TilesetOverviewDialog() {
                                 .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                 .epClickable(interactionSource = null, indication = null) {
-                                    boardMode = false; boardSel = -1; boardSwapMode = false; boardSwapFirst = -1
+                                    if (asmFocusId != null) {
+                                        asmFocusId = null
+                                    } else {
+                                        boardMode = false; boardSel = -1
+                                        boardSwapMode = false; boardSwapFirst = -1
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) { EpIcon(95, Ep.Sub, size = 15.dp) }
@@ -287,18 +304,26 @@ fun TilesetOverviewDialog() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (boardMode) {
-                        val curTs = MapHub.extraTilesets.firstOrNull { it.id == MapHub.enabledExtraTilesetId }
-                        val gw = asmGrid?.getOrNull(0) ?: MapHub.scratchW
-                        val gh = asmGrid?.getOrNull(1) ?: MapHub.scratchH
-                        val gc = asmGrid?.getOrNull(2) ?: 0
-                        val nm = curTs?.name?.ifBlank { null }
-                            ?: if (MapHub.draftKind == 2) i18n("拼装块草稿", "Assembly draft", "Draf rakitan")
-                               else i18n("组装地块集", "Assembled tileset", "Tileset rakitan")
+                        val ft = asmFocusId?.let { fid -> assembledList.firstOrNull { it.id == fid } }
+                        val text = if (asmLoading) {
+                            i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…")
+                        } else if (ft != null) {
+                            val g = asmGrids[ft.id] ?: intArrayOf(ft.cols, ft.rows, 0)
+                            val gw = g.getOrNull(0) ?: ft.cols
+                            val gh = g.getOrNull(1) ?: ft.rows
+                            val gc = g.getOrNull(2) ?: 0
+                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用",
+                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · tap to use",
+                                "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai")
+                        } else if (assembledList.isEmpty()) {
+                            i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan")
+                        } else {
+                            i18n("全部组装地块集 · ${assembledList.size} 个 · 点块查看/选用",
+                                "All assembled tilesets · ${assembledList.size} · tap a block to view/use",
+                                "Semua tileset rakitan · ${assembledList.size} · ketuk blok untuk lihat/pakai")
+                        }
                         Text(
-                            if (asmLoading) i18n("读取组装地块集中…", "Loading assembled tileset…", "Memuat tileset rakitan…")
-                            else i18n("$nm · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用",
-                                "$nm · ${gw}×${gh} tiles · $gc tiles · tap to use",
-                                "$nm · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai"),
+                            text,
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -346,20 +371,126 @@ fun TilesetOverviewDialog() {
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (boardMode) {
-                    AssembledTilesetView(
-                        grid = asmGrid,
-                        loading = asmLoading,
-                        atlas = img,
-                        tsCols = cols,
-                        tileW = tileW, tileH = tileH,
-                        margin = margin, spacing = spacing,
-                        onPick = { id ->
-                            if (id > 0) {
-                                MapHub.chooseTile(id)
-                                requestClose()
+                    val focusTs = asmFocusId?.let { fid -> assembledList.firstOrNull { it.id == fid } }
+                    if (asmLoading) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…"),
+                                color = Ep.Sub, fontSize = 11.sp)
+                        }
+                    } else if (assembledList.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan"),
+                                color = Ep.Sub, fontSize = 11.sp)
+                        }
+                    } else if (focusTs != null) {
+                        // 放大单个组装地块集: 与地块集总览放大态一致, 点瓦片选用并关闭总览
+                        val grid = asmGrids[focusTs.id] ?: intArrayOf(focusTs.cols, focusTs.rows, 0)
+                        val gw = (grid.getOrNull(0) ?: focusTs.cols).coerceAtLeast(1)
+                        val gh = (grid.getOrNull(1) ?: focusTs.rows).coerceAtLeast(1)
+                        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val aspect = (gw.toFloat() * tileW) /
+                                (gh.toFloat() * tileH).coerceAtLeast(1f)
+                            val maxW = maxWidth * 0.94f
+                            val maxH = maxHeight * 0.90f
+                            val fitW = minOf(maxW, maxH * aspect)
+                            val fitH = fitW / aspect
+                            // 点块四周空白回组装块总览
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .clickable(interactionSource = null, indication = null) {
+                                        asmFocusId = null
+                                    }
+                            )
+                            Box(Modifier.width(fitW).height(fitH)) {
+                                AssembledBlockView(
+                                    grid = grid,
+                                    atlas = img,
+                                    tsCols = cols,
+                                    tileW = tileW, tileH = tileH,
+                                    margin = margin, spacing = spacing,
+                                    interactive = true,
+                                    onPick = { id ->
+                                        if (id > 0) {
+                                            MapHub.chooseTile(id)
+                                            requestClose()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
-                    )
+                    } else {
+                        // 与地块集总览同款块网格: 显示全部组装地块集
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val areaH = maxHeight
+                            val gridCols = if (assembledList.size <= 1) 1 else 2
+                            val gap = 8.dp
+                            val rowsN = assembledList.chunked(gridCols)
+                            val scrollState = rememberScrollState()
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .verticalScroll(scrollState)
+                                    .heightIn(min = areaH)
+                                    .epClickable(interactionSource = null, indication = null) {
+                                        requestClose()
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                rowsN.forEachIndexed { ri, row ->
+                                    if (ri > 0) Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(gap)
+                                    ) {
+                                        row.forEach { ts ->
+                                            val grid = asmGrids[ts.id]
+                                                ?: intArrayOf(ts.cols, ts.rows, 0)
+                                            val gw = (grid.getOrNull(0) ?: ts.cols).coerceAtLeast(1)
+                                            val gh = (grid.getOrNull(1) ?: ts.rows).coerceAtLeast(1)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    ts.name.ifBlank { i18n("组装地块集${ts.id}") },
+                                                    color = Ep.Text,
+                                                    fontSize = 8.5.sp,
+                                                    lineHeight = 8.5.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                        .background(Color.Black.copy(alpha = 0.55f))
+                                                        .padding(horizontal = 2.dp)
+                                                )
+                                                val ratio = ((gw.toFloat() * tileW) /
+                                                    (gh.toFloat() * tileH).coerceAtLeast(1f))
+                                                    .coerceIn(0.5f, 3f)
+                                                Box(
+                                                    Modifier.fillMaxWidth()
+                                                        .aspectRatio(ratio)
+                                                        .epClickable(
+                                                            interactionSource = null,
+                                                            indication = null
+                                                        ) { asmFocusId = ts.id }
+                                                ) {
+                                                    AssembledBlockView(
+                                                        grid = grid,
+                                                        atlas = img,
+                                                        tsCols = cols,
+                                                        tileW = tileW, tileH = tileH,
+                                                        margin = margin, spacing = spacing,
+                                                        interactive = false,
+                                                        onPick = {},
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        repeat(gridCols - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
@@ -534,7 +665,8 @@ fun TilesetOverviewDialog() {
                             OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
                             OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
                             OverviewToolBtn(i18n("组装块"), 9) {
-                                asmGrid = null
+                                asmGrids = emptyMap()
+                                asmFocusId = null
                                 boardMode = true
                                 boardSel = -1
                                 boardPicking = false
@@ -907,79 +1039,55 @@ private suspend fun animateProgress(
 }
 
 /**
- * 组装块·地块集视图: 用 Canvas 显示当前拼装块工作区/激活组装地块集的网格(实际尺寸 cols×rows),
- * 每个非空格按源地块集图集画出对应瓦片; 点非空格块即选用该地块并关闭总览.
- * grid 为稀疏快照 [w,h,count, idx,id,...].
+ * 单个组装地块集块: 与地块集总览里的 TilesetBlockView 同款视觉
+ * (透明叠在黑遮罩上, 名称由外层块网格显示, Ep.Accent 蓝框, 白色细格线, 选中片高亮).
+ * interactive=true 时点非空格块选用该地块; grid 为稀疏快照 [w,h,count, idx,id,...].
  */
 @Composable
-private fun AssembledTilesetView(
-    grid: IntArray?,
-    loading: Boolean,
+private fun AssembledBlockView(
+    grid: IntArray,
     atlas: ImageBitmap?,
     tsCols: Int,
     tileW: Int,
     tileH: Int,
     margin: Int,
     spacing: Int,
+    interactive: Boolean,
     onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    if (loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(i18n("读取组装地块集中…", "Loading assembled tileset…", "Memuat tileset rakitan…"),
-                color = Ep.Sub, fontSize = 11.sp)
-        }
-        return
-    }
-    if (grid == null || grid.size < 3) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(i18n("还没有组装地块集", "No assembled tileset yet", "Belum ada tileset rakitan"),
-                color = Ep.Sub, fontSize = 11.sp)
-        }
-        return
-    }
-    val w = grid[0]; val h = grid[1]
-    if (w <= 0 || h <= 0) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(i18n("还没有组装地块集", "No assembled tileset yet", "Belum ada tileset rakitan"),
-                color = Ep.Sub, fontSize = 11.sp)
-        }
-        return
-    }
-    val count = grid[2].coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0))
+    val w = grid.getOrNull(0) ?: 1
+    val h = grid.getOrNull(1) ?: 1
+    if (w <= 0 || h <= 0) return
+    val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
     val tw = tileW.coerceAtLeast(1)
     val th = tileH.coerceAtLeast(1)
-    Box(Modifier.fillMaxSize().padding(10.dp)) {
-        Canvas(
-            Modifier.fillMaxSize().pointerInput(grid, w, h, count, atlas, tsCols) {
-                detectTapGestures { pos ->
-                    if (count <= 0) return@detectTapGestures
-                    val g = assembledTilesetGeom(size.width.toFloat(), size.height.toFloat(), w, h, tw, th)
-                    val c = ((pos.x - g[0]) / g[2]).toInt()
-                    val r = ((pos.y - g[1]) / g[3]).toInt()
-                    if (c in 0 until w && r in 0 until h) {
-                        val idx = r * w + c
-                        for (k in 0 until count) {
-                            if (grid[3 + k * 2] == idx) {
-                                val id = grid[4 + k * 2]
-                                if (id > 0) onPick(id)
-                                break
-                            }
+    val tapModifier = if (interactive) {
+        Modifier.pointerInput(grid, w, h, count, atlas, tsCols) {
+            detectTapGestures { pos ->
+                if (count <= 0) return@detectTapGestures
+                val g = assembledTilesetGeom(size.width.toFloat(), size.height.toFloat(), w, h, tw, th)
+                val c = ((pos.x - g[0]) / g[2]).toInt()
+                val r = ((pos.y - g[1]) / g[3]).toInt()
+                if (c in 0 until w && r in 0 until h) {
+                    val idx = r * w + c
+                    for (k in 0 until count) {
+                        if (grid[3 + k * 2] == idx) {
+                            val id = grid[4 + k * 2]
+                            if (id > 0) onPick(id)
+                            break
                         }
                     }
                 }
             }
-        ) {
+        }
+    } else Modifier
+    Box(modifier) {
+        Canvas(Modifier.fillMaxSize().padding(2.dp).then(tapModifier)) {
             val g = assembledTilesetGeom(size.width, size.height, w, h, tw, th)
             val left = g[0]; val top = g[1]; val cw = g[2]; val ch = g[3]
             val bw = cw * w; val bh = ch * h
             if (bw <= 0f || bh <= 0f) return@Canvas
-            drawRect(Ep.Panel2, Offset(left, top), Size(bw, bh))
-            // 格线: 格子足够大且行列数不过多时画出
-            if (cw >= 3f && ch >= 3f && w + h <= 512) {
-                val lineCol = Ep.Line.copy(alpha = 0.55f)
-                for (i in 0..w) drawLine(lineCol, Offset(left + i * cw, top), Offset(left + i * cw, top + bh), 1f)
-                for (j in 0..h) drawLine(lineCol, Offset(left, top + j * ch), Offset(left + bw, top + j * ch), 1f)
-            }
             if (atlas != null && tsCols > 0 && count > 0) {
                 val stepX = (tw + spacing).coerceAtLeast(1)
                 val stepY = (th + spacing).coerceAtLeast(1)
@@ -1010,7 +1118,50 @@ private fun AssembledTilesetView(
                     )
                 }
             }
-            drawRect(Ep.Line, Offset(left, top), Size(bw, bh), style = Stroke(1f))
+            // 地块格线(同地块集总览: 白色 0.28 细线, 包含最后一行/列)
+            if (cw >= 2f && ch >= 2f && w + h <= 1024) {
+                val gridColor = Color.White.copy(alpha = 0.28f)
+                val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
+                for (c in 0..w) {
+                    val dx = left + c * cw
+                    drawLine(gridColor, Offset(dx, top), Offset(dx, top + bh), gridStroke)
+                }
+                for (r in 0..h) {
+                    val dy = top + r * ch
+                    drawLine(gridColor, Offset(left, dy), Offset(left + bw, dy), gridStroke)
+                }
+            }
+            // 选中片高亮(黑底粗框 + 2dp 白框)
+            if (count > 0) {
+                for (k in 0 until count) {
+                    val idx = grid[3 + k * 2]
+                    val id = grid[4 + k * 2]
+                    if (id != MapHub.selectedTile) continue
+                    if (idx < 0 || idx >= w * h) continue
+                    val cx = idx % w
+                    val cy = idx / w
+                    val sx0 = left + cx * cw
+                    val sy0 = top + cy * ch
+                    drawRect(
+                        Color.Black.copy(alpha = 0.85f),
+                        topLeft = Offset(sx0, sy0), size = Size(cw, ch),
+                        style = Stroke(3.5.dp.toPx())
+                    )
+                    drawRect(
+                        Color.White,
+                        topLeft = Offset(sx0, sy0), size = Size(cw, ch),
+                        style = Stroke(2.dp.toPx())
+                    )
+                    break
+                }
+            }
+            // 块外框: Ep.Accent 蓝框
+            drawRect(
+                Ep.Accent,
+                topLeft = Offset(left, top),
+                size = Size(bw, bh),
+                style = Stroke(1.5.dp.toPx())
+            )
         }
     }
 }
