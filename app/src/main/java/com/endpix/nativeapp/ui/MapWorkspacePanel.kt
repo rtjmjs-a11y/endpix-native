@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -28,10 +29,13 @@ import androidx.compose.ui.unit.sp
  * 按子菜单规格：epMenuBackground 斜带背景 + 1dp 边框 + 156dp 宽 + 30dp 行高，
  * 在地图 / 平铺化 / 拼装块 三个独立工作区之间切换。
  */
+/** 工作区子菜单固定高度: padding 10 + header 22 + 3×row 30 + 3×gap 1 = 125dp. */
+val EpWorkspacePanelHeight: Dp = 125.dp
+
 @Composable
 fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier.width(156.dp)
+        modifier.width(156.dp).height(EpWorkspacePanelHeight)
             .epMenuBackground(RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
             .clickable(interactionSource = null, indication = null) { }

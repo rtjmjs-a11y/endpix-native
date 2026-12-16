@@ -67,12 +67,14 @@ fun MapEditorChrome(
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
-        // 工作区子菜单: 面板顶部与切换按钮顶部平行
+        // 工作区子菜单: 面板高度中间与切换按钮高度中间对齐
         if (MapHub.showWorkspaceSwitch) {
+            val switchCenterY = switchTop + EpLayout.swatch / 2f
+            val wsPanelTop = (switchCenterY - EpWorkspacePanelHeight / 2f).coerceAtLeast(0.dp)
             MapWorkspacePanel(
                 onClose = { MapHub.showWorkspaceSwitch = false },
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = switchTop, end = EpLayout.edge + EpLayout.swatch + 6.dp)
+                    .padding(top = wsPanelTop, end = EpLayout.edge + EpLayout.swatch + 6.dp)
             )
         }
         // 底部按钮组(同画布 BottomButtons 位置)
