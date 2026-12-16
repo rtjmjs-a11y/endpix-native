@@ -426,7 +426,7 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
 
 /**
  * 平铺衔接对象行内的 13 块紧凑预览：
- * 上方 3×3 九块(四角外角+四边+中心)，下方 4 块内四角；每格 7dp，总 35×35dp。
+ * 左侧 3×3 九块(四角外角+四边+中心)，右侧 2×2 四块内四角(不散开)；每格 7dp，总 43×27dp。
  */
 @Composable
 private fun TilingBlocksPreview(o: TilingObject) {
@@ -443,8 +443,8 @@ private fun TilingBlocksPreview(o: TilingObject) {
     }
     val cell = 7.dp
     val gap = 1.dp
-    val gridW = cell * 4f + gap * 3f
-    val gridH = cell * 4f + gap * 3f
+    val gridW = cell * 5f + gap * 4f
+    val gridH = cell * 3f + gap * 2f
     Box(
         Modifier.size(gridW + 4.dp, gridH + 4.dp)
             .background(Ep.Panel, RoundedCornerShape(2.dp))
@@ -455,7 +455,8 @@ private fun TilingBlocksPreview(o: TilingObject) {
             val cw = cell.toPx()
             val gp = gap.toPx()
             val dw = cw.roundToInt().coerceAtLeast(1)
-            val top9X = (cw + gp) * 0.5f
+            val rightX = 3f * (cw + gp)
+            val rightY = (cw + gp) * 0.5f
             fun drawCell(id: Int, left: Float, top: Float) {
                 val valid = img != null && id > 0 && cols > 0 && tw > 0 && th > 0
                 if (valid) {
@@ -478,16 +479,17 @@ private fun TilingBlocksPreview(o: TilingObject) {
                     size = androidx.compose.ui.geometry.Size(cw, cw)
                 )
             }
-            // 上方 3×3(0..8: 外角/四边/中心)
+            // 左侧 3×3(0..8: 外角/四边/中心)
             for (i in 0 until 9) {
                 val r = i / 3
                 val c = i % 3
-                drawCell(ids[i], top9X + c * (cw + gp), r * (cw + gp))
+                drawCell(ids[i], c * (cw + gp), r * (cw + gp))
             }
-            // 下方 4(9..12: 左上/右上/左下/右下内角)
-            val row4Top = 3f * (cw + gp)
+            // 右侧 2×2(9..12: 左上/右上/左下/右下内角, 四块聚在一起)
             for (i in 0 until 4) {
-                drawCell(ids[9 + i], i * (cw + gp), row4Top)
+                val r = i / 2
+                val c = i % 2
+                drawCell(ids[9 + i], rightX + c * (cw + gp), rightY + r * (cw + gp))
             }
         }
     }
