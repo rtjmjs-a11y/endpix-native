@@ -651,9 +651,67 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapNameFile(id: Int) = java.io.File(mapDir(), "map_$id.name")
     private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
     private fun mapAssembleFile(id: Int) = java.io.File(mapDir(), "assemble_$id.eps")
-    /** 草稿工作区独立文件: kind 1=平铺化 scratch_<id>.eps, 2=拼装块 assemble_<id>.eps */
-    private fun draftFile(kind: Int, id: Int) =
-        if (kind == 2) mapAssembleFile(id) else mapScratchFile(id)
+    /** 拼装块每个组装地块集层独立数据文件: assemble_<地图id>_<地块集id>.eps */
+    private fun assembleTsFile(id: Int, tsId: Int) = java.io.File(mapDir(), "assemble_${id}_${tsId}.eps")
+    /** -2=原生草稿未对应拼装块层; 0=未选中的普通拼装草稿; >0=当前装载的组装地块集 id */
+    private var nativeAssembleTsId = -2
+    /** 草稿工作区独立文件: 1=平铺化 scratch_<id>.eps, 2=拼装块(激活组装地块集独立文件/普通 assemble_<id>.eps) */
+    private fun draftFile(kind: Int, id: Int): java.io.File =
+        if (kind == 2) {
+            val ts = com.endpix.nativeapp.ui.MapHub.enabledExtraTilesetId
+            if (ts > 0) assembleTsFile(id, ts) else mapAssembleFile(id)
+        } else mapScratchFile(id)
+
+    private fun deleteAssembleTsFiles(id: Int) {
+        try {
+            mapDir().listFiles()?.forEach { f ->
+                if (f.name.startsWith("assemble_${id}_") && f.name.endsWith(".eps")) {
+                    try { f.delete() } catch (_: Throwable) { }
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    /** 读取指定拼装块层数据: tsId>0=该组装地块集独立文件(独立尺寸), tsId<=0=普通拼装草稿. */
+    private fun loadAssembleScratch(id: Int, tsId: Int) {
+        if (!started) return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val ts = if (tsId > 0) hub.extraTilesets.firstOrNull { it.id == tsId } else null
+        val target = if (ts != null) ts.id else 0
+        val f = if (id > 0) (if (target > 0) assembleTsFile(id, target) else mapAssembleFile(id)) else null
+        val loaded = if (f != null && f.exists() && f.length() >= 12) {
+            try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
+        } else false
+        if (!loaded) nativeMapScratchReset()
+        val t = hub.activeTab()
+        val maxDim = com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM
+        val tw = (if (ts != null) ts.cols else t?.draftAssembleW ?: 32).coerceIn(1, maxDim)
+        val th = (if (ts != null) ts.rows else t?.draftAssembleH ?: 32).coerceIn(1, maxDim)
+        // 读取/重置后按元数据尺寸对齐(尺寸相同为 no-op; 离线改过尺寸时裁/扩保留左上)
+        try { nativeMapScratchResize(tw, th, 1, 1) } catch (_: Throwable) { }
+        nativeAssembleTsId = target
+        hub.scratchW = tw
+        hub.scratchH = th
+    }
+
+    /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/拼装块各自草稿/各组装地块集层). */
+    private fun restoreDraftAfterMapLoad() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val id = hub.activeId
+        if (id <= 0 || !started) return
+        try {
+            if (hub.draftKind == 2) {
+                nativeMapSetScratchMode(1)
+                loadAssembleScratch(id, hub.enabledExtraTilesetId)
+            } else if (hub.draftKind == 1) {
+                nativeMapSetScratchMode(1)
+                try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
+                try { nativeMapScratchResize(hub.scratchW, hub.scratchH, 1, 1) } catch (_: Throwable) { }
+            } else {
+                try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+    }
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
     private fun writeMapThumb(id: Int) {
@@ -1925,6 +1983,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 切地图标签时退出草稿工作区(草稿只属于当前会话/当前地图)
         if (hub.draftKind != 0) {
             hub.draftKind = 0
+            nativeAssembleTsId = -2
             hub.showTilingObjects = false
             hub.showExtraTilesets = false
             if (hub.tool == 7 || hub.tool == 8 || hub.tool == 9) hub.chooseTool(0)
@@ -2082,6 +2141,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { mapNameFile(id).delete() } catch (_: Throwable) { }
             try { mapScratchFile(id).delete() } catch (_: Throwable) { }
             try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
+            deleteAssembleTsFiles(id)
         }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
@@ -2151,22 +2211,33 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val k = hub.draftKind
         if (k != 0) {
             // 平铺化 / 拼装块各自草稿独立尺寸: 只改当前草稿, 不动当前地图也不动另一个草稿
-            val nw = w.coerceIn(1, 2048)
-            val nh = h.coerceIn(1, 2048)
+            val maxDim = if (k == 2) com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM else 2048
+            val nw = w.coerceIn(1, maxDim)
+            val nh = h.coerceIn(1, maxDim)
             try {
                 nativeMapScratchResize(nw, nh, ax.coerceIn(0, 2), ay.coerceIn(0, 2))
                 hub.scratchW = nw
                 hub.scratchH = nh
-                if (k == 2) { t.draftAssembleW = nw; t.draftAssembleH = nh }
-                else { t.draftTilingW = nw; t.draftTilingH = nh }
-                // 队列 FIFO: resize 完成后再同步保存当前草稿自己的 EPS 文件
-                nativeMapScratchSave(draftFile(k, id).absolutePath)
+                val tsId = if (k == 2) hub.enabledExtraTilesetId else -1
+                val msg: String
+                if (k == 2 && tsId > 0) {
+                    // 拼装块当前选中组装地块集: 调整的是该层尺寸并写入它自己的数据文件
+                    hub.resizeExtraTilesetByWorkspace(tsId, nw, nh)
+                    nativeAssembleTsId = tsId
+                    nativeMapScratchSave(assembleTsFile(id, tsId).absolutePath)
+                    msg = i18n("组装地块集尺寸已调整为 ${nw}×${nh}", "Assembled tileset resized to ${nw}×${nh}", "Ukuran tileset rakitan diubah ke ${nw}×${nh}")
+                } else {
+                    if (k == 2) { t.draftAssembleW = nw; t.draftAssembleH = nh }
+                    else { t.draftTilingW = nw; t.draftTilingH = nh }
+                    // 队列 FIFO: resize 完成后再同步保存当前草稿自己的 EPS 文件
+                    nativeMapScratchSave(draftFile(k, id).absolutePath)
+                    msg = if (k == 2)
+                        i18n("拼装块尺寸已调整为 ${nw}×${nh}", "Assembly size resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
+                    else
+                        i18n("平铺化尺寸已调整为 ${nw}×${nh}", "Tiling size resized to ${nw}×${nh}", "Ukuran penataan diubah ke ${nw}×${nh}")
+                }
                 saveMapPrefs()
                 hub.onRefresh?.invoke()
-                val msg = if (k == 2)
-                    i18n("拼装块尺寸已调整为 ${nw}×${nh}", "Assembly size resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
-                else
-                    i18n("平铺化尺寸已调整为 ${nw}×${nh}", "Tiling size resized to ${nw}×${nh}", "Ukuran penataan diubah ke ${nw}×${nh}")
                 android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) { }
             return
@@ -2317,30 +2388,81 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
             if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
         }
-        // 草稿工作区切换(平铺化/拼装块各自独立草稿地图与 EPS 文件)
+        // 草稿工作区切换(平铺化/拼装块各自独立草稿地图与 EPS 文件; 拼装块各组装地块集层独立数据)
         com.endpix.nativeapp.ui.MapHub.onDraftSwitch = { prev, next ->
             if (started) try {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val id = hub.activeId
-                // 离开旧草稿: 有改动先存到旧草稿自己的文件
+                // 离开旧草稿: 有改动先存到旧草稿自己的文件(拼装块按当前激活组装地块集文件)
                 if (prev != 0 && id > 0 && nativeMapScratchDirty()) {
                     nativeMapScratchSave(draftFile(prev, id).absolutePath)
                 }
+                if (prev == 2) nativeAssembleTsId = -2
                 if (next == 0) {
                     nativeMapSetScratchMode(0)
                 } else {
                     if (prev == 0) nativeMapSetScratchMode(1)
-                    val f = if (id > 0) draftFile(next, id) else null
-                    val loaded = if (f != null && f.exists() && f.length() >= 12) {
-                        try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
-                    } else false
-                    if (!loaded) {
-                        nativeMapScratchReset()
-                        // 空草稿若之前保存过独立尺寸, 重置后按该草稿尺寸重建(队列 FIFO)
-                        if (hub.scratchW != 32 || hub.scratchH != 32)
-                            nativeMapScratchResize(hub.scratchW, hub.scratchH, 1, 1)
+                    if (next == 2) {
+                        loadAssembleScratch(id, hub.enabledExtraTilesetId)
+                    } else {
+                        val f = if (id > 0) mapScratchFile(id) else null
+                        val loaded = if (f != null && f.exists() && f.length() >= 12) {
+                            try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
+                        } else false
+                        if (!loaded) {
+                            nativeMapScratchReset()
+                            // 空草稿若之前保存过独立尺寸, 重置后按该草稿尺寸重建(队列 FIFO)
+                            if (hub.scratchW != 32 || hub.scratchH != 32)
+                                nativeMapScratchResize(hub.scratchW, hub.scratchH, 1, 1)
+                        } else {
+                            try { nativeMapScratchResize(hub.scratchW, hub.scratchH, 1, 1) } catch (_: Throwable) { }
+                        }
                     }
                 }
+            } catch (_: Throwable) { }
+        }
+        // 拼装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
+        com.endpix.nativeapp.ui.MapHub.onExtraTilesetSwitch = { newIdRaw ->
+            if (started) try {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                val id = hub.activeId
+                if (hub.draftKind == 2 && id > 0) {
+                    val newId = if (newIdRaw > 0 && hub.extraTilesets.any { it.id == newIdRaw }) newIdRaw else 0
+                    val old = nativeAssembleTsId
+                    if (old != newId) {
+                        if (old >= 0 && nativeMapScratchDirty() &&
+                            (old == 0 || hub.extraTilesets.any { it.id == old })) {
+                            val oldFile = if (old > 0) assembleTsFile(id, old) else mapAssembleFile(id)
+                            nativeMapScratchSave(oldFile.absolutePath)
+                        }
+                        loadAssembleScratch(id, newId)
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+        // 编辑弹窗修改了当前激活组装地块集的尺寸: 同步 resize 原生草稿并写回该层独立文件
+        com.endpix.nativeapp.ui.MapHub.onExtraTilesetResize = { tsId, c, r ->
+            if (started) try {
+                val hub = com.endpix.nativeapp.ui.MapHub
+                val id = hub.activeId
+                if (hub.draftKind == 2 && id > 0 && hub.enabledExtraTilesetId == tsId) {
+                    val maxDim = com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM
+                    val nw = c.coerceIn(1, maxDim)
+                    val nh = r.coerceIn(1, maxDim)
+                    nativeMapScratchResize(nw, nh, 1, 1)
+                    hub.scratchW = nw
+                    hub.scratchH = nh
+                    nativeAssembleTsId = tsId
+                    nativeMapScratchSave(assembleTsFile(id, tsId).absolutePath)
+                    hub.onRefresh?.invoke()
+                    saveMapPrefs()
+                }
+            } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onExtraTilesetDelete = { tsId ->
+            try {
+                val id = com.endpix.nativeapp.ui.MapHub.activeId
+                if (id > 0) assembleTsFile(id, tsId).delete()
             } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onScratchApply = {
@@ -3164,6 +3286,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { mapNameFile(id).delete() } catch (_: Throwable) { }
         try { mapScratchFile(id).delete() } catch (_: Throwable) { }
         try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
+        deleteAssembleTsFiles(id)
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
@@ -8674,11 +8797,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 restoreMapView(hub.activeId)
                 refreshMapInfo()
                 reloadMapAtlas()
-                try { nativeMapScratchLoad(mapScratchFile(hub.activeId).absolutePath) } catch (_: Throwable) { }
                 hub.chooseTool(hub.tool)
                 hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
+                restoreDraftAfterMapLoad()
                 if (!already && !mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {
@@ -8775,10 +8898,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
                 restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
-                try { nativeMapScratchLoad(mapScratchFile(hub.activeId).absolutePath) } catch (_: Throwable) { }
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
+                restoreDraftAfterMapLoad()
                 if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {

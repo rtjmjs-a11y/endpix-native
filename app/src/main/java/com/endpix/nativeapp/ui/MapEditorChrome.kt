@@ -446,36 +446,29 @@ private fun MapChromeBottomBar(
         )
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
         // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 拼装块视图: 改为「额外地块集」面板
-        if (MapHub.scratchMode) {
-            val isAssemble = MapHub.draftKind == 2
+        if (MapHub.draftKind == 2) {
+            // 拼装块: 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
+            MapExtraTilesetHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showExtraTilesets
+            )
+        } else if (MapHub.scratchMode) {
             MapBottomIcon(
                 9,
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                active = if (isAssemble) MapHub.showExtraTilesets else MapHub.showTilingObjects,
+                active = MapHub.showTilingObjects,
                 onClick = {
-                    if (isAssemble) {
-                        MapHub.showExtraTilesets = !MapHub.showExtraTilesets
-                        if (MapHub.showExtraTilesets) {
-                            MapHub.showTilingObjects = false
-                            MapHub.showLayers = false
-                            MapHub.showMinimap = false
-                            MapHub.showMoreTools = false
-                            MapHub.showAdjust = false
-                            MapHub.showSettingsMenu = false
-                            MapHub.showToolSub = false
-                        }
-                    } else {
-                        MapHub.showTilingObjects = !MapHub.showTilingObjects
-                        if (MapHub.showTilingObjects) {
-                            MapHub.showExtraTilesets = false
-                            MapHub.showLayers = false
-                            MapHub.showMinimap = false
-                            MapHub.showMoreTools = false
-                            MapHub.showAdjust = false
-                            MapHub.showSettingsMenu = false
-                            MapHub.showToolSub = false
-                        }
+                    MapHub.showTilingObjects = !MapHub.showTilingObjects
+                    if (MapHub.showTilingObjects) {
+                        MapHub.showExtraTilesets = false
+                        MapHub.showLayers = false
+                        MapHub.showMinimap = false
+                        MapHub.showMoreTools = false
+                        MapHub.showAdjust = false
+                        MapHub.showSettingsMenu = false
+                        MapHub.showToolSub = false
                     }
                 }
             )
@@ -594,6 +587,97 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                             MapHub.showLayers = !MapHub.showLayers
                             MapHub.showToolSub = false
                             if (MapHub.showLayers) {
+                                MapHub.showMinimap = false
+                                MapHub.showMoreTools = false
+                                MapHub.showAdjust = false
+                            }
+                            MapHub.showSettingsMenu = false
+                        }
+                    }
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(9, tint, size = 22.dp)
+    }
+}
+
+/**
+ * 拼装块额外地块集按钮(右下):
+ * - 短按: 开关「额外地块集」面板;
+ * - 长按 240ms: 立即弹出面板, 手指继续上下滑每 10dp 切换选中(上滑=上一个, 下滑=下一个),
+ *   选中项自动滚入可见区; 松手才提交切换当前拼装块到该尺寸的地块集并收起面板(避免拖动中频繁读写文件).
+ */
+@Composable
+private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boolean) {
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (active) Ep.HighlightSel else Ep.Panel2,
+        tween(160), label = "map-extra-bg"
+    )
+    val tint = if (active) Color.Black else Color.White
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.size(EpLayout.btn)
+            .background(bg, RoundedCornerShape(3.dp))
+            .pointerInput(Unit) {
+                val stepPx = 10.dp.toPx()
+                kotlinx.coroutines.coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var long = false
+                        var lastY = down.position.y
+                        var acc = 0f
+                        val timer = launch {
+                            kotlinx.coroutines.delay(240)
+                            long = true
+                            MapHub.showExtraTilesets = true
+                            MapHub.showTilingObjects = false
+                            MapHub.showLayers = false
+                            MapHub.showMinimap = false
+                            MapHub.showMoreTools = false
+                            MapHub.showAdjust = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showToolSub = false
+                            MapHub.beginQuickSelectExtra()
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        }
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                            ch.consume()
+                            if (long) {
+                                acc += ch.position.y - lastY
+                                lastY = ch.position.y
+                                // 上滑(负 dy) = 上一个; 下滑 = 下一个; 每跨 10dp 切一个
+                                while (acc <= -stepPx) {
+                                    acc += stepPx
+                                    MapHub.quickStepExtra(-1)
+                                }
+                                while (acc >= stepPx) {
+                                    acc -= stepPx
+                                    MapHub.quickStepExtra(1)
+                                }
+                            } else {
+                                lastY = ch.position.y
+                            }
+                        }
+                        timer.cancel()
+                        if (long) {
+                            if (MapHub.extraTilesets.isEmpty()) {
+                                MapHub.cancelQuickSelectExtra()
+                            } else {
+                                MapHub.commitQuickSelectExtra()
+                            }
+                            MapHub.showExtraTilesets = false
+                        } else {
+                            MapHub.showExtraTilesets = !MapHub.showExtraTilesets
+                            MapHub.showToolSub = false
+                            if (MapHub.showExtraTilesets) {
+                                MapHub.showTilingObjects = false
+                                MapHub.showLayers = false
                                 MapHub.showMinimap = false
                                 MapHub.showMoreTools = false
                                 MapHub.showAdjust = false

@@ -2622,6 +2622,7 @@ void Engine::handleMapAction(const Ev& e) {
         const int nh = (int)std::lround(e.y);
         const int ax = (int)std::lround(e.z);
         const int ay = (int)e.t;
+        if (mapDoc_.scratchW == nw && mapDoc_.scratchH == nh) return;   // 尺寸未变: 不动视图/不标脏
         mapDoc_.resizeScratch(nw, nh, ax, ay);
         mapR_.invalidateAll();
         mapMarkAllDirty();
@@ -2690,22 +2691,46 @@ void Engine::handleMapAction(const Ev& e) {
             const std::string tmp = path + ".tmp";
             FILE* f = fopen(tmp.c_str(), "wb");
             if (f) {
-                const uint32_t magic = 0x31535045u;   // "EPS1"
+                const uint32_t magic = 0x32535045u;   // "EPS2": zlib 压缩的整张草稿(空草稿极小)
                 const int32_t hdr[2] = {sw, sh};
-                fwrite(&magic, 4, 1, f);
-                fwrite(hdr, 4, 2, f);
-                std::vector<uint32_t> row((size_t)sw);
-                for (int y = 0; y < sh; y++) {
-                    for (int x = 0; x < sw; x++)
-                        row[(size_t)x] = mapDoc_.get(MapDoc::SCRATCH_LAYER, x, y);
-                    fwrite(row.data(), 4, (size_t)sw, f);
+                bool wrote = fwrite(&magic, 4, 1, f) == 1 && fwrite(hdr, 4, 2, f) == 2;
+                std::vector<uint8_t> comp;
+                if (wrote) {
+                    const size_t n = (size_t)sw * (size_t)sh;
+                    std::vector<uint32_t> grid(n, 0u);
+                    for (const auto& kv : mapDoc_.scratch.chunks) {
+                        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+                        const int cy = (int)(uint32_t)(kv.first >> 32);
+                        const auto& src = kv.second;
+                        for (int ty = 0; ty < MapDoc::CHUNK; ty++) {
+                            const int gy = cy * MapDoc::CHUNK + ty;
+                            if (gy >= sh) break;
+                            for (int tx = 0; tx < MapDoc::CHUNK; tx++) {
+                                const int gx = cx * MapDoc::CHUNK + tx;
+                                if (gx >= sw) break;
+                                const uint32_t id = src[(size_t)ty * MapDoc::CHUNK + tx];
+                                if (id) grid[(size_t)gy * (size_t)sw + (size_t)gx] = id;
+                            }
+                        }
+                    }
+                    uLongf bound = compressBound((uLong)n * 4u);
+                    comp.resize((size_t)bound);
+                    if (compress2(comp.data(), &bound, (const Bytef*)grid.data(),
+                                  (uLong)n * 4u, 1) == Z_OK) {
+                        wrote = fwrite(comp.data(), 1, (size_t)bound, f) == (size_t)bound;
+                    } else wrote = false;
                 }
-                fflush(f);
-                const int fd = fileno(f);
-                if (fd >= 0) fsync(fd);
-                fclose(f);
-                ok = (rename(tmp.c_str(), path.c_str()) == 0);
-                if (ok) mapScratchDirty_.store(false);
+                if (wrote) {
+                    fflush(f);
+                    const int fd = fileno(f);
+                    if (fd >= 0) fsync(fd);
+                    fclose(f);
+                    ok = (rename(tmp.c_str(), path.c_str()) == 0);
+                    if (ok) mapScratchDirty_.store(false);
+                } else {
+                    fclose(f);
+                    remove(tmp.c_str());
+                }
             }
         }
         { std::lock_guard<std::mutex> lk(mapSyncMu_); mapSyncOk_ = ok; mapSyncDone_ = true; }
@@ -2721,29 +2746,58 @@ void Engine::handleMapAction(const Ev& e) {
             if (f) {
                 uint32_t magic = 0;
                 int32_t hdr[2] = {0, 0};
-                if (fread(&magic, 4, 1, f) == 1 && magic == 0x31535045u &&
-                    fread(hdr, 4, 2, f) == 2) {
+                if (fread(&magic, 4, 1, f) == 1 && fread(hdr, 4, 2, f) == 2) {
                     const int w = hdr[0], h = hdr[1];
                     if (w > 0 && h > 0 && w <= 2048 && h <= 2048) {
-                        std::vector<uint32_t> row((size_t)w);
-                        mapDoc_.scratchClear();
-                        mapDoc_.scratchW = w;
-                        mapDoc_.scratchH = h;
-                        bool readOk = true;
-                        for (int y = 0; y < h && readOk; y++) {
-                            if (fread(row.data(), 4, (size_t)w, f) != (size_t)w) {
-                                readOk = false;
-                                break;
+                        const size_t n = (size_t)w * (size_t)h;
+                        if (magic == 0x32535045u) {   // EPS2: zlib 压缩
+                            const long cur = ftell(f);
+                            fseek(f, 0, SEEK_END);
+                            const long end = ftell(f);
+                            fseek(f, cur, SEEK_SET);
+                            const size_t compSize = (end > cur) ? (size_t)(end - cur) : 0;
+                            std::vector<uint8_t> comp(compSize);
+                            if (compSize > 0 && compSize <= (size_t)32u * 1024u * 1024u &&
+                                fread(comp.data(), 1, compSize, f) == compSize) {
+                                std::vector<uint32_t> grid(n, 0u);
+                                uLongf outLen = (uLongf)(n * 4u);
+                                if (uncompress((Bytef*)grid.data(), &outLen, comp.data(),
+                                               (uLong)compSize) == Z_OK && outLen == (uLongf)(n * 4u)) {
+                                    mapDoc_.scratchClear();
+                                    mapDoc_.scratchW = w;
+                                    mapDoc_.scratchH = h;
+                                    for (int y = 0; y < h; y++) {
+                                        for (int x = 0; x < w; x++) {
+                                            const uint32_t id = grid[(size_t)y * (size_t)w + (size_t)x];
+                                            if (id) mapDoc_.set(MapDoc::SCRATCH_LAYER, x, y, id);
+                                        }
+                                    }
+                                    ok = true;
+                                    mapDoc_.scratchDropHistory();
+                                    mapScratchDirty_.store(false);
+                                }
                             }
-                            for (int x = 0; x < w; x++) {
-                                const uint32_t id = row[(size_t)x];
-                                if (id) mapDoc_.set(MapDoc::SCRATCH_LAYER, x, y, id);
+                        } else if (magic == 0x31535045u) {   // EPS1: 旧版未压缩
+                            std::vector<uint32_t> row((size_t)w);
+                            mapDoc_.scratchClear();
+                            mapDoc_.scratchW = w;
+                            mapDoc_.scratchH = h;
+                            bool readOk = true;
+                            for (int y = 0; y < h && readOk; y++) {
+                                if (fread(row.data(), 4, (size_t)w, f) != (size_t)w) {
+                                    readOk = false;
+                                    break;
+                                }
+                                for (int x = 0; x < w; x++) {
+                                    const uint32_t id = row[(size_t)x];
+                                    if (id) mapDoc_.set(MapDoc::SCRATCH_LAYER, x, y, id);
+                                }
                             }
-                        }
-                        if (readOk) {
-                            ok = true;
-                            mapDoc_.scratchDropHistory();
-                            mapScratchDirty_.store(false);
+                            if (readOk) {
+                                ok = true;
+                                mapDoc_.scratchDropHistory();
+                                mapScratchDirty_.store(false);
+                            }
                         }
                     }
                 }

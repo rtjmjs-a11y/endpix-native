@@ -85,17 +85,15 @@ data class TilingObject(
 
 /**
  * 拼装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
- * 不要求先从地图图集选来源地块. cells 为该尺寸网格的瓦片 id(空=0).
+ * 不要求先从地图图集选来源地块. 每个组装地块集是一个独立「层」:
+ * 瓦片数据由原生草稿层按 id 独立存到 assemble_<地图id>_<地块集id>.eps.
  */
 data class ExtraTileset(
     val id: Int,
     val name: String = "",
     val cols: Int = 5,
     val rows: Int = 5,
-    val cells: List<Int> = List(25) { 0 },
-) {
-    val centerId: Int get() = cells.getOrNull((rows / 2) * cols + (cols / 2)) ?: 0
-}
+)
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
 data class MapObjMeta(
@@ -236,6 +234,14 @@ object MapHub {
     var onResizeMap: ((Int, Int, Int, Int) -> Unit)? = null
     val extraTilesets = mutableStateListOf<ExtraTileset>()
     var enabledExtraTilesetId by mutableIntStateOf(-1)
+    // 长按滑动快速切换中的临时选中 id (未松手前只改高亮, 松手才提交切换)
+    val EXTRA_QUICK_NONE: Int = Int.MIN_VALUE
+    var extraQuickSelId by mutableIntStateOf(Int.MIN_VALUE)
+    // 按 id 切换当前拼装块到对应尺寸的组装地块集(独立数据文件); 尺寸修改/删除回调
+    var onExtraTilesetSwitch: ((Int) -> Unit)? = null
+    var onExtraTilesetResize: ((Int, Int, Int) -> Unit)? = null
+    var onExtraTilesetDelete: ((Int) -> Unit)? = null
+    const val EXTRA_MAX_DIM: Int = 2048
     // 当前地图标签的平铺对象列表 + 给原生下发 AUTO 标记瓦片 id 集合
     val tilingObjects = mutableStateListOf<TilingObject>()
     var onTilingAutoIds: ((IntArray) -> Unit)? = null
@@ -330,6 +336,7 @@ object MapHub {
         showTilingObjects = false
         showExtraTilesets = false
         showResize = false
+        extraQuickSelId = EXTRA_QUICK_NONE
         if (t != 0) {
             // 普通工具栏的油漆桶/图形/触发器 → 草稿工具栏没有, 换回画笔
             if (!toolAllowedInScratch(tool)) chooseTool(0)
@@ -348,7 +355,11 @@ object MapHub {
         val t = activeTab()
         val (w, h) = when (draftKind) {
             1 -> (t?.draftTilingW ?: 32) to (t?.draftTilingH ?: 32)
-            2 -> (t?.draftAssembleW ?: 32) to (t?.draftAssembleH ?: 32)
+            2 -> {
+                val ts = extraTilesets.firstOrNull { it.id == enabledExtraTilesetId }
+                if (ts != null) ts.cols to ts.rows
+                else (t?.draftAssembleW ?: 32) to (t?.draftAssembleH ?: 32)
+            }
             else -> 32 to 32
         }
         scratchW = w.coerceAtLeast(1)
@@ -499,41 +510,51 @@ object MapHub {
         onTilingModeChanged?.invoke(tilingMode)
     }
 
-    // ---- 拼装块·额外地块集(组装地块集) ----
+    // ---- 拼装块·额外地块集(组装地块集: 独立层/独立尺寸/独立数据文件) ----
     /** 新建组装地块集: 不选来源地块, 直接按自定义格数创建空地块集(不同地块集可有不同尺寸). */
     fun createExtraTileset(cols: Int, rows: Int, name: String = ""): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
-        val c = cols.coerceIn(1, 64)
-        val r = rows.coerceIn(1, 64)
+        val c = cols.coerceIn(1, EXTRA_MAX_DIM)
+        val r = rows.coerceIn(1, EXTRA_MAX_DIM)
         val nm = name.trim().ifBlank {
             i18n("组装地块集$id", "Assembled tileset $id", "Tileset rakitan $id")
         }
-        val o = ExtraTileset(id, nm.take(24), c, r, List(c * r) { 0 })
+        val o = ExtraTileset(id, nm.take(24), c, r)
         extraTilesets.add(o)
         persistExtraTilesets()
         return o
     }
 
-    /** 编辑组装地块集名称与尺寸; 缩/扩尺寸时按左上角保留已有地块. */
+    /** 编辑组装地块集名称与尺寸; 尺寸变化时当前激活层会同步调整工作区(保留左上角内容). */
     fun updateExtraTileset(id: Int, name: String, cols: Int, rows: Int) {
         val i = extraTilesets.indexOfFirst { it.id == id }
         if (i < 0) return
         val old = extraTilesets[i]
-        val c = cols.coerceIn(1, 64)
-        val r = rows.coerceIn(1, 64)
-        val nc = MutableList(c * r) { 0 }
-        val ow = old.cols.coerceAtLeast(1)
-        val oh = old.rows.coerceAtLeast(1)
-        for (y in 0 until minOf(r, oh)) {
-            for (x in 0 until minOf(c, ow)) {
-                nc[y * c + x] = old.cells.getOrElse(y * ow + x) { 0 }
-            }
-        }
+        val c = cols.coerceIn(1, EXTRA_MAX_DIM)
+        val r = rows.coerceIn(1, EXTRA_MAX_DIM)
+        val resized = c != old.cols || r != old.rows
         extraTilesets[i] = old.copy(
             name = name.trim().ifBlank { old.name }.take(24),
-            cols = c, rows = r, cells = nc
+            cols = c, rows = r
         )
         persistExtraTilesets()
+        if (resized && enabledExtraTilesetId == id) {
+            syncDraftDims()
+            if (draftKind == 2) onExtraTilesetResize?.invoke(id, c, r)
+        }
+    }
+
+    /** 拼装块「调整尺寸」应用后同步更新当前激活组装地块集的宽高(原生已 resize). */
+    fun resizeExtraTilesetByWorkspace(id: Int, cols: Int, rows: Int) {
+        val i = extraTilesets.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val old = extraTilesets[i]
+        val c = cols.coerceIn(1, EXTRA_MAX_DIM)
+        val r = rows.coerceIn(1, EXTRA_MAX_DIM)
+        if (c == old.cols && r == old.rows) return
+        extraTilesets[i] = old.copy(cols = c, rows = r)
+        persistExtraTilesets()
+        syncDraftDims()
     }
 
     fun renameExtraTileset(id: Int, name: String) {
@@ -544,14 +565,60 @@ object MapHub {
     fun deleteExtraTileset(id: Int) {
         val i = extraTilesets.indexOfFirst { it.id == id }
         if (i < 0) return
+        val wasActive = enabledExtraTilesetId == id
         extraTilesets.removeAt(i)
-        if (enabledExtraTilesetId == id) enabledExtraTilesetId = -1
+        if (wasActive) enabledExtraTilesetId = -1
+        if (extraQuickSelId == id) extraQuickSelId = EXTRA_QUICK_NONE
         persistExtraTilesets()
+        onExtraTilesetDelete?.invoke(id)
+        if (wasActive) {
+            syncDraftDims()
+            if (draftKind == 2) onExtraTilesetSwitch?.invoke(-1)
+        }
+    }
+
+    /** 切换当前拼装块到这个组装地块集(尺寸随之切换, 各层数据独立保存/读取); id<=0 回到未选中的普通拼装草稿. */
+    fun selectExtraTileset(id: Int) {
+        val target = if (id > 0 && extraTilesets.any { it.id == id }) id else -1
+        if (target == enabledExtraTilesetId) return
+        enabledExtraTilesetId = target
+        extraQuickSelId = EXTRA_QUICK_NONE
+        syncDraftDims()
+        persistExtraTilesets()
+        if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
     }
 
     fun toggleExtraTilesetEnabled(id: Int) {
-        enabledExtraTilesetId = if (enabledExtraTilesetId == id) -1 else id
-        persistExtraTilesets()
+        if (enabledExtraTilesetId == id) selectExtraTileset(-1) else selectExtraTileset(id)
+    }
+
+    /** 长按滑动切换: 当前高亮项(拖动中为临时项). */
+    fun displayExtraTilesetId(): Int =
+        if (extraQuickSelId != EXTRA_QUICK_NONE) extraQuickSelId else enabledExtraTilesetId
+
+    fun beginQuickSelectExtra() {
+        val cur = enabledExtraTilesetId.takeIf { eid -> extraTilesets.any { it.id == eid } }
+        extraQuickSelId = cur ?: extraTilesets.firstOrNull()?.id ?: EXTRA_QUICK_NONE
+    }
+
+    /** 长按滑动一步: dir=-1 向上(上一个), +1 向下(下一个). */
+    fun quickStepExtra(dir: Int) {
+        val list = extraTilesets
+        if (list.isEmpty()) return
+        var idx = list.indexOfFirst { it.id == extraQuickSelId }
+        if (idx < 0) idx = list.indexOfFirst { it.id == enabledExtraTilesetId }.let { if (it < 0) 0 else it }
+        val ni = (idx + dir).coerceIn(0, list.size - 1)
+        extraQuickSelId = list[ni].id
+    }
+
+    fun commitQuickSelectExtra() {
+        val target = extraQuickSelId
+        extraQuickSelId = EXTRA_QUICK_NONE
+        if (target > 0 && target != enabledExtraTilesetId) selectExtraTileset(target)
+    }
+
+    fun cancelQuickSelectExtra() {
+        extraQuickSelId = EXTRA_QUICK_NONE
     }
 
     private fun loadExtraTilesets(tab: MapTabInfo?) {
@@ -559,6 +626,7 @@ object MapHub {
         if (tab != null) extraTilesets.addAll(extraTilesetsFromJson(tab.extraTilesetsJson))
         val en = tab?.extraTilesetEnabledId ?: -1
         enabledExtraTilesetId = if (extraTilesets.any { it.id == en }) en else -1
+        extraQuickSelId = EXTRA_QUICK_NONE
     }
 
     private fun persistExtraTilesets() {
@@ -577,7 +645,6 @@ object MapHub {
             arr.put(JSONObject().apply {
                 put("id", o.id); put("name", o.name)
                 put("cols", o.cols); put("rows", o.rows)
-                put("cells", JSONArray().apply { for (v in o.cells) put(v) })
             })
         }
         return arr.toString()
@@ -592,19 +659,11 @@ object MapHub {
                 val j = arr.optJSONObject(i) ?: continue
                 val id = j.optInt("id", 0)
                 if (id <= 0) continue
-                val cols = j.optInt("cols", 5).coerceIn(1, 64)
-                val rows = j.optInt("rows", 5).coerceIn(1, 64)
-                val carr = j.optJSONArray("cells") ?: j.optJSONArray("tiles")
-                val cells = ArrayList<Int>(cols * rows)
-                if (carr != null) {
-                    for (k in 0 until minOf(carr.length(), cols * rows))
-                        cells.add(carr.optInt(k, 0))
-                }
-                while (cells.size < cols * rows) cells.add(0)
                 out.add(ExtraTileset(
                     id = id,
                     name = j.optString("name", ""),
-                    cols = cols, rows = rows, cells = cells,
+                    cols = j.optInt("cols", 5).coerceIn(1, EXTRA_MAX_DIM),
+                    rows = j.optInt("rows", 5).coerceIn(1, EXTRA_MAX_DIM),
                 ))
             }
             out

@@ -2,6 +2,7 @@ package com.endpix.nativeapp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,21 +27,35 @@ import androidx.compose.ui.window.DialogProperties
 
 /**
  * 拼装块视图「额外地块集」面板(替代图层面板):
- *  - 先创建组装地块集(自定义名称 + 宽/高格数, 每个地块集可有不同尺寸), 创建后才能使用
- *  - 勾选启用(单选) + 预览 + 名称 + 尺寸; 点行可编辑名称/尺寸/删除
- *  - 不要求先从地图图集选择来源地块; 按地图标签持久化
+ *  - 先创建组装地块集(自定义名称 + 宽/高格数, 1–2048 格), 每个地块集是独立层、独立尺寸、独立数据文件
+ *  - 点条目: 切换当前拼装块到该组装地块集(对应尺寸, 独立存档)
+ *  - 长按条目: 编辑名称/尺寸/删除
+ *  - 长按右下按钮上下滑可快速切换(和图层切换一致); 勾选框可切换/取消当前使用
  */
 @Composable
 fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val items = MapHub.extraTilesets
+    val displayId = MapHub.displayExtraTilesetId()
     var creating by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<Int?>(null) }
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    LaunchedEffect(displayId, items.size) {
+        val idx = items.indexOfFirst { it.id == displayId }
+        if (idx >= 0) {
+            withFrameNanos { }
+            val rowPx = with(density) { 45.dp.roundToPx() }
+            try {
+                scrollState.animateScrollTo((idx * rowPx).coerceIn(0, scrollState.maxValue))
+            } catch (_: Throwable) { }
+        }
+    }
+    val panelH = (82.dp + 45.dp * maxOf(items.size, 1)).coerceIn(138.dp, 470.dp)
 
     Column(
-        modifier.width(240.dp).heightIn(max = 470.dp)
+        modifier.width(252.dp).height(panelH)
             .epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
-            .verticalScroll(rememberScrollState())
             .padding(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -61,70 +78,86 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            i18n("先创建组装地块集并设定自己的尺寸；勾选启用当前额外地块集",
-                "Create an assembled tileset with its own size first; check to enable the active extra tileset",
-                "Buat tileset rakitan dengan ukurannya sendiri dulu; centang untuk mengaktifkan"),
-            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
+            i18n("点条目切换当前拼装块到对应尺寸的组装地块集（每层独立存档）；长按条目编辑；长按右下按钮上下滑快速切换",
+                "Tap to switch current assembly to that sized tileset (each layer has its own data); long-press to edit; hold bottom-right button to slide-switch",
+                "Ketuk untuk beralih ke tileset rakitan berukuran itu (tiap lapisan data sendiri); tekan lama untuk edit; tahan tombol kanan bawah untuk geser"),
+            color = Ep.Sub, fontSize = 7.5.sp, lineHeight = 10.5.sp
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
 
         if (items.isEmpty()) {
-            Text(
-                i18n("还没有额外地块集：点「+ 新建」创建组装地块集",
-                    "No extra tilesets yet: tap “+ New” to create an assembled tileset",
-                    "Belum ada tileset tambahan: ketuk “+ Baru” untuk membuat tileset rakitan"),
-                color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
-                modifier = Modifier.padding(vertical = 6.dp)
-            )
+            Box(
+                Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    i18n("还没有额外地块集：点「+ 新建」创建组装地块集",
+                        "No extra tilesets yet: tap “+ New” to create an assembled tileset",
+                        "Belum ada tileset tambahan: ketuk “+ Baru” untuk membuat tileset rakitan"),
+                    color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp
+                )
+            }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(
+                Modifier.weight(1f).verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 for (o in items) {
-                    val enabled = MapHub.enabledExtraTilesetId == o.id
+                    val selected = displayId == o.id
                     Row(
                         Modifier.fillMaxWidth().height(42.dp)
                             .background(
-                                if (enabled) Ep.HighlightSel else Ep.Panel2,
+                                if (selected) Ep.HighlightSel else Ep.Panel2,
                                 RoundedCornerShape(3.dp)
                             )
-                            .border(1.dp, if (enabled) Ep.HighlightSel else Ep.Line,
+                            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line,
                                 RoundedCornerShape(3.dp))
+                            .pointerInput(o.id) {
+                                detectTapGestures(
+                                    onTap = { MapHub.selectExtraTileset(o.id) },
+                                    onLongPress = { editingId = o.id }
+                                )
+                            }
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             Modifier.size(30.dp)
                                 .epClickable(interactionSource = null, indication = null) {
-                                    MapHub.toggleExtraTilesetEnabled(o.id)
+                                    if (selected && MapHub.extraQuickSelId == MapHub.EXTRA_QUICK_NONE) {
+                                        MapHub.selectExtraTileset(-1)
+                                    } else {
+                                        MapHub.selectExtraTileset(o.id)
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 Modifier.size(15.dp)
-                                    .background(if (enabled) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
-                                    .border(1.dp, if (enabled) Color.Black else Ep.Line, RoundedCornerShape(3.dp)),
+                                    .background(if (selected) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (selected) Color.Black else Ep.Line, RoundedCornerShape(3.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (enabled) Text("✓", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                if (selected) Text("✓", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Row(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .epClickable(interactionSource = null, indication = null) { editingId = o.id }
-                                .padding(horizontal = 2.dp),
+                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ExtraTilesetSwatch(o, 30.dp)
+                            ExtraTilesetSwatch(30.dp, selected)
                             Spacer(Modifier.width(6.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     o.name.ifBlank { i18n("未命名", "Unnamed", "Tanpa nama") },
-                                    color = if (enabled) Color.Black else Ep.Text,
+                                    color = if (selected) Color.Black else Ep.Text,
                                     fontSize = 10.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "${o.cols}×${o.rows}",
-                                    color = if (enabled) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
+                                    if (selected) i18n("${o.cols}×${o.rows} · 当前", "${o.cols}×${o.rows} · active", "${o.cols}×${o.rows} · aktif")
+                                    else "${o.cols}×${o.rows}",
+                                    color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
                                     fontSize = 7.5.sp, maxLines = 1
                                 )
                             }
@@ -170,9 +203,9 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        i18n("每个组装地块集可有不同尺寸（1–64 格）；创建后再放置地块。",
-                            "Each assembled tileset can have its own size (1–64 tiles); place tiles after creating.",
-                            "Setiap tileset rakitan dapat memiliki ukuran berbeda (1–64 ubin); isi setelah dibuat."),
+                        i18n("每个组装地块集可有不同尺寸（1–2048 格）；创建后点条目即可切换当前拼装块。",
+                            "Each assembled tileset can have its own size (1–2048 tiles); tap it to switch the current assembly.",
+                            "Setiap tileset rakitan dapat memiliki ukuran berbeda (1–2048 ubin); ketuk untuk beralih."),
                         color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
                     )
                     Spacer(Modifier.height(10.dp))
@@ -181,8 +214,8 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         ExtraDialogBtn(i18n("取消", "Cancel", "Batal"), false) { creating = false }
                         Spacer(Modifier.width(5.dp))
                         ExtraDialogBtn(i18n("创建", "Create", "Buat"), true) {
-                            val c = cols.toIntOrNull()?.coerceIn(1, 64) ?: 5
-                            val r = rows.toIntOrNull()?.coerceIn(1, 64) ?: 5
+                            val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: 5
+                            val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: 5
                             MapHub.createExtraTileset(c, r, name)
                             creating = false
                         }
@@ -227,9 +260,9 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        i18n("修改尺寸按左上角保留已有地块。",
-                            "Resizing keeps existing tiles anchored at top-left.",
-                            "Ubah ukuran mempertahankan ubin dari kiri atas."),
+                        i18n("修改尺寸按左上角保留已有地块；每个拼装块层独立存档。",
+                            "Resizing keeps existing tiles anchored at top-left; each assembly layer stores its own data.",
+                            "Ubah ukuran mempertahankan ubin dari kiri atas; tiap lapisan rakitan punya data sendiri."),
                         color = Ep.Sub, fontSize = 8.sp
                     )
                     Spacer(Modifier.height(10.dp))
@@ -242,8 +275,8 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         ExtraDialogBtn(i18n("取消", "Cancel", "Batal"), false) { editingId = null }
                         Spacer(Modifier.width(5.dp))
                         ExtraDialogBtn(i18n("保存", "Save", "Simpan"), true) {
-                            val c = cols.toIntOrNull()?.coerceIn(1, 64) ?: editObj.cols
-                            val r = rows.toIntOrNull()?.coerceIn(1, 64) ?: editObj.rows
+                            val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editObj.cols
+                            val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editObj.rows
                             MapHub.updateExtraTileset(editObj.id, name, c, r)
                             editingId = null
                         }
@@ -255,19 +288,15 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ExtraTilesetSwatch(o: ExtraTileset, size: Dp) {
-    val cid = o.centerId
-    if (cid > 0) {
-        TilingTileSwatch(cid, size)
-    } else {
-        Box(
-            Modifier.size(size)
-                .background(Ep.Panel, RoundedCornerShape(3.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            EpIcon(9, Ep.Sub, size = size * 0.55f)
-        }
+private fun ExtraTilesetSwatch(size: Dp, selected: Boolean) {
+    val tint = if (selected) Color.Black else Ep.Sub
+    Box(
+        Modifier.size(size)
+            .background(if (selected) Ep.HighlightSel.copy(alpha = 0.55f) else Ep.Panel, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Color.Black.copy(alpha = 0.5f) else Ep.Line, RoundedCornerShape(3.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(9, tint, size = size * 0.55f)
     }
 }
 
@@ -308,7 +337,7 @@ private fun ExtraNumField(label: String, value: String, onChange: (String) -> Un
         ) {
             BasicTextField(
                 value = value,
-                onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(2)) },
+                onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(4)) },
                 singleLine = true,
                 textStyle = TextStyle(color = Ep.Text, fontSize = 10.sp),
                 cursorBrush = SolidColor(Ep.Accent),

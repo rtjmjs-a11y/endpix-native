@@ -364,9 +364,9 @@ fun MapEditorScreen(
                     ) {
                         Text(
                             if (MapHub.draftKind == 2)
-                                i18n("拼装块（独立尺寸·单层·不存档）", "Assembly blocks (separate size · single layer · not saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tidak disimpan)")
+                                i18n("拼装块（独立尺寸·单层·分层独立存档）", "Assembly blocks (separate size · single layer · per-layer saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tiap lapisan tersimpan)")
                             else
-                                i18n("平铺化（独立尺寸·单层·不存档）", "Tiling draft (separate size · single layer · not saved)", "Draf penataan (ukuran terpisah · satu lapisan · tidak disimpan)"),
+                                i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)"),
                             color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
