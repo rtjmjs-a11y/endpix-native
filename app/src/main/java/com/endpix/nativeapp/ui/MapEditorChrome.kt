@@ -53,7 +53,6 @@ fun MapEditorChrome(
     modifier: Modifier = Modifier,
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
-    onToggleMinimap: () -> Unit = {},
 ) {
     if (!MapHub.visible) return
     Box(modifier.fillMaxSize()) {
@@ -69,7 +68,6 @@ fun MapEditorChrome(
         MapChromeBottomBar(
             onZoomIn = onZoomIn,
             onZoomOut = onZoomOut,
-            onToggleMinimap = onToggleMinimap,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
@@ -402,7 +400,6 @@ private fun MapTileCell(
 private fun MapChromeBottomBar(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
-    onToggleMinimap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth().height(150.dp)) {
@@ -421,14 +418,6 @@ private fun MapChromeBottomBar(
                     MapHub.showAdjust = false
                 }
             }
-        )
-        MapBottomIcon(
-            71,
-            Modifier.align(Alignment.BottomStart)
-                .padding(start = EpLayout.edge2, bottom = EpLayout.bottomY2),
-            active = MapHub.showMinimap,
-            subIcon = true,
-            onClick = onToggleMinimap
         )
         // 快捷键位暂时停用(功能已并入左栏第 6 项「更多工具」)
         MapBottomIcon(

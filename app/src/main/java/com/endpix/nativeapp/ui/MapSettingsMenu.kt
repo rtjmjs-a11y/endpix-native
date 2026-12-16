@@ -125,6 +125,8 @@ fun MapMoreToolsPanel(
     modifier: Modifier = Modifier,
     refOn: Boolean = false,
     onRefOn: (Boolean) -> Unit = {},
+    minimapOn: Boolean = false,
+    onMinimapOn: () -> Unit = {},
     portraitLock: Boolean = true,
     onPortraitLock: (Boolean) -> Unit = {},
 ) {
@@ -157,6 +159,7 @@ fun MapMoreToolsPanel(
             MenuBtn(93, i18n("标尺"), 3, selected = RulerPrefs.mapOn),
             MenuBtn(72, i18n("参考图"), 4, selected = refOn),
             MenuBtn(94, i18n("背景板"), 5, selected = BackgroundPlateHub.state(true).on),
+            MenuBtn(71, i18n("小地图"), 6, selected = minimapOn),
         )) { id ->
             when (id) {
                 0 -> MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
@@ -173,6 +176,7 @@ fun MapMoreToolsPanel(
                     )
                     onClose()
                 }
+                6 -> onMinimapOn()
             }
         }
         Spacer(Modifier.height(6.dp))

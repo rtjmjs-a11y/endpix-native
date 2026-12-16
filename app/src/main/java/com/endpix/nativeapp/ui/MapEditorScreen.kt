@@ -244,6 +244,12 @@ fun MapEditorScreen(
 ) {
     if (!MapHub.visible) return
     val chromeCtx = LocalContext.current
+    val toggleMapMinimap: () -> Unit = {
+        MapHub.showMinimap = !MapHub.showMinimap
+        if (MapHub.showMinimap) MapHub.showLayers = false
+        chromeCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("mapMmOn", MapHub.showMinimap).apply()
+    }
     BackHandler { MapHub.onExit?.invoke() }
     // 离开地图模式时复位地图设置浮层
     DisposableEffect(Unit) {
@@ -298,13 +304,7 @@ fun MapEditorScreen(
         // 画布同款外框: 左工具栏 / 右地块列 / 底部按钮
         MapEditorChrome(
             onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
-            onZoomOut = { MapInput.zoomBy?.invoke(0.8f) },
-            onToggleMinimap = {
-                MapHub.showMinimap = !MapHub.showMinimap
-                if (MapHub.showMinimap) MapHub.showLayers = false
-                chromeCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
-                    .edit().putBoolean("mapMmOn", MapHub.showMinimap).apply()
-            }
+            onZoomOut = { MapInput.zoomBy?.invoke(0.8f) }
         )
 
         // 参考图: 和画布同一个浮动面板(地图场景也显示)
@@ -416,6 +416,7 @@ fun MapEditorScreen(
         if (MapHub.showMoreTools) {
             MapMoreToolsPanel(
                 refOn = refOn, onRefOn = onRefOn,
+                minimapOn = MapHub.showMinimap, onMinimapOn = toggleMapMinimap,
                 portraitLock = MapHub.portraitLock,
                 onPortraitLock = { MapHub.changePortraitLock(it) },
                 onClose = { MapHub.showMoreTools = false },
