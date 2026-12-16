@@ -254,8 +254,14 @@ private fun TilingObjectRow(
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (o.previewReady) {
+            if (enabled && o.previewReady) {
+                // 当前选中的平铺对象: 才显示外八+内四的 13 块预览图
                 TilingBlocksPreview(o)
+            } else if (o.previewReady) {
+                // 未选中的对象只显示中间地块小图, 不一直显示 13 块大图
+                Box(Modifier.size(35.dp, 27.dp), contentAlignment = Alignment.Center) {
+                    TilingTileSwatch(o.centerId, 27.dp)
+                }
             } else {
                 // 未设置外八/内四: 不显示地块预览
                 Box(
