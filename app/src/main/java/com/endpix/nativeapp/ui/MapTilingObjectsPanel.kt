@@ -425,8 +425,8 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 平铺衔接对象行内的 12 块紧凑预览(不含中间地块):
- * 3 行 × 4 列，依次为 四边方向(上/右/下/左)、四个外角、四个内角；每格 7dp，总 35×27dp(含 2dp 边距)。
+ * 平铺衔接对象行内的 13 块紧凑预览：
+ * 上方 3×3 九块(四角外角+四边+中心)，下方 4 块内四角；每格 7dp，总 35×35dp。
  */
 @Composable
 private fun TilingBlocksPreview(o: TilingObject) {
@@ -437,14 +437,14 @@ private fun TilingBlocksPreview(o: TilingObject) {
     val th = MapHub.tsTileH
     val margin = MapHub.tsMargin.coerceAtLeast(0)
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
-    val locals = remember { intArrayOf(1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20) }
+    val locals = remember { intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 18, 20) }
     val ids = remember(o.id, o.tileIds) {
-        IntArray(12) { i -> o.tileIds.getOrElse(locals[i]) { 0 } }
+        IntArray(13) { i -> o.tileIds.getOrElse(locals[i]) { 0 } }
     }
     val cell = 7.dp
     val gap = 1.dp
     val gridW = cell * 4f + gap * 3f
-    val gridH = cell * 3f + gap * 2f
+    val gridH = cell * 4f + gap * 3f
     Box(
         Modifier.size(gridW + 4.dp, gridH + 4.dp)
             .background(Ep.Panel, RoundedCornerShape(2.dp))
@@ -455,33 +455,39 @@ private fun TilingBlocksPreview(o: TilingObject) {
             val cw = cell.toPx()
             val gp = gap.toPx()
             val dw = cw.roundToInt().coerceAtLeast(1)
-            for (r in 0..2) {
-                for (c in 0..3) {
-                    val id = ids[r * 4 + c]
-                    val left = c * (cw + gp)
-                    val top = r * (cw + gp)
-                    val valid = img != null && id > 0 && cols > 0 && tw > 0 && th > 0
-                    if (valid) {
-                        val zero = id - 1
-                        val sx = margin + (zero % cols) * (tw + spacing)
-                        val sy = margin + (zero / cols) * (th + spacing)
-                        val bitmap = bmp
-                        if (bitmap != null && sx >= 0 && sy >= 0 && sx + tw <= bitmap.width && sy + th <= bitmap.height) {
-                            drawImage(
-                                img, srcOffset = IntOffset(sx, sy), srcSize = IntSize(tw, th),
-                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                                dstSize = IntSize(dw, dw), filterQuality = FilterQuality.None
-                            )
-                            continue
-                        }
+            val top9X = (cw + gp) * 0.5f
+            fun drawCell(id: Int, left: Float, top: Float) {
+                val valid = img != null && id > 0 && cols > 0 && tw > 0 && th > 0
+                if (valid) {
+                    val zero = id - 1
+                    val sx = margin + (zero % cols) * (tw + spacing)
+                    val sy = margin + (zero / cols) * (th + spacing)
+                    val bitmap = bmp
+                    if (bitmap != null && sx >= 0 && sy >= 0 && sx + tw <= bitmap.width && sy + th <= bitmap.height) {
+                        drawImage(
+                            img, srcOffset = IntOffset(sx, sy), srcSize = IntSize(tw, th),
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(dw, dw), filterQuality = FilterQuality.None
+                        )
+                        return
                     }
-                    // 缺图/无效瓦片: 深色占位格
-                    drawRect(
-                        Color(0xFF2A3038),
-                        topLeft = androidx.compose.ui.geometry.Offset(left, top),
-                        size = androidx.compose.ui.geometry.Size(cw, cw)
-                    )
                 }
+                drawRect(
+                    Color(0xFF2A3038),
+                    topLeft = androidx.compose.ui.geometry.Offset(left, top),
+                    size = androidx.compose.ui.geometry.Size(cw, cw)
+                )
+            }
+            // 上方 3×3(0..8: 外角/四边/中心)
+            for (i in 0 until 9) {
+                val r = i / 3
+                val c = i % 3
+                drawCell(ids[i], top9X + c * (cw + gp), r * (cw + gp))
+            }
+            // 下方 4(9..12: 左上/右上/左下/右下内角)
+            val row4Top = 3f * (cw + gp)
+            for (i in 0 until 4) {
+                drawCell(ids[9 + i], i * (cw + gp), row4Top)
             }
         }
     }
