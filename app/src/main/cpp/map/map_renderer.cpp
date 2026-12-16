@@ -95,6 +95,27 @@ static const char* PAT_FS =
     "    o = vec4(uGColor.rgb, uGColor.a * a);\n"
     "  }\n"
     "}\n";
+// 平铺化角色标记图标: 世界坐标 + 图集UV, 与地图同一帧同一套相机矩阵绘制(不甩尾)
+static const char* MARK_VS =
+    "#version 300 es\n"
+    "layout(location=0) in vec2 aPos;\n"
+    "layout(location=1) in vec2 aUv;\n"
+    "uniform float uZoom;\n"
+    "uniform vec2 uPan, uInset, uScreen;\n"
+    "out vec2 vUv;\n"
+    "void main(){\n"
+    "  vec2 s = (aPos - uPan) * uZoom + uInset;\n"
+    "  gl_Position = vec4(s.x * 2.0 / uScreen.x - 1.0, 1.0 - s.y * 2.0 / uScreen.y, 0.0, 1.0);\n"
+    "  vUv = aUv;\n"
+    "}\n";
+static const char* MARK_FS =
+    "#version 300 es\n"
+    "precision mediump float;\n"
+    "uniform sampler2D uTex;\n"
+    "in vec2 vUv;\n"
+    "out vec4 o;\n"
+    "void main(){ o = texture(uTex, vUv); }\n";
+
 static GLuint compileMap(GLenum t, const char* src) {
     GLuint s = glCreateShader(t);
     glShaderSource(s, 1, &src, nullptr);
@@ -194,8 +215,58 @@ void MapRenderer::init() {
     suScreen_ = glGetUniformLocation(solidProg_, "uScreen");
     suColor_ = glGetUniformLocation(solidProg_, "uColor");
     glGenBuffers(1, &objVbo_);
+    // 平铺化角色标记图标程序
+    {
+        GLuint mvs = compileMap(GL_VERTEX_SHADER, MARK_VS);
+        GLuint mfs = compileMap(GL_FRAGMENT_SHADER, MARK_FS);
+        markProg_ = glCreateProgram();
+        glAttachShader(markProg_, mvs);
+        glAttachShader(markProg_, mfs);
+        glLinkProgram(markProg_);
+        glGetProgramiv(markProg_, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            char log[512];
+            glGetProgramInfoLog(markProg_, 512, nullptr, log);
+            MAP_LOGE("mark link: %s", log);
+        }
+        glDeleteShader(mvs);
+        glDeleteShader(mfs);
+        maPos_ = 0;
+        maUv_ = 1;
+        muZoom_ = glGetUniformLocation(markProg_, "uZoom");
+        muPan_ = glGetUniformLocation(markProg_, "uPan");
+        muInset_ = glGetUniformLocation(markProg_, "uInset");
+        muScreen_ = glGetUniformLocation(markProg_, "uScreen");
+        muTex_ = glGetUniformLocation(markProg_, "uTex");
+        glGenBuffers(1, &markVbo_);
+    }
     ready_ = true;
     MAP_LOGI("map renderer init");
+}
+
+void MapRenderer::setMarkerAtlas(int w, int h, const std::vector<uint32_t>& argb) {
+    if (w <= 0 || h <= 0 || argb.size() < (size_t)w * (size_t)h) return;
+    if (!ready_) init();
+    std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4u);
+    const size_t n = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t v = argb[i];
+        rgba[i * 4 + 0] = (uint8_t)((v >> 16) & 255u);
+        rgba[i * 4 + 1] = (uint8_t)((v >> 8) & 255u);
+        rgba[i * 4 + 2] = (uint8_t)(v & 255u);
+        rgba[i * 4 + 3] = (uint8_t)((v >> 24) & 255u);
+    }
+    if (!markTex_) glGenTextures(1, &markTex_);
+    glBindTexture(GL_TEXTURE_2D, markTex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    markTexW_ = w;
+    markTexH_ = h;
 }
 
 void MapRenderer::shutdown() {
@@ -207,7 +278,11 @@ void MapRenderer::shutdown() {
     if (solidProg_) { glDeleteProgram(solidProg_); solidProg_ = 0; }
     if (patProg_) { glDeleteProgram(patProg_); patProg_ = 0; }
     if (atlasTex_) { glDeleteTextures(1, &atlasTex_); atlasTex_ = 0; }
+    if (markTex_) { glDeleteTextures(1, &markTex_); markTex_ = 0; }
+    if (markVbo_) { glDeleteBuffers(1, &markVbo_); markVbo_ = 0; }
+    if (markProg_) { glDeleteProgram(markProg_); markProg_ = 0; }
     if (prog_) { glDeleteProgram(prog_); prog_ = 0; }
+    markTexW_ = markTexH_ = 0;
     ready_ = false;
     atlasRev_ = 0;
     atlasW_ = atlasH_ = 0;
@@ -532,6 +607,123 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
         patDraw(1, mapW, mapH, 1.f, 0xFF000000u, 0xFFFFFFFFu,
                 v.gridColor, std::max(0.f, std::min(1.f, v.gridAlpha)),
                 std::max(0.5f, v.gridLineW));
+    }
+
+    // ---- 平铺化: 当前启用平铺对象的角色颜色+方向图形标记 ----
+    // 与地图同一帧同一相机矩阵绘制, 平移/缩放不甩尾.
+    if (sv && v.tilingMarksOn && markTex_ && markTexW_ > 0 && markTexH_ > 0 &&
+        doc.scratchW > 0 && doc.scratchH > 0) {
+        const int stx0 = std::max(0, vtx0), stx1 = std::min(doc.scratchW - 1, vtx1);
+        const int sty0 = std::max(0, vty0), sty1 = std::min(doc.scratchH - 1, vty1);
+        if (stx0 <= stx1 && sty0 <= sty1) {
+            auto roleOf = [&](uint32_t id) -> int {
+                if (!id) return -1;
+                for (int i = 0; i < 13; i++) if (v.tilingRoleIds[i] == id) return i;
+                return -1;
+            };
+            static const uint32_t kRoleColors[13] = {
+                0x43A047u,
+                0x2196F3u, 0x2196F3u, 0x2196F3u, 0x2196F3u,
+                0xFF9800u, 0xFF9800u, 0xFF9800u, 0xFF9800u,
+                0xE040FBu, 0xE040FBu, 0xE040FBu, 0xE040FBu
+            };
+            std::vector<float> roleVerts[13];
+            std::vector<float> iconVerts;
+            iconVerts.reserve(1024 * 24);
+            const bool drawIcons = ((float)std::min(doc.tileW, doc.tileH) * v.zoom >= 11.f);
+            for (int cy = sty0 / MapDoc::CHUNK; cy <= sty1 / MapDoc::CHUNK; cy++) {
+                for (int cx = stx0 / MapDoc::CHUNK; cx <= stx1 / MapDoc::CHUNK; cx++) {
+                    auto itc = doc.scratch.chunks.find(MapDoc::chunkKey(cx, cy));
+                    if (itc == doc.scratch.chunks.end()) continue;
+                    const auto& tiles = itc->second;
+                    const int y0 = std::max(sty0, cy * MapDoc::CHUNK);
+                    const int y1 = std::min(sty1, cy * MapDoc::CHUNK + MapDoc::CHUNK - 1);
+                    const int x0 = std::max(stx0, cx * MapDoc::CHUNK);
+                    const int x1 = std::min(stx1, cx * MapDoc::CHUNK + MapDoc::CHUNK - 1);
+                    for (int gy = y0; gy <= y1; gy++) {
+                        for (int gx = x0; gx <= x1; gx++) {
+                            const uint32_t id = tiles[(size_t)(gy - cy * MapDoc::CHUNK) * MapDoc::CHUNK +
+                                                      (size_t)(gx - cx * MapDoc::CHUNK)];
+                            const int role = roleOf(id);
+                            if (role < 0) continue;
+                            const float wx0 = (float)gx * (float)doc.tileW;
+                            const float wy0 = (float)gy * (float)doc.tileH;
+                            const float wx1 = wx0 + (float)doc.tileW;
+                            const float wy1 = wy0 + (float)doc.tileH;
+                            auto& vv = roleVerts[role];
+                            vv.insert(vv.end(), {wx0, wy0, wx1, wy0, wx1, wy1, wx0, wy0, wx1, wy1, wx0, wy1});
+                            if (drawIcons) {
+                                const int ac = role % 4, ar = role / 4;
+                                const float u0 = ((float)ac + 0.03f) / 4.f;
+                                const float u1 = ((float)ac + 0.97f) / 4.f;
+                                const float v0 = ((float)ar + 0.03f) / 4.f;
+                                const float v1 = ((float)ar + 0.97f) / 4.f;
+                                const float side = (float)std::min(doc.tileW, doc.tileH) * 0.78f;
+                                const float cxp = ((float)gx + 0.5f) * (float)doc.tileW;
+                                const float cyp = ((float)gy + 0.5f) * (float)doc.tileH;
+                                const float sx0 = cxp - side * 0.5f, sy0 = cyp - side * 0.5f;
+                                const float sx1 = cxp + side * 0.5f, sy1 = cyp + side * 0.5f;
+                                iconVerts.insert(iconVerts.end(), {
+                                    sx0, sy0, u0, v0, sx1, sy0, u1, v0, sx1, sy1, u1, v1,
+                                    sx0, sy0, u0, v0, sx1, sy1, u1, v1, sx0, sy1, u0, v1
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            bool anyFill = false;
+            for (int r = 0; r < 13; r++) if (!roleVerts[r].empty()) { anyFill = true; break; }
+            if (anyFill) {
+                glUseProgram(solidProg_);
+                glUniform1f(suZoom_, v.zoom);
+                glUniform2f(suPan_, v.panX, v.panY);
+                glUniform2f(suInset_, v.inL, v.inT);
+                glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+                glEnableVertexAttribArray((GLuint)saPos_);
+                glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+                for (int r = 0; r < 13; r++) {
+                    const auto& vv = roleVerts[r];
+                    if (vv.empty()) continue;
+                    const uint32_t c = kRoleColors[r];
+                    glUniform4f(suColor_,
+                                (float)((c >> 16) & 0xFF) / 255.f,
+                                (float)((c >> 8) & 0xFF) / 255.f,
+                                (float)(c & 0xFF) / 255.f,
+                                0.40f);
+                    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vv.size() * sizeof(float)),
+                                 vv.data(), GL_DYNAMIC_DRAW);
+                    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(vv.size() / 2));
+                }
+                glDisableVertexAttribArray((GLuint)saPos_);
+            }
+            if (!iconVerts.empty() && markProg_ && markVbo_) {
+                glUseProgram(markProg_);
+                glUniform1f(muZoom_, v.zoom);
+                glUniform2f(muPan_, v.panX, v.panY);
+                glUniform2f(muInset_, v.inL, v.inT);
+                glUniform2f(muScreen_, (float)v.vw, (float)v.vh);
+                glUniform1i(muTex_, 0);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, markTex_);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glBindBuffer(GL_ARRAY_BUFFER, markVbo_);
+                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(iconVerts.size() * sizeof(float)),
+                             iconVerts.data(), GL_DYNAMIC_DRAW);
+                glEnableVertexAttribArray((GLuint)maPos_);
+                glVertexAttribPointer((GLuint)maPos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+                glEnableVertexAttribArray((GLuint)maUv_);
+                glVertexAttribPointer((GLuint)maUv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(iconVerts.size() / 4));
+                glDisableVertexAttribArray((GLuint)maPos_);
+                glDisableVertexAttribArray((GLuint)maUv_);
+                glBindTexture(GL_TEXTURE_2D, 0);
+            }
+        }
     }
 
     // 触发器/对象层: 半透明矩形 + 描边(按层不透明度)

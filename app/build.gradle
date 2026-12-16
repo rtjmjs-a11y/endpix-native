@@ -18,8 +18,8 @@ android {
         applicationId 'com.endpix.nativeapp'
         minSdk 26
         targetSdk 36
-        versionCode 433
-        versionName 'pn433'
+        versionCode 434
+        versionName 'pn434'
         externalNativeBuild { cmake { cppFlags '-std=c++20 -O3 -funroll-loops -march=armv8.2-a+dotprod' } }
         ndk { abiFilters 'arm64-v8a' }
     }

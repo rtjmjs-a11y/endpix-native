@@ -1579,6 +1579,22 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingForced(JNIEnv*, jobject
     if (gEngine) gEngine->mapSetTilingForced((int)idx);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMarks(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->mapSetTilingMarksEnabled((int)on);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMarkerAtlas(JNIEnv* env, jobject,
+                                                                     jint w, jint h, jintArray argb) {
+    if (!gEngine || !argb || w <= 0 || h <= 0) return;
+    const jsize n = env->GetArrayLength(argb);
+    if (n < w * h) return;
+    std::vector<uint32_t> px((size_t)w * (size_t)h);
+    env->GetIntArrayRegion(argb, 0, w * h, (jint*)px.data());
+    gEngine->mapSetMarkerAtlas((int)w, (int)h, px.data(), px.size());
+}
+
 // 平铺化草稿地图持久化(独立文件)
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapScratchDirty(JNIEnv*, jobject) {

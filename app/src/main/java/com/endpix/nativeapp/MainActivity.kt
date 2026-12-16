@@ -793,6 +793,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out
     }
 
+    /** 平铺化角色颜色+方向标记开关: 只在平铺化工作区且启用平铺对象时显示. */
+    private fun syncTilingMarks() {
+        if (!started) return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        try {
+            nativeMapSetTilingMarks(if (hub.draftKind == 1 && hub.enabledTilingId > 0) 1 else 0)
+        } catch (_: Throwable) { }
+    }
+
+    /** 上传子AI生成的平铺化角色标记图标图集(4×4格)给原生GL渲染. */
+    private fun uploadTilingMarkerAtlas() {
+        if (!started) return
+        try {
+            val bmp = com.endpix.nativeapp.ui.TilingMarkerIcons.buildAtlas()
+            val w = bmp.width
+            val h = bmp.height
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            nativeMapSetTilingMarkerAtlas(w, h, px)
+        } catch (_: Throwable) { }
+    }
+
     /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/拼装块各自草稿/各组装地块集层). */
     private fun restoreDraftAfterMapLoad() {
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -810,6 +832,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
             }
         } catch (_: Throwable) { }
+        syncTilingMarks()
     }
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
@@ -2090,6 +2113,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.lastDrawTool = 0
             }
             if (started) try { nativeMapSetScratchMode(0) } catch (_: Throwable) { }
+            syncTilingMarks()
         }
         val f = mapFile(id)
         // 同一张地图已在引擎里: 不重载文件, 保留内存里的撤销/重做历史
@@ -2521,6 +2545,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                     }
                 }
+                syncTilingMarks()
             } catch (_: Throwable) { }
         }
         // 拼装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
@@ -2593,7 +2618,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { if (started) nativeMapTilingActive() else -1 } catch (_: Throwable) { -1 }
         }
         com.endpix.nativeapp.ui.MapHub.onTilingForced = { idx ->
-            if (started) try { nativeMapSetTilingForced(idx) } catch (_: Throwable) { }
+            if (started) try {
+                nativeMapSetTilingForced(idx)
+                syncTilingMarks()
+            } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onTilingModeChanged = { mode ->
             if (started) try { nativeMapSetTilingMode(mode) } catch (_: Throwable) { }
@@ -2619,11 +2647,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapInput.scratchGrid = { mapAssembledGridSnapshot() }
-        com.endpix.nativeapp.ui.MapInput.draftGrid = {
-            try {
-                if (started && com.endpix.nativeapp.ui.MapHub.draftKind == 1) nativeMapScratchGrid() else null
-            } catch (_: Throwable) { null }
-        }
         com.endpix.nativeapp.ui.MapInput.assembledGrids = { list, mapId, activeTsId, draftKind ->
             mapAssembledGridsSnapshot(list, mapId, activeTsId, draftKind)
         }
@@ -8897,6 +8920,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
+            uploadTilingMarkerAtlas()
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val t = hub.activeTab()
@@ -9003,6 +9027,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
+            uploadTilingMarkerAtlas()
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val t = hub.activeTab()
@@ -9436,6 +9461,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTilingProbe()
     private external fun nativeMapTilingActive(): Int
     private external fun nativeMapSetTilingForced(idx: Int)
+    private external fun nativeMapSetTilingMarks(on: Int)
+    private external fun nativeMapSetTilingMarkerAtlas(w: Int, h: Int, argb: IntArray)
     private external fun nativeMapSetTilingMode(mode: Int)
     private external fun nativeMapSetAutoMarkIds(ids: IntArray)
     private external fun nativeMapAutoCells(): IntArray?

@@ -334,15 +334,33 @@ public:
         uint32_t atLocal(int local) const { return at(local % 3, local / 3); }
     };
     void mapSetTilingMeta(std::vector<TilingTemplate>&& tpls) {
-        std::lock_guard<std::mutex> lk(tilingMu_);
-        tilingTemplates_ = std::move(tpls);
+        {
+            std::lock_guard<std::mutex> lk(tilingMu_);
+            tilingTemplates_ = std::move(tpls);
+        }
+        mapTilingVisualDirty_.store(true);
+        redrawReq_.store(true);
     }
     void mapSetTilingInner(int on) { mapTilingInner_.store(on != 0); }
     // 平铺化当前识别到的源地块集模板下标(UI 面板显示平铺衔接对象用); -1=未识别
     int mapTilingActive() const { return mapTilingActiveOut_.load(); }
     // 平铺化: 当前启用的平铺对象对应模板下标(>=0 时固定用它); mode 0=外八(无内角) 1=内四(仅内角)
-    void mapSetTilingForced(int idx) { mapTilingForced_.store(idx < 0 ? -1 : idx); }
+    void mapSetTilingForced(int idx) {
+        mapTilingForced_.store(idx < 0 ? -1 : idx);
+        mapTilingVisualDirty_.store(true);
+        redrawReq_.store(true);
+    }
     void mapSetTilingMode(int m) { mapTilingMode_.store(m == 1 ? 1 : 0); }
+    // 平铺化: 是否显示铺到地图上的角色颜色+方向标记(仅平铺化且启用平铺对象时开)
+    void mapSetTilingMarksEnabled(int on) {
+        const bool v = on != 0;
+        if (mapTilingMarksOn_.load() != v) {
+            mapTilingMarksOn_.store(v);
+            mapTilingVisualDirty_.store(true);
+        }
+        redrawReq_.store(true);
+    }
+    void mapSetMarkerAtlas(int w, int h, const uint32_t* p, size_t n);
     // 地图 AUTO 标记: 具备平铺对象的瓦片 id 集合; 渲染线程按可见视口产出匹配格(扁平 [count,x,y,...])
     void mapSetAutoMarkIds(std::vector<uint32_t>&& ids) {
         std::sort(ids.begin(), ids.end());
@@ -828,6 +846,12 @@ private:
     bool mapTilingTap_ = false;               // 工具 8 点按待抬手执行
     std::atomic<int> mapTilingForced_{-1};    // 启用平铺对象对应模板下标; -1=未启用(用自动识别)
     std::atomic<int> mapTilingMode_{0};       // 0=外八角处理 1=内四角处理
+    std::atomic<bool> mapTilingMarksOn_{false};      // 平铺化角色颜色+方向标记开关
+    std::atomic<bool> mapTilingVisualDirty_{false};  // 平铺标记/模板变化需重绘
+    std::atomic<bool> mapMarkerAtlasPending_{false};
+    std::mutex mapMarkerAtlasMu_;
+    int mapMarkerAtlasW_ = 0, mapMarkerAtlasH_ = 0;
+    std::vector<uint32_t> mapMarkerAtlasPx_;
     std::atomic<bool> mapScratchDirty_{false}; // 草稿有未落盘修改
     // 地图 AUTO 标记(平铺对象可平铺地块): id 集合 + 可见格输出
     mutable std::mutex mapAutoMarkMu_;

@@ -642,6 +642,18 @@ bool Engine::mapScratchLoadSync(const std::string& path) {
     return ok;
 }
 
+void Engine::mapSetMarkerAtlas(int w, int h, const uint32_t* p, size_t n) {
+    if (w <= 0 || h <= 0 || !p || n < (size_t)w * (size_t)h) return;
+    {
+        std::lock_guard<std::mutex> lk(mapMarkerAtlasMu_);
+        mapMarkerAtlasW_ = w;
+        mapMarkerAtlasH_ = h;
+        mapMarkerAtlasPx_.assign(p, p + (size_t)w * (size_t)h);
+    }
+    mapMarkerAtlasPending_.store(true);
+    redrawReq_.store(true);
+}
+
 bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
@@ -802,6 +814,28 @@ MapViewParams Engine::mapViewParams() const {
         const double sec = std::chrono::duration<double>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
         v.selPulse = (float)(0.5 + 0.5 * std::sin(sec * 6.283185307179586 * 1.4));
+    }
+    // 平铺化角色标记: 取当前启用平铺对象模板的 13 块角色 tile id
+    v.tilingMarksOn = mapTilingMarksOn_.load();
+    if (v.tilingMarksOn) {
+        const int forced = mapTilingForced_.load();
+        std::lock_guard<std::mutex> lk(tilingMu_);
+        if (forced >= 0 && forced < (int)tilingTemplates_.size()) {
+            const auto& t = tilingTemplates_[(size_t)forced];
+            if (t.cols == 3 && t.ids.size() >= 21) {
+                static const int kRoleLocals[13] = {4, 1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20};
+                bool any = false;
+                for (int i = 0; i < 13; i++) {
+                    v.tilingRoleIds[i] = t.atLocal(kRoleLocals[i]);
+                    if (v.tilingRoleIds[i]) any = true;
+                }
+                if (!any) v.tilingMarksOn = false;
+            } else {
+                v.tilingMarksOn = false;
+            }
+        } else {
+            v.tilingMarksOn = false;
+        }
     }
     return v;
 }
@@ -8519,6 +8553,13 @@ void Engine::loop() {
         // 停手后再热 400ms 再睡: 避免刚停下就降频/丢缓存, 下一笔/下一次平移的第一帧变慢。
         if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
             mapAutoMarkDirty_.exchange(false)) mapViewDirty_ = true;
+        if (mapTilingVisualDirty_.exchange(false)) {
+            if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+                mapViewDirty_ = true;
+                screenFull_ = true;
+                fullBurst_ = std::max(fullBurst_, 20);
+            }
+        }
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
                                 sel_.active() || playing_.load() || viewAnimActive_ ||
@@ -8535,6 +8576,17 @@ void Engine::loop() {
                 // 地图自己的不透明背景会盖住画布底; 不能改画布的棋盘格/网格状态,
                 // 否则从后台刷新/切回画布后画布的棋盘格、网格会丢。
                 display_.drawBackdrop(true, true, true);
+                if (mapMarkerAtlasPending_.exchange(false)) {
+                    int mw = 0, mh = 0;
+                    std::vector<uint32_t> px;
+                    {
+                        std::lock_guard<std::mutex> lk(mapMarkerAtlasMu_);
+                        mw = mapMarkerAtlasW_;
+                        mh = mapMarkerAtlasH_;
+                        px = mapMarkerAtlasPx_;
+                    }
+                    mapR_.setMarkerAtlas(mw, mh, px);
+                }
                 const MapViewParams mv = mapViewParams();
                 mapVZoom_.store(mv.zoom);
                 mapVPanX_.store(mv.panX);

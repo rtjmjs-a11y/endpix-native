@@ -92,8 +92,6 @@ object MapInput {
     var scratchPoll: (() -> Unit)? = null
     // 拼装块当前草稿/组装地块集网格快照: [w,h,count, idx,id,...] (稀疏非空格)
     var scratchGrid: (() -> IntArray?)? = null
-    // 平铺化当前草稿网格快照(用于高亮当前平铺对象的源块位置)
-    var draftGrid: (() -> IntArray?)? = null
     // 全部组装地块集网格快照: Map<tsId, [w,h,count,idx,id,...]> (参数: 列表, 地图id, 激活tsId, draftKind)
     var assembledGrids: ((List<ExtraTileset>, Int, Int, Int) -> Map<Int, IntArray>?)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
@@ -295,8 +293,6 @@ fun MapEditorScreen(
         // 框选工具选区叠层(仅显示选区; 不吃触摸)
         MapMarqueeOverlay()
 
-        // 平铺化: 高亮当前启用平铺衔接对象对应的源地块块位置(不吃触摸)
-        MapTilingBlockOverlay()
 
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
         if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust || MapHub.showDrawer) {
