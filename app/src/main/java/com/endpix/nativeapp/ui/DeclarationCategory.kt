@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /**
  * 软件声明页(画布设置 / 地图设置共用, 内容完全一致):
@@ -32,6 +39,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun DeclarationCategory(versionName: String) {
     val ctx = LocalContext.current
+    var showThanks by remember { mutableStateOf(false) }
     Text(i18n("版本"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp),
@@ -143,6 +151,17 @@ fun DeclarationCategory(versionName: String) {
         }
         Text(i18n("打开", "Open", "Buka"), color = Ep.Accent, fontSize = 10.sp)
     }
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
+        .epClickable(interactionSource = null, indication = null) { showThanks = true },
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(i18n("致谢名单", "Credits", "Daftar terima kasih"),
+                color = Ep.Text, fontSize = 12.sp)
+            Text(i18n("制作者与赞助致谢", "Creator & sponsor thanks", "Pembuat & terima kasih sponsor"),
+                color = Ep.Sub, fontSize = 8.5.sp)
+        }
+        Text(i18n("查看", "View", "Lihat"), color = Ep.Accent, fontSize = 10.sp)
+    }
     Text(i18n("权限"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
     Text(i18n("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；不申请网络、存储、相机、麦克风等运行时权限。"),
@@ -154,7 +173,52 @@ fun DeclarationCategory(versionName: String) {
     Text(i18n("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、设备损坏或其他问题，开发者不承担任何责任。\n使用本应用即表示您已阅读并同意以上条款。"),
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
         modifier = Modifier.padding(top = 5.dp))
+    if (showThanks) {
+        Dialog(onDismissRequest = { showThanks = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+                Column(
+                    Modifier.align(Alignment.Center).width(280.dp)
+                        .epMenuBackground(RoundedCornerShape(6.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                        .padding(14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(i18n("致谢名单", "Credits", "Daftar terima kasih"),
+                            color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier.size(24.dp)
+                                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                .epClickable(interactionSource = null, indication = null) {
+                                    showThanks = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) { EpIcon(36, Ep.Sub, size = 13.dp) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)"),
+                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost"),
+                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(30.dp)
+                            .background(Ep.HighlightSel, RoundedCornerShape(4.dp))
+                            .epClickable(interactionSource = null, indication = null) {
+                                showThanks = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
+                }
+            }
+        }
+    }
 }
+
+
 
 /** 与画布设置 SetRow 同款: 左侧标题+说明, 右侧控件. */
 @Composable
