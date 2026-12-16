@@ -201,6 +201,8 @@ public:
     bool mapScratchDirty() const { return mapScratchDirty_.load(); }
     bool mapScratchSaveSync(const std::string& path);
     bool mapScratchLoadSync(const std::string& path);
+    // 拼装块草稿网格快照: 返回 [w,h,count, idx,id,...] (稀疏非空格)
+    bool mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out);
     void requestMapLayer(int op, int layer, int value) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({116, (float)op, (float)layer, (float)value});
@@ -924,6 +926,8 @@ private:
     uint32_t mapSyncTileId_ = 0;
     std::string mapSyncTilePropOut_;
     std::string mapSyncPath_;
+    int mapSyncGridW_ = 0, mapSyncGridH_ = 0;
+    std::vector<int32_t> mapSyncGridOut_;
     std::vector<uint8_t> mapSyncPngOut_;
     void handleMapAction(const Ev& e);
     void queueMapEdit(MapEditReq&& r);

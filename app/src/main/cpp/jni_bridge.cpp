@@ -1502,6 +1502,17 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapScratchResize(JNIEnv*, jobject, 
     if (gEngine) gEngine->requestMapScratchResize((int)w, (int)h, (int)ax, (int)ay);
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchGrid(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    int w = 0, h = 0;
+    std::vector<int32_t> v;
+    if (!gEngine->mapScratchGridSync(w, h, v) || v.empty()) return nullptr;
+    jintArray out = env->NewIntArray((jsize)v.size());
+    if (out) env->SetIntArrayRegion(out, 0, (jsize)v.size(), (const jint*)v.data());
+    return out;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapScratchReset(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapScratchReset();

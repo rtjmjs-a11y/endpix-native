@@ -90,6 +90,8 @@ object MapInput {
     var autoCells: (() -> IntArray?)? = null
     // 平铺化草稿地图周期落盘
     var scratchPoll: (() -> Unit)? = null
+    // 拼装块当前草稿/组装地块集网格快照: [w,h,count, idx,id,...] (稀疏非空格)
+    var scratchGrid: (() -> IntArray?)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
     // 框选工具选区: [has, x0, y0, x1, y1] (地块坐标)

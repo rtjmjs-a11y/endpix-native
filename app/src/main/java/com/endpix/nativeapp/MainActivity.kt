@@ -694,6 +694,82 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.scratchH = th
     }
 
+    /** 解析 EPS 草稿文件(兼容 EPS1 未压缩 / EPS2 zlib), 返回稀疏网格快照 [w,h,count,idx,id,...]. */
+    private fun parseEpsGridSnapshot(f: java.io.File): IntArray? {
+        val bytes = try { f.readBytes() } catch (_: Throwable) { return null }
+        if (bytes.size < 12) return null
+        fun le32(off: Int): Int =
+            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[off + 2].toInt() and 0xFF) shl 16) or ((bytes[off + 3].toInt() and 0xFF) shl 24)
+        val magic = le32(0)
+        val w = le32(4); val h = le32(8)
+        if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return null
+        val total = w.toLong() * h.toLong()
+        if (total > 2048L * 2048L) return null
+        val rawLen = (total * 4L).toInt()
+        val raw: ByteArray
+        if (magic == 0x31535045) {   // EPS1
+            if (bytes.size < 12 + rawLen) return null
+            raw = bytes.copyOfRange(12, 12 + rawLen)
+        } else if (magic == 0x32535045) {   // EPS2 zlib
+            try {
+                val inf = java.util.zip.Inflater()
+                inf.setInput(bytes, 12, bytes.size - 12)
+                val out = ByteArray(rawLen)
+                var got = 0
+                while (got < rawLen && !inf.finished()) {
+                    val n = inf.inflate(out, got, rawLen - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                inf.end()
+                if (got != rawLen) return null
+                raw = out
+            } catch (_: Throwable) { return null }
+        } else return null
+        var count = 0
+        for (i in 0 until total.toInt()) {
+            val v = (raw[i * 4].toInt() and 0xFF) or ((raw[i * 4 + 1].toInt() and 0xFF) shl 8) or
+                ((raw[i * 4 + 2].toInt() and 0xFF) shl 16) or ((raw[i * 4 + 3].toInt() and 0xFF) shl 24)
+            if (v != 0) count++
+        }
+        val out = IntArray(3 + count * 2)
+        out[0] = w; out[1] = h; out[2] = count
+        var p = 3
+        for (i in 0 until total.toInt()) {
+            val v = (raw[i * 4].toInt() and 0xFF) or ((raw[i * 4 + 1].toInt() and 0xFF) shl 8) or
+                ((raw[i * 4 + 2].toInt() and 0xFF) shl 16) or ((raw[i * 4 + 3].toInt() and 0xFF) shl 24)
+            if (v != 0) { out[p++] = i; out[p++] = v }
+        }
+        return out
+    }
+
+    /** 当前拼装块工作区/激活组装地块集的网格快照(给地块集总览的「组装块」页显示). */
+    private fun mapAssembledGridSnapshot(): IntArray? {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (started && hub.draftKind == 2) {
+            try {
+                val g = nativeMapScratchGrid()
+                if (g != null && g.size >= 3) return g
+            } catch (_: Throwable) { }
+        }
+        val id = hub.activeId
+        val tsId = hub.enabledExtraTilesetId
+        val ts = if (tsId > 0) hub.extraTilesets.firstOrNull { it.id == tsId } else null
+        val t = hub.activeTab()
+        val tw = (ts?.cols ?: t?.draftAssembleW ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+        val th = (ts?.rows ?: t?.draftAssembleH ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+        if (id > 0) {
+            val f = try {
+                if (tsId > 0) assembleTsFile(id, tsId) else mapAssembleFile(id)
+            } catch (_: Throwable) { null }
+            if (f != null && f.exists() && f.length() >= 12) {
+                parseEpsGridSnapshot(f)?.let { return it }
+            }
+        }
+        return intArrayOf(tw, th, 0)
+    }
+
     /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/拼装块各自草稿/各组装地块集层). */
     private fun restoreDraftAfterMapLoad() {
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -2519,6 +2595,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapInput.scratchGrid = { mapAssembledGridSnapshot() }
         com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
             if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
         }
@@ -9331,6 +9408,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapScratchLoad(path: String): Boolean
     private external fun nativeMapResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapScratchResize(w: Int, h: Int, ax: Int, ay: Int)
+    private external fun nativeMapScratchGrid(): IntArray?
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

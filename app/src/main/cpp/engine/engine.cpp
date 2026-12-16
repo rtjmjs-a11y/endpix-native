@@ -642,6 +642,31 @@ bool Engine::mapScratchLoadSync(const std::string& path) {
     return ok;
 }
 
+bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncGridOut_.clear();
+    mapSyncGridW_ = mapSyncGridH_ = 0;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({158, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        ow = mapSyncGridW_;
+        oh = mapSyncGridH_;
+        out = std::move(mapSyncGridOut_);
+        mapSyncGridOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapExportTmxSync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -2709,6 +2734,45 @@ void Engine::handleMapAction(const Ev& e) {
     if (e.action == 152) {   // 平铺化: 重新识别源地块集整块(面板显示平铺衔接对象)
         if (!mapScratchMode_) { mapTilingActiveOut_.store(-1); return; }
         mapTilingPrepare();
+        return;
+    }
+    if (e.action == 158) {   // 拼装块草稿网格快照: 稀疏 [w,h,count, idx,id,...]
+        std::vector<int32_t> out;
+        const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
+        out.push_back(sw);
+        out.push_back(sh);
+        out.push_back(0);
+        int count = 0;
+        if (sw > 0 && sh > 0) {
+            for (const auto& kv : mapDoc_.scratch.chunks) {
+                const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+                const int cy = (int)(uint32_t)(kv.first >> 32);
+                const auto& src = kv.second;
+                for (int ty = 0; ty < MapDoc::CHUNK; ty++) {
+                    const int gy = cy * MapDoc::CHUNK + ty;
+                    if (gy >= sh) break;
+                    for (int tx = 0; tx < MapDoc::CHUNK; tx++) {
+                        const int gx = cx * MapDoc::CHUNK + tx;
+                        if (gx >= sw) break;
+                        const uint32_t id = src[(size_t)ty * MapDoc::CHUNK + tx];
+                        if (!id) continue;
+                        out.push_back(gy * sw + gx);
+                        out.push_back((int32_t)id);
+                        count++;
+                    }
+                }
+            }
+        }
+        out[2] = count;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncGridW_ = sw;
+            mapSyncGridH_ = sh;
+            mapSyncGridOut_ = std::move(out);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
         return;
     }
     if (e.action == 153) {   // 平铺化草稿地图保存(独立文件, 原子写)
@@ -6599,7 +6663,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 157 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 158 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

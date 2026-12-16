@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
@@ -42,8 +43,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
@@ -82,6 +85,18 @@ fun TilesetOverviewDialog() {
     var boardMode by remember { mutableStateOf(false) }
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
+    // 组装块·地块集视图: 读取当前拼装块工作区/激活组装地块集的网格快照 [w,h,count,idx,id,...]
+    var asmGrid by remember { mutableStateOf<IntArray?>(null) }
+    var asmLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(boardMode) {
+        if (boardMode) {
+            asmLoading = true
+            asmGrid = try {
+                withContext(Dispatchers.IO) { MapInput.scratchGrid?.invoke() }
+            } catch (_: Throwable) { null }
+            asmLoading = false
+        }
+    }
     var boardSwapMode by remember { mutableStateOf(false) }
     var boardSwapFirst by remember { mutableIntStateOf(-1) }
     // 打开/关闭进度: 系统 animator_duration_scale=0 时 Compose 动画会瞬间跳到终点,
@@ -232,7 +247,7 @@ fun TilesetOverviewDialog() {
                         ) { EpIcon(95, Ep.Sub, size = 15.dp) }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            i18n("草稿板 · 组装块"),
+                            i18n("组装块 · 地块集"),
                             color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
@@ -272,8 +287,18 @@ fun TilesetOverviewDialog() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (boardMode) {
+                        val curTs = MapHub.extraTilesets.firstOrNull { it.id == MapHub.enabledExtraTilesetId }
+                        val gw = asmGrid?.getOrNull(0) ?: MapHub.scratchW
+                        val gh = asmGrid?.getOrNull(1) ?: MapHub.scratchH
+                        val gc = asmGrid?.getOrNull(2) ?: 0
+                        val nm = curTs?.name?.ifBlank { null }
+                            ?: if (MapHub.draftKind == 2) i18n("拼装块草稿", "Assembly draft", "Draf rakitan")
+                               else i18n("组装地块集", "Assembled tileset", "Tileset rakitan")
                         Text(
-                            i18n("把散落的地块重新组装成一块(不改原地块集) · 点格选中/选片/交换"),
+                            if (asmLoading) i18n("读取组装地块集中…", "Loading assembled tileset…", "Memuat tileset rakitan…")
+                            else i18n("$nm · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用",
+                                "$nm · ${gw}×${gh} tiles · $gc tiles · tap to use",
+                                "$nm · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -321,51 +346,18 @@ fun TilesetOverviewDialog() {
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (boardMode) {
-                    AssembledBoardView(
-                        board = MapHub.assembledBoard,
-                        sel = boardSel,
-                        swapMode = boardSwapMode,
-                        swapFirst = boardSwapFirst,
-                        onCell = { idx ->
-                            if (boardSwapMode) {
-                                if (boardSwapFirst < 0) {
-                                    boardSwapFirst = idx
-                                } else {
-                                    if (boardSwapFirst != idx) MapHub.swapAssembledCells(boardSwapFirst, idx)
-                                    boardSwapFirst = -1
-                                    boardSwapMode = false
-                                    boardSel = idx
-                                }
-                            } else {
-                                boardSel = idx
-                            }
-                        },
-                        onPick = {
-                            if (boardSel >= 0) {
-                                boardMode = false
-                                boardPicking = true
-                                boardSwapMode = false; boardSwapFirst = -1
-                            }
-                        },
-                        onClear = { if (boardSel >= 0) MapHub.clearAssembledCell(boardSel) },
-                        onSwapToggle = {
-                            boardSwapMode = !boardSwapMode
-                            boardSwapFirst = -1
-                        },
-                        onUse = {
-                            val id = MapHub.assembledBoard.cells.getOrElse(boardSel) { 0 }
+                    AssembledTilesetView(
+                        grid = asmGrid,
+                        loading = asmLoading,
+                        atlas = img,
+                        tsCols = cols,
+                        tileW = tileW, tileH = tileH,
+                        margin = margin, spacing = spacing,
+                        onPick = { id ->
                             if (id > 0) {
                                 MapHub.chooseTile(id)
-                                boardSel = -1
                                 requestClose()
                             }
-                        },
-                        onBack = {
-                            boardMode = false
-                            boardSel = -1
-                            boardSwapMode = false
-                            boardSwapFirst = -1
-                            boardPicking = false
                         }
                     )
                 } else if (img == null || blocks.isEmpty()) {
@@ -542,6 +534,7 @@ fun TilesetOverviewDialog() {
                             OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
                             OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
                             OverviewToolBtn(i18n("组装块"), 9) {
+                                asmGrid = null
                                 boardMode = true
                                 boardSel = -1
                                 boardPicking = false
@@ -911,6 +904,126 @@ private suspend fun animateProgress(
         set(from + (to - from) * e)
         if (t >= 1f) break
     }
+}
+
+/**
+ * 组装块·地块集视图: 用 Canvas 显示当前拼装块工作区/激活组装地块集的网格(实际尺寸 cols×rows),
+ * 每个非空格按源地块集图集画出对应瓦片; 点非空格块即选用该地块并关闭总览.
+ * grid 为稀疏快照 [w,h,count, idx,id,...].
+ */
+@Composable
+private fun AssembledTilesetView(
+    grid: IntArray?,
+    loading: Boolean,
+    atlas: ImageBitmap?,
+    tsCols: Int,
+    tileW: Int,
+    tileH: Int,
+    margin: Int,
+    spacing: Int,
+    onPick: (Int) -> Unit,
+) {
+    if (loading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(i18n("读取组装地块集中…", "Loading assembled tileset…", "Memuat tileset rakitan…"),
+                color = Ep.Sub, fontSize = 11.sp)
+        }
+        return
+    }
+    if (grid == null || grid.size < 3) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(i18n("还没有组装地块集", "No assembled tileset yet", "Belum ada tileset rakitan"),
+                color = Ep.Sub, fontSize = 11.sp)
+        }
+        return
+    }
+    val w = grid[0]; val h = grid[1]
+    if (w <= 0 || h <= 0) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(i18n("还没有组装地块集", "No assembled tileset yet", "Belum ada tileset rakitan"),
+                color = Ep.Sub, fontSize = 11.sp)
+        }
+        return
+    }
+    val count = grid[2].coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0))
+    val tw = tileW.coerceAtLeast(1)
+    val th = tileH.coerceAtLeast(1)
+    Box(Modifier.fillMaxSize().padding(10.dp)) {
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(grid, w, h, count, atlas, tsCols) {
+                detectTapGestures { pos ->
+                    if (count <= 0) return@detectTapGestures
+                    val g = assembledTilesetGeom(size.width.toFloat(), size.height.toFloat(), w, h, tw, th)
+                    val c = ((pos.x - g[0]) / g[2]).toInt()
+                    val r = ((pos.y - g[1]) / g[3]).toInt()
+                    if (c in 0 until w && r in 0 until h) {
+                        val idx = r * w + c
+                        for (k in 0 until count) {
+                            if (grid[3 + k * 2] == idx) {
+                                val id = grid[4 + k * 2]
+                                if (id > 0) onPick(id)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        ) {
+            val g = assembledTilesetGeom(size.width, size.height, w, h, tw, th)
+            val left = g[0]; val top = g[1]; val cw = g[2]; val ch = g[3]
+            val bw = cw * w; val bh = ch * h
+            if (bw <= 0f || bh <= 0f) return@Canvas
+            drawRect(Ep.Panel2, Offset(left, top), Size(bw, bh))
+            // 格线: 格子足够大且行列数不过多时画出
+            if (cw >= 3f && ch >= 3f && w + h <= 512) {
+                val lineCol = Ep.Line.copy(alpha = 0.55f)
+                for (i in 0..w) drawLine(lineCol, Offset(left + i * cw, top), Offset(left + i * cw, top + bh), 1f)
+                for (j in 0..h) drawLine(lineCol, Offset(left, top + j * ch), Offset(left + bw, top + j * ch), 1f)
+            }
+            if (atlas != null && tsCols > 0 && count > 0) {
+                val stepX = (tw + spacing).coerceAtLeast(1)
+                val stepY = (th + spacing).coerceAtLeast(1)
+                val dw = cw.roundToInt().coerceAtLeast(1)
+                val dh = ch.roundToInt().coerceAtLeast(1)
+                for (k in 0 until count) {
+                    val idx = grid[3 + k * 2]
+                    val id = grid[4 + k * 2]
+                    if (idx < 0 || idx >= w * h || id <= 0) continue
+                    val zero = id - 1
+                    val sc = zero % tsCols
+                    val sr = zero / tsCols
+                    val sx = margin + sc * stepX
+                    val sy = margin + sr * stepY
+                    if (sx < 0 || sy < 0 || sx + tw > atlas.width || sy + th > atlas.height) continue
+                    val cx = idx % w
+                    val cy = idx / w
+                    drawImage(
+                        image = atlas,
+                        srcOffset = IntOffset(sx, sy),
+                        srcSize = IntSize(tw, th),
+                        dstOffset = IntOffset(
+                            (left + cx * cw).roundToInt(),
+                            (top + cy * ch).roundToInt()
+                        ),
+                        dstSize = IntSize(dw, dh),
+                        filterQuality = FilterQuality.None
+                    )
+                }
+            }
+            drawRect(Ep.Line, Offset(left, top), Size(bw, bh), style = Stroke(1f))
+        }
+    }
+}
+
+private fun assembledTilesetGeom(areaW: Float, areaH: Float, w: Int, h: Int, tw: Int, th: Int): FloatArray {
+    val scale = minOf(areaW / (w.toFloat() * tw), areaH / (h.toFloat() * th)).coerceAtLeast(0.00001f)
+    val cw = tw * scale
+    val ch = th * scale
+    return floatArrayOf(
+        (areaW - cw * w) * 0.5f,
+        (areaH - ch * h) * 0.5f,
+        cw, ch
+    )
 }
 
 /**
