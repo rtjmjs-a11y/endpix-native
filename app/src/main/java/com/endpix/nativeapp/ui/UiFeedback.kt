@@ -6,9 +6,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -154,32 +152,6 @@ fun Modifier.holdRepeatClick(enabled: Boolean, onClick: () -> Unit): Modifier {
  * 替代 Modifier.clickable: 保留原签名/行为, 并在真实点击时触发按钮震动.
  * 面板空白遮罩等空 clickable 仍用原生 clickable 不震.
  */
-
-/** 支持长按的 epClickable: 点击/长按都触发按钮震动. */
-@OptIn(ExperimentalFoundationApi::class)
-fun Modifier.epClickableLong(
-    interactionSource: MutableInteractionSource? = null,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-): Modifier = this.combinedClickable(
-    interactionSource = interactionSource,
-    indication = null,
-    enabled = enabled,
-    onClick = {
-        if (enabled) {
-            UiFeedback.button()
-            onClick()
-        }
-    },
-    onLongClick = {
-        if (enabled) {
-            UiFeedback.button()
-            onLongClick()
-        }
-    },
-)
-
 fun Modifier.epClickable(
     interactionSource: MutableInteractionSource? = null,
     indication: Indication? = null,

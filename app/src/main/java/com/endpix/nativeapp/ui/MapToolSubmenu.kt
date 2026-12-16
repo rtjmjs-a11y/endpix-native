@@ -193,6 +193,7 @@ private fun TilingRoleToolSubmenu(mode: Int) {
             if (MapHub.enabledTilingId <= 0) {
                 Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
             } else {
+                MapHub.markTilingRoleSet(mode)
                 MapInput.tilingApply?.invoke()
                 MapHub.showToolSub = false
             }
@@ -201,7 +202,7 @@ private fun TilingRoleToolSubmenu(mode: Int) {
     if (enabledObj != null) {
         Spacer(Modifier.height(6.dp))
         Text(
-            i18n("当前平铺对象：${enabledObj.name}；点按地图按${if (outer) "外八角" else "内四角"}处理"),
+            i18n("当前平铺对象：${enabledObj.name}；点按地图地块按${if (outer) "外八角" else "内四角"}处理并显示标记"),
             color = Ep.Sub, fontSize = 8.sp, maxLines = 2
         )
     }

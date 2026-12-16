@@ -793,7 +793,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out
     }
 
-    /** 平铺化角色颜色+方向标记开关: 当前选中的平铺对象已点击/长按设置过外八或内四即显示. */
+    /** 平铺化角色颜色+方向标记开关: 当前选中的平铺对象已用外八/内四工具点击地块设置过外八或内四即显示. */
     private fun syncTilingMarks() {
         if (!started) return
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -2480,6 +2480,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapInput.move = { x, y -> if (started) nativeTouch(1, x, y, android.os.SystemClock.uptimeMillis()) }
         com.endpix.nativeapp.ui.MapInput.up = { x, y ->
+            // 平铺化: 用外八/内四工具点击地图地块时, 直接设置并显示当前平铺对象对应的外八/内四
+            val hub = com.endpix.nativeapp.ui.MapHub
+            if (started && hub.draftKind == 1 && hub.enabledTilingId > 0 &&
+                (hub.tool == 7 || hub.tool == 8)) {
+                try {
+                    val v = nativeMapView()
+                    val tab = hub.activeTab()
+                    if (v != null && v.size >= 7 && v[0] > 0.001f) {
+                        val tw = (tab?.tileW ?: hub.tsTileW).coerceAtLeast(1)
+                        val th = (tab?.tileH ?: hub.tsTileH).coerceAtLeast(1)
+                        val tx = kotlin.math.floor(((x - v[5]) / v[0] + v[1]) / tw).toInt()
+                        val ty = kotlin.math.floor(((y - v[6]) / v[0] + v[2]) / th).toInt()
+                        if (tx >= 0 && ty >= 0 && tx < hub.scratchW && ty < hub.scratchH) {
+                            hub.markTilingRoleSet(if (hub.tool == 8) 1 else 0)
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
             if (started) nativeTouch(2, x, y, android.os.SystemClock.uptimeMillis())
         }
         com.endpix.nativeapp.ui.MapInput.cancel = { x, y -> if (started) nativeTouch(3, x, y, android.os.SystemClock.uptimeMillis()) }
