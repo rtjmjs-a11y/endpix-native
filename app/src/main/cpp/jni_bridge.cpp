@@ -1528,6 +1528,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapScratchClear(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapScratchClear();
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapClearContent(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapClearContent();
+}
+
 // 平铺化 13 块自动衔接模板: flat = [count, (cols, rows, id[cols*rows])...]
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMeta(JNIEnv* env, jobject, jintArray flat) {

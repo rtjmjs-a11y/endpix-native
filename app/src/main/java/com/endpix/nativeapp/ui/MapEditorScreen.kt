@@ -491,6 +491,7 @@ fun MapEditorScreen(
         val curW = if (dk != 0) MapHub.scratchW else (rtab?.wTiles ?: 1)
         val curH = if (dk != 0) MapHub.scratchH else (rtab?.hTiles ?: 1)
         var mapThumb by remember(dk, rtab?.id) { mutableStateOf<ImageBitmap?>(null) }
+        var clearConfirm by remember(dk, rtab?.id) { mutableStateOf(false) }
         LaunchedEffect(dk, rtab?.id) {
             mapThumb = if (dk == 0) {
                 try {
@@ -540,6 +541,61 @@ fun MapEditorScreen(
                     // 尺寸按"格"算: 快捷尺寸用适合地图测试(含三层满地块放置)的瓦片格数
                     presets = listOf(16, 32, 64, 128, 256, 512, 1024, 2048)
                 )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+                Spacer(Modifier.height(8.dp))
+                val wsName = when (dk) {
+                    1 -> i18n("平铺化")
+                    2 -> i18n("拼装块")
+                    else -> i18n("地图")
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(i18n("清空版面"), color = Ep.Danger, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text(i18n("清空当前${wsName}画布上的全部内容"), color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    DlgBtn(i18n("清空版面"), danger = true, width = 72.dp) { clearConfirm = true }
+                }
+            }
+        }
+        if (clearConfirm) {
+            Dialog(
+                onDismissRequest = { clearConfirm = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+                    Column(
+                        Modifier.align(Alignment.Center).width(290.dp)
+                            .epMenuBackground(RoundedCornerShape(6.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                            .clickable(interactionSource = null, indication = null) { }
+                            .padding(12.dp)
+                    ) {
+                        Text(i18n("确认清空版面"), color = Ep.Danger, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(8.dp))
+                        val warn = when (dk) {
+                            1 -> i18n("将清空平铺化画布上的全部地块（保留当前尺寸与平铺对象），且不可撤销。")
+                            2 -> i18n("将清空当前拼装块画布上的全部地块（保留当前尺寸与地块集层），且不可撤销。")
+                            else -> i18n("将清空当前地图所有图层上的地块与触发器对象（保留地图尺寸、图层结构与地块集），且不可撤销。")
+                        }
+                        Text(warn, color = Ep.Text, fontSize = 9.sp, lineHeight = 13.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            DlgBtn(i18n("取消"), width = 66.dp) { clearConfirm = false }
+                            Spacer(Modifier.width(8.dp))
+                            DlgBtn(i18n("确认清空"), danger = true, width = 78.dp) {
+                                clearConfirm = false
+                                MapHub.showResize = false
+                                MapHub.clearWorkspaceContent()
+                                android.widget.Toast.makeText(
+                                    chromeCtx, i18n("已清空当前版面"),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -2611,6 +2611,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onScratchClear = {
             if (started) try { nativeMapScratchClear() } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapHub.onClearMapContent = {
+            if (started) try { nativeMapClearContent() } catch (_: Throwable) { }
+        }
         // 更多工具·竖屏锁(与画布共用 fixedPortrait 设置): 解锁后地图旋转也走画布同款横屏模式
         com.endpix.nativeapp.ui.MapHub.portraitLock = portraitLockState.value
         com.endpix.nativeapp.ui.MapHub.onPortraitLockChanged = { on ->
@@ -9464,6 +9467,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetScratchMode(on: Int)
     private external fun nativeMapScratchApply()
     private external fun nativeMapScratchClear()
+    private external fun nativeMapClearContent()
     private external fun nativeMapScratchReset()
     private external fun nativeMapSetTilingMeta(flat: IntArray)
     private external fun nativeMapSetTilingInner(on: Int)

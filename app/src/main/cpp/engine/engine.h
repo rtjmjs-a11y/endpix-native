@@ -172,6 +172,11 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({150, 0.0f, 0.0f, 0.0f});
     }
+    // 清空当前地图版面(全部图层地块+触发器对象; 保留尺寸/图层/地块集)
+    void requestMapClearContent() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({159, 0.0f, 0.0f, 0.0f});
+    }
     // 重置草稿为空白 32×32 (拼装块/平铺化独立草稿切换用)
     void requestMapScratchReset() {
         std::lock_guard<std::mutex> lk(mu_);

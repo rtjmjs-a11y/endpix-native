@@ -71,6 +71,8 @@ public:
 
     void create(int w, int h, int tw, int th, int layers);
     void clear();
+    // 清空版面内容: 所有图层地块 + 触发器对象; 保留尺寸/图层结构/地块集; 不可撤销
+    void clearContent();
     // 调整地图瓦片尺寸(内容按锚点 ax/ay 0..2 对齐; 裁切/新增空白; 不可撤销)
     void resizeTiles(int newW, int newH, int ax, int ay);
     // 调整草稿地图尺寸(内容按锚点 ax/ay 对齐; 仅草稿层, 不可撤销)

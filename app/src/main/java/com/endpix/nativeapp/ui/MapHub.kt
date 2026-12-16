@@ -228,6 +228,7 @@ object MapHub {
     var onScratchMode: ((Boolean) -> Unit)? = null
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
+    var onClearMapContent: (() -> Unit)? = null
     // 平铺化 13 块自动衔接(中心/8方向/4内角): 模板数组下发 + 四内角开关
     var tilingInner by mutableStateOf(true)
     var onTilingInnerChanged: ((Boolean) -> Unit)? = null
@@ -906,6 +907,11 @@ object MapHub {
     fun applyScratch() { onScratchApply?.invoke() }
 
     fun clearScratch() { onScratchClear?.invoke() }
+
+    /** 清空当前工作区版面(地图=全部图层地块+触发器对象; 草稿=当前草稿层). */
+    fun clearWorkspaceContent() {
+        if (draftKind == 0) onClearMapContent?.invoke() else clearScratch()
+    }
 
     // ---- 印章(多块瓦片) ----
     fun setStamp(w: Int, h: Int, ids: IntArray) {

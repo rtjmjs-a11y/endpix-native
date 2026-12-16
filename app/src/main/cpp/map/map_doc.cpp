@@ -187,6 +187,22 @@ void MapDoc::resizeScratch(int newW, int newH, int ax, int ay) {
     rev++;
 }
 
+void MapDoc::clearContent() {
+    for (int l = 0; l < layerCount && l < (int)layers.size(); l++) {
+        Layer& lay = layers[(size_t)l];
+        for (const auto& kv : lay.chunks) {
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)(kv.first >> 32);
+            dirtyChunks.insert(layerChunkKey(l, cx, cy));
+        }
+        lay.chunks.clear();
+        lay.objects.clear();
+    }
+    clearHistory();
+    nextObjectId = 1;
+    rev++;
+}
+
 // ---- 草稿空地图(独立尺寸的临时工作区) ----
 void MapDoc::scratchClear() {
     for (const auto& kv : scratch.chunks) {

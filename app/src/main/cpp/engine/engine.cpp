@@ -2811,6 +2811,24 @@ void Engine::handleMapAction(const Ev& e) {
         mapSyncCv_.notify_all();
         return;
     }
+    if (e.action == 159) {   // 清空当前地图版面(全部图层地块+触发器对象; 保留尺寸/图层/地块集)
+        if (mapScratchMode_) return;
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
+        mapSelObjLayer_.store(-1);
+        mapSelObjId_.store(0);
+        mapDoc_.clearContent();
+        mapR_.invalidateAll();
+        mapMarkAllDirty();
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        mapViewDirty_ = true;
+        mapRefreshLayerAtomics();
+        screenFull_ = true;
+        fullBurst_ = 30;
+        return;
+    }
     if (e.action == 153) {   // 平铺化草稿地图保存(独立文件, 原子写)
         bool ok = false;
         std::string path;
@@ -6699,7 +6717,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 158 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 159 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
