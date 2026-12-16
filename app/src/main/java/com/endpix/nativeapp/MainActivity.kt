@@ -793,14 +793,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out
     }
 
-    /** 平铺化角色颜色+方向标记开关: 只在平铺化工作区且当前选中的平铺对象已设置外八/内四时显示. */
+    /** 平铺化角色颜色+方向标记开关: 当前选中的平铺对象已点击/长按设置过外八或内四即显示. */
     private fun syncTilingMarks() {
         if (!started) return
         val hub = com.endpix.nativeapp.ui.MapHub
         try {
             val enabledObj = hub.tilingObjects.firstOrNull { it.id == hub.enabledTilingId }
             nativeMapSetTilingMarks(
-                if (hub.draftKind == 1 && enabledObj != null && enabledObj.previewReady) 1 else 0
+                if (hub.draftKind == 1 && enabledObj != null &&
+                    (enabledObj.outerSet || enabledObj.innerSet)) 1 else 0
             )
         } catch (_: Throwable) { }
     }

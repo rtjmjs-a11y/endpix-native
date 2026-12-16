@@ -137,10 +137,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 tween(160), label = "map-tool-bg"
             )
             val tint = if (active) Color.Black else Color.White
-            Box(
-                Modifier.size(EpLayout.btn)
-                    .background(bg, RoundedCornerShape(3.dp))
-                    .epClickable(interactionSource = src, indication = null) {
+            val clickAction: () -> Unit = {
                         if (t.switchTool) {
                             // 切换工具: 框选(10) <-> 触发器(5); 组装块禁用触发器
                             MapHub.showToolSub = false
@@ -214,7 +211,32 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showTilesetOverview = false
                             }
                         }
+            }
+            val longAction: (() -> Unit)? = if (t.id == 7 || t.id == 8) {
+                val mode = if (t.id == 8) 1 else 0
+                {
+                    if (MapHub.enabledTilingId <= 0) {
+                        Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
+                    } else {
+                        MapHub.markTilingRoleSet(mode)
+                        MapHub.changeTilingMode(mode)
                     }
+                }
+            } else null
+            Box(
+                Modifier.size(EpLayout.btn)
+                    .background(bg, RoundedCornerShape(3.dp))
+                    .then(
+                        if (longAction != null) {
+                            Modifier.epClickableLong(
+                                interactionSource = src,
+                                onClick = clickAction,
+                                onLongClick = longAction
+                            )
+                        } else {
+                            Modifier.epClickable(interactionSource = src, indication = null, onClick = clickAction)
+                        }
+                    )
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {
