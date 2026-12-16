@@ -290,24 +290,88 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                 }
             }
         }
-        // 三个地块快捷片下方: 切换工作区面板按钮(地图 / 平铺化 / 拼装块)
+        // 三个地块快捷片下方: 切换工作区按钮(地图 / 平铺化 / 拼装块)
+        // 短按开关子菜单; 长按 240ms 立即弹菜单并上下滑 10dp/档实时切换工作区, 松手收起
         val wsActive = MapHub.showWorkspaceSwitch
+        val wsHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         Box(
             Modifier.size(EpLayout.swatch)
                 .background(if (wsActive) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
                 .border(1.dp, if (wsActive) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
-                .epClickable(interactionSource = null, indication = null) {
-                    MapHub.showWorkspaceSwitch = !MapHub.showWorkspaceSwitch
-                    if (MapHub.showWorkspaceSwitch) {
-                        MapHub.showTilingObjects = false
-                        MapHub.showExtraTilesets = false
-                        MapHub.showLayers = false
-                        MapHub.showMoreTools = false
-                        MapHub.showSettingsMenu = false
-                        MapHub.showDrawer = false
-                        MapHub.showAdjust = false
-                        MapHub.showToolSub = false
-                        MapHub.showMinimap = false
+                .pointerInput(Unit) {
+                    val stepPx = 10.dp.toPx()
+                    kotlinx.coroutines.coroutineScope {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            var long = false
+                            var lastY = down.position.y
+                            var acc = 0f
+                            var curIdx = MapHub.draftKind.coerceIn(0, 2)
+                            val timer = launch {
+                                kotlinx.coroutines.delay(240)
+                                long = true
+                                MapHub.showWorkspaceSwitch = true
+                                MapHub.showTilingObjects = false
+                                MapHub.showExtraTilesets = false
+                                MapHub.showLayers = false
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showDrawer = false
+                                MapHub.showAdjust = false
+                                MapHub.showToolSub = false
+                                MapHub.showMinimap = false
+                                wsHaptics.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            }
+                            while (true) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                                ch.consume()
+                                if (long) {
+                                    acc += ch.position.y - lastY
+                                    lastY = ch.position.y
+                                    // 上滑(负 dy)=上一个; 下滑=下一个; 每跨 10dp 切一个工作区
+                                    while (acc <= -stepPx) {
+                                        acc += stepPx
+                                        val n = (curIdx - 1).coerceAtLeast(0)
+                                        if (n != curIdx) {
+                                            curIdx = n
+                                            MapHub.switchDraft(curIdx)
+                                            MapHub.showWorkspaceSwitch = true
+                                        }
+                                    }
+                                    while (acc >= stepPx) {
+                                        acc -= stepPx
+                                        val n = (curIdx + 1).coerceAtMost(2)
+                                        if (n != curIdx) {
+                                            curIdx = n
+                                            MapHub.switchDraft(curIdx)
+                                            MapHub.showWorkspaceSwitch = true
+                                        }
+                                    }
+                                } else {
+                                    lastY = ch.position.y
+                                }
+                            }
+                            timer.cancel()
+                            if (long) {
+                                // 长按=快速切换工作区: 松手落定并收起菜单
+                                MapHub.showWorkspaceSwitch = false
+                            } else {
+                                MapHub.showWorkspaceSwitch = !MapHub.showWorkspaceSwitch
+                                if (MapHub.showWorkspaceSwitch) {
+                                    MapHub.showTilingObjects = false
+                                    MapHub.showExtraTilesets = false
+                                    MapHub.showLayers = false
+                                    MapHub.showMoreTools = false
+                                    MapHub.showSettingsMenu = false
+                                    MapHub.showDrawer = false
+                                    MapHub.showAdjust = false
+                                    MapHub.showToolSub = false
+                                    MapHub.showMinimap = false
+                                }
+                            }
+                        }
                     }
                 },
             contentAlignment = Alignment.Center
