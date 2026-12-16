@@ -601,14 +601,23 @@ object MapHub {
         extraQuickSelId = cur ?: extraTilesets.firstOrNull()?.id ?: EXTRA_QUICK_NONE
     }
 
-    /** 长按滑动一步: dir=-1 向上(上一个), +1 向下(下一个). */
+    /** 长按滑动一步: dir=-1 向上(上一个), +1 向下(下一个); 滑动过程中立即切换当前拼装块层. */
     fun quickStepExtra(dir: Int) {
         val list = extraTilesets
         if (list.isEmpty()) return
-        var idx = list.indexOfFirst { it.id == extraQuickSelId }
+        val curId = displayExtraTilesetId()
+        var idx = list.indexOfFirst { it.id == curId }
         if (idx < 0) idx = list.indexOfFirst { it.id == enabledExtraTilesetId }.let { if (it < 0) 0 else it }
         val ni = (idx + dir).coerceIn(0, list.size - 1)
-        extraQuickSelId = list[ni].id
+        val target = list[ni].id
+        extraQuickSelId = target
+        if (target != enabledExtraTilesetId) {
+            // 长按拖动期间同步切换层(而非松手才切): 立即更新尺寸/数据并写入激活状态
+            enabledExtraTilesetId = target
+            syncDraftDims()
+            persistExtraTilesets()
+            if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
+        }
     }
 
     fun commitQuickSelectExtra() {

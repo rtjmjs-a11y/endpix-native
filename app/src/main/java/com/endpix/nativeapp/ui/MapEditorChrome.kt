@@ -607,7 +607,7 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
  * 拼装块额外地块集按钮(右下):
  * - 短按: 开关「额外地块集」面板;
  * - 长按 240ms: 立即弹出面板, 手指继续上下滑每 10dp 切换选中(上滑=上一个, 下滑=下一个),
- *   选中项自动滚入可见区; 松手才提交切换当前拼装块到该尺寸的地块集并收起面板(避免拖动中频繁读写文件).
+ *   选中项自动滚入可见区, 滑动期间立即切换当前拼装块层; 松手收起面板.
  */
 @Composable
 private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boolean) {
