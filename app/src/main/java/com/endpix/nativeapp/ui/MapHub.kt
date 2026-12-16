@@ -236,6 +236,8 @@ object MapHub {
     var showTilingObjects by mutableStateOf(false)
     // 拼装块视图下右下「图层」按钮改为显示额外地块集(创建后才能使用)
     var showExtraTilesets by mutableStateOf(false)
+    // 右侧三个地块快捷片下方的「切换工作区」面板(地图/平铺化/拼装块)
+    var showWorkspaceSwitch by mutableStateOf(false)
     var showResize by mutableStateOf(false)
     var onResizeMap: ((Int, Int, Int, Int) -> Unit)? = null
     val extraTilesets = mutableStateListOf<ExtraTileset>()
@@ -365,6 +367,7 @@ object MapHub {
         syncDraftDims()
         showTilingObjects = false
         showExtraTilesets = false
+        showWorkspaceSwitch = false
         showResize = false
         extraQuickSelId = EXTRA_QUICK_NONE
         showDrawer = false

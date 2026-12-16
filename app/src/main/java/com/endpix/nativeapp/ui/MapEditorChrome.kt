@@ -277,6 +277,30 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                 }
             }
         }
+        // 三个地块快捷片下方: 切换工作区面板按钮(地图 / 平铺化 / 拼装块)
+        val wsActive = MapHub.showWorkspaceSwitch
+        Box(
+            Modifier.size(EpLayout.swatch)
+                .background(if (wsActive) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
+                .border(1.dp, if (wsActive) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
+                .epClickable(interactionSource = null, indication = null) {
+                    MapHub.showWorkspaceSwitch = !MapHub.showWorkspaceSwitch
+                    if (MapHub.showWorkspaceSwitch) {
+                        MapHub.showTilingObjects = false
+                        MapHub.showExtraTilesets = false
+                        MapHub.showLayers = false
+                        MapHub.showMoreTools = false
+                        MapHub.showSettingsMenu = false
+                        MapHub.showDrawer = false
+                        MapHub.showAdjust = false
+                        MapHub.showToolSub = false
+                        MapHub.showMinimap = false
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            EpIcon(99, if (wsActive) Color.Black else Color.White, size = 22.dp)
+        }
     }
 }
 

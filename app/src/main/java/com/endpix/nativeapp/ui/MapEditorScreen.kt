@@ -264,6 +264,7 @@ fun MapEditorScreen(
             MapHub.showSettingsMenu = false
             MapHub.showAdjust = false
             MapHub.showDrawer = false
+            MapHub.showWorkspaceSwitch = false
         }
     }
     LaunchedEffect(Unit) {
@@ -295,7 +296,8 @@ fun MapEditorScreen(
 
 
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
-        if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust || MapHub.showDrawer) {
+        if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust ||
+            MapHub.showDrawer || MapHub.showWorkspaceSwitch) {
             Box(
                 Modifier.fillMaxSize()
                     .clickable(interactionSource = null, indication = null) {
@@ -303,6 +305,7 @@ fun MapEditorScreen(
                         MapHub.showMoreTools = false
                         MapHub.showAdjust = false
                         MapHub.showDrawer = false
+                        MapHub.showWorkspaceSwitch = false
                     }
             )
         }
@@ -442,6 +445,14 @@ fun MapEditorScreen(
                 onClose = { MapHub.showMoreTools = false },
                 modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
+            )
+        }
+        // 右侧三个地块下方的「切换工作区」面板(地图 / 平铺化 / 拼装块)
+        if (MapHub.showWorkspaceSwitch) {
+            MapWorkspacePanel(
+                onClose = { MapHub.showWorkspaceSwitch = false },
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .padding(end = EpLayout.edge + EpLayout.swatch + 6.dp)
             )
         }
         // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示、平铺化工具): 浮在对应工具右侧
