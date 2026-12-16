@@ -124,9 +124,11 @@ object MapHub {
     var activeId by mutableIntStateOf(0)
     val tabs = mutableStateListOf<MapTabInfo>()
 
-    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 4 移动 5 触发器
+    // 工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 4 移动 5 触发器 10 框选
+    // 地图第 5 个按钮是切换工具: 框选(10)/触发器(5), mapSwitchMode 0=框选 1=触发器
     // 平铺化专用: 7 中心地块 8 八向衔接 9 四内角(见 MapEditorChrome 的平铺化工具栏)
     var tool by mutableIntStateOf(0)
+    var mapSwitchMode by mutableIntStateOf(1)
     // 移动工具是临时态; 再点一次底部移动要回到这个画笔/橡皮/桶/触发工具
     var lastDrawTool by mutableIntStateOf(0)
     var selectedTile by mutableIntStateOf(0)
@@ -319,15 +321,39 @@ object MapHub {
     fun pushAuto(json: String) { pushAutoMeta?.invoke(json) }
 
     fun chooseTool(t: Int) {
-        val v = t.coerceIn(0, 9)
+        val v = t.coerceIn(0, 10)
+        if (v == 5) mapSwitchMode = 1
+        else if (v == 10) mapSwitchMode = 0
         if (v != 4) lastDrawTool = v
         tool = v
         onToolChanged?.invoke(tool)
     }
 
+    /** 切换工具激活: 直接选中当前模式(组装块强制框选, 禁用触发器). */
+    fun activateMapSwitchTool() {
+        if (draftKind == 2) mapSwitchMode = 0
+        chooseTool(if (mapSwitchMode == 1) 5 else 10)
+    }
+
+    /** 切换工具在 框选(10) 与 触发器(5) 间切换; 组装块禁用触发器返回 false. */
+    fun toggleMapSwitchTool(): Boolean {
+        if (draftKind == 2) {
+            mapSwitchMode = 0
+            if (tool != 10) chooseTool(10)
+            return false
+        }
+        mapSwitchMode = if (mapSwitchMode == 1) 0 else 1
+        chooseTool(if (mapSwitchMode == 1) 5 else 10)
+        return true
+    }
+
     // ---- 草稿空地图 ----
     private fun toolAllowedInScratch(t: Int): Boolean =
         t == 0 || t == 1 || t == 4 || t == 7 || t == 8
+
+    // 组装块(拼装块)工具栏与地图一致, 但禁用触发器(5); 允许框选(10)/油漆桶/图形
+    private fun toolAllowedInAssemble(t: Int): Boolean =
+        t == 0 || t == 1 || t == 2 || t == 3 || t == 4 || t == 10
 
     fun switchDraft(target: Int) {
         val t = target.coerceIn(0, 2)
@@ -340,14 +366,20 @@ object MapHub {
         showResize = false
         extraQuickSelId = EXTRA_QUICK_NONE
         showDrawer = false
-        if (t != 0) {
-            // 普通工具栏的油漆桶/图形/触发器 → 草稿工具栏没有, 换回画笔
+        if (t == 1) {
+            // 平铺化专用工具栏: 不支持油漆桶/图形/触发器/框选, 换回画笔
             if (!toolAllowedInScratch(tool)) chooseTool(0)
             if (!toolAllowedInScratch(lastDrawTool)) lastDrawTool = 0
             showLayers = false
+        } else if (t == 2) {
+            // 组装块工具栏同地图(画笔/橡皮/油漆桶/图形/切换工具/更多工具), 禁用触发器
+            mapSwitchMode = 0
+            if (!toolAllowedInAssemble(tool)) chooseTool(if (tool == 5) 10 else 0)
+            if (!toolAllowedInAssemble(lastDrawTool)) lastDrawTool = if (lastDrawTool == 5) 10 else 0
+            showLayers = false
         } else {
-            if (tool == 7 || tool == 8) chooseTool(0)
-            if (lastDrawTool == 7 || lastDrawTool == 8) lastDrawTool = 0
+            if (tool == 7 || tool == 8 || tool == 9) chooseTool(0)
+            if (lastDrawTool == 7 || lastDrawTool == 8 || lastDrawTool == 9) lastDrawTool = 0
         }
         showToolSub = false
         onDraftSwitch?.invoke(prev, t)

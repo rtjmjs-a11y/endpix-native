@@ -301,6 +301,13 @@ public:
         out[3] = mapShapeX1_.load();
         out[4] = mapShapeY1_.load();
     }
+    void mapMarqueeState(int* out) const {
+        out[0] = mapMarqueeHas_.load();
+        out[1] = mapMarqueeX0_.load();
+        out[2] = mapMarqueeY0_.load();
+        out[3] = mapMarqueeX1_.load();
+        out[4] = mapMarqueeY1_.load();
+    }
     // ---- 自动平铺(宏瓷砖衔接): UI 下发 Wang 组元数据, 渲染线程在绘制时按 8 邻域自动换块 ----
     struct WangTileRef { uint32_t id; int w[8]; };
     struct WangSetData { std::vector<WangTileRef> tiles; };
@@ -795,6 +802,10 @@ private:
     std::atomic<int> mapShapeX0_{-1}, mapShapeY0_{-1}, mapShapeX1_{-1}, mapShapeY1_{-1};
     bool mapShapeDrag_ = false;
     int mapShapeStartTx_ = -1, mapShapeStartTy_ = -1;
+    // 框选工具(工具 10): 地块矩形选区(仅选择显示, 不改地图数据)
+    std::atomic<int> mapMarqueeHas_{0};
+    std::atomic<int> mapMarqueeX0_{0}, mapMarqueeY0_{0}, mapMarqueeX1_{0}, mapMarqueeY1_{0};
+    bool mapMarqueeDrag_ = false;
     // 套索/多边形顶点(地块坐标, 成对存放); UI 线程读, 渲染线程写 → 加锁
     mutable std::mutex shapePtsMu_;
     std::vector<int> mapShapePts_;

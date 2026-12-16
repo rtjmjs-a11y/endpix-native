@@ -2378,6 +2378,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.shapeState = { out ->
             try { nativeMapShapeState(out) } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapInput.marqueeState = { out ->
+            try { nativeMapMarqueeState(out) } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapInput.shapePoints = { out ->
             try { nativeMapShapePoints(out) } catch (_: Throwable) { 0 }
         }
@@ -9305,6 +9308,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetEraseSize(size: Int)
     private external fun nativeMapSetShape(type: Int, fill: Int)
     private external fun nativeMapShapeState(out: IntArray)
+    private external fun nativeMapMarqueeState(out: IntArray)
     private external fun nativeMapShapePoints(out: IntArray): Int
     private external fun nativeMapExportTmx(path: String): Boolean
     private external fun nativeMapSetAutoTile(on: Int)

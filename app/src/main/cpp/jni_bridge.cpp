@@ -1421,6 +1421,14 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapShapeState(JNIEnv* env, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapMarqueeState(JNIEnv* env, jobject, jintArray out) {
+    if (!gEngine || !out) return;
+    int v[5] = {0, 0, 0, 0, 0};
+    gEngine->mapMarqueeState(v);
+    env->SetIntArrayRegion(out, 0, 5, v);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetAutoTile(JNIEnv*, jobject, jint on) {
     if (gEngine) gEngine->mapSetAutoTile((int)on);
 }

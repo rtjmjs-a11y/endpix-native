@@ -92,6 +92,8 @@ object MapInput {
     var scratchPoll: (() -> Unit)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
+    // 框选工具选区: [has, x0, y0, x1, y1] (地块坐标)
+    var marqueeState: ((IntArray) -> Unit)? = null
     // 套索/多边形顶点: out[0]=n, 之后成对坐标; 返回 n
     var shapePoints: ((IntArray) -> Int)? = null
     var appendTiles: (() -> Unit)? = null
@@ -283,6 +285,9 @@ fun MapEditorScreen(
 
         // 图形工具拖动预览(半透明高亮将落笔的地块; 不吃触摸)
         MapShapeOverlay()
+
+        // 框选工具选区叠层(仅显示选区; 不吃触摸)
+        MapMarqueeOverlay()
 
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
         if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust || MapHub.showDrawer) {

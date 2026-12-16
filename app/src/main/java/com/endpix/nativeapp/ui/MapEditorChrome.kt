@@ -73,17 +73,19 @@ fun MapEditorChrome(
     }
 }
 
-// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 5 触发器(子菜单图标 92)
+// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 切换工具(框选10/触发器5, 图标5/92)
 // 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央。
-private data class MapChromeTool(val id: Int, val icon: Int, val subIcon: Boolean = false)
+private data class MapChromeTool(
+    val id: Int, val icon: Int, val subIcon: Boolean = false, val switchTool: Boolean = false
+)
 
 private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(0, 0),
     MapChromeTool(1, 1),
     MapChromeTool(2, 2),
     MapChromeTool(3, 50, subIcon = true),
-    MapChromeTool(5, 92, subIcon = true),
-    MapChromeTool(6, 5),
+    MapChromeTool(5, 92, subIcon = true, switchTool = true),
+    MapChromeTool(6, 14),
 )
 
 // 平铺化工具栏: 画笔/橡皮 + 中间地块 + 外八/内四切换工具 + 新建平铺对象 + 更多工具
@@ -94,22 +96,26 @@ private val MAP_SCRATCH_TOOLS = listOf(
     MapChromeTool(7, 95, subIcon = true),
     MapChromeTool(8, 96, subIcon = true),   // 图标随模式切换 96 外八 / 97 内四
     MapChromeTool(105, 98, subIcon = true), // 新建平铺对象(动作按钮)
-    MapChromeTool(6, 5),
+    MapChromeTool(6, 14),
 )
 
 @Composable
 private fun MapToolRail(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    val tools = if (MapHub.scratchMode) MAP_SCRATCH_TOOLS else MAP_CHROME_TOOLS
+    val tools = when (MapHub.draftKind) {
+        1 -> MAP_SCRATCH_TOOLS     // 平铺化: 专用工具
+        else -> MAP_CHROME_TOOLS   // 地图 / 组装块: 同款工具栏(组装块禁用触发器)
+    }
     Column(
         modifier.width(EpLayout.btn),
         verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)
     ) {
         tools.forEach { t ->
-            val active = when (t.id) {
-                6 -> MapHub.showMoreTools
-                105 -> MapHub.showTilingObjects
-                8 -> MapHub.tool == 8
+            val active = when {
+                t.switchTool -> MapHub.tool == 5 || MapHub.tool == 10
+                t.id == 6 -> MapHub.showMoreTools
+                t.id == 105 -> MapHub.showTilingObjects
+                t.id == 8 -> MapHub.tool == 8
                 else -> MapHub.tool == t.id
             }
             val src = remember(t.id) { MutableInteractionSource() }
@@ -122,7 +128,24 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = src, indication = null) {
-                        if (t.id == 105) {
+                        if (t.switchTool) {
+                            // 切换工具: 框选(10) <-> 触发器(5); 组装块禁用触发器
+                            MapHub.showToolSub = false
+                            if (MapHub.tool == 5 || MapHub.tool == 10) {
+                                val switched = MapHub.toggleMapSwitchTool()
+                                if (!switched) {
+                                    Toast.makeText(ctx, i18n("组装块已禁用触发器"), Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                MapHub.activateMapSwitchTool()
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showLayers = false
+                                MapHub.showAdjust = false
+                                MapHub.showDrawer = false
+                                MapHub.showTilesetOverview = false
+                            }
+                        } else if (t.id == 105) {
                             // 新建平铺对象: 打开平铺衔接对象面板并请求新建
                             MapHub.openNewTilingObject()
                         } else if (t.id == 6) {
@@ -183,6 +206,10 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     // 图形工具主图标随子类型切换: 50 直线 51 矩形 52 椭圆 53 套索 56 多边形套索
                     val k = when (MapHub.shapeType) { 1 -> 51; 2 -> 52; 3 -> 53; 4 -> 56; else -> 50 }
                     SubIcon(k, tint, size = 24.dp)
+                } else if (t.switchTool) {
+                    // 切换工具图标随模式变化: 框选(虚线方框 5) / 触发器(旗子 92); 组装块强制框选
+                    if (MapHub.draftKind != 2 && MapHub.mapSwitchMode == 1) SubIcon(92, tint, size = 24.dp)
+                    else EpIcon(5, tint, size = 24.dp)
                 } else if (t.id == 8) {
                     // 外八/内四切换工具: 主图标随当前模式切换
                     SubIcon(if (MapHub.tilingMode == 1) 97 else 96, tint, size = 24.dp)

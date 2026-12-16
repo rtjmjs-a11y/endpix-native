@@ -1454,6 +1454,29 @@ void Engine::mapTouch(int action, float sx, float sy) {
     const int limH = scratchOn ? mapDoc_.scratchH : mapDoc_.hTiles;
     const bool inside = tx >= 0 && ty >= 0 && tx < limW && ty < limH;
     const int tool = mapTool_.load();
+    if (tool == 10) {   // 框选工具: 拖动/点选地块矩形选区(仅选区, 不改数据)
+        if (action == 0) {
+            if (!inside) return;
+            mapMarqueeDrag_ = true;
+            mapMarqueeHas_.store(1);
+            mapMarqueeX0_.store(tx); mapMarqueeY0_.store(ty);
+            mapMarqueeX1_.store(tx); mapMarqueeY1_.store(ty);
+            mapViewDirty_ = true;
+            screenFull_ = true;
+        } else if (action == 1) {
+            if (!mapMarqueeDrag_) return;
+            const int nx = std::clamp(tx, 0, std::max(0, limW - 1));
+            const int ny = std::clamp(ty, 0, std::max(0, limH - 1));
+            if (nx != mapMarqueeX1_.load() || ny != mapMarqueeY1_.load()) {
+                mapMarqueeX1_.store(nx); mapMarqueeY1_.store(ny);
+                mapViewDirty_ = true;
+            }
+        } else if (action == 2 || action == 3) {
+            mapMarqueeDrag_ = false;
+            mapViewDirty_ = true;
+        }
+        return;
+    }
     if (action == 0) {
         if (!inside) return;
         if (scratchOn && tool == 7) {
@@ -2084,6 +2107,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 111) {
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         int w = 0, h = 0, tw = 16, th = 16, layersN = 1;
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -2390,6 +2414,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 120) {
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         bool ok = false;
         std::string path;
         {
@@ -2482,6 +2507,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 148) {   // 切换到草稿地图 / 切回当前地图(草稿: 独立尺寸单层, 不存档/不导出)
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         const bool on = e.x > 0.5f;
         if (on) {
             if (mapScratchMode_) return;
@@ -2594,6 +2620,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 156) {   // 调整地图瓦片尺寸(锚点对齐, 不可撤销)
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         if (mapScratchMode_) return;
         const int nw = (int)std::lround(e.x);
         const int nh = (int)std::lround(e.y);
@@ -2617,6 +2644,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 157) {   // 调整当前草稿地图尺寸(平铺化/拼装块独立尺寸, 锚点对齐, 不可撤销)
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         if (!mapScratchMode_) return;
         const int nw = (int)std::lround(e.x);
         const int nh = (int)std::lround(e.y);
@@ -2644,6 +2672,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 155) {   // 重置草稿空地图(独立草稿切换: 清空并恢复 32×32 默认尺寸)
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         mapDoc_.scratchClear();
         mapDoc_.scratchDropHistory();
         mapDoc_.scratchW = 32;
@@ -2738,6 +2767,7 @@ void Engine::handleMapAction(const Ev& e) {
         return;
     }
     if (e.action == 154) {   // 平铺化草稿地图读取
+        mapMarqueeHas_.store(0); mapMarqueeDrag_ = false;
         bool ok = false;
         std::string path;
         { std::lock_guard<std::mutex> lk(mapSyncMu_); path = mapSyncPath_; }
