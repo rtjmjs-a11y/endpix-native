@@ -975,7 +975,7 @@ private:
     void mapAutoTileCell(int layer, int x, int y);
     const WangTileRef* mapFindWangTile(uint32_t id, int* setIdx) const;
     // 平铺化 13 块自动衔接: 找源地块集块(保护占位) + 选当前模板; 按 8 邻域重排草稿地形
-    void mapTilingPrepare();
+    void mapTilingPrepare(bool ignoreForced = false);
     // mode: 0=完整(中心/外八/内四) 1=仅外八角处理(不含内角) 2=仅内四角处理
     int mapTilingApplyAll(int mode = 0);
     void mapStrokeTo(int tx, int ty);

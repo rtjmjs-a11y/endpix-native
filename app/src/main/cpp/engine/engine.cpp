@@ -1232,7 +1232,7 @@ static uint32_t tilingPickTile(const Engine::TilingTemplate& t, const bool nb[8]
     return t.atLocal(bestLocal);
 }
 
-void Engine::mapTilingPrepare() {
+void Engine::mapTilingPrepare(bool ignoreForced) {
     mapTilingPrepared_ = false;
     mapTilingActiveTpl_ = -1;
     mapTilingActiveOut_.store(-1);
@@ -1263,9 +1263,12 @@ void Engine::mapTilingPrepare() {
         }
     }
     const int forced = mapTilingForced_.load();
-    if (forced >= 0 && forced < (int)tpls.size() &&
+    if (!ignoreForced && forced >= 0 && forced < (int)tpls.size() &&
         tpls[(size_t)forced].cols == 3 && tpls[(size_t)forced].rows >= 7) {
         mapTilingActiveTpl_ = forced;
+    } else if (ignoreForced) {
+        // 探测源块(面板/新建对象): 优先当前选中瓦片所属源块, 其次画布上实际放置的块
+        mapTilingActiveTpl_ = selDet >= 0 ? selDet : (selAny >= 0 ? selAny : firstDet);
     } else {
         mapTilingActiveTpl_ = selDet >= 0 ? selDet : (firstDet >= 0 ? firstDet : selAny);
     }
@@ -2767,9 +2770,16 @@ void Engine::handleMapAction(const Ev& e) {
         mapViewDirty_ = true;
         return;
     }
-    if (e.action == 152) {   // 平铺化: 重新识别源地块集整块(面板显示平铺衔接对象)
+    if (e.action == 152) {   // 平铺化: 重新识别源地块集整块(面板显示/新建平铺对象用; 不受启用对象 forced 模板影响)
         if (!mapScratchMode_) { mapTilingActiveOut_.store(-1); return; }
-        mapTilingPrepare();
+        // 探测时忽略 forced: 否则新建平铺对象总会复制当前已启用对象的源块, 导致对象数据看起来共用
+        const int savedTpl = mapTilingActiveTpl_;
+        const uint32_t savedCenter = mapTilingCenterId_;
+        const bool savedPrepared = mapTilingPrepared_;
+        mapTilingPrepare(true);
+        mapTilingActiveTpl_ = savedTpl;
+        mapTilingCenterId_ = savedCenter;
+        mapTilingPrepared_ = savedPrepared;
         return;
     }
     if (e.action == 158) {   // 拼装块草稿网格快照: 稀疏 [w,h,count, idx,id,...]
