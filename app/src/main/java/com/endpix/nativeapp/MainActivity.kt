@@ -4729,19 +4729,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val uri = com.endpix.nativeapp.ui.AudioHub.srcUri ?: return
         val hub = com.endpix.nativeapp.ui.AudioHub
         if (hub.busy) return
-        if (hub.rwMode && hub.rwOverLimit()) {
-            hub.error = i18n("超过 RW 单条 1MB 解码 PCM 上限；请改单声道/44.1k 或裁剪")
-            android.widget.Toast.makeText(this, hub.error, android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
         hub.busy = true
         hub.progress = 0
         hub.error = ""
         val kbps = hub.oggKbps
-        val rw = hub.rwMode
-        val rwRate = hub.rwSampleRate
-        val rwCh = hub.rwChannels.coerceIn(1, 2)
-        val rwBytes = hub.rwPcmBytes()
+        val mono = hub.oggMono
         Thread {
             try {
                 var lastPct = -1
@@ -4753,25 +4745,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 }
                 if (fmt == "WAV") {
-                    if (rw) com.endpix.nativeapp.audio.AudioConvert.toWavProfile(
-                        this, uri, outUri, rwRate, rwCh, onP
-                    ) else com.endpix.nativeapp.audio.AudioConvert.toWav(this, uri, outUri, onP)
+                    com.endpix.nativeapp.audio.AudioConvert.toWav(this, uri, outUri, onP)
                 } else {
-                    // RW 模式下强制单/双声道; OGG 实际解码采样率固定 48k
+                    // OGG Opus: mono=true 强制单声道(最强压缩), 否则保持源声道
                     com.endpix.nativeapp.audio.AudioConvert.toOgg(
-                        this, uri, outUri, kbps, if (rw) rwCh else 0, onP
+                        this, uri, outUri, kbps, if (mono) 1 else 0, onP
                     )
                 }
                 runOnUiThread {
                     hub.busy = false
                     hub.progress = 100
-                    val rwRateTxt = if (fmt == "OGG") "48k" else "${rwRate / 1000}k"
-                    val rwChTxt = if (rwCh == 1) i18n("单声道") else i18n("立体声")
-                    val rwInfo = if (rw) i18n(" · 游戏音效 $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB",
-                        " · game audio $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB", " · audio game $rwRateTxt $rwChTxt · PCM ${rwBytes / 1024}KB") else ""
-                    val msg = if (fmt == "WAV") i18n("已导出 WAV（无损 PCM16$rwInfo）",
-                        "Exported WAV (lossless PCM16$rwInfo)", "WAV diekspor (PCM16 lossless$rwInfo)")
-                    else i18n("已导出 OGG（Opus ${kbps}k$rwInfo）", "Exported OGG (Opus ${kbps}k$rwInfo)", "OGG diekspor (Opus ${kbps}k$rwInfo)")
+                    val chTxt = if (mono) i18n("单声道") else i18n("保持源声道")
+                    val msg = if (fmt == "WAV") i18n("已导出 WAV（无损 PCM16）",
+                        "Exported WAV (lossless PCM16)", "WAV diekspor (PCM16 lossless)")
+                    else i18n("已导出 OGG（Opus ${kbps}k · $chTxt）",
+                        "Exported OGG (Opus ${kbps}k · $chTxt)", "OGG diekspor (Opus ${kbps}k · $chTxt)")
                     android.widget.Toast.makeText(
                         this,
                         msg,

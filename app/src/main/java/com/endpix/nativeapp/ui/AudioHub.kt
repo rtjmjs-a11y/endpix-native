@@ -28,33 +28,10 @@ object AudioHub {
     var durationMs by mutableStateOf(0L)
     var bitrateKbps by mutableStateOf(0)
 
-    // 输出设置
+    // 输出设置(通用音效转换, 不做游戏/RW 特定化)
     var outFormat by mutableStateOf("OGG")     // "OGG" / "WAV"
-    var oggKbps by mutableStateOf(192)         // Opus 目标码率
-
-    // 游戏音效导出模式: Android 单条解码 PCM16 上限约 1,000,000 字节
-    var rwMode by mutableStateOf(false)
-    var rwSampleRate by mutableIntStateOf(44100) // WAV 目标采样率; OGG 固定 48k
-    var rwChannels by mutableIntStateOf(1)       // 1=单声道 2=立体声
-    val rwLimitBytes = 1_000_000L
-
-    /** 当前游戏音效输出配置下每秒解码 PCM 字节数. */
-    fun rwBytesPerSecond(): Long {
-        val rate = if (outFormat == "OGG") 48000 else rwSampleRate
-        return rate.toLong() * rwChannels.coerceIn(1, 2) * 2L
-    }
-
-    fun rwPcmBytes(): Long {
-        if (durationMs <= 0) return 0
-        return durationMs * rwBytesPerSecond() / 1000L
-    }
-
-    fun rwMaxDurationMs(): Long {
-        val perSec = rwBytesPerSecond()
-        return if (perSec <= 0) 0 else rwLimitBytes * 1000L / perSec
-    }
-
-    fun rwOverLimit(): Boolean = durationMs > 0 && rwPcmBytes() > rwLimitBytes
+    var oggKbps by mutableIntStateOf(24)       // Opus 目标码率(默认最强压缩 24kbps)
+    var oggMono by mutableStateOf(true)        // 最强压缩强制单声道; 其余档位保持源声道
 
     var onPick: (() -> Unit)? = null
     var onConvert: (() -> Unit)? = null

@@ -16,9 +16,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * 音效转换器: 按文件头/轨道探测真实格式(扩展名不符也能纠正), 解码为 PCM 后导出
+ * 通用音效转换器: 按文件头/轨道探测真实格式(任意扩展名不符/容器不规范也能自纠正), 解码为 PCM 后导出
  *  - WAV: 无损 PCM 16bit(保留源采样率/声道)
- *  - OGG: Opus 编码(48kHz, 可选码率, 有损高音质压缩)
+ *  - OGG: Opus 编码(48kHz, 可选码率/单声道, 支持最强压缩档位)
  * 全部在调用线程同步执行, MainActivity 放到后台线程调用。
  */
 object AudioConvert {
@@ -73,14 +73,17 @@ object AudioConvert {
         }
         if (ascii(0, 4) == "OggS") return "OGG"
         if (ascii(0, 4) == "fLaC") return "FLAC"
-        if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WAVE") return "WAV"
+        if ((ascii(0, 4) == "RIFF" || ascii(0, 4) == "RIFX" || ascii(0, 4) == "RF64") &&
+            ascii(8, 4) == "WAVE") return "WAV"
         if (ascii(0, 3) == "ID3") return "MP3"
         if (ascii(0, 4) == "FORM" && (ascii(8, 4) == "AIFF" || ascii(8, 4) == "AIFC")) return "AIFF"
+        if (ascii(0, 4) == "caff") return "CAF"
         if (ascii(0, 5) == "#!AMR") return "AMR"
         if (ascii(0, 4) == "MThd") return "MIDI"
         if (ascii(4, 4) == "ftyp") return "M4A"
         val b0 = if (head.isNotEmpty()) head[0].toInt() and 0xFF else -1
         val b1 = if (head.size > 1) head[1].toInt() and 0xFF else -1
+        if (b0 == 0xFF && b1 >= 0 && (b1 and 0xF0) == 0xF0 && (b1 and 0x06) == 0) return "AAC"
         if (b0 == 0xFF && b1 >= 0 && (b1 and 0xE0) == 0xE0) return "MPEG"
         return ""
     }
@@ -96,7 +99,8 @@ object AudioConvert {
         "m4a", "m4b", "mp4", "aac" -> setOf("M4A", "AAC")
         "amr" -> setOf("AMR")
         "mid", "midi" -> setOf("MIDI")
-        "aif", "aiff" -> setOf("AIFF")
+        "aif", "aiff", "aifc" -> setOf("AIFF")
+        "caf" -> setOf("CAF")
         "pcm", "raw" -> setOf("PCM")
         else -> emptySet()
     }
@@ -168,7 +172,7 @@ object AudioConvert {
             val exp = expectedContainers(ext)
             // 文件头比轨道 mime 更能说明真实容器(WAV 的轨道 mime 常是 audio/raw)
             val magicContainer = when (magic) {
-                "OGG", "FLAC", "WAV", "MP3", "M4A", "AIFF", "AMR", "MIDI" -> magic
+                "OGG", "FLAC", "WAV", "MP3", "M4A", "AAC", "AIFF", "AMR", "MIDI", "CAF" -> magic
                 else -> ""
             }
             val actual = if (magicContainer.isNotEmpty()) magicContainer else container
@@ -378,59 +382,6 @@ object AudioConvert {
         }
     }
 
-    /**
-     * 游戏音效模式: 解码后按目标采样率/声道重采样, 再写 WAV(PCM16).
-     * 供单条音效 1MB 解码 PCM 上限使用; 调用方先检查时长.
-     */
-    fun toWavProfile(
-        ctx: Context,
-        uri: Uri,
-        outUri: Uri,
-        targetRate: Int,
-        targetChannels: Int,
-        onProgress: (Int) -> Unit,
-    ) {
-        val tmp = File.createTempFile("endpix_audio_rw_", ".pcm", ctx.cacheDir)
-        val outRate = targetRate.coerceIn(8000, 48000)
-        val outCh = targetChannels.coerceIn(1, 2)
-        try {
-            FileOutputStream(tmp).use { fos ->
-                val resampler = LinearResampler { shorts, n ->
-                    val bb = ByteBuffer.allocate(n * 2).order(ByteOrder.LITTLE_ENDIAN)
-                    bb.asShortBuffer().put(shorts, 0, n)
-                    fos.write(bb.array(), 0, n * 2)
-                }
-                var inited = false
-                decode(ctx, uri, onProgress) { c ->
-                    val shorts = pcm16Shorts(c)
-                    if (shorts != null && shorts.isNotEmpty()) {
-                        if (!inited) {
-                            resampler.configure(c.sampleRate, c.channels, outCh, outRate)
-                            inited = true
-                        }
-                        resampler.push(shorts, shorts.size / c.channels)
-                    }
-                    true
-                }
-                resampler.flush()
-                fos.flush()
-                fos.fd.sync()
-            }
-            val dataBytes = tmp.length()
-            val os = ctx.contentResolver.openOutputStream(outUri)
-                ?: throw IllegalStateException(i18n("无法写入目标文件", "Cannot write target file",
-                    "Tidak bisa menulis file tujuan"))
-            os.use { out ->
-                out.write(wavHeader(dataBytes, outRate, outCh))
-                FileInputStream(tmp).use { ins -> ins.copyTo(out, 1 shl 16) }
-                out.flush()
-            }
-            onProgress(100)
-        } finally {
-            tmp.delete()
-        }
-    }
-
     private fun wavHeader(dataBytes: Long, sampleRate: Int, channels: Int): ByteArray {
         val ch = channels.coerceIn(1, 8)
         val sr = sampleRate.coerceAtLeast(1)
@@ -470,7 +421,7 @@ object AudioConvert {
             var muxStarted = false
             val info = MediaCodec.BufferInfo()
 
-            // 先用源格式建编码器(48k); 声道 1/2, 解码回调里重采样后送入
+            // 先用源格式建编码器(48k); 声道 1/2(可强制单声道做最强压缩), 解码回调里重采样后送入
             var dstCh = 2
             var enc: MediaCodec? = null
             var inputEos = false

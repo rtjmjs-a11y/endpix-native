@@ -51,7 +51,7 @@ fun ExtraToolsDialog(
             Spacer(Modifier.height(6.dp))
             ExtraToolCard(98, i18n("白噪音"), i18n("雨 / 风 / 浪 / 火 混音与环境声"), onNoise)
             Spacer(Modifier.height(6.dp))
-            ExtraToolCard(99, i18n("音效转换"), i18n("按真实格式纠正并转 OGG / WAV"), onAudio)
+            ExtraToolCard(99, i18n("音效转换"), i18n("任意格式自纠正 · OGG 最强压缩 / WAV"), onAudio)
         }
     }
 }
