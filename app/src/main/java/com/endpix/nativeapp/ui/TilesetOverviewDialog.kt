@@ -64,6 +64,15 @@ import kotlin.math.roundToInt
  * - 块外框用 Ep.Accent 1.5dp; 块内按 tileW/H/margin/spacing 画地块格线(含最后行/列).
  * - 点击按 local col/row 换算全局 id = (atlasRow + localRow)*atlasCols + localCol + 1.
  */
+/** 地块集总览的持久选择状态(关闭/重开、切换地块集/组装块时保留上次选择). */
+object TilesetOverviewHub {
+    var boardMode by mutableStateOf(false)              // 上次显示: false=地块集 true=组装块
+    var sourceFocus by mutableStateOf<MapTilesetBlock?>(null)  // 上次放大的源地块集块
+    var asmFocusId by mutableStateOf<Int?>(null)        // 上次放大的组装地块集 id
+    var sourceScroll by mutableIntStateOf(0)            // 源视图滚动位置(px)
+    var asmScroll by mutableIntStateOf(0)               // 组装块视图滚动位置(px)
+}
+
 @Composable
 fun TilesetOverviewDialog() {
     if (!MapHub.showTilesetOverview) return
@@ -79,20 +88,29 @@ fun TilesetOverviewDialog() {
             sp.edit().putInt("mapTsPerRow", v).apply()
         }
     }
-    // 当前放大的块(null=总览态); 关闭总览时随本层一起销毁
-    var focused by remember { mutableStateOf<MapTilesetBlock?>(null) }
-    // 草稿板·组装块: 基于当前总览地块集的散片重组装(不改原图集/分块), 仅用于快捷显示与选片
-    var boardMode by remember { mutableStateOf(false) }
+    // 当前放大的块(null=总览态); 与 TilesetOverviewHub 同步, 关闭/重开/切视图都保留上次选择
+    var focused by remember { mutableStateOf(TilesetOverviewHub.sourceFocus) }
+    // 地块集 / 组装块 视图(保留上次选择)
+    var boardMode by remember { mutableStateOf(TilesetOverviewHub.boardMode) }
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
     // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
     val assembledList = MapHub.extraTilesets.toList()
     var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
     var asmLoading by remember { mutableStateOf(false) }
-    var asmFocusId by remember { mutableStateOf<Int?>(null) }
-    // 两个视图各自保持滚动位置/放大块状态, 切换时保持当前显示
-    val sourceScrollState = rememberScrollState()
-    val asmScrollState = rememberScrollState()
+    var asmFocusId by remember { mutableStateOf(TilesetOverviewHub.asmFocusId) }
+    // 两个视图各自保持滚动位置/放大块状态, 切换/重开都保持当前显示
+    val sourceScrollState = rememberScrollState(initial = TilesetOverviewHub.sourceScroll)
+    val asmScrollState = rememberScrollState(initial = TilesetOverviewHub.asmScroll)
+    LaunchedEffect(focused) { TilesetOverviewHub.sourceFocus = focused }
+    LaunchedEffect(boardMode) { TilesetOverviewHub.boardMode = boardMode }
+    LaunchedEffect(asmFocusId) { TilesetOverviewHub.asmFocusId = asmFocusId }
+    LaunchedEffect(sourceScrollState.value) { TilesetOverviewHub.sourceScroll = sourceScrollState.value }
+    LaunchedEffect(asmScrollState.value) { TilesetOverviewHub.asmScroll = asmScrollState.value }
+    LaunchedEffect(assembledList.map { it.id }) {
+        val id = asmFocusId
+        if (id != null && assembledList.none { it.id == id }) asmFocusId = null
+    }
     LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId) {
         if (boardMode) {
             asmLoading = true
@@ -121,7 +139,9 @@ fun TilesetOverviewDialog() {
     val scope = rememberCoroutineScope()
     // 放大态淡入进度(0=总览网格, 1=放大块). 总览网格改为可滚动大块列表后,
     // 不再围绕点击格做场景缩放(滚动坐标会让缩放原点错位), 改为干净的淡入淡出.
-    var focusP by remember { mutableFloatStateOf(0f) }
+    var focusP by remember {
+        mutableFloatStateOf(if (TilesetOverviewHub.sourceFocus != null) 1f else 0f)
+    }
     var focusing by remember { mutableStateOf(false) }
     var focusJob by remember { mutableStateOf<Job?>(null) }
     val enterFocus: (MapTilesetBlock) -> Unit = { block ->
@@ -202,13 +222,16 @@ fun TilesetOverviewDialog() {
             if (valid) storedBlocks else listOf(fallback)
         }
     }
-    // 导入/换图导致块变化时立即回总览, 避免 focused 指向旧网格
+    // 导入/换图导致块变化: 只有上次放大的块已不存在才回总览, 否则保留当前选择
     LaunchedEffect(blocks) {
-        focusJob?.cancel()
-        focusJob = null
-        focused = null
-        focusP = 0f
-        focusing = false
+        val cur = focused
+        if (cur != null && blocks.none { it == cur }) {
+            focusJob?.cancel()
+            focusJob = null
+            focused = null
+            focusP = 0f
+            focusing = false
+        }
     }
     val focus = focused
     // 每行块数上限 = min(10, 当前地块集数量 / 2)(数量 ≤ 5 时上限就是 2, 不显示滑动条)
