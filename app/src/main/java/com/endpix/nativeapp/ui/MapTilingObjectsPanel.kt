@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 
 /**
  * 平铺化视图「平铺衔接对象」面板(替代图层面板):
- *  - 平铺对象: 只显示中间地块图片 + 名称; 点按行编辑名称/属性/使用层; "+ 新建" 用当前源地块集建对象
+ *  - 平铺对象: 只显示中间地块图片 + 名称; 点按行切换当前对象; 当前对象右侧「编辑」打开编辑框; "+ 新建" 用当前源地块集建对象
  *  - 可平铺图层: 显示地图图层(例如 Ground/Items/Units)以及各自绑定的平铺对象(专用平铺层位)
  * 返回地图后, 平铺对象对应地块会在格中心标 AUTO.
  */
@@ -148,8 +148,8 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         TilingObjectRow(
                             o = o,
                             enabled = MapHub.enabledTilingId == o.id,
-                            onToggle = { MapHub.toggleTilingEnabled(o.id) },
-                            onClick = { editingId = o.id }
+                            onSelect = { MapHub.selectTilingEnabled(o.id) },
+                            onEdit = { editingId = o.id }
                         )
                     }
                 }
@@ -169,8 +169,8 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     TilingObjectRow(
                         o = o,
                         enabled = MapHub.enabledTilingId == o.id,
-                        onToggle = { MapHub.toggleTilingEnabled(o.id) },
-                        onClick = { editingId = o.id }
+                        onSelect = { MapHub.selectTilingEnabled(o.id) },
+                        onEdit = { editingId = o.id }
                     )
                 }
             }
@@ -183,15 +183,15 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     TilingObjectRow(
                         o = o,
                         enabled = MapHub.enabledTilingId == o.id,
-                        onToggle = { MapHub.toggleTilingEnabled(o.id) },
-                        onClick = { editingId = o.id }
+                        onSelect = { MapHub.selectTilingEnabled(o.id) },
+                        onEdit = { editingId = o.id }
                     )
                 }
             }
             Spacer(Modifier.height(4.dp))
         }
         Text(
-            i18n("勾选=启用当前平铺对象(外八/内四工具可用)；回到地图后对应地块中心标 AUTO"),
+            i18n("点击行=切换当前平铺对象(外八/内四工具可用)；点右侧「编辑」修改；回到地图后对应地块中心标 AUTO"),
             color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
         )
     }
@@ -232,10 +232,11 @@ private fun TilingLayerHeader(name: String, count: Int) {
     }
 }
 
-// 平铺对象行: 启用勾选框 + 中间地块图片 + 名称(点行编辑名称/属性/使用层)
+// 平铺对象行: 中间地块图片 + 名称(点行切换当前对象; 右侧「编辑」修改名称/属性/使用层)
 @Composable
 private fun TilingObjectRow(
-    o: TilingObject, enabled: Boolean, onToggle: () -> Unit, onClick: () -> Unit,
+    o: TilingObject, enabled: Boolean,
+    onSelect: () -> Unit, onEdit: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(42.dp)
@@ -244,27 +245,12 @@ private fun TilingObjectRow(
                 RoundedCornerShape(3.dp)
             )
             .border(1.dp, if (enabled) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 启用/检查勾选框
-        Box(
-            Modifier.size(30.dp)
-                .epClickable(interactionSource = null, indication = null) { onToggle() },
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                Modifier.size(15.dp)
-                    .background(if (enabled) Ep.HighlightSel else Ep.Panel, RoundedCornerShape(3.dp))
-                    .border(1.dp, if (enabled) Color.Black else Ep.Line, RoundedCornerShape(3.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (enabled) Text("✓", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-        }
         Row(
             Modifier.weight(1f).fillMaxHeight()
-                .epClickable(interactionSource = null, indication = null) { onClick() }
+                .epClickable(interactionSource = null, indication = null) { onSelect() }
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -285,12 +271,31 @@ private fun TilingObjectRow(
             Text(
                 o.name.ifBlank { i18n("未命名") },
                 color = if (enabled) Color.Black else Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (!o.previewReady) {
                 Spacer(Modifier.width(4.dp))
                 Text(
                     i18n("待设外八/内四"), color = if (enabled) Color.Black.copy(alpha = 0.7f) else Ep.Sub, fontSize = 7.sp,
+                    maxLines = 1, softWrap = false
+                )
+            }
+        }
+        // 当前选中对象右侧: 编辑按钮(点行只切换对象, 点此才编辑)
+        if (enabled) {
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.height(26.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                    .epClickable(interactionSource = null, indication = null) { onEdit() }
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    i18n("编辑", "Edit", "Edit"),
+                    color = Ep.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, softWrap = false
                 )
             }

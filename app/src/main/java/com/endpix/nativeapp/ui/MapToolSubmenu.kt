@@ -108,7 +108,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 )
             }
             8 -> {
-                // 平铺化·外八/内四切换工具: 只有勾选启用平铺对象后才能处理当前平铺对象
+                // 平铺化·外八/内四切换工具: 只有选中一个平铺对象后才能处理当前平铺对象
                 val ctx = LocalContext.current
                 val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
                 Text(i18n("外八 / 内四"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -144,7 +144,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                     }
                 } else {
                     Text(
-                        i18n("先在平铺衔接对象里勾选启用一个平铺对象，才能用外八/内四处理"),
+                        i18n("先在平铺衔接对象里点选一个平铺对象，才能用外八/内四处理"),
                         color = Ep.Sub, fontSize = 8.sp, maxLines = 2
                     )
                     Spacer(Modifier.height(6.dp))
@@ -152,7 +152,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SquareBtn(68, i18n("处理整张"), {
                         if (MapHub.enabledTilingId <= 0) {
-                            Toast.makeText(ctx, i18n("先在平铺衔接对象里勾选启用一个平铺对象"), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                         } else {
                             MapInput.tilingApply?.invoke()
                             MapHub.showToolSub = false

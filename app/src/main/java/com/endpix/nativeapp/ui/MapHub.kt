@@ -495,6 +495,26 @@ object MapHub {
         pushTilingForced()
     }
 
+    /** 点击平铺对象行: 直接切换当前选中/启用的平铺对象(不取消). */
+    fun selectTilingEnabled(id: Int) {
+        if (id <= 0 || id == enabledTilingId) return
+        if (tilingObjects.none { it.id == id }) return
+        enabledTilingId = id
+        activeTab()?.tilingEnabledId = id
+        saveNow()
+        pushTilingForced()
+    }
+
+    /** 平铺衔接对象面板的显示顺序(各平铺层位分到的对象, 再未分类); 长按上下滑切换按此顺序. */
+    fun tilingObjectsInPanelOrder(): List<TilingObject> {
+        val meta = layerMeta
+        if (meta.isEmpty()) return tilingObjects.toList()
+        val out = ArrayList<TilingObject>(tilingObjects.size)
+        for (i in meta.indices) out += tilingObjects.filter { it.layerIndex == i }
+        out += tilingObjects.filter { it.layerIndex < 0 || it.layerIndex >= meta.size }
+        return out
+    }
+
     fun changeTilingMode(m: Int) {
         val v = if (m == 1) 1 else 0
         if (v == tilingMode) return

@@ -182,7 +182,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                             } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
                                 Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
                             } else if (t.id == 8 && MapHub.enabledTilingId <= 0) {
-                                Toast.makeText(ctx, i18n("先在平铺衔接对象里勾选启用一个平铺对象"), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
                             // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
                             if (MapHub.tool == t.id && MapHub.showToolSub) {
@@ -487,23 +487,11 @@ private fun MapChromeBottomBar(
                 active = MapHub.showExtraTilesets
             )
         } else if (MapHub.scratchMode) {
-            MapBottomIcon(
-                9,
+            // 平铺化: 短按开关平铺衔接对象面板; 长按 240ms 弹出面板并上下滑快速切换当前平铺对象(松手落定并收起)
+            MapTilingObjectHoldButton(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
                 active = MapHub.showTilingObjects,
-                onClick = {
-                    MapHub.showTilingObjects = !MapHub.showTilingObjects
-                    if (MapHub.showTilingObjects) {
-                        MapHub.showExtraTilesets = false
-                        MapHub.showLayers = false
-                        MapHub.showMinimap = false
-                        MapHub.showMoreTools = false
-                        MapHub.showAdjust = false
-                        MapHub.showSettingsMenu = false
-                        MapHub.showToolSub = false
-                    }
-                }
             )
         } else {
             MapLayerHoldButton(
@@ -622,6 +610,104 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                             MapHub.showLayers = !MapHub.showLayers
                             MapHub.showToolSub = false
                             if (MapHub.showLayers) {
+                                MapHub.showMinimap = false
+                                MapHub.showMoreTools = false
+                                MapHub.showAdjust = false
+                            }
+                            MapHub.showSettingsMenu = false
+                        }
+                    }
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(9, tint, size = 22.dp)
+    }
+}
+
+/**
+ * 平铺化「平铺衔接对象」按钮(右下):
+ * - 短按: 开关「平铺衔接对象」面板;
+ * - 长按 240ms: 立即弹出面板, 手指继续上下滑每 10dp 切换选中(上滑=上一个, 下滑=下一个),
+ *   滑动期间立即切换当前平铺对象(颜色/方向标记跟随), 松手收起面板.
+ */
+@Composable
+private fun MapTilingObjectHoldButton(modifier: Modifier = Modifier, active: Boolean) {
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (active) Ep.HighlightSel else Ep.Panel2,
+        tween(160), label = "map-tiling-obj-bg"
+    )
+    val tint = if (active) Color.Black else Color.White
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.size(EpLayout.btn)
+            .background(bg, RoundedCornerShape(3.dp))
+            .pointerInput(Unit) {
+                val stepPx = 10.dp.toPx()
+                kotlinx.coroutines.coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var long = false
+                        var lastY = down.position.y
+                        var acc = 0f
+                        var ordered: List<TilingObject> = emptyList()
+                        var curIdx = -1
+                        val timer = launch {
+                            kotlinx.coroutines.delay(240)
+                            long = true
+                            MapHub.showTilingObjects = true
+                            MapHub.showExtraTilesets = false
+                            MapHub.showLayers = false
+                            MapHub.showMinimap = false
+                            MapHub.showMoreTools = false
+                            MapHub.showAdjust = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showToolSub = false
+                            ordered = MapHub.tilingObjectsInPanelOrder()
+                            curIdx = ordered.indexOfFirst { it.id == MapHub.enabledTilingId }
+                            if (curIdx < 0) curIdx = 0
+                            ordered.getOrNull(curIdx)?.let { MapHub.selectTilingEnabled(it.id) }
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        }
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                            ch.consume()
+                            if (long) {
+                                acc += ch.position.y - lastY
+                                lastY = ch.position.y
+                                // 上滑(负 dy) = 上一个; 下滑 = 下一个; 每跨 10dp 切一个
+                                while (acc <= -stepPx) {
+                                    acc += stepPx
+                                    if (ordered.isNotEmpty()) {
+                                        curIdx = (curIdx - 1).coerceAtLeast(0)
+                                        MapHub.selectTilingEnabled(ordered[curIdx].id)
+                                    }
+                                }
+                                while (acc >= stepPx) {
+                                    acc -= stepPx
+                                    if (ordered.isNotEmpty()) {
+                                        curIdx = (curIdx + 1).coerceAtMost(ordered.lastIndex)
+                                        MapHub.selectTilingEnabled(ordered[curIdx].id)
+                                    }
+                                }
+                            } else {
+                                lastY = ch.position.y
+                            }
+                        }
+                        timer.cancel()
+                        if (long) {
+                            // 长按=快速切换平铺对象: 松手落定并收起面板
+                            MapHub.showTilingObjects = false
+                        } else {
+                            MapHub.showTilingObjects = !MapHub.showTilingObjects
+                            MapHub.showToolSub = false
+                            if (MapHub.showTilingObjects) {
+                                MapHub.showExtraTilesets = false
+                                MapHub.showLayers = false
                                 MapHub.showMinimap = false
                                 MapHub.showMoreTools = false
                                 MapHub.showAdjust = false
