@@ -30,6 +30,7 @@ struct MapViewParams {
     // 平铺化: 给铺在地图上的当前平铺对象地块格显示颜色+方向标记
     bool tilingMarksOn = false;
     uint32_t tilingRoleIds[13] = {0};
+    uint32_t tilingRoleMask = 0x1FFFu; // bit i=1: 显示角色 i (按当前外八/内四方向筛选)
 };
 
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.

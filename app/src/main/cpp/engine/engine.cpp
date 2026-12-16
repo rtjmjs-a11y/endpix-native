@@ -817,6 +817,8 @@ MapViewParams Engine::mapViewParams() const {
     }
     // 平铺化角色标记: 取当前启用平铺对象模板的 13 块角色 tile id
     v.tilingMarksOn = mapTilingMarksOn_.load();
+    // 只显示当前所选平铺化方向(外八/内四)对应的角色标记
+    v.tilingRoleMask = (mapTilingMode_.load() == 1) ? 0x1E00u : 0x01FFu;
     if (v.tilingMarksOn) {
         const int forced = mapTilingForced_.load();
         std::lock_guard<std::mutex> lk(tilingMu_);

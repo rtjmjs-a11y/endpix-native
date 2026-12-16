@@ -618,7 +618,8 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
         if (stx0 <= stx1 && sty0 <= sty1) {
             auto roleOf = [&](uint32_t id) -> int {
                 if (!id) return -1;
-                for (int i = 0; i < 13; i++) if (v.tilingRoleIds[i] == id) return i;
+                for (int i = 0; i < 13; i++)
+                    if ((v.tilingRoleMask & (1u << i)) && v.tilingRoleIds[i] == id) return i;
                 return -1;
             };
             static const uint32_t kRoleColors[13] = {

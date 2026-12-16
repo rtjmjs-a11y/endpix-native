@@ -350,7 +350,14 @@ public:
         mapTilingVisualDirty_.store(true);
         redrawReq_.store(true);
     }
-    void mapSetTilingMode(int m) { mapTilingMode_.store(m == 1 ? 1 : 0); }
+    void mapSetTilingMode(int m) {
+        const int v = m == 1 ? 1 : 0;
+        if (mapTilingMode_.load() != v) {
+            mapTilingMode_.store(v);
+            mapTilingVisualDirty_.store(true);
+            redrawReq_.store(true);
+        }
+    }
     // 平铺化: 是否显示铺到地图上的角色颜色+方向标记(仅平铺化且启用平铺对象时开)
     void mapSetTilingMarksEnabled(int on) {
         const bool v = on != 0;
