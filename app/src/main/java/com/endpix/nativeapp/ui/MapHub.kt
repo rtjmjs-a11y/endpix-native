@@ -34,6 +34,11 @@ data class MapTabInfo(
     // 拼装块·额外地块集列表(JSON) + 当前启用 id
     var extraTilesetsJson: String = "",
     var extraTilesetEnabledId: Int = -1,
+    // 草稿工作区各自独立的尺寸(格): 平铺化 / 拼装块, 与当前地图尺寸完全独立
+    var draftTilingW: Int = 32,
+    var draftTilingH: Int = 32,
+    var draftAssembleW: Int = 32,
+    var draftAssembleH: Int = 32,
     // 该地图标签上次的视口(0=还没记录, 首次打开按适配显示)
     var viewZ: Float = 0f,
     var viewX: Float = 0f,
@@ -78,16 +83,19 @@ data class TilingObject(
     val previewReady: Boolean get() = outerSet && innerSet
 }
 
-/** 拼装块·额外地块集: 用户创建后才能使用(自定义名称, 来源地图图集分块). */
+/**
+ * 拼装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
+ * 不要求先从地图图集选来源地块. cells 为该尺寸网格的瓦片 id(空=0).
+ */
 data class ExtraTileset(
     val id: Int,
     val name: String = "",
-    val blockName: String = "",
-    val cols: Int = 1,
-    val rows: Int = 1,
-    val centerId: Int = 0,
-    val tileIds: List<Int> = emptyList(),
-)
+    val cols: Int = 5,
+    val rows: Int = 5,
+    val cells: List<Int> = List(25) { 0 },
+) {
+    val centerId: Int get() = cells.getOrNull((rows / 2) * cols + (cols / 2)) ?: 0
+}
 
 /** 当前选中的触发器对象(千分之一 tile 坐标). */
 data class MapObjMeta(
@@ -318,6 +326,7 @@ object MapHub {
         if (t == draftKind) return
         val prev = draftKind
         draftKind = t
+        syncDraftDims()
         showTilingObjects = false
         showExtraTilesets = false
         showResize = false
@@ -332,6 +341,18 @@ object MapHub {
         }
         showToolSub = false
         onDraftSwitch?.invoke(prev, t)
+    }
+
+    /** 同步当前工作区草稿尺寸到 UI 镜像(标尺/调整尺寸对话框使用). */
+    fun syncDraftDims() {
+        val t = activeTab()
+        val (w, h) = when (draftKind) {
+            1 -> (t?.draftTilingW ?: 32) to (t?.draftTilingH ?: 32)
+            2 -> (t?.draftAssembleW ?: 32) to (t?.draftAssembleH ?: 32)
+            else -> 32 to 32
+        }
+        scratchW = w.coerceAtLeast(1)
+        scratchH = h.coerceAtLeast(1)
     }
 
     fun changeScratchMode(v: Boolean) {
@@ -472,39 +493,52 @@ object MapHub {
         enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
         assembledBoard = assembledFromJson(tab?.assembledJson)
         loadExtraTilesets(tab)
+        if (draftKind != 0) syncDraftDims()
         pushTilingAutoIds()
         pushTilingForced()
         onTilingModeChanged?.invoke(tilingMode)
     }
 
-    // ---- 拼装块·额外地块集 ----
-    private fun extraTilesetFromBlock(block: MapTilesetBlock, id: Int, name: String): ExtraTileset {
-        val tw = tsTileW.coerceAtLeast(1)
-        val colOff = block.x / tw
-        val ids = ArrayList<Int>(block.cols * block.rows)
-        for (r in 0 until block.rows) {
-            for (c in 0 until block.cols) {
-                ids.add((block.atlasRow + r) * block.atlasCols + (colOff + c) + 1)
-            }
-        }
-        val center = ids.getOrElse((block.rows / 2) * block.cols + (block.cols / 2)) { 0 }
-        return ExtraTileset(id, name, block.name, block.cols, block.rows, center, ids)
-    }
-
-    fun createExtraTileset(block: MapTilesetBlock): ExtraTileset {
+    // ---- 拼装块·额外地块集(组装地块集) ----
+    /** 新建组装地块集: 不选来源地块, 直接按自定义格数创建空地块集(不同地块集可有不同尺寸). */
+    fun createExtraTileset(cols: Int, rows: Int, name: String = ""): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
-        val nm = block.name.ifBlank { i18n("额外地块集$id", "Extra tileset $id", "Tileset tambahan $id") }
-        val o = extraTilesetFromBlock(block, id, nm)
+        val c = cols.coerceIn(1, 64)
+        val r = rows.coerceIn(1, 64)
+        val nm = name.trim().ifBlank {
+            i18n("组装地块集$id", "Assembled tileset $id", "Tileset rakitan $id")
+        }
+        val o = ExtraTileset(id, nm.take(24), c, r, List(c * r) { 0 })
         extraTilesets.add(o)
         persistExtraTilesets()
         return o
     }
 
-    fun renameExtraTileset(id: Int, name: String) {
+    /** 编辑组装地块集名称与尺寸; 缩/扩尺寸时按左上角保留已有地块. */
+    fun updateExtraTileset(id: Int, name: String, cols: Int, rows: Int) {
         val i = extraTilesets.indexOfFirst { it.id == id }
         if (i < 0) return
-        extraTilesets[i] = extraTilesets[i].copy(name = name)
+        val old = extraTilesets[i]
+        val c = cols.coerceIn(1, 64)
+        val r = rows.coerceIn(1, 64)
+        val nc = MutableList(c * r) { 0 }
+        val ow = old.cols.coerceAtLeast(1)
+        val oh = old.rows.coerceAtLeast(1)
+        for (y in 0 until minOf(r, oh)) {
+            for (x in 0 until minOf(c, ow)) {
+                nc[y * c + x] = old.cells.getOrElse(y * ow + x) { 0 }
+            }
+        }
+        extraTilesets[i] = old.copy(
+            name = name.trim().ifBlank { old.name }.take(24),
+            cols = c, rows = r, cells = nc
+        )
         persistExtraTilesets()
+    }
+
+    fun renameExtraTileset(id: Int, name: String) {
+        val old = extraTilesets.firstOrNull { it.id == id } ?: return
+        updateExtraTileset(id, name, old.cols, old.rows)
     }
 
     fun deleteExtraTileset(id: Int) {
@@ -541,9 +575,9 @@ object MapHub {
         val arr = JSONArray()
         for (o in extraTilesets) {
             arr.put(JSONObject().apply {
-                put("id", o.id); put("name", o.name); put("block", o.blockName)
-                put("cols", o.cols); put("rows", o.rows); put("center", o.centerId)
-                put("tiles", JSONArray().apply { for (v in o.tileIds) put(v) })
+                put("id", o.id); put("name", o.name)
+                put("cols", o.cols); put("rows", o.rows)
+                put("cells", JSONArray().apply { for (v in o.cells) put(v) })
             })
         }
         return arr.toString()
@@ -558,13 +592,19 @@ object MapHub {
                 val j = arr.optJSONObject(i) ?: continue
                 val id = j.optInt("id", 0)
                 if (id <= 0) continue
-                val tarr = j.optJSONArray("tiles") ?: JSONArray()
-                val tiles = ArrayList<Int>(tarr.length())
-                for (k in 0 until tarr.length()) tiles.add(tarr.optInt(k, 0))
+                val cols = j.optInt("cols", 5).coerceIn(1, 64)
+                val rows = j.optInt("rows", 5).coerceIn(1, 64)
+                val carr = j.optJSONArray("cells") ?: j.optJSONArray("tiles")
+                val cells = ArrayList<Int>(cols * rows)
+                if (carr != null) {
+                    for (k in 0 until minOf(carr.length(), cols * rows))
+                        cells.add(carr.optInt(k, 0))
+                }
+                while (cells.size < cols * rows) cells.add(0)
                 out.add(ExtraTileset(
-                    id = id, name = j.optString("name", ""), blockName = j.optString("block", ""),
-                    cols = j.optInt("cols", 1), rows = j.optInt("rows", 1),
-                    centerId = j.optInt("center", 0), tileIds = tiles,
+                    id = id,
+                    name = j.optString("name", ""),
+                    cols = cols, rows = rows, cells = cells,
                 ))
             }
             out
@@ -948,6 +988,8 @@ object MapHub {
                 put("assembled", t.assembledJson)
                 put("extraTs", t.extraTilesetsJson)
                 put("extraTsOn", t.extraTilesetEnabledId)
+                put("dTilingW", t.draftTilingW); put("dTilingH", t.draftTilingH)
+                put("dAssembleW", t.draftAssembleW); put("dAssembleH", t.draftAssembleH)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
             })
         }
@@ -984,6 +1026,10 @@ object MapHub {
                     assembledJson = j.optString("assembled", ""),
                     extraTilesetsJson = j.optString("extraTs", ""),
                     extraTilesetEnabledId = j.optInt("extraTsOn", -1),
+                    draftTilingW = j.optInt("dTilingW", 32),
+                    draftTilingH = j.optInt("dTilingH", 32),
+                    draftAssembleW = j.optInt("dAssembleW", 32),
+                    draftAssembleH = j.optInt("dAssembleH", 32),
                     viewZ = j.optDouble("vz", 0.0).toFloat(),
                     viewX = j.optDouble("vx", 0.0).toFloat(),
                     viewY = j.optDouble("vy", 0.0).toFloat(),

@@ -2616,6 +2616,32 @@ void Engine::handleMapAction(const Ev& e) {
         fullBurst_ = 30;
         return;
     }
+    if (e.action == 157) {   // 调整当前草稿地图尺寸(平铺化/拼装块独立尺寸, 锚点对齐, 不可撤销)
+        if (!mapScratchMode_) return;
+        const int nw = (int)std::lround(e.x);
+        const int nh = (int)std::lround(e.y);
+        const int ax = (int)std::lround(e.z);
+        const int ay = (int)e.t;
+        mapDoc_.resizeScratch(nw, nh, ax, ay);
+        mapR_.invalidateAll();
+        mapMarkAllDirty();
+        mapScratchDirty_.store(true);
+        mapTilingPrepared_ = false;
+        mapTilingPalette_.clear();
+        mapTilingTap_ = false;
+        mapUndoN_.store(mapDoc_.undoCount());
+        mapRedoN_.store(mapDoc_.redoCount());
+        if (mapScratchMode_) {
+            const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
+            const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+            display_.resizeCanvas(mw, mh);
+            display_.resetView();
+        }
+        mapViewDirty_ = true;
+        screenFull_ = true;
+        fullBurst_ = 30;
+        return;
+    }
     if (e.action == 155) {   // 重置草稿空地图(独立草稿切换: 清空并恢复 32×32 默认尺寸)
         mapDoc_.scratchClear();
         mapDoc_.scratchDropHistory();
@@ -2698,7 +2724,7 @@ void Engine::handleMapAction(const Ev& e) {
                 if (fread(&magic, 4, 1, f) == 1 && magic == 0x31535045u &&
                     fread(hdr, 4, 2, f) == 2) {
                     const int w = hdr[0], h = hdr[1];
-                    if (w > 0 && h > 0 && w <= 512 && h <= 512) {
+                    if (w > 0 && h > 0 && w <= 2048 && h <= 2048) {
                         std::vector<uint32_t> row((size_t)w);
                         mapDoc_.scratchClear();
                         mapDoc_.scratchW = w;
@@ -6489,7 +6515,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 156 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 157 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

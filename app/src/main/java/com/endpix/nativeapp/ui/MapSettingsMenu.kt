@@ -50,9 +50,8 @@ fun MapSettingsMenu(
         ) {
             MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
             MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
-            if (draftKind == 0) {
-                MapSettingsMenuRow(43, i18n("调整尺寸"), onResize)
-            }
+            // 地图 / 平铺化 / 拼装块 三个地方都可独立调整自己的尺寸
+            MapSettingsMenuRow(43, i18n("调整尺寸"), onResize)
             if (draftKind == 1) {
                 MapSettingsMenuRow(48, i18n("切回当前地图"), { onDraftSwitch(0) }, accent = true)
                 MapSettingsMenuRow(48, i18n("切换到拼装块"), { onDraftSwitch(2) })

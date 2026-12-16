@@ -464,43 +464,58 @@ fun MapEditorScreen(
             TriggerEditDialog(MapHub.selectedObject!!) { editObj = false }
         }
         if (MapHub.showResize) {
+        val dk = MapHub.draftKind
         val rtab = MapHub.activeTab()
-        var mapThumb by remember { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(rtab?.id) {
-            mapThumb = try {
-                val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(192) }
-                if (t != null && t.size >= 3) {
-                    val w = t[0]
-                    val h = t[1]
-                    if (w > 0 && h > 0 && t.size >= 2 + w * h) {
-                        val px = t.copyOfRange(2, 2 + w * h)
-                        Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val curW = if (dk != 0) MapHub.scratchW else (rtab?.wTiles ?: 1)
+        val curH = if (dk != 0) MapHub.scratchH else (rtab?.hTiles ?: 1)
+        var mapThumb by remember(dk, rtab?.id) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(dk, rtab?.id) {
+            mapThumb = if (dk == 0) {
+                try {
+                    val t = withContext(Dispatchers.Default) { MapInput.thumb?.invoke(192) }
+                    if (t != null && t.size >= 3) {
+                        val w = t[0]
+                        val h = t[1]
+                        if (w > 0 && h > 0 && t.size >= 2 + w * h) {
+                            val px = t.copyOfRange(2, 2 + w * h)
+                            Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+                        } else null
                     } else null
-                } else null
-            } catch (_: Throwable) { null }
+                } catch (_: Throwable) { null }
+            } else null
+        }
+        val resizeTitle = when (dk) {
+            1 -> i18n("调整平铺化尺寸", "Resize tiling draft", "Ubah ukuran draf penataan")
+            2 -> i18n("调整拼装块尺寸", "Resize assembly blocks", "Ubah ukuran blok rakitan")
+            else -> i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta")
         }
         MapDialogFrame(
-            i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta"),
+            resizeTitle,
             { MapHub.showResize = false }
         ) {
-            if (rtab != null) {
+            if (rtab != null || dk != 0) {
                 Text(
-                    i18n("当前 ${rtab.wTiles} × ${rtab.hTiles} 格 · 调整不可撤销",
-                        "Current ${rtab.wTiles} × ${rtab.hTiles} tiles · Cannot be undone",
-                        "Saat ini ${rtab.wTiles} × ${rtab.hTiles} ubin · Tidak dapat dibatalkan"),
+                    if (dk == 0)
+                        i18n("当前 ${curW} × ${curH} 格 · 调整不可撤销",
+                            "Current ${curW} × ${curH} tiles · Cannot be undone",
+                            "Saat ini ${curW} × ${curH} ubin · Tidak dapat dibatalkan")
+                    else
+                        i18n("当前草稿 ${curW} × ${curH} 格 · 独立尺寸，与地图/其他草稿互不影响 · 调整不可撤销",
+                            "Draft ${curW} × ${curH} tiles · Independent size, does not affect map/other drafts · Cannot be undone",
+                            "Draf ${curW} × ${curH} ubin · Ukuran independen, tidak memengaruhi peta/draf lain · Tidak dapat dibatalkan"),
                     color = Ep.Sub, fontSize = 8.5.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 ResizeCanvasPanel(
-                    currentW = rtab.wTiles, currentH = rtab.hTiles,
+                    currentW = curW, currentH = curH,
                     onDismiss = { MapHub.showResize = false },
                     onApply = { w, h, ax, ay ->
                         MapHub.showResize = false
                         MapHub.onResizeMap?.invoke(w, h, ax, ay)
                     },
                     thumb = null,
-                    thumbImage = mapThumb,
-                    // 地图尺寸按"格"算: 快捷尺寸用适合地图测试(含三层满地块放置)的瓦片格数
+                    thumbImage = if (dk == 0) mapThumb else null,
+                    // 尺寸按"格"算: 快捷尺寸用适合地图测试(含三层满地块放置)的瓦片格数
                     presets = listOf(16, 32, 64, 128, 256, 512, 1024, 2048)
                 )
             }

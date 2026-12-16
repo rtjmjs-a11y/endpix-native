@@ -2147,7 +2147,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val hub = com.endpix.nativeapp.ui.MapHub
         val id = hub.activeId
         val t = hub.activeTab() ?: return
-        if (!started || id <= 0 || hub.draftKind != 0) return
+        if (!started || id <= 0) return
+        val k = hub.draftKind
+        if (k != 0) {
+            // 平铺化 / 拼装块各自草稿独立尺寸: 只改当前草稿, 不动当前地图也不动另一个草稿
+            val nw = w.coerceIn(1, 2048)
+            val nh = h.coerceIn(1, 2048)
+            try {
+                nativeMapScratchResize(nw, nh, ax.coerceIn(0, 2), ay.coerceIn(0, 2))
+                hub.scratchW = nw
+                hub.scratchH = nh
+                if (k == 2) { t.draftAssembleW = nw; t.draftAssembleH = nh }
+                else { t.draftTilingW = nw; t.draftTilingH = nh }
+                // 队列 FIFO: resize 完成后再同步保存当前草稿自己的 EPS 文件
+                nativeMapScratchSave(draftFile(k, id).absolutePath)
+                saveMapPrefs()
+                hub.onRefresh?.invoke()
+                val msg = if (k == 2)
+                    i18n("拼装块尺寸已调整为 ${nw}×${nh}", "Assembly size resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
+                else
+                    i18n("平铺化尺寸已调整为 ${nw}×${nh}", "Tiling size resized to ${nw}×${nh}", "Ukuran penataan diubah ke ${nw}×${nh}")
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) { }
+            return
+        }
         val nw = w.coerceIn(1, 8192)
         val nh = h.coerceIn(1, 8192)
         try {
@@ -2311,7 +2334,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val loaded = if (f != null && f.exists() && f.length() >= 12) {
                         try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
                     } else false
-                    if (!loaded) nativeMapScratchReset()
+                    if (!loaded) {
+                        nativeMapScratchReset()
+                        // 空草稿若之前保存过独立尺寸, 重置后按该草稿尺寸重建(队列 FIFO)
+                        if (hub.scratchW != 32 || hub.scratchH != 32)
+                            nativeMapScratchResize(hub.scratchW, hub.scratchH, 1, 1)
+                    }
                 }
             } catch (_: Throwable) { }
         }
@@ -9175,6 +9203,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapScratchSave(path: String): Boolean
     private external fun nativeMapScratchLoad(path: String): Boolean
     private external fun nativeMapResize(w: Int, h: Int, ax: Int, ay: Int)
+    private external fun nativeMapScratchResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)

@@ -1490,6 +1490,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapResize(JNIEnv*, jobject, jint w,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapScratchResize(JNIEnv*, jobject, jint w, jint h, jint ax, jint ay) {
+    if (gEngine) gEngine->requestMapScratchResize((int)w, (int)h, (int)ax, (int)ay);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapScratchReset(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapScratchReset();
 }

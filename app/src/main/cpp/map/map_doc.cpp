@@ -146,6 +146,47 @@ void MapDoc::resizeTiles(int newW, int newH, int ax, int ay) {
     rev++;
 }
 
+void MapDoc::resizeScratch(int newW, int newH, int ax, int ay) {
+    newW = std::max(1, std::min(newW, 2048));
+    newH = std::max(1, std::min(newH, 2048));
+    ax = std::max(0, std::min(ax, 2));
+    ay = std::max(0, std::min(ay, 2));
+    const int oldW = scratchW > 0 ? scratchW : newW;
+    const int oldH = scratchH > 0 ? scratchH : newH;
+    if (newW == oldW && newH == oldH) return;
+    const int dx = ((newW - oldW) * ax) / 2;
+    const int dy = ((newH - oldH) * ay) / 2;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> nc;
+    for (const auto& kv : scratch.chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        const auto& src = kv.second;
+        for (int ty = 0; ty < CHUNK; ty++) {
+            const int gy = cy * CHUNK + ty;
+            if (gy >= oldH) break;
+            for (int tx = 0; tx < CHUNK; tx++) {
+                const int gx = cx * CHUNK + tx;
+                if (gx >= oldW) break;
+                const uint32_t id = src[(size_t)ty * CHUNK + tx];
+                if (!id) continue;
+                const int nx = gx + dx, ny = gy + dy;
+                if (nx < 0 || ny < 0 || nx >= newW || ny >= newH) continue;
+                const uint64_t nk = chunkKey(nx / CHUNK, ny / CHUNK);
+                auto it = nc.find(nk);
+                if (it == nc.end())
+                    it = nc.emplace(nk, std::vector<uint32_t>(CHUNK_TILES, 0u)).first;
+                it->second[(size_t)(ny % CHUNK) * CHUNK + (nx % CHUNK)] = id;
+            }
+        }
+    }
+    scratch.chunks.swap(nc);
+    scratchW = newW;
+    scratchH = newH;
+    dirtyChunks.clear();
+    scratchDropHistory();
+    rev++;
+}
+
 // ---- 草稿空地图(独立尺寸的临时工作区) ----
 void MapDoc::scratchClear() {
     for (const auto& kv : scratch.chunks) {
