@@ -260,6 +260,7 @@ object MapHub {
     var requestNewTilingObject by mutableStateOf(false)
     var onTilingForced: ((Int) -> Unit)? = null
     var onTilingModeChanged: ((Int) -> Unit)? = null
+    var onTilingMapConfig: ((IntArray) -> Unit)? = null   // 真实地图自动平铺配置 [count,(tpl,layer,flags)*]
     // 草稿板·组装块
     var assembledBoard by mutableStateOf(AssembledBoard())
 
@@ -455,6 +456,26 @@ object MapHub {
         onTilingMeta?.invoke(buildTilingMeta())
     }
 
+    /** 真实地图自动平铺配置: 每个已设外八/内四的平铺对象 -> (模板下标, 使用层, flags=bit0外八|bit1内四). */
+    fun buildTilingMapConfigs(): IntArray {
+        val blocks = tilingTemplateBlocks()
+        val out = ArrayList<Int>()
+        out.add(0)
+        var count = 0
+        for (o in tilingObjects) {
+            if (!o.outerSet && !o.innerSet) continue
+            val first = o.tileIds.firstOrNull() ?: continue
+            val tpl = blocks.indexOfFirst { tilingBlockIds(it).firstOrNull() == first }
+            if (tpl < 0) continue
+            out.add(tpl)
+            out.add(o.layerIndex)
+            out.add((if (o.outerSet) 1 else 0) or (if (o.innerSet) 2 else 0))
+            count++
+        }
+        out[0] = count
+        return out.toIntArray()
+    }
+
     /** 点击地图地块时, 由草稿稀疏网格 [w,h,count, idx,id,...] 识别该地块所属的源地块集模板下标; -1=不是平铺地块. */
     fun tilingTemplateAtTile(tx: Int, ty: Int, grid: IntArray): Int {
         if (grid.size < 3) return -1
@@ -578,6 +599,7 @@ object MapHub {
 
     fun pushTilingForced() {
         onTilingForced?.invoke(enabledTilingTemplateIndex())
+        onTilingMapConfig?.invoke(buildTilingMapConfigs())
     }
 
     fun updateTilingObject(id: Int, name: String, props: String, layerIndex: Int) {

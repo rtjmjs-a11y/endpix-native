@@ -1565,6 +1565,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMeta(JNIEnv* env, jobje
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMapConfigs(JNIEnv* env, jobject, jintArray flat) {
+    if (!gEngine || !flat) return;
+    const jsize n = env->GetArrayLength(flat);
+    if (n <= 0) return;
+    std::vector<int> v((size_t)n, 0);
+    env->GetIntArrayRegion(flat, 0, n, (jint*)v.data());
+    gEngine->mapSetTilingMapConfigs(std::move(v));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingInner(JNIEnv*, jobject, jint on) {
     if (gEngine) gEngine->mapSetTilingInner((int)on);
 }

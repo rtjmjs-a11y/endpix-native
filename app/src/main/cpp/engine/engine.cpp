@@ -1328,6 +1328,99 @@ static bool tilingIsInnerRole(const Engine::TilingTemplate& t, uint32_t id) {
            id == t.atLocal(18) || id == t.atLocal(20);
 }
 
+bool Engine::mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tplOut, bool& innerOut) {
+    if (!id) return false;
+    std::lock_guard<std::mutex> lk(tilingMu_);
+    if (mapTilingMapCfg_.empty()) return false;
+    const int count = mapTilingMapCfg_[0];
+    int best = -1, bestScore = -1;
+    for (int k = 0; k < count; k++) {
+        const int base = 1 + k * 3;
+        if (base + 2 >= (int)mapTilingMapCfg_.size()) break;
+        const int ti = mapTilingMapCfg_[base];
+        const int lay = mapTilingMapCfg_[base + 1];
+        const int fl = mapTilingMapCfg_[base + 2];
+        if (ti < 0 || ti >= (int)tilingTemplates_.size()) continue;
+        if (lay >= 0 && lay != layer) continue;
+        const auto& t = tilingTemplates_[(size_t)ti];
+        if (t.cols != 3 || t.rows < 7) continue;
+        const bool hit = centerOnly ? (t.atLocal(4) == id) : tilingIdInTpl(t, id);
+        if (!hit) continue;
+        const int score = (lay == layer) ? 2 : 1;
+        if (score > bestScore) {
+            bestScore = score; tplOut = ti; innerOut = (fl & 2) != 0; best = k;
+        }
+    }
+    return best >= 0;
+}
+
+void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
+    if (mapDoc_.layerCount <= 0) return;
+    if (layer < 0 || layer >= mapDoc_.layerCount) return;
+    const auto& lay = mapDoc_.layers[(size_t)layer];
+    if (!lay.visible || lay.locked) return;
+    const int mw = mapDoc_.wTiles, mh = mapDoc_.hTiles;
+    if (mw <= 0 || mh <= 0) return;
+    std::vector<TilingTemplate> tpls;
+    std::vector<int> cfg;
+    {
+        std::lock_guard<std::mutex> lk(tilingMu_);
+        tpls = tilingTemplates_;
+        cfg = mapTilingMapCfg_;
+    }
+    if (cfg.empty()) return;
+    const int count = cfg[0];
+    auto lookup = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
+        if (!id) return false;
+        int best = -1, bestScore = -1;
+        for (int k = 0; k < count; k++) {
+            const int base = 1 + k * 3;
+            if (base + 2 >= (int)cfg.size()) break;
+            const int ti = cfg[base];
+            const int layi = cfg[base + 1];
+            const int fl = cfg[base + 2];
+            if (ti < 0 || ti >= (int)tpls.size()) continue;
+            if (layi >= 0 && layi != layer) continue;
+            const auto& t = tpls[(size_t)ti];
+            if (t.cols != 3 || t.rows < 7) continue;
+            if (!tilingIdInTpl(t, id)) continue;
+            const int score = (layi == layer) ? 2 : 1;
+            if (score > bestScore) {
+                bestScore = score; tplOut = ti; innerOut = (fl & 2) != 0; best = k;
+            }
+        }
+        return best >= 0;
+    };
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    bool changed = false;
+    for (int oy = -1; oy <= 1; oy++) {
+        for (int ox = -1; ox <= 1; ox++) {
+            const int x = cx + ox, y = cy + oy;
+            if (x < 0 || y < 0 || x >= mw || y >= mh) continue;
+            const uint32_t cur = mapDoc_.get(layer, x, y);
+            if (!cur) continue;
+            int ti = -1; bool innerOn = true;
+            if (!lookup(cur, ti, innerOn)) continue;
+            const auto& t = tpls[(size_t)ti];
+            bool nb[8];
+            for (int i = 0; i < 8; i++) {
+                const int nx = x + dx[i], ny = y + dy[i];
+                if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[i] = false; continue; }
+                const uint32_t nid = mapDoc_.get(layer, nx, ny);
+                nb[i] = nid && tilingIdInTpl(t, nid);
+            }
+            const uint32_t nid = tilingPickTile(t, nb, innerOn);
+            if (nid && nid != cur && mapDoc_.set(layer, x, y, nid)) changed = true;
+        }
+    }
+    if (changed) {
+        mapDocDirty_ = true;
+        mapUnsaved_.store(true);
+        mapViewDirty_ = true;
+    }
+}
+
 int Engine::mapTilingApplyAll(int mode) {
     const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
     if (sw <= 0 || sh <= 0) return 0;
@@ -1454,6 +1547,12 @@ void Engine::mapPaintTile(int tx, int ty) {
     else if (tool == 1) size = mapEraseSize_.load();
     size = size < 1 ? 1 : (size > 16 ? 16 : size);
     const int off = size / 2;
+    // 真实地图图层: 用平铺对象中间地块作画时, 局部按模板 13 块自动拼接(写进当前图层)
+    bool mapAutoCenter = false;
+    if (!scratch && tool == 0) {
+        int tpl = -1; bool inner = false;
+        mapAutoCenter = mapTilingMapLookup(id, l, true, tpl, inner);
+    }
     bool any = false;
     for (int yy = 0; yy < size; yy++) {
         for (int xx = 0; xx < size; xx++) {
@@ -1465,7 +1564,20 @@ void Engine::mapPaintTile(int tx, int ty) {
                     if (pi < mapTilingPalette_.size() && mapTilingPalette_[pi]) continue;
                 }
             }
-            if (mapDoc_.set(l, px, py, id)) any = true;
+            const uint32_t oldId = mapDoc_.get(l, px, py);
+            const bool changed = mapDoc_.set(l, px, py, id);
+            if (changed) any = true;
+            if (!scratch) {
+                if (tool == 0 && mapAutoCenter) {
+                    // 即使落笔格原本就是中间地块(无像素变化), 也要按邻域重排 13 块衔接
+                    mapTilingAutoLocal(l, px, py);
+                } else if (changed && tool == 1 && oldId) {
+                    int tpl = -1; bool inner = false;
+                    if (mapTilingMapLookup(oldId, l, false, tpl, inner)) {
+                        mapTilingAutoLocal(l, px, py);
+                    }
+                }
+            }
         }
     }
     if (any) {

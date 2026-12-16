@@ -2677,6 +2677,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onTilingModeChanged = { mode ->
             if (started) try { nativeMapSetTilingMode(mode) } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapHub.onTilingMapConfig = { arr ->
+            if (started) try { nativeMapSetTilingMapConfigs(arr) } catch (_: Throwable) { }
+        }
         if (started) try {
             nativeMapSetTilingMode(com.endpix.nativeapp.ui.MapHub.tilingMode)
             com.endpix.nativeapp.ui.MapHub.pushTilingForced()
@@ -9510,6 +9513,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTilingProbe()
     private external fun nativeMapTilingActive(): Int
     private external fun nativeMapSetTilingForced(idx: Int)
+    private external fun nativeMapSetTilingMapConfigs(flat: IntArray)
     private external fun nativeMapSetTilingMarks(on: Int)
     private external fun nativeMapSetTilingRoleMask(mask: Int)
     private external fun nativeMapSetTilingMarkerAtlas(w: Int, h: Int, argb: IntArray)
