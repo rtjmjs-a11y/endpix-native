@@ -722,14 +722,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /**
      * 旧版单一平铺草稿 scratch_<map>.eps 升级迁移:
-     * 首次进入时把旧画布拷贝给该地图现有的每个平铺对象(各自独立文件, 不丢失原内容);
-     * 写入迁移标记后, 以后新建的对象一律从空白开始, 不再继承旧画布/其他对象数据.
+     * 旧画布只归属给最早的平铺对象(最小 id); 其他已有对象保持自己的独立空白数据,
+     * 并清掉上一版迁移误复制给它们的旧画布副本(仅在字节完全一致时删除, 不碰已写入的新数据).
      */
     private fun ensureLegacyTilingMigration(mapId: Int) {
         if (mapId <= 0) return
         try {
             val dir = mapDir()
-            val marker = java.io.File(dir, "tiling_migrated_${mapId}.flag")
+            val marker = java.io.File(dir, "tiling_migrated_v2_${mapId}.flag")
             if (marker.exists()) return
             val hub = com.endpix.nativeapp.ui.MapHub
             val objs = hub.tilingObjects.toList()
@@ -737,13 +737,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val legacy = mapScratchFile(mapId)
             if (legacy.isFile && legacy.length() >= 12L) {
                 val dims = epsDims(legacy)
-                for (o in objs) {
-                    val dst = tilingDraftFile(mapId, o.id)
-                    val empty = !dst.isFile || dst.length() < 12L ||
-                        (parseEpsGridSnapshot(dst)?.getOrNull(2) ?: 0) == 0
+                val primary = objs.minByOrNull { it.id }
+                if (primary != null) {
+                    val pdst = tilingDraftFile(mapId, primary.id)
+                    val empty = !pdst.isFile || pdst.length() < 12L ||
+                        (parseEpsGridSnapshot(pdst)?.getOrNull(2) ?: 0) == 0
                     if (empty) {
-                        legacy.copyTo(dst, true)
-                        if (dims != null) hub.updateTilingObjectDims(o.id, dims.first, dims.second)
+                        legacy.copyTo(pdst, true)
+                        if (dims != null) hub.updateTilingObjectDims(primary.id, dims.first, dims.second)
+                    }
+                }
+                val legacyBytes = try { legacy.readBytes() } catch (_: Throwable) { null }
+                if (legacyBytes != null) {
+                    for (o in objs) {
+                        if (primary != null && o.id == primary.id) continue
+                        val f = tilingDraftFile(mapId, o.id)
+                        if (f.isFile && f.length() == legacyBytes.size.toLong()) {
+                            val same = try { f.readBytes().contentEquals(legacyBytes) } catch (_: Throwable) { false }
+                            if (same) try { f.delete() } catch (_: Throwable) { }
+                        }
                     }
                 }
             }
