@@ -427,30 +427,7 @@ object MapHub {
     }
 
     /** 由当前图集分块生成 13 块模板(3×7 / 3×10 地块集整块): flat=[count,(cols,rows,id...)*]. */
-    fun buildTilingMeta(): IntArray {
-        val tw = tsTileW.coerceAtLeast(1)
-        val list = tilingTemplateBlocks()
-        if (list.isEmpty()) return IntArray(0)
-        val out = ArrayList<Int>(1 + list.size * 32)
-        out.add(list.size)
-        for (b in list) {
-            out.add(b.cols); out.add(b.rows)
-            val colOff = b.x / tw
-            for (r in 0 until b.rows) {
-                for (c in 0 until b.cols) {
-                    out.add((b.atlasRow + r) * b.atlasCols + (colOff + c) + 1)
-                }
-            }
-        }
-        return out.toIntArray()
-    }
-
-    fun pushTilingMeta() {
-        onTilingMeta?.invoke(buildTilingMeta())
-    }
-
-    // ---- 平铺对象(可平铺处理单元) ----
-    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String): TilingObject {
+    fun tilingBlockIds(block: MapTilesetBlock): ArrayList<Int> {
         val tw = tsTileW.coerceAtLeast(1)
         val colOff = block.x / tw
         val ids = ArrayList<Int>(block.cols * block.rows)
@@ -459,6 +436,67 @@ object MapHub {
                 ids.add((block.atlasRow + r) * block.atlasCols + (colOff + c) + 1)
             }
         }
+        return ids
+    }
+
+    fun buildTilingMeta(): IntArray {
+        val list = tilingTemplateBlocks()
+        if (list.isEmpty()) return IntArray(0)
+        val out = ArrayList<Int>(1 + list.size * 32)
+        out.add(list.size)
+        for (b in list) {
+            out.add(b.cols); out.add(b.rows)
+            out.addAll(tilingBlockIds(b))
+        }
+        return out.toIntArray()
+    }
+
+    fun pushTilingMeta() {
+        onTilingMeta?.invoke(buildTilingMeta())
+    }
+
+    /** 点击地图地块时, 由草稿稀疏网格 [w,h,count, idx,id,...] 识别该地块所属的源地块集模板下标; -1=不是平铺地块. */
+    fun tilingTemplateAtTile(tx: Int, ty: Int, grid: IntArray): Int {
+        if (grid.size < 3) return -1
+        val w = grid[0]; val h = grid[1]; val n = grid[2]
+        if (w <= 0 || h <= 0 || tx < 0 || ty < 0 || tx >= w || ty >= h) return -1
+        var clickedId = 0
+        val target = ty * w + tx
+        var i = 3
+        var k = 0
+        while (k < n && i + 1 < grid.size) {
+            if (grid[i] == target) { clickedId = grid[i + 1]; break }
+            i += 2; k++
+        }
+        if (clickedId <= 0) return -1
+        return tilingTemplateBlocks().indexOfFirst { tilingBlockIds(it).contains(clickedId) }
+    }
+
+    /** 把当前选中的平铺对象绑定到点击处的源地块集模板, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象. */
+    fun bindTilingObjectTemplate(id: Int, tplIdx: Int, mode: Int) {
+        if (id <= 0) return
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val blocks = tilingTemplateBlocks()
+        val b = blocks.getOrNull(tplIdx) ?: return
+        val ids = tilingBlockIds(b)
+        val o = tilingObjects[i]
+        val same = o.tileIds == ids
+        val outer = if (same) (o.outerSet || mode == 0) else (mode == 0)
+        val inner = if (same) (o.innerSet || mode == 1) else (mode == 1)
+        val center = ids.getOrElse(b.cols + 1) { 0 }
+        val n = o.copy(
+            blockName = b.name, centerId = center, tileIds = ids,
+            outerSet = outer, innerSet = inner
+        )
+        if (n == o) return
+        tilingObjects[i] = n
+        persistTilingObjects()
+    }
+
+    // ---- 平铺对象(可平铺处理单元) ----
+    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String): TilingObject {
+        val ids = tilingBlockIds(block)
         val center = ids.getOrElse(1 * block.cols + 1) { 0 }
         return TilingObject(
             id = id, name = name, props = "", layerIndex = -1,

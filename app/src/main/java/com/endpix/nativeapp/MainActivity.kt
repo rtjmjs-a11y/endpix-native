@@ -793,16 +793,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out
     }
 
-    /** 平铺化角色颜色+方向标记开关: 当前选中的平铺对象已用外八/内四工具点击地块设置过外八或内四即显示. */
+    /** 平铺化角色颜色+方向标记: 只显示当前选中平铺对象自己已设置的外八(0x1FF)/内四(0x1E00)标记. */
     private fun syncTilingMarks() {
         if (!started) return
         val hub = com.endpix.nativeapp.ui.MapHub
         try {
             val enabledObj = hub.tilingObjects.firstOrNull { it.id == hub.enabledTilingId }
-            nativeMapSetTilingMarks(
-                if (hub.draftKind == 1 && enabledObj != null &&
-                    (enabledObj.outerSet || enabledObj.innerSet)) 1 else 0
-            )
+            val on = hub.draftKind == 1 && enabledObj != null &&
+                (enabledObj.outerSet || enabledObj.innerSet)
+            var mask = 0
+            if (on && enabledObj != null) {
+                if (enabledObj.outerSet) mask = mask or 0x1FF
+                if (enabledObj.innerSet) mask = mask or 0x1E00
+            }
+            nativeMapSetTilingMarks(if (on) 1 else 0)
+            nativeMapSetTilingRoleMask(mask)
         } catch (_: Throwable) { }
     }
 
@@ -2493,7 +2498,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         val tx = kotlin.math.floor(((x - v[5]) / v[0] + v[1]) / tw).toInt()
                         val ty = kotlin.math.floor(((y - v[6]) / v[0] + v[2]) / th).toInt()
                         if (tx >= 0 && ty >= 0 && tx < hub.scratchW && ty < hub.scratchH) {
-                            hub.markTilingRoleSet(if (hub.tool == 8) 1 else 0)
+                            val mode = if (hub.tool == 8) 1 else 0
+                            val grid = try { nativeMapScratchGrid() } catch (_: Throwable) { null }
+                            val tpl = if (grid != null) hub.tilingTemplateAtTile(tx, ty, grid) else -1
+                            if (tpl >= 0) {
+                                // 跟随当前点击的地块: 把当前平铺对象绑定到该地块的源块模板并设置外八/内四
+                                hub.bindTilingObjectTemplate(hub.enabledTilingId, tpl, mode)
+                            } else {
+                                hub.markTilingRoleSet(mode)
+                            }
                         }
                     }
                 } catch (_: Throwable) { }
@@ -9498,6 +9511,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTilingActive(): Int
     private external fun nativeMapSetTilingForced(idx: Int)
     private external fun nativeMapSetTilingMarks(on: Int)
+    private external fun nativeMapSetTilingRoleMask(mask: Int)
     private external fun nativeMapSetTilingMarkerAtlas(w: Int, h: Int, argb: IntArray)
     private external fun nativeMapSetTilingMode(mode: Int)
     private external fun nativeMapSetAutoMarkIds(ids: IntArray)

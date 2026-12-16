@@ -372,6 +372,14 @@ public:
         }
         redrawReq_.store(true);
     }
+    // 平铺化: 当前选中平铺对象只显示自己已设置的角色标记(bit0..8 外八, bit9..12 内四)
+    void mapSetTilingRoleMask(uint32_t mask) {
+        if (mapTilingRoleMask_.load() != mask) {
+            mapTilingRoleMask_.store(mask);
+            mapTilingVisualDirty_.store(true);
+            redrawReq_.store(true);
+        }
+    }
     void mapSetMarkerAtlas(int w, int h, const uint32_t* p, size_t n);
     // 地图 AUTO 标记: 具备平铺对象的瓦片 id 集合; 渲染线程按可见视口产出匹配格(扁平 [count,x,y,...])
     void mapSetAutoMarkIds(std::vector<uint32_t>&& ids) {
@@ -859,6 +867,7 @@ private:
     std::atomic<int> mapTilingForced_{-1};    // 启用平铺对象对应模板下标; -1=未启用(用自动识别)
     std::atomic<int> mapTilingMode_{0};       // 0=外八角处理 1=内四角处理
     std::atomic<bool> mapTilingMarksOn_{false};      // 平铺化角色颜色+方向标记开关
+    std::atomic<uint32_t> mapTilingRoleMask_{0x1FFFu}; // 角色标记显示掩码: bit0..8 外八, bit9..12 内四
     std::atomic<bool> mapTilingVisualDirty_{false};  // 平铺标记/模板变化需重绘
     std::atomic<bool> mapMarkerAtlasPending_{false};
     std::mutex mapMarkerAtlasMu_;

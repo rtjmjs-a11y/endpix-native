@@ -1590,6 +1590,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMarks(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingRoleMask(JNIEnv*, jobject, jint mask) {
+    if (gEngine) gEngine->mapSetTilingRoleMask((uint32_t)mask);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMarkerAtlas(JNIEnv* env, jobject,
                                                                      jint w, jint h, jintArray argb) {
     if (!gEngine || !argb || w <= 0 || h <= 0) return;
