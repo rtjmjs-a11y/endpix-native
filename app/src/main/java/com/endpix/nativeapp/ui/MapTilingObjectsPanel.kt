@@ -255,11 +255,11 @@ private fun TilingObjectRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (o.previewReady) {
-                TilingTileSwatch(o.centerId, 30.dp)
+                TilingBlocksPreview(o)
             } else {
-                // 未设置外八/内四: 不显示中间地块预览
+                // 未设置外八/内四: 不显示地块预览
                 Box(
-                    Modifier.size(30.dp)
+                    Modifier.size(35.dp, 27.dp)
                         .background(Ep.Panel, RoundedCornerShape(2.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(2.dp)),
                     contentAlignment = Alignment.Center
@@ -421,6 +421,69 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
     ) {
         Text(label, color = if (primary) Ep.Bg else Ep.Text, fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/**
+ * 平铺衔接对象行内的 12 块紧凑预览(不含中间地块):
+ * 3 行 × 4 列，依次为 四边方向(上/右/下/左)、四个外角、四个内角；每格 7dp，总 35×27dp(含 2dp 边距)。
+ */
+@Composable
+private fun TilingBlocksPreview(o: TilingObject) {
+    val bmp = MapHub.tileset
+    val img = remember(bmp) { bmp?.asImageBitmap() }
+    val cols = MapHub.tsCols
+    val tw = MapHub.tsTileW
+    val th = MapHub.tsTileH
+    val margin = MapHub.tsMargin.coerceAtLeast(0)
+    val spacing = MapHub.tsSpacing.coerceAtLeast(0)
+    val locals = remember { intArrayOf(1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20) }
+    val ids = remember(o.id, o.tileIds) {
+        IntArray(12) { i -> o.tileIds.getOrElse(locals[i]) { 0 } }
+    }
+    val cell = 7.dp
+    val gap = 1.dp
+    val gridW = cell * 4f + gap * 3f
+    val gridH = cell * 3f + gap * 2f
+    Box(
+        Modifier.size(gridW + 4.dp, gridH + 4.dp)
+            .background(Ep.Panel, RoundedCornerShape(2.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
+            .padding(2.dp)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cw = cell.toPx()
+            val gp = gap.toPx()
+            val dw = cw.roundToInt().coerceAtLeast(1)
+            for (r in 0..2) {
+                for (c in 0..3) {
+                    val id = ids[r * 4 + c]
+                    val left = c * (cw + gp)
+                    val top = r * (cw + gp)
+                    val valid = img != null && id > 0 && cols > 0 && tw > 0 && th > 0
+                    if (valid) {
+                        val zero = id - 1
+                        val sx = margin + (zero % cols) * (tw + spacing)
+                        val sy = margin + (zero / cols) * (th + spacing)
+                        val bitmap = bmp
+                        if (bitmap != null && sx >= 0 && sy >= 0 && sx + tw <= bitmap.width && sy + th <= bitmap.height) {
+                            drawImage(
+                                img, srcOffset = IntOffset(sx, sy), srcSize = IntSize(tw, th),
+                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                                dstSize = IntSize(dw, dw), filterQuality = FilterQuality.None
+                            )
+                            continue
+                        }
+                    }
+                    // 缺图/无效瓦片: 深色占位格
+                    drawRect(
+                        Color(0xFF2A3038),
+                        topLeft = androidx.compose.ui.geometry.Offset(left, top),
+                        size = androidx.compose.ui.geometry.Size(cw, cw)
+                    )
+                }
+            }
+        }
     }
 }
 
