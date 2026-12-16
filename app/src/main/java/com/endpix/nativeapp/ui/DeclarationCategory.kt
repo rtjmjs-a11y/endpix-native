@@ -176,26 +176,18 @@ fun DeclarationCategory(versionName: String) {
     if (showThanks) {
         Dialog(onDismissRequest = { showThanks = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                .clickable(interactionSource = null, indication = null) { showThanks = false }) {
                 Column(
                     Modifier.align(Alignment.Center).width(280.dp)
                         .epMenuBackground(RoundedCornerShape(6.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                        .clickable(interactionSource = null, indication = null) { }
                         .padding(14.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(i18n("致谢名单", "Credits", "Daftar terima kasih"),
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier.size(24.dp)
-                                .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                .epClickable(interactionSource = null, indication = null) {
-                                    showThanks = false
-                                },
-                            contentAlignment = Alignment.Center
-                        ) { EpIcon(36, Ep.Sub, size = 13.dp) }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)"),
