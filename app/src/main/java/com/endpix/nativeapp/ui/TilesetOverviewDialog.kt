@@ -719,6 +719,11 @@ fun TilesetOverviewDialog() {
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 horizontalAlignment = Alignment.End
                             ) {
+                                if (mergeTool != 0) {
+                                    MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
+                                        mergeTilingPanel = !mergeTilingPanel
+                                    }
+                                }
                                 MergeModeSwitch(
                                     editing = mergeTool != 0,
                                     onClick = {
@@ -734,11 +739,6 @@ fun TilesetOverviewDialog() {
                                         }
                                     }
                                 )
-                                if (mergeTool != 0) {
-                                    MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
-                                        mergeTilingPanel = !mergeTilingPanel
-                                    }
-                                }
                                 if (mergeTool == 3) {
                                     MergeToolBtn(
                                         if (editingCenterId > 0)

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,8 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 合并集页模式切换控件: 108×48dp 扁平两段式.
- *  - 左侧 20dp 竖排「模式」标签栏(1dp 分割线) + 右侧上下两段: 上=选取地块, 下=平铺编辑.
+ * 合并集页模式切换控件: 96×48dp 扁平两段式.
+ *  - 上下两段占满整个控件宽度: 上=选取地块, 下=平铺编辑.
  *  - 当前模式: Ep.HighlightSel 纯色高亮 + 黑色图标/文字(与 MergeToolBtn 选中态一致);
  *    非当前模式: 透明底 + Ep.Text 文字 + Ep.Sub 图标.
  *  - 面板 Ep.Panel(0.88) + 1dp Ep.Line 边框, 6dp 外圆角 / 4dp 分段圆角; 无阴影/渐变/ripple.
@@ -48,68 +47,33 @@ fun MergeModeSwitch(
 ) {
     Box(
         modifier
-            .width(108.dp)
+            .width(96.dp)
             .height(48.dp)
             .background(Ep.Panel.copy(alpha = 0.88f), ModeSwitchShape)
             .border(1.dp, Ep.Line, ModeSwitchShape)
             .clip(ModeSwitchShape)
     ) {
-        Row(Modifier.fillMaxSize()) {
-            // 左侧竖排小标签「模式」
-            Box(
-                Modifier.width(20.dp).fillMaxHeight(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "模",
-                        color = Ep.Sub,
-                        fontSize = 8.sp,
-                        lineHeight = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        "式",
-                        color = Ep.Sub,
-                        fontSize = 8.sp,
-                        lineHeight = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(Ep.Line)
+        // 上下两段占满控件宽度: 选取地块 / 平铺编辑
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            ModeSwitchSegment(
+                label = "选取地块",
+                selected = !editing,
+                glyph = ModeGlyph.Select,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onClick
             )
-            // 右侧上下两段: 选取地块 / 平铺编辑
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(3.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                ModeSwitchSegment(
-                    label = "选取地块",
-                    selected = !editing,
-                    glyph = ModeGlyph.Select,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    onClick = onClick
-                )
-                ModeSwitchSegment(
-                    label = "平铺编辑",
-                    selected = editing,
-                    glyph = ModeGlyph.Tiling,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    onClick = onClick
-                )
-            }
+            ModeSwitchSegment(
+                label = "平铺编辑",
+                selected = editing,
+                glyph = ModeGlyph.Tiling,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onClick
+            )
         }
     }
 }
