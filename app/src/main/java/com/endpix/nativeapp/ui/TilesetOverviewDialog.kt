@@ -586,33 +586,17 @@ fun TilesetOverviewDialog() {
                             Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
                         }
                     } else {
-                        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val maxW = maxWidth * 0.94f
-                            val maxH = maxHeight * 0.90f
-                            val aspect = (lay.cols.toFloat() * tileW) /
-                                (lay.rows.toFloat() * tileH).coerceAtLeast(1f)
-                            val fitW = minOf(maxW, maxH * aspect)
-                            val fitH = fitW / aspect
-                            // 点合并集板块四周空白关闭总览
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .clickable(interactionSource = null, indication = null) {
-                                        requestClose()
-                                    }
-                            )
-                            Box(Modifier.width(fitW).height(fitH)) {
-                                MergedTilesetView(
-                                    layout = lay,
-                                    blocks = blocks,
-                                    atlas = img,
-                                    tileW = tileW,
-                                    tileH = tileH,
-                                    autoIds = autoIds,
-                                    onPick = { id -> if (id > 0) MapHub.chooseTile(id) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                        MergedTilesetView(
+                            layout = lay,
+                            blocks = blocks,
+                            atlas = img,
+                            tileW = tileW,
+                            tileH = tileH,
+                            autoIds = autoIds,
+                            onPick = { id -> if (id > 0) MapHub.chooseTile(id) },
+                            onOutsideTap = { requestClose() },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 } else if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1127,7 +1111,19 @@ private fun mergeGeom(areaW: Float, areaH: Float, cols: Int, rows: Int, tw: Int,
     return floatArrayOf(left, top, cw, ch)
 }
 
-/** 合并集大板块: 所有源地块集块按 packTilesetBlocks 布局画在同一张板块上(共享格线/外框/选中片). */
+private fun mergeGeomInset(areaW: Float, areaH: Float, cols: Int, rows: Int, tw: Int, th: Int): FloatArray {
+    val padX = areaW * 0.03f
+    val padY = areaH * 0.03f
+    val g = mergeGeom(areaW - padX * 2f, areaH - padY * 2f, cols, rows, tw, th)
+    g[0] += padX
+    g[1] += padY
+    return g
+}
+
+/**
+ * 合并集大板块: 所有源地块集块按 packTilesetBlocks 布局画在同一张板块上(共享格线/外框/选中片).
+ * 支持双指缩放、单指移动; 点击板块外边缘仍返回画布(关闭总览), 点击板块内地块选用该地块。
+ */
 @Composable
 private fun MergedTilesetView(
     layout: MergeLayout,
@@ -1137,12 +1133,15 @@ private fun MergedTilesetView(
     tileH: Int,
     autoIds: Set<Int>,
     onPick: (Int) -> Unit,
+    onOutsideTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cols = layout.cols.coerceAtLeast(1)
     val rows = layout.rows.coerceAtLeast(1)
     val tw = tileW.coerceAtLeast(1)
     val th = tileH.coerceAtLeast(1)
+    val zoomState = remember(layout) { mutableFloatStateOf(1f) }
+    val panState = remember(layout) { mutableStateOf(Offset.Zero) }
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
     }
@@ -1163,15 +1162,28 @@ private fun MergedTilesetView(
         }
     }
     val currentOnPick by rememberUpdatedState(onPick)
+    val currentOnOutside by rememberUpdatedState(onOutsideTap)
     val tapModifier = Modifier.pointerInput(layout, blocks, atlas, tw, th) {
-        detectTapGestures { pos ->
-            val g = mergeGeom(size.width.toFloat(), size.height.toFloat(), cols, rows, tw, th)
+        fun handleTap(pos: Offset) {
+            val areaW = size.width.toFloat()
+            val areaH = size.height.toFloat()
+            if (areaW <= 0f || areaH <= 0f) return
+            val g = mergeGeomInset(areaW, areaH, cols, rows, tw, th)
             val cw = g[2]
             val ch = g[3]
-            if (cw <= 0f || ch <= 0f) return@detectTapGestures
-            val bc = ((pos.x - g[0]) / cw).toInt()
-            val br = ((pos.y - g[1]) / ch).toInt()
-            if (bc !in 0 until cols || br !in 0 until rows) return@detectTapGestures
+            if (cw <= 0f || ch <= 0f) return
+            val cx = areaW * 0.5f
+            val cy = areaH * 0.5f
+            val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+            val pan = panState.value
+            val bx = cx + (pos.x - cx - pan.x) / zoom
+            val by = cy + (pos.y - cy - pan.y) / zoom
+            val bc = ((bx - g[0]) / cw).toInt()
+            val br = ((by - g[1]) / ch).toInt()
+            if (bc !in 0 until cols || br !in 0 until rows) {
+                currentOnOutside()
+                return
+            }
             for (p in layout.placements) {
                 val b = blocks.getOrNull(p.index) ?: continue
                 if (bc >= p.x && bc < p.x + b.cols && br >= p.y && br < p.y + b.rows) {
@@ -1179,32 +1191,109 @@ private fun MergedTilesetView(
                     val lr = br - p.y
                     val id = (b.atlasRow + lr) * b.atlasCols + lc + 1
                     if (id > 0) currentOnPick(id)
-                    return@detectTapGestures
+                    return
+                }
+            }
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val slop = viewConfiguration.touchSlop
+            var lastCentroid: Offset? = down.position
+            var lastDist = 0f
+            var multi = false
+            var dragged = false
+            var moving = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                val pressed = ev.changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    if (!multi && !dragged && !moving) handleTap(down.position)
+                    break
+                }
+                if (pressed.size >= 2) {
+                    multi = true
+                    dragged = true
+                    moving = true
+                    val p1 = pressed[0]
+                    val p2 = pressed[1]
+                    val c = (p1.position + p2.position) * 0.5f
+                    val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                    val prevC = lastCentroid
+                    if (lastDist > 0f && prevC != null) {
+                        val oldZoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                        val newZoom = (oldZoom * (d / lastDist)).coerceIn(0.5f, 8f)
+                        val realF = newZoom / oldZoom
+                        val areaW = size.width.toFloat()
+                        val areaH = size.height.toFloat()
+                        val cx = areaW * 0.5f
+                        val cy = areaH * 0.5f
+                        val oldPan = panState.value
+                        panState.value = Offset(
+                            oldPan.x + (c.x - prevC.x) - (realF - 1f) * (prevC.x - cx - oldPan.x),
+                            oldPan.y + (c.y - prevC.y) - (realF - 1f) * (prevC.y - cy - oldPan.y)
+                        )
+                        zoomState.floatValue = newZoom
+                    }
+                    lastDist = d
+                    lastCentroid = c
+                    ev.changes.forEach { it.consume() }
+                } else {
+                    val ch = pressed[0]
+                    if (multi) {
+                        // 双指→单指: 结束缩放, 从当前手指位置重新开始平移
+                        multi = false
+                        lastCentroid = ch.position
+                        lastDist = 0f
+                        ch.consume()
+                        continue
+                    }
+                    val prev = lastCentroid
+                    if (prev == null) {
+                        lastCentroid = ch.position
+                    } else {
+                        val dx = ch.position.x - prev.x
+                        val dy = ch.position.y - prev.y
+                        if (!moving && (ch.position - down.position).getDistance() > slop) moving = true
+                        if (moving) {
+                            panState.value = Offset(panState.value.x + dx, panState.value.y + dy)
+                            dragged = true
+                            ch.consume()
+                        }
+                        lastCentroid = ch.position
+                    }
                 }
             }
         }
     }
     Box(modifier) {
-        Canvas(Modifier.fillMaxSize().padding(2.dp).then(tapModifier)) {
-            val g = mergeGeom(size.width, size.height, cols, rows, tw, th)
+        Canvas(Modifier.fillMaxSize().then(tapModifier)) {
+            val areaW = size.width
+            val areaH = size.height
+            val g = mergeGeomInset(areaW, areaH, cols, rows, tw, th)
             val left = g[0]; val top = g[1]; val cw = g[2]; val ch = g[3]
             val bw = cw * cols
             val bh = ch * rows
             if (bw <= 0f || bh <= 0f) return@Canvas
+            val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+            val pan = panState.value
+            val cx = areaW * 0.5f
+            val cy = areaH * 0.5f
+            fun sx(x: Float): Float = cx + pan.x + zoom * (x - cx)
+            fun sy(y: Float): Float = cy + pan.y + zoom * (y - cy)
             // 每个源地块集整块贴到自己的矩形区域(左右拼接、不重叠)
             for (p in layout.placements) {
                 val b = blocks.getOrNull(p.index) ?: continue
                 if (b.w <= 0 || b.h <= 0) continue
-                val dx = left + p.x * cw
-                val dy = top + p.y * ch
+                val dx = sx(left + p.x * cw)
+                val dy = sy(top + p.y * ch)
                 drawImage(
                     atlas,
                     srcOffset = IntOffset(b.x, b.y),
                     srcSize = IntSize(b.w, b.h),
                     dstOffset = IntOffset(dx.roundToInt(), dy.roundToInt()),
                     dstSize = IntSize(
-                        (b.cols * cw).roundToInt().coerceAtLeast(1),
-                        (b.rows * ch).roundToInt().coerceAtLeast(1)
+                        (b.cols * cw * zoom).roundToInt().coerceAtLeast(1),
+                        (b.rows * ch * zoom).roundToInt().coerceAtLeast(1)
                     ),
                     filterQuality = FilterQuality.None
                 )
@@ -1213,28 +1302,29 @@ private fun MergedTilesetView(
             val gridColor = Color.White.copy(alpha = 0.28f)
             val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
             for (c in 0..cols) {
-                val dx = left + c * cw
-                drawLine(gridColor, Offset(dx, top), Offset(dx, top + bh), gridStroke)
+                val dx = sx(left + c * cw)
+                drawLine(gridColor, Offset(dx, sy(top)), Offset(dx, sy(top + bh)), gridStroke)
             }
             for (r in 0..rows) {
-                val dy = top + r * ch
-                drawLine(gridColor, Offset(left, dy), Offset(left + bw, dy), gridStroke)
+                val dy = sy(top + r * ch)
+                drawLine(gridColor, Offset(sx(left), dy), Offset(sx(left + bw), dy), gridStroke)
             }
             // 各地块集块的分界蓝框, 显示华容道式拼块区域
             val blockStroke = 1.dp.toPx().coerceAtLeast(1f)
             for (p in layout.placements) {
                 val b = blocks.getOrNull(p.index) ?: continue
-                val dx = left + p.x * cw
-                val dy = top + p.y * ch
+                val dx = sx(left + p.x * cw)
+                val dy = sy(top + p.y * ch)
                 drawRect(
                     Ep.Accent.copy(alpha = 0.72f),
-                    Offset(dx, dy), Size(b.cols * cw, b.rows * ch),
+                    Offset(dx, dy), Size(b.cols * cw * zoom, b.rows * ch * zoom),
                     style = Stroke(blockStroke)
                 )
             }
             // 平铺对象中间地块: 白色 AUTO 标记(与其他地块集视图一致)
-            if (autoIds.isNotEmpty() && cw > 2f && ch > 2f) {
-                val fontPx = (minOf(cw, ch) * 0.30f)
+            val cellScreen = minOf(cw, ch) * zoom
+            if (autoIds.isNotEmpty() && cellScreen > 2f) {
+                val fontPx = (cellScreen * 0.30f)
                     .coerceIn(2.5.dp.toPx(), 14.dp.toPx())
                 autoFill.textSize = fontPx
                 autoStroke.textSize = fontPx
@@ -1248,10 +1338,10 @@ private fun MergedTilesetView(
                         for (c in 0 until b.cols) {
                             val gid = (b.atlasRow + r) * b.atlasCols + c + 1
                             if (gid !in autoIds) continue
-                            val cx = left + (p.x + c) * cw + cw * 0.5f
-                            val cy = top + (p.y + r) * ch + ch * 0.5f
-                            nc.drawText("AUTO", cx, cy + baseOff, autoStroke)
-                            nc.drawText("AUTO", cx, cy + baseOff, autoFill)
+                            val tx = sx(left + (p.x + c) * cw) + cw * zoom * 0.5f
+                            val ty = sy(top + (p.y + r) * ch) + ch * zoom * 0.5f
+                            nc.drawText("AUTO", tx, ty + baseOff, autoStroke)
+                            nc.drawText("AUTO", tx, ty + baseOff, autoFill)
                         }
                     }
                 }
@@ -1266,16 +1356,18 @@ private fun MergedTilesetView(
                     if (gr >= b.atlasRow && gr < b.atlasRow + b.rows && gc in 0 until b.cols) {
                         val lr = gr - b.atlasRow
                         val lc = gc
-                        val dx = left + (p.x + lc) * cw
-                        val dy = top + (p.y + lr) * ch
+                        val dx = sx(left + (p.x + lc) * cw)
+                        val dy = sy(top + (p.y + lr) * ch)
+                        val dw = cw * zoom
+                        val dh = ch * zoom
                         drawRect(
                             Color.Black.copy(alpha = 0.85f),
-                            Offset(dx, dy), Size(cw, ch),
+                            Offset(dx, dy), Size(dw, dh),
                             style = Stroke(3.5.dp.toPx())
                         )
                         drawRect(
                             Color.White,
-                            Offset(dx, dy), Size(cw, ch),
+                            Offset(dx, dy), Size(dw, dh),
                             style = Stroke(2.dp.toPx())
                         )
                         val text = "#${MapHub.selectedTile}"
@@ -1286,12 +1378,16 @@ private fun MergedTilesetView(
                         val labelW = labelPaint.measureText(text) + padH * 2f
                         val labelH = (fm.descent - fm.ascent) + padV * 2f
                         val edge = 4.dp.toPx()
-                        var lx = dx + cw + edge
-                        var ly = dy + ch - labelH
-                        if (lx + labelW > left + bw) lx = dx - labelW - edge
-                        if (lx < left) lx = left
-                        if (ly < top) ly = top
-                        if (ly + labelH > top + bh) ly = (top + bh - labelH).coerceAtLeast(top)
+                        val leftS = sx(left)
+                        val rightS = sx(left + bw)
+                        val topS = sy(top)
+                        val bottomS = sy(top + bh)
+                        var lx = dx + dw + edge
+                        var ly = dy + dh - labelH
+                        if (lx + labelW > rightS) lx = dx - labelW - edge
+                        if (lx < leftS) lx = leftS
+                        if (ly < topS) ly = topS
+                        if (ly + labelH > bottomS) ly = (bottomS - labelH).coerceAtLeast(topS)
                         drawRect(
                             Color.Black.copy(alpha = 0.78f),
                             Offset(lx, ly), Size(labelW, labelH)
@@ -1304,7 +1400,12 @@ private fun MergedTilesetView(
                 }
             }
             // 合并大板块外框
-            drawRect(Ep.Accent, Offset(left, top), Size(bw, bh), style = Stroke(1.5.dp.toPx()))
+            drawRect(
+                Ep.Accent,
+                Offset(sx(left), sy(top)),
+                Size(bw * zoom, bh * zoom),
+                style = Stroke(1.5.dp.toPx())
+            )
         }
     }
 }
