@@ -987,6 +987,7 @@ private:
     void mapPaintTile(int tx, int ty);
     // 地图真实图层: 用中间地块绘画/擦除时, 在局部 3×3 按平铺对象模板自动拼接 13 块衔接
     bool mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tplOut, bool& innerOut);
+    bool mapTilingIsCenterTile(uint32_t id);
     void mapTilingAutoLocal(int layer, int cx, int cy);
     // 自动平铺: 重算 (x,y) 及其邻域, 选择与 8 邻域匹配的 Wang 瓦片
     void mapAutoTileRect(int layer, int x0, int y0, int x1, int y1);

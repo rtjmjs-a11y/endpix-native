@@ -1335,8 +1335,8 @@ bool Engine::mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tp
     const int count = mapTilingMapCfg_[0];
     int best = -1, bestScore = -1;
     for (int k = 0; k < count; k++) {
-        const int base = 1 + k * 3;
-        if (base + 2 >= (int)mapTilingMapCfg_.size()) break;
+        const int base = 1 + k * 5;
+        if (base + 4 >= (int)mapTilingMapCfg_.size()) break;
         const int ti = mapTilingMapCfg_[base];
         const int lay = mapTilingMapCfg_[base + 1];
         const int fl = mapTilingMapCfg_[base + 2];
@@ -1352,6 +1352,25 @@ bool Engine::mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tp
         }
     }
     return best >= 0;
+}
+
+// 中心地块类型: 是否某个类型组里选中的中心定义地块(用于触发真实地图自动平铺)
+bool Engine::mapTilingIsCenterTile(uint32_t id) {
+    if (!id) return false;
+    std::lock_guard<std::mutex> lk(tilingMu_);
+    if (mapTilingMapCfg_.empty()) return false;
+    const int count = mapTilingMapCfg_[0];
+    size_t p = 1 + (size_t)count * 5;
+    if (p >= mapTilingMapCfg_.size()) return false;
+    const int typeCount = mapTilingMapCfg_[p++];
+    for (int t = 0; t < typeCount && p + 1 < mapTilingMapCfg_.size(); t++) {
+        p++; // type id
+        const int n = mapTilingMapCfg_[p++];
+        for (int k = 0; k < n && p < mapTilingMapCfg_.size(); k++) {
+            if ((uint32_t)mapTilingMapCfg_[p++] == id) return true;
+        }
+    }
+    return false;
 }
 
 void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
@@ -1370,26 +1389,71 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
     }
     if (cfg.empty()) return;
     const int count = cfg[0];
-    auto lookup = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
-        if (!id) return false;
-        int best = -1, bestScore = -1;
-        for (int k = 0; k < count; k++) {
-            const int base = 1 + k * 3;
-            if (base + 2 >= (int)cfg.size()) break;
-            const int ti = cfg[base];
-            const int layi = cfg[base + 1];
-            const int fl = cfg[base + 2];
-            if (ti < 0 || ti >= (int)tpls.size()) continue;
-            if (layi >= 0 && layi != layer) continue;
-            const auto& t = tpls[(size_t)ti];
-            if (t.cols != 3 || t.rows < 7) continue;
-            if (!tilingIdInTpl(t, id)) continue;
-            const int score = (layi == layer) ? 2 : 1;
-            if (score > bestScore) {
-                bestScore = score; tplOut = ti; innerOut = (fl & 2) != 0; best = k;
+    struct MCfg { int tpl, layer, flags, outerType, innerType; };
+    struct MType { int id; std::vector<uint32_t> ids; };
+    std::vector<MCfg> cfgs;
+    std::vector<MType> types;
+    {
+        size_t p = 1;
+        for (int k = 0; k < count && p + 4 < cfg.size(); k++) {
+            MCfg c;
+            c.tpl = cfg[p]; c.layer = cfg[p + 1]; c.flags = cfg[p + 2];
+            c.outerType = cfg[p + 3]; c.innerType = cfg[p + 4];
+            cfgs.push_back(c);
+            p += 5;
+        }
+        if (p < cfg.size()) {
+            const int tc = cfg[p++];
+            for (int t = 0; t < tc && p + 1 < cfg.size(); t++) {
+                MType ty;
+                ty.id = cfg[p++];
+                const int n = cfg[p++];
+                for (int k = 0; k < n && p < cfg.size(); k++) {
+                    ty.ids.push_back((uint32_t)cfg[p++]);
+                }
+                types.push_back(std::move(ty));
             }
         }
-        return best >= 0;
+    }
+    auto tplOfCfg = [&](const MCfg& c) -> const TilingTemplate* {
+        if (c.tpl < 0 || c.tpl >= (int)tpls.size()) return nullptr;
+        const auto& t = tpls[(size_t)c.tpl];
+        if (t.cols != 3 || t.rows < 7) return nullptr;
+        return &t;
+    };
+    // 地块类型识别: 先按中心类型组匹配; 否则按含该角色瓦片的平铺对象内部类型匹配
+    auto typeOfId = [&](uint32_t id) -> int {
+        if (!id) return -1;
+        for (const auto& ty : types) {
+            for (uint32_t x : ty.ids) if (x == id) return ty.id;
+        }
+        for (const auto& c : cfgs) {
+            if (c.layer >= 0 && c.layer != layer) continue;
+            if (c.innerType < 0) continue;
+            const auto* t = tplOfCfg(c);
+            if (t && tilingIdInTpl(*t, id)) return c.innerType;
+        }
+        for (const auto& c : cfgs) {
+            if (c.innerType < 0) continue;
+            const auto* t = tplOfCfg(c);
+            if (t && tilingIdInTpl(*t, id)) return c.innerType;
+        }
+        return -1;
+    };
+    auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
+        if (!id) return false;
+        int bestScore = -1;
+        for (const auto& c : cfgs) {
+            if (c.layer >= 0 && c.layer != layer) continue;
+            const auto* t = tplOfCfg(c);
+            if (!t) continue;
+            if (!tilingIdInTpl(*t, id)) continue;
+            const int score = (c.layer == layer) ? 2 : 1;
+            if (score > bestScore) {
+                bestScore = score; tplOut = c.tpl; innerOut = (c.flags & 2) != 0;
+            }
+        }
+        return bestScore >= 0;
     };
     static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
     static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
@@ -1400,17 +1464,76 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
             if (x < 0 || y < 0 || x >= mw || y >= mh) continue;
             const uint32_t cur = mapDoc_.get(layer, x, y);
             if (!cur) continue;
-            int ti = -1; bool innerOn = true;
-            if (!lookup(cur, ti, innerOn)) continue;
-            const auto& t = tpls[(size_t)ti];
-            bool nb[8];
-            for (int i = 0; i < 8; i++) {
-                const int nx = x + dx[i], ny = y + dy[i];
-                if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[i] = false; continue; }
-                const uint32_t nid = mapDoc_.get(layer, nx, ny);
-                nb[i] = nid && tilingIdInTpl(t, nid);
+            const int ownType = typeOfId(cur);
+            int ti = -1;
+            bool innerOn = true;
+            bool typeAware = false;
+            if (ownType >= 0) {
+                // 邻居中心类型统计
+                int nt[8];
+                int extCount = 0;
+                int dominantType = ownType;
+                int dominantCount = 0;
+                int counts[64] = {0};
+                int idsOrder[8];
+                int orderN = 0;
+                const uint32_t nraw[8] = {0};
+                (void)nraw;
+                for (int i = 0; i < 8; i++) {
+                    const int nx = x + dx[i], ny = y + dy[i];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nt[i] = -1; continue; }
+                    nt[i] = typeOfId(mapDoc_.get(layer, nx, ny));
+                    if (nt[i] >= 0 && nt[i] != ownType) {
+                        extCount++;
+                        int slot = -1;
+                        for (int j = 0; j < orderN; j++) if (idsOrder[j] == nt[i]) { slot = j; break; }
+                        if (slot < 0 && orderN < 8) { idsOrder[orderN++] = nt[i]; slot = orderN - 1; }
+                        if (slot >= 0 && nt[i] >= 0 && nt[i] < 64) counts[nt[i]]++;
+                    }
+                }
+                if (extCount > 0) {
+                    for (int j = 0; j < orderN; j++) {
+                        const int tid = idsOrder[j];
+                        const int c = (tid >= 0 && tid < 64) ? counts[tid] : 0;
+                        if (c > dominantCount) { dominantCount = c; dominantType = tid; }
+                    }
+                }
+                // 找匹配 (内部类型=ownType, 外部类型=邻居类型) 的衔接对象, 其他对象按类型自动启用
+                int bestScore = -1;
+                for (const auto& c : cfgs) {
+                    if (c.layer >= 0 && c.layer != layer) continue;
+                    if (c.innerType != ownType) continue;
+                    if (!tplOfCfg(c)) continue;
+                    int score = (c.layer == layer) ? 2 : 1;
+                    if (c.outerType == dominantType) score += 10;
+                    else if (extCount == 0 && c.outerType < 0) score += 3;
+                    if (score > bestScore) {
+                        bestScore = score; ti = c.tpl; innerOn = (c.flags & 2) != 0;
+                    }
+                }
+                if (bestScore >= 0) typeAware = true;
             }
-            const uint32_t nid = tilingPickTile(t, nb, innerOn);
+            const TilingTemplate* tp = nullptr;
+            bool nb[8];
+            if (typeAware) {
+                tp = &tpls[(size_t)ti];
+                for (int i = 0; i < 8; i++) {
+                    const int nx = x + dx[i], ny = y + dy[i];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[i] = false; continue; }
+                    const uint32_t nid = mapDoc_.get(layer, nx, ny);
+                    nb[i] = nid && typeOfId(nid) == ownType;
+                }
+            } else {
+                if (!lookupOld(cur, ti, innerOn)) continue;
+                tp = &tpls[(size_t)ti];
+                for (int i = 0; i < 8; i++) {
+                    const int nx = x + dx[i], ny = y + dy[i];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[i] = false; continue; }
+                    const uint32_t nid = mapDoc_.get(layer, nx, ny);
+                    nb[i] = nid && tilingIdInTpl(*tp, nid);
+                }
+            }
+            const uint32_t nid = tilingPickTile(*tp, nb, innerOn);
             if (nid && nid != cur && mapDoc_.set(layer, x, y, nid)) changed = true;
         }
     }
@@ -1551,7 +1674,8 @@ void Engine::mapPaintTile(int tx, int ty) {
     bool mapAutoCenter = false;
     if (!scratch && tool == 0) {
         int tpl = -1; bool inner = false;
-        mapAutoCenter = mapTilingMapLookup(id, l, true, tpl, inner);
+        mapAutoCenter = mapTilingMapLookup(id, l, true, tpl, inner) ||
+                        mapTilingIsCenterTile(id);
     }
     bool any = false;
     for (int yy = 0; yy < size; yy++) {
@@ -1573,7 +1697,8 @@ void Engine::mapPaintTile(int tx, int ty) {
                     mapTilingAutoLocal(l, px, py);
                 } else if (changed && tool == 1 && oldId) {
                     int tpl = -1; bool inner = false;
-                    if (mapTilingMapLookup(oldId, l, false, tpl, inner)) {
+                    if (mapTilingMapLookup(oldId, l, false, tpl, inner) ||
+                        mapTilingIsCenterTile(oldId)) {
                         mapTilingAutoLocal(l, px, py);
                     }
                 }

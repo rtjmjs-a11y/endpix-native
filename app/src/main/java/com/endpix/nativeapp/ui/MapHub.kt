@@ -29,6 +29,8 @@ data class MapTabInfo(
     var tilingJson: String = "",
     // 当前启用(勾选)的平铺对象 id; -1=未启用(外八/内四工具不可用)
     var tilingEnabledId: Int = -1,
+    // 中心地块类型定义(JSON: id/name/tileIds; 多选地块合并为同一类型)
+    var centerJson: String = "",
     // 草稿板·组装块(JSON: cols/rows/cells 瓦片 id; 仅快捷显示与选片, 不改原图集/分块)
     var assembledJson: String = "",
     // 拼装块·额外地块集列表(JSON) + 当前启用 id
@@ -79,9 +81,18 @@ data class TilingObject(
     val tileIds: List<Int> = emptyList(), // 源地块集整块瓦片 id(AUTO 标记判定)
     val outerSet: Boolean = false,     // 外八角已设置(在 外八/内四 工具里点过外八角)
     val innerSet: Boolean = false,     // 内四角已设置(在 外八/内四 工具里点过内四角)
+    val outerType: Int = -1,           // 外八工具选择的外部中心定义类型 id (-1=未设置)
+    val innerType: Int = -1,           // 内四工具选择的内部中心定义类型 id (-1=未设置)
 ) {
     val previewReady: Boolean get() = outerSet && innerSet
 }
+
+/** 中心地块类型: 多个中心定义地块(tileId)合并为同一地块类型, 供平铺外八/内四衔接匹配. */
+data class CenterType(
+    val id: Int,
+    val name: String = "",
+    val tileIds: List<Int> = emptyList(),
+)
 
 /**
  * 拼装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
@@ -253,6 +264,7 @@ object MapHub {
     const val EXTRA_MAX_DIM: Int = 2048
     // 当前地图标签的平铺对象列表 + 给原生下发 AUTO 标记瓦片 id 集合
     val tilingObjects = mutableStateListOf<TilingObject>()
+    val centerTypes = mutableStateListOf<CenterType>()
     var onTilingAutoIds: ((IntArray) -> Unit)? = null
     // 当前启用的平铺对象(勾选后外八/内四工具才可用) + 外八/内四切换模式(0=外八 1=内四)
     var enabledTilingId by mutableIntStateOf(-1)
@@ -470,9 +482,18 @@ object MapHub {
             out.add(tpl)
             out.add(o.layerIndex)
             out.add((if (o.outerSet) 1 else 0) or (if (o.innerSet) 2 else 0))
+            out.add(o.outerType)
+            out.add(o.innerType)
             count++
         }
         out[0] = count
+        // 中心地块类型: [typeCount, (typeId, tileCount, tileIds...)*]
+        out.add(centerTypes.size)
+        for (ct in centerTypes) {
+            out.add(ct.id)
+            out.add(ct.tileIds.size)
+            for (tid in ct.tileIds) out.add(tid)
+        }
         return out.toIntArray()
     }
 
@@ -508,7 +529,9 @@ object MapHub {
         val center = ids.getOrElse(b.cols + 1) { 0 }
         val n = o.copy(
             blockName = b.name, centerId = center, tileIds = ids,
-            outerSet = outer, innerSet = inner
+            outerSet = outer, innerSet = inner,
+            outerType = if (same) o.outerType else -1,
+            innerType = if (same) o.innerType else -1
         )
         if (n == o) return
         tilingObjects[i] = n
@@ -622,7 +645,11 @@ object MapHub {
     /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
     fun loadTilingObjects(tab: MapTabInfo?) {
         tilingObjects.clear()
-        if (tab != null) tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
+        centerTypes.clear()
+        if (tab != null) {
+            tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
+            centerTypes.addAll(centerTypesFromJson(tab.centerJson))
+        }
         val en = tab?.tilingEnabledId ?: -1
         enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
         assembledBoard = assembledFromJson(tab?.assembledJson)
@@ -887,6 +914,7 @@ object MapHub {
         if (tab != null) {
             tab.tilingJson = tilingObjectsToJson()
             tab.tilingEnabledId = enabledTilingId
+            tab.centerJson = centerTypesToJson()
         }
         saveNow()
         pushTilingAutoIds()
@@ -911,6 +939,70 @@ object MapHub {
         return out
     }
 
+    /** 查找包含该瓦片 id 的中心地块类型; 无则 null. */
+    fun findCenterTypeForTile(tileId: Int): CenterType? {
+        if (tileId <= 0) return null
+        return centerTypes.firstOrNull { tileId in it.tileIds }
+    }
+
+    /** 新建中心地块类型(多选地块合并为同一类型); 保存并同步给原生. */
+    fun addCenterType(tileIds: List<Int>): CenterType? {
+        val ids = tileIds.filter { it > 0 }.distinct()
+        if (ids.isEmpty()) return null
+        val id = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
+        val ct = CenterType(id, i18n("类型$id"), ids)
+        centerTypes.add(ct)
+        activeTab()?.centerJson = centerTypesToJson()
+        saveNow()
+        pushTilingForced()
+        return ct
+    }
+
+    /** 外八/内四工具选择外部/内部中心定义类型: mode=0 外部(外八), mode=1 内部(内四). */
+    fun setTilingObjectCenterType(id: Int, mode: Int, typeId: Int) {
+        if (id <= 0) return
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val o = tilingObjects[i]
+        val n = if (mode == 1) o.copy(innerType = typeId, innerSet = true)
+                else o.copy(outerType = typeId, outerSet = true)
+        if (n == o) return
+        tilingObjects[i] = n
+        persistTilingObjects()
+    }
+
+    private fun centerTypesToJson(): String {
+        val arr = JSONArray()
+        for (ct in centerTypes) {
+            arr.put(JSONObject().apply {
+                put("id", ct.id); put("name", ct.name)
+                put("ids", JSONArray().apply { for (v in ct.tileIds) put(v) })
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun centerTypesFromJson(raw: String?): List<CenterType> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<CenterType>(arr.length())
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val id = j.optInt("id", 0)
+                if (id <= 0) continue
+                val ia = j.optJSONArray("ids") ?: JSONArray()
+                val ids = ArrayList<Int>(ia.length())
+                for (k in 0 until ia.length()) {
+                    val v = ia.optInt(k, 0)
+                    if (v > 0) ids.add(v)
+                }
+                out.add(CenterType(id, j.optString("name", ""), ids))
+            }
+            out
+        } catch (_: Throwable) { emptyList() }
+    }
+
     /** 在 外八/内四 工具里设置当前启用平铺对象的外八角(mode=0) / 内四角(mode=1). */
     fun markTilingRoleSet(mode: Int) {
         val id = enabledTilingId
@@ -932,6 +1024,7 @@ object MapHub {
                 put("layer", o.layerIndex); put("block", o.blockName)
                 put("center", o.centerId)
                 put("outerSet", o.outerSet); put("innerSet", o.innerSet)
+                put("outerType", o.outerType); put("innerType", o.innerType)
                 put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
             })
         }
@@ -960,6 +1053,8 @@ object MapHub {
                     tileIds = ids,
                     outerSet = j.optBoolean("outerSet", false),
                     innerSet = j.optBoolean("innerSet", false),
+                    outerType = j.optInt("outerType", -1),
+                    innerType = j.optInt("innerType", -1),
                 ))
             }
             out
@@ -1202,6 +1297,7 @@ object MapHub {
                 put("auto", t.autoJson)
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
+                put("centers", t.centerJson)
                 put("assembled", t.assembledJson)
                 put("extraTs", t.extraTilesetsJson)
                 put("extraTsOn", t.extraTilesetEnabledId)
@@ -1240,6 +1336,7 @@ object MapHub {
                     autoJson = j.optString("auto", ""),
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
+                    centerJson = j.optString("centers", ""),
                     assembledJson = j.optString("assembled", ""),
                     extraTilesetsJson = j.optString("extraTs", ""),
                     extraTilesetEnabledId = j.optInt("extraTsOn", -1),

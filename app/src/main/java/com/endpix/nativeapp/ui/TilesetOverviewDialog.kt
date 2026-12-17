@@ -95,8 +95,9 @@ fun TilesetOverviewDialog() {
     // 地块集 / 合并集 视图(保留上次选择; 组装块视图已移除)
     var boardMode by remember { mutableStateOf(false) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
-    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四
+    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四 3=中心
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板
+    var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
     // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
@@ -596,8 +597,15 @@ fun TilesetOverviewDialog() {
                                 autoIds = autoIds,
                                 tilingObj = enabledObj,
                                 tilingRoleMask = roleMask,
+                                selectedCenterTiles = centerSelected,
                                 onPick = { id, blockIdx ->
-                                    if (mergeTool == 0) {
+                                    if (mergeTool == 3) {
+                                        // 中心工具: 多选地块(tileId)合并为同一地块类型(待保存)
+                                        if (id > 0) {
+                                            centerSelected = if (id in centerSelected)
+                                                centerSelected - id else centerSelected + id
+                                        }
+                                    } else if (mergeTool == 0) {
                                         if (id > 0) MapHub.chooseTile(id)
                                     } else {
                                         val target = MapHub.tilingObjects.firstOrNull {
@@ -626,6 +634,20 @@ fun TilesetOverviewDialog() {
                                                 MapHub.bindTilingObjectTemplate(
                                                     target.id, tpl, if (mergeTool == 2) 1 else 0
                                                 )
+                                                val blockCenter = b?.let { MapHub.tilingBlockIds(it).getOrNull(4) } ?: 0
+                                                val ct = MapHub.findCenterTypeForTile(id)
+                                                    ?: MapHub.findCenterTypeForTile(blockCenter)
+                                                if (ct != null) {
+                                                    MapHub.setTilingObjectCenterType(
+                                                        target.id, if (mergeTool == 2) 1 else 0, ct.id
+                                                    )
+                                                } else {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("先用「中心」工具选择并保存该地块类型"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
                                         }
                                     }
@@ -801,10 +823,15 @@ fun TilesetOverviewDialog() {
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
+                                mergeTool = if (mergeTool == 3) 0 else 3
+                            }
                             MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
                                 mergeTool = if (mergeTool == 1) 0 else 1
                             }
@@ -814,12 +841,34 @@ fun TilesetOverviewDialog() {
                             MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
                                 mergeTilingPanel = !mergeTilingPanel
                             }
-                            Spacer(Modifier.weight(1f))
+                            if (mergeTool == 3) {
+                                MergeToolBtn(
+                                    i18n("保存类型(${centerSelected.size})"), -1, false
+                                ) {
+                                    if (centerSelected.isNotEmpty()) {
+                                        val ct = MapHub.addCenterType(centerSelected.toList())
+                                        centerSelected = emptySet()
+                                        if (ct != null) {
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            ctx, i18n("先点选至少一个地块"),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                                MergeToolBtn(i18n("清空"), -1, false) { centerSelected = emptySet() }
+                            }
                             Text(
                                 if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
                                 color = if (enabledObj != null) Ep.Text else Ep.Sub,
                                 fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.widthIn(max = 120.dp)
                             )
                         }
                     }
@@ -1214,6 +1263,7 @@ private fun MergedTilesetView(
     autoIds: Set<Int>,
     tilingObj: TilingObject?,
     tilingRoleMask: Int,
+    selectedCenterTiles: Set<Int>,
     onPick: (Int, Int) -> Unit,
     onOutsideTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1447,6 +1497,25 @@ private fun MergedTilesetView(
                     }
                 }
             }
+            // 中心工具多选中的地块: 黄色描边高亮
+            if (selectedCenterTiles.isNotEmpty()) {
+                val selStroke = 2.dp.toPx().coerceAtLeast(1f)
+                for (p in layout.placements) {
+                    val b = blocks.getOrNull(p.index) ?: continue
+                    for (r in 0 until b.rows) {
+                        for (c in 0 until b.cols) {
+                            val gid = (b.atlasRow + r) * b.atlasCols + c + 1
+                            if (gid !in selectedCenterTiles) continue
+                            drawRect(
+                                Color(0xFFFFC107),
+                                Offset(sx(left + (p.x + c) * cw), sy(top + (p.y + r) * ch)),
+                                Size(cw * zoom, ch * zoom),
+                                style = Stroke(selStroke)
+                            )
+                        }
+                    }
+                }
+            }
             // 平铺对象中间地块: 白色 AUTO 标记(与其他地块集视图一致)
             val cellScreen = minOf(cw, ch) * zoom
             if (autoIds.isNotEmpty() && cellScreen > 2f) {
@@ -1558,7 +1627,7 @@ private fun MergeToolBtn(label: String, icon: Int, active: Boolean, onClick: () 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            SubIcon(icon, if (active) Color.Black else Ep.Text, size = 17.dp)
+            if (icon > 0) SubIcon(icon, if (active) Color.Black else Ep.Text, size = 17.dp)
             Text(
                 label,
                 color = if (active) Color.Black else Ep.Text,
