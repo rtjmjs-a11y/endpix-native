@@ -191,6 +191,15 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(4.dp))
         }
+        // ---- 中心地块类型: 中心工具多选保存的地块类别(合并同类项) ----
+        if (MapHub.centerTypes.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            TilingLayerHeader(i18n("中心地块类型"), MapHub.centerTypes.size)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (ct in MapHub.centerTypes) CenterTypeRow(ct)
+            }
+            Spacer(Modifier.height(4.dp))
+        }
         Text(
             i18n("点击行=切换当前平铺对象(外八/内四工具可用)；点右侧「编辑」修改；回到地图后对应地块中心标 AUTO"),
             color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
@@ -269,18 +278,36 @@ private fun TilingObjectRow(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            Text(
-                o.name.ifBlank { i18n("未命名") },
-                color = if (enabled) Color.Black else Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (!o.previewReady) {
-                Spacer(Modifier.width(4.dp))
+            val outerName = MapHub.centerTypes.firstOrNull { it.id == o.outerType }?.name
+            val innerName = MapHub.centerTypes.firstOrNull { it.id == o.innerType }?.name
+            val typeInfo = buildString {
+                if (outerName != null) append(i18n("外：$outerName"))
+                if (innerName != null) {
+                    if (isNotEmpty()) append(" · ")
+                    append(i18n("内：$innerName"))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Text(
-                    i18n("待设外八/内四"), color = if (enabled) Color.Black.copy(alpha = 0.7f) else Ep.Sub, fontSize = 7.sp,
-                    maxLines = 1, softWrap = false
+                    o.name.ifBlank { i18n("未命名") },
+                    color = if (enabled) Color.Black else Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                if (typeInfo.isNotEmpty()) {
+                    Text(
+                        typeInfo,
+                        color = if (enabled) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                        fontSize = 7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (!o.previewReady) {
+                    Text(
+                        i18n("待设外八/内四"),
+                        color = if (enabled) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
+                        fontSize = 7.sp, maxLines = 1, softWrap = false
+                    )
+                }
             }
         }
         // 当前选中对象右侧: 编辑按钮(点行只切换对象, 点此才编辑)
@@ -429,6 +456,39 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
  * 平铺衔接对象行内的 13 块紧凑预览：
  * 左侧 3×3 九块(四角外角+四边+中心)，右侧 2×2 四块内四角(不散开)；每格 7dp，总 43×27dp。
  */
+// 中心地块类型行: 类型名 + 该类型多选合并的地块缩略图
+@Composable
+private fun CenterTypeRow(ct: CenterType) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            ct.name.ifBlank { i18n("类型${ct.id}") },
+            color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false
+        )
+        Spacer(Modifier.width(6.dp))
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (tid in ct.tileIds.take(6)) TilingTileSwatch(tid, 20.dp)
+            if (ct.tileIds.size > 6) {
+                Text("+${ct.tileIds.size - 6}", color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+            }
+        }
+        Text(
+            i18n("${ct.tileIds.size} 块"),
+            color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
+        )
+    }
+}
+
 @Composable
 private fun TilingBlocksPreview(o: TilingObject) {
     val bmp = MapHub.tileset
