@@ -479,8 +479,10 @@ private fun TilingObjectEditDialog(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
                 Modifier.align(Alignment.Center).width(300.dp)
+                    .heightIn(max = 680.dp)
                     .epMenuBackground(RoundedCornerShape(6.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .verticalScroll(rememberScrollState())
                     .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -502,11 +504,11 @@ private fun TilingObjectEditDialog(
                 // 3) 外/内中心地块类型选择(单选, 可清空)
                 Text(i18n("外部类型（外八）"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(4.dp))
-                CenterTypeChooser(selected = outerType) { outerType = it }
+                CenterTypeListChooser(selected = outerType) { outerType = it }
                 Spacer(Modifier.height(7.dp))
                 Text(i18n("内部类型（内四）"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(4.dp))
-                CenterTypeChooser(selected = innerType) { innerType = it }
+                CenterTypeListChooser(selected = innerType) { innerType = it }
                 Spacer(Modifier.height(8.dp))
                 // 4) 使用层分类
                 Text(i18n("使用层"), color = Ep.Sub, fontSize = 9.sp)
@@ -561,48 +563,86 @@ private fun TilingObjectEditDialog(
     }
 }
 
-// 中心地块类型单选条: 未设置 + 各中心类型; 当前类型高亮
+// 中心地块类型直接列表选择: 未设置 + 全部中心类型(缩略图+名称+块数), 当前项高亮并打勾
 @Composable
-private fun CenterTypeChooser(selected: Int, onSelect: (Int) -> Unit) {
-    if (MapHub.centerTypes.isEmpty()) {
-        Text(
-            i18n("还没有中心地块类型，先在合并集用「中心」工具选择并保存类型"),
-            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
-        )
-        return
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CenterTypeChip(i18n("未设置"), selected <= 0) { onSelect(-1) }
+private fun CenterTypeListChooser(selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        CenterTypeListRow(
+            ct = null,
+            name = i18n("未设置"),
+            sub = i18n("不设置"),
+            on = selected <= 0
+        ) { onSelect(-1) }
         for (ct in MapHub.centerTypes) {
-            CenterTypeChip(ct.name.ifBlank { i18n("类型${ct.id}") }, selected == ct.id) {
-                onSelect(ct.id)
-            }
+            CenterTypeListRow(
+                ct = ct,
+                name = ct.name.ifBlank { i18n("类型${ct.id}") },
+                sub = i18n("${ct.tileIds.size} 个地块"),
+                on = selected == ct.id
+            ) { onSelect(ct.id) }
+        }
+        if (MapHub.centerTypes.isEmpty()) {
+            Text(
+                i18n("还没有中心地块类型，先在合并集用「中心」工具选择并保存类型"),
+                color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
+                modifier = Modifier.padding(top = 1.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun CenterTypeChip(label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.height(26.dp)
+private fun CenterTypeListRow(
+    ct: CenterType?,
+    name: String,
+    sub: String,
+    on: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(38.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            label,
-            color = if (on) Color.Black else Ep.Text,
-            fontSize = 9.sp,
-            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1, softWrap = false
-        )
+        if (ct != null) {
+            CenterTilesPreview(ct, 34.dp, 21.dp)
+        } else {
+            Box(
+                Modifier.size(34.dp, 21.dp)
+                    .background(Ep.Panel, RoundedCornerShape(2.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(2.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "—",
+                    color = if (on) Color.Black.copy(alpha = 0.6f) else Ep.Sub,
+                    fontSize = 9.sp, maxLines = 1
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                name,
+                color = if (on) Color.Black else Ep.Text,
+                fontSize = 9.5.sp, lineHeight = 11.sp,
+                fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                sub,
+                color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
+                fontSize = 7.sp, lineHeight = 8.5.sp, maxLines = 1, softWrap = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (on) {
+            Text(i18n("✓"), color = Color.Black, fontSize = 10.sp)
+        }
     }
 }
 
@@ -716,7 +756,7 @@ private fun CenterTypeRow(
 
 // 中心地块类型预览: 43×27dp 小图块, 最多展示前 6 个地块的拼接缩略图
 @Composable
-private fun CenterTilesPreview(ct: CenterType) {
+private fun CenterTilesPreview(ct: CenterType, width: Dp = 43.dp, height: Dp = 27.dp) {
     val bmp = MapHub.tileset
     val img = remember(bmp) { bmp?.asImageBitmap() }
     val cols = MapHub.tsCols
@@ -725,7 +765,7 @@ private fun CenterTilesPreview(ct: CenterType) {
     val margin = MapHub.tsMargin.coerceAtLeast(0)
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
     Box(
-        Modifier.size(43.dp, 27.dp)
+        Modifier.size(width, height)
             .background(Ep.Panel, RoundedCornerShape(2.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
             .padding(2.dp)
