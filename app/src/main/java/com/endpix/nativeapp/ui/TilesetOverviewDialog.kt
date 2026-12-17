@@ -98,6 +98,7 @@ fun TilesetOverviewDialog() {
     var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四 3=中心
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板(含中心地块列表)
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
+    var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
     // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
@@ -662,7 +663,14 @@ fun TilesetOverviewDialog() {
                                 MapTilingObjectsPanel(
                                     onClose = { mergeTilingPanel = false },
                                     onNewCenter = {
+                                        editingCenterId = 0
                                         centerSelected = emptySet()
+                                        mergeTool = 3
+                                        mergeTilingPanel = false
+                                    },
+                                    onReselectCenter = { ct ->
+                                        editingCenterId = ct.id
+                                        centerSelected = ct.tileIds.toSet()
                                         mergeTool = 3
                                         mergeTilingPanel = false
                                     },
@@ -678,12 +686,27 @@ fun TilesetOverviewDialog() {
                                 horizontalAlignment = Alignment.Start
                             ) {
                                 MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
-                                    mergeTool = if (mergeTool == 3) 0 else 3
+                                    if (mergeTool == 3) {
+                                        mergeTool = 0
+                                        editingCenterId = 0
+                                        centerSelected = emptySet()
+                                    } else {
+                                        mergeTool = 3
+                                        editingCenterId = 0
+                                    }
                                 }
                                 MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
+                                    if (mergeTool == 3) {
+                                        editingCenterId = 0
+                                        centerSelected = emptySet()
+                                    }
                                     mergeTool = if (mergeTool == 1) 0 else 1
                                 }
                                 MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
+                                    if (mergeTool == 3) {
+                                        editingCenterId = 0
+                                        centerSelected = emptySet()
+                                    }
                                     mergeTool = if (mergeTool == 2) 0 else 2
                                 }
                             }
@@ -699,17 +722,36 @@ fun TilesetOverviewDialog() {
                                 }
                                 if (mergeTool == 3) {
                                     MergeToolBtn(
-                                        i18n("保存类型(${centerSelected.size})"), -1, false
+                                        if (editingCenterId > 0)
+                                            i18n("保存修改(${centerSelected.size})")
+                                        else
+                                            i18n("保存类型(${centerSelected.size})"),
+                                        -1, false
                                     ) {
                                         if (centerSelected.isNotEmpty()) {
-                                            val ct = MapHub.addCenterType(centerSelected.toList())
-                                            centerSelected = emptySet()
-                                            if (ct != null) {
-                                                android.widget.Toast.makeText(
-                                                    ctx,
-                                                    i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
+                                            if (editingCenterId > 0) {
+                                                val ct = MapHub.updateCenterType(
+                                                    editingCenterId, null, centerSelected.toList()
+                                                )
+                                                editingCenterId = 0
+                                                centerSelected = emptySet()
+                                                if (ct != null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("已更新地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            } else {
+                                                val ct = MapHub.addCenterType(centerSelected.toList())
+                                                centerSelected = emptySet()
+                                                if (ct != null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
                                         } else {
                                             android.widget.Toast.makeText(

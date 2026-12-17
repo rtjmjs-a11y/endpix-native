@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
@@ -45,6 +47,7 @@ fun MapTilingObjectsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onNewCenter: (() -> Unit)? = null,
+    onReselectCenter: ((CenterType) -> Unit)? = null,
 ) {
     val blocks = remember(MapHub.tilesetBlocks) { MapHub.tilingTemplateBlocks() }
     var activeIdx by remember { mutableStateOf(-1) }
@@ -71,6 +74,11 @@ fun MapTilingObjectsPanel(
     val objs = MapHub.tilingObjects
     val layerMeta = MapHub.layerMeta
     var editingId by remember { mutableStateOf<Int?>(null) }
+    var editingCenterId by remember { mutableStateOf<Int?>(null) }
+    // 平铺对象必须单选: 打开面板时兜底确保有且仅有一个选中对象
+    LaunchedEffect(objs.size, MapHub.layerMeta.size) {
+        MapHub.ensureTilingSelection()
+    }
     // 左栏「新建平铺对象」: 等探针识别到源地块集后自动建对象并打开编辑框
     LaunchedEffect(probed, activeIdx, MapHub.requestNewTilingObject) {
         if (probed && MapHub.requestNewTilingObject) {
@@ -199,16 +207,20 @@ fun MapTilingObjectsPanel(
             }
             Spacer(Modifier.height(4.dp))
         }
-        // ---- 中心地块类型: 中心工具多选保存的地块类别(合并同类项), 在平铺对象面板内管理 ----
+        // ---- 中心地块类型: 与上方平铺对象/图层同一套面板 UI(强调条标题 + 42dp 行 + 右侧编辑按钮) ----
         Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                Modifier.width(3.dp).height(13.dp)
+                    .background(Ep.HighlightSel, RoundedCornerShape(1.dp))
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                i18n("中心地块类型"),
-                color = Ep.Sub, fontSize = 8.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, softWrap = false
+                i18n("中心地块类型"), color = Ep.Text, fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(5.dp))
             if (MapHub.centerTypes.isNotEmpty()) {
@@ -236,7 +248,7 @@ fun MapTilingObjectsPanel(
         }
         if (MapHub.centerTypes.isEmpty()) {
             Text(
-                i18n("还没有中心地块类型：点「+ 新建」，在合并集点选多个地块后点底部「保存类型」创建"),
+                i18n("还没有中心地块类型：点「+ 新建」，在合并集点选多个地块后点「保存类型」创建"),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
                 modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
             )
@@ -246,7 +258,8 @@ fun MapTilingObjectsPanel(
                     CenterTypeRow(
                         ct = ct,
                         selected = MapHub.selectedCenterId == ct.id,
-                        onSelect = { MapHub.selectCenterType(ct.id) }
+                        onSelect = { MapHub.selectCenterType(ct.id) },
+                        onEdit = { editingCenterId = ct.id }
                     )
                 }
             }
@@ -264,6 +277,17 @@ fun MapTilingObjectsPanel(
             obj = editObj,
             layerNames = layerMeta.mapIndexed { i, m -> m.name.ifBlank { i18n("图层${i + 1}") } },
             onClose = { editingId = null }
+        )
+    }
+    val editCenter = editingCenterId?.let { id -> MapHub.centerTypes.firstOrNull { it.id == id } }
+    if (editCenter != null) {
+        CenterTypeEditDialog(
+            ct = editCenter,
+            onReselect = { ct ->
+                editingCenterId = null
+                onReselectCenter?.invoke(ct)
+            },
+            onClose = { editingCenterId = null }
         )
     }
 }
@@ -563,11 +587,16 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
  * 平铺衔接对象行内的 13 块紧凑预览：
  * 左侧 3×3 九块(四角外角+四边+中心)，右侧 2×2 四块内四角(不散开)；每格 7dp，总 43×27dp。
  */
-// 中心地块类型行: 类型名 + 该类型多选合并的地块缩略图; 点行切换当前中心地块类型
+// 中心地块类型行: 与平铺对象行同款 UI(42dp 行/左侧 43×27 预览/名称+数量/选中行右侧「编辑」)
 @Composable
-private fun CenterTypeRow(ct: CenterType, selected: Boolean, onSelect: () -> Unit) {
+private fun CenterTypeRow(
+    ct: CenterType,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().height(36.dp)
+        Modifier.fillMaxWidth().height(42.dp)
             .background(
                 if (selected) Ep.HighlightSel else Ep.Panel2,
                 RoundedCornerShape(3.dp)
@@ -577,37 +606,188 @@ private fun CenterTypeRow(ct: CenterType, selected: Boolean, onSelect: () -> Uni
                 if (selected) Ep.HighlightSel else Ep.Line,
                 RoundedCornerShape(3.dp)
             )
-            .epClickable(interactionSource = null, indication = null) { onSelect() }
-            .padding(horizontal = 5.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            ct.name.ifBlank { i18n("类型${ct.id}") },
-            color = if (selected) Color.Black else Ep.Text,
-            fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 72.dp)
-        )
-        Spacer(Modifier.width(5.dp))
         Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.weight(1f).fillMaxHeight()
+                .epClickable(interactionSource = null, indication = null) { onSelect() }
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            for (tid in ct.tileIds.take(6)) TilingTileSwatch(tid, 20.dp)
-            if (ct.tileIds.size > 6) {
+            CenterTilesPreview(ct)
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Text(
-                    "+${ct.tileIds.size - 6}",
-                    color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
-                    fontSize = 8.sp, maxLines = 1
+                    ct.name.ifBlank { i18n("类型${ct.id}") },
+                    color = if (selected) Color.Black else Ep.Text,
+                    fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    i18n("${ct.tileIds.size} 个地块"),
+                    color = if (selected) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                    fontSize = 7.sp, maxLines = 1, softWrap = false,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
-        Text(
-            i18n("${ct.tileIds.size} 块"),
-            color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
-            fontSize = 8.sp, maxLines = 1, softWrap = false
-        )
+        if (selected) {
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.height(26.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                    .epClickable(interactionSource = null, indication = null) { onEdit() }
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    i18n("编辑", "Edit", "Edit"),
+                    color = Ep.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, softWrap = false
+                )
+            }
+        }
+    }
+}
+
+// 中心地块类型预览: 43×27dp 小图块, 最多展示前 6 个地块的拼接缩略图
+@Composable
+private fun CenterTilesPreview(ct: CenterType) {
+    val bmp = MapHub.tileset
+    val img = remember(bmp) { bmp?.asImageBitmap() }
+    val cols = MapHub.tsCols
+    val tw = MapHub.tsTileW
+    val th = MapHub.tsTileH
+    val margin = MapHub.tsMargin.coerceAtLeast(0)
+    val spacing = MapHub.tsSpacing.coerceAtLeast(0)
+    Box(
+        Modifier.size(43.dp, 27.dp)
+            .background(Ep.Panel, RoundedCornerShape(2.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
+            .padding(2.dp)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val shown = ct.tileIds.take(6)
+            val n = shown.size
+            if (n <= 0) return@Canvas
+            val gridCols = when {
+                n <= 2 -> n
+                n <= 4 -> 2
+                else -> 3
+            }
+            val gridRows = (n + gridCols - 1) / gridCols
+            val gap = 1.dp.toPx()
+            val cw = (size.width - gap * (gridCols - 1)) / gridCols
+            val chh = (size.height - gap * (gridRows - 1)) / gridRows
+            if (cw <= 0f || chh <= 0f) return@Canvas
+            for ((i, id) in shown.withIndex()) {
+                val c = i % gridCols
+                val r = i / gridCols
+                val left = c * (cw + gap)
+                val top = r * (chh + gap)
+                var drawn = false
+                if (bmp != null && img != null && id > 0 && cols > 0 && tw > 0 && th > 0) {
+                    val zero = id - 1
+                    val sx = margin + (zero % cols) * (tw + spacing)
+                    val sy = margin + (zero / cols) * (th + spacing)
+                    if (sx >= 0 && sy >= 0 && sx + tw <= bmp.width && sy + th <= bmp.height) {
+                        drawImage(
+                            img,
+                            srcOffset = IntOffset(sx, sy),
+                            srcSize = IntSize(tw, th),
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(
+                                cw.roundToInt().coerceAtLeast(1),
+                                chh.roundToInt().coerceAtLeast(1)
+                            ),
+                            filterQuality = FilterQuality.None
+                        )
+                        drawn = true
+                    }
+                }
+                if (!drawn) {
+                    drawRect(Color(0xFF2A3038), Offset(left, top), Size(cw, chh))
+                }
+            }
+        }
+    }
+}
+
+// 中心地块类型编辑框: 改名称/重新选择地块/删除
+@Composable
+private fun CenterTypeEditDialog(
+    ct: CenterType,
+    onReselect: (CenterType) -> Unit,
+    onClose: () -> Unit,
+) {
+    var name by remember(ct.id) { mutableStateOf(ct.name) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+            Column(
+                Modifier.align(Alignment.Center).width(300.dp)
+                    .epMenuBackground(RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        i18n("编辑中心地块类型"), color = Ep.Text, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.weight(1f))
+                    EpIcon(36, Ep.Sub, modifier = Modifier
+                        .epClickable(interactionSource = null, indication = null) { onClose() }
+                        .padding(horizontal = 6.dp), size = 15.5.dp)
+                }
+                Spacer(Modifier.height(8.dp))
+                TilingFieldRow(i18n("名称"), name) { name = it }
+                Spacer(Modifier.height(8.dp))
+                Text(i18n("包含地块"), color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(36.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CenterTilesPreview(ct)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        i18n("${ct.tileIds.size} 个地块"),
+                        color = Ep.Text, fontSize = 9.5.sp, maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        Modifier.height(26.dp)
+                            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                            .epClickable(interactionSource = null, indication = null) { onReselect(ct) }
+                            .padding(horizontal = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            i18n("重新选择"), color = Ep.Text, fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TilingBtn(i18n("删除"), false) {
+                        MapHub.deleteCenterType(ct.id)
+                        onClose()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TilingBtn(i18n("取消"), false) { onClose() }
+                    Spacer(Modifier.width(5.dp))
+                    TilingBtn(i18n("保存"), true) {
+                        MapHub.updateCenterType(ct.id, name.trim(), null)
+                        onClose()
+                    }
+                }
+            }
+        }
     }
 }
 

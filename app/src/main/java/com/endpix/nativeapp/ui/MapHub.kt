@@ -561,6 +561,12 @@ object MapHub {
         val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
         val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"))
         tilingObjects.add(o)
+        // 平铺对象单选: 若当前没有有效选中对象, 默认选中列表第一个
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.none { it.id == enabledTilingId }) {
+            enabledTilingId = ordered.first().id
+            activeTab()?.tilingEnabledId = enabledTilingId
+        }
         persistTilingObjects()
         return o
     }
@@ -577,16 +583,12 @@ object MapHub {
         showToolSub = false
     }
 
-    /** 启用/检查平铺对象(单选): 再点一次取消; 只有启用后外八/内四工具可用. */
+    /** 平铺对象单选: 兼容旧调用, 永远只选中当前这一个(不可取消成未选). */
     fun toggleTilingEnabled(id: Int) {
-        val next = if (enabledTilingId == id) -1 else id
-        enabledTilingId = next
-        activeTab()?.tilingEnabledId = next
-        saveNow()
-        pushTilingForced()
+        selectTilingEnabled(id)
     }
 
-    /** 点击平铺对象行: 直接切换当前选中/启用的平铺对象(不取消). */
+    /** 点击平铺对象行: 直接切换当前选中/启用的平铺对象(全局单选, 不取消). */
     fun selectTilingEnabled(id: Int) {
         if (id <= 0 || id == enabledTilingId) return
         if (tilingObjects.none { it.id == id }) return
@@ -594,6 +596,26 @@ object MapHub {
         activeTab()?.tilingEnabledId = id
         saveNow()
         pushTilingForced()
+    }
+
+    /** 平铺对象必须始终单选: 列表非空且当前选中失效时自动选第一个; 列表为空时清空选中. */
+    fun ensureTilingSelection() {
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.isEmpty()) {
+            if (enabledTilingId != -1) {
+                enabledTilingId = -1
+                activeTab()?.tilingEnabledId = -1
+                saveNow()
+                pushTilingForced()
+            }
+            return
+        }
+        if (ordered.none { it.id == enabledTilingId }) {
+            enabledTilingId = ordered.first().id
+            activeTab()?.tilingEnabledId = enabledTilingId
+            saveNow()
+            pushTilingForced()
+        }
     }
 
     /** 平铺衔接对象面板的显示顺序(各平铺层位分到的对象, 再未分类); 长按上下滑切换按此顺序. */
@@ -662,7 +684,14 @@ object MapHub {
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
         tilingObjects.removeAt(i)
-        if (enabledTilingId == id) enabledTilingId = -1
+        // 删除后仍保持单选: 若删的是当前对象, 自动改选剩余列表第一个
+        val ordered = tilingObjectsInPanelOrder()
+        enabledTilingId = when {
+            ordered.isEmpty() -> -1
+            ordered.any { it.id == enabledTilingId } -> enabledTilingId
+            else -> ordered.first().id
+        }
+        activeTab()?.tilingEnabledId = enabledTilingId
         persistTilingObjects()
     }
 
@@ -677,7 +706,13 @@ object MapHub {
         selectedCenterId = tab?.centerSelectedId ?: -1
         if (centerTypes.none { it.id == selectedCenterId }) selectedCenterId = -1
         val en = tab?.tilingEnabledId ?: -1
-        enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
+        val orderedObjs = tilingObjectsInPanelOrder()
+        enabledTilingId = when {
+            orderedObjs.isEmpty() -> -1
+            orderedObjs.any { it.id == en } -> en
+            else -> orderedObjs.first().id
+        }
+        tab?.tilingEnabledId = enabledTilingId
         assembledBoard = assembledFromJson(tab?.assembledJson)
         loadExtraTilesets(tab)
         if (draftKind != 0) syncDraftDims()
@@ -995,6 +1030,54 @@ object MapHub {
         selectedCenterId = next
         activeTab()?.centerSelectedId = next
         saveNow()
+    }
+
+    /** 编辑中心地块类型: name=null 保留原名, tileIds=null 保留原地块; 空地块列表视为不修改. */
+    fun updateCenterType(id: Int, name: String? = null, tileIds: List<Int>? = null): CenterType? {
+        val i = centerTypes.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val old = centerTypes[i]
+        val newIds = tileIds?.map { it }?.filter { it > 0 }?.distinct()?.takeIf { it.isNotEmpty() }
+            ?: old.tileIds
+        val newName = name?.trim()?.takeIf { it.isNotEmpty() } ?: old.name
+        val n = old.copy(name = newName, tileIds = newIds)
+        if (n == old) return old
+        centerTypes[i] = n
+        activeTab()?.let {
+            it.centerJson = centerTypesToJson()
+            it.centerSelectedId = selectedCenterId
+        }
+        saveNow()
+        pushTilingForced()
+        return n
+    }
+
+    /** 删除中心地块类型: 同步清理平铺对象对它的外/内类型引用. */
+    fun deleteCenterType(id: Int) {
+        val i = centerTypes.indexOfFirst { it.id == id }
+        if (i < 0) return
+        centerTypes.removeAt(i)
+        if (selectedCenterId == id) {
+            selectedCenterId = centerTypes.firstOrNull()?.id ?: -1
+        }
+        var objChanged = false
+        for (k in tilingObjects.indices) {
+            val o = tilingObjects[k]
+            if (o.outerType == id || o.innerType == id) {
+                tilingObjects[k] = o.copy(
+                    outerType = if (o.outerType == id) -1 else o.outerType,
+                    innerType = if (o.innerType == id) -1 else o.innerType
+                )
+                objChanged = true
+            }
+        }
+        activeTab()?.let {
+            it.centerJson = centerTypesToJson()
+            it.centerSelectedId = selectedCenterId
+            if (objChanged) it.tilingJson = tilingObjectsToJson()
+        }
+        saveNow()
+        pushTilingForced()
     }
 
     /** 外八/内四工具选择外部/内部中心定义类型: mode=0 外部(外八), mode=1 内部(内四). */
