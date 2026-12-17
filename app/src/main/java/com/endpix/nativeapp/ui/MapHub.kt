@@ -31,6 +31,8 @@ data class MapTabInfo(
     var tilingEnabledId: Int = -1,
     // 中心地块类型定义(JSON: id/name/tileIds; 多选地块合并为同一类型)
     var centerJson: String = "",
+    // 当前列表选中的中心地块类型 id; -1=未选择
+    var centerSelectedId: Int = -1,
     // 草稿板·组装块(JSON: cols/rows/cells 瓦片 id; 仅快捷显示与选片, 不改原图集/分块)
     var assembledJson: String = "",
     // 拼装块·额外地块集列表(JSON) + 当前启用 id
@@ -265,6 +267,7 @@ object MapHub {
     // 当前地图标签的平铺对象列表 + 给原生下发 AUTO 标记瓦片 id 集合
     val tilingObjects = mutableStateListOf<TilingObject>()
     val centerTypes = mutableStateListOf<CenterType>()
+    var selectedCenterId by mutableIntStateOf(-1)
     var onTilingAutoIds: ((IntArray) -> Unit)? = null
     // 当前启用的平铺对象(勾选后外八/内四工具才可用) + 外八/内四切换模式(0=外八 1=内四)
     var enabledTilingId by mutableIntStateOf(-1)
@@ -650,6 +653,8 @@ object MapHub {
             tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
             centerTypes.addAll(centerTypesFromJson(tab.centerJson))
         }
+        selectedCenterId = tab?.centerSelectedId ?: -1
+        if (centerTypes.none { it.id == selectedCenterId }) selectedCenterId = -1
         val en = tab?.tilingEnabledId ?: -1
         enabledTilingId = if (tilingObjects.any { it.id == en }) en else -1
         assembledBoard = assembledFromJson(tab?.assembledJson)
@@ -915,6 +920,7 @@ object MapHub {
             tab.tilingJson = tilingObjectsToJson()
             tab.tilingEnabledId = enabledTilingId
             tab.centerJson = centerTypesToJson()
+            tab.centerSelectedId = selectedCenterId
         }
         saveNow()
         pushTilingAutoIds()
@@ -952,10 +958,22 @@ object MapHub {
         val id = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
         val ct = CenterType(id, i18n("类型$id"), ids)
         centerTypes.add(ct)
-        activeTab()?.centerJson = centerTypesToJson()
+        selectedCenterId = id
+        activeTab()?.let {
+            it.centerJson = centerTypesToJson()
+            it.centerSelectedId = id
+        }
         saveNow()
         pushTilingForced()
         return ct
+    }
+
+    /** 从中心地块类型列表选择当前中心地块类型; -1=取消选择. */
+    fun selectCenterType(id: Int) {
+        val next = if (id > 0 && centerTypes.any { it.id == id }) id else -1
+        selectedCenterId = next
+        activeTab()?.centerSelectedId = next
+        saveNow()
     }
 
     /** 外八/内四工具选择外部/内部中心定义类型: mode=0 外部(外八), mode=1 内部(内四). */
@@ -1298,6 +1316,7 @@ object MapHub {
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
                 put("centers", t.centerJson)
+                put("centerOn", t.centerSelectedId)
                 put("assembled", t.assembledJson)
                 put("extraTs", t.extraTilesetsJson)
                 put("extraTsOn", t.extraTilesetEnabledId)
@@ -1337,6 +1356,7 @@ object MapHub {
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
                     centerJson = j.optString("centers", ""),
+                    centerSelectedId = j.optInt("centerOn", -1),
                     assembledJson = j.optString("assembled", ""),
                     extraTilesetsJson = j.optString("extraTs", ""),
                     extraTilesetEnabledId = j.optInt("extraTsOn", -1),

@@ -97,6 +97,7 @@ fun TilesetOverviewDialog() {
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
     var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四 3=中心
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板
+    var mergeCenterPanel by remember { mutableStateOf(false) } // 合并集页中心地块列表面板
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
@@ -637,6 +638,9 @@ fun TilesetOverviewDialog() {
                                                 val blockCenter = b?.let { MapHub.tilingBlockIds(it).getOrNull(4) } ?: 0
                                                 val ct = MapHub.findCenterTypeForTile(id)
                                                     ?: MapHub.findCenterTypeForTile(blockCenter)
+                                                    ?: MapHub.centerTypes.firstOrNull {
+                                                        it.id == MapHub.selectedCenterId
+                                                    }
                                                 if (ct != null) {
                                                     MapHub.setTilingObjectCenterType(
                                                         target.id, if (mergeTool == 2) 1 else 0, ct.id
@@ -658,6 +662,21 @@ fun TilesetOverviewDialog() {
                             if (mergeTilingPanel) {
                                 MapTilingObjectsPanel(
                                     onClose = { mergeTilingPanel = false },
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                        .padding(end = 8.dp)
+                                )
+                            }
+                            if (mergeCenterPanel) {
+                                MapCenterPanel(
+                                    centerTypes = MapHub.centerTypes.toList(),
+                                    selectedCenterId = MapHub.selectedCenterId,
+                                    onSelect = { MapHub.selectCenterType(it) },
+                                    onNew = {
+                                        centerSelected = emptySet()
+                                        mergeTool = 3
+                                        mergeCenterPanel = false
+                                    },
+                                    onClose = { mergeCenterPanel = false },
                                     modifier = Modifier.align(Alignment.CenterEnd)
                                         .padding(end = 8.dp)
                                 )
@@ -830,7 +849,13 @@ fun TilesetOverviewDialog() {
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
-                                mergeTool = if (mergeTool == 3) 0 else 3
+                                if (mergeTool == 3) {
+                                    mergeTool = 0
+                                    mergeCenterPanel = false
+                                } else {
+                                    mergeTool = 3
+                                    mergeCenterPanel = true
+                                }
                             }
                             MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
                                 mergeTool = if (mergeTool == 1) 0 else 1
@@ -842,6 +867,9 @@ fun TilesetOverviewDialog() {
                                 mergeTilingPanel = !mergeTilingPanel
                             }
                             if (mergeTool == 3) {
+                                MergeToolBtn(i18n("中心列表"), -1, mergeCenterPanel) {
+                                    mergeCenterPanel = !mergeCenterPanel
+                                }
                                 MergeToolBtn(
                                     i18n("保存类型(${centerSelected.size})"), -1, false
                                 ) {
