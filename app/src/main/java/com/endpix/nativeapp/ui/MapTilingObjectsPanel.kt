@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -471,6 +472,8 @@ private fun TilingObjectEditDialog(
     var name by remember(obj.id) { mutableStateOf(obj.name) }
     var props by remember(obj.id) { mutableStateOf(obj.props) }
     var layerIdx by remember(obj.id) { mutableStateOf(obj.layerIndex) }
+    var outerType by remember(obj.id) { mutableIntStateOf(obj.outerType) }
+    var innerType by remember(obj.id) { mutableIntStateOf(obj.innerType) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
@@ -496,7 +499,16 @@ private fun TilingObjectEditDialog(
                 // 2) 属性
                 TilingFieldRow(i18n("属性"), props) { props = it }
                 Spacer(Modifier.height(8.dp))
-                // 3) 使用层分类
+                // 3) 外/内中心地块类型选择(单选, 可清空)
+                Text(i18n("外部类型（外八）"), color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(4.dp))
+                CenterTypeChooser(selected = outerType) { outerType = it }
+                Spacer(Modifier.height(7.dp))
+                Text(i18n("内部类型（内四）"), color = Ep.Sub, fontSize = 9.sp)
+                Spacer(Modifier.height(4.dp))
+                CenterTypeChooser(selected = innerType) { innerType = it }
+                Spacer(Modifier.height(8.dp))
+                // 4) 使用层分类
                 Text(i18n("使用层"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(4.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -536,12 +548,61 @@ private fun TilingObjectEditDialog(
                     TilingBtn(i18n("取消"), false) { onClose() }
                     Spacer(Modifier.width(5.dp))
                     TilingBtn(i18n("保存"), true) {
-                        MapHub.updateTilingObject(obj.id, name.trim(), props.trim(), layerIdx)
+                        MapHub.updateTilingObject(
+                            obj.id, name.trim(), props.trim(), layerIdx,
+                            outerType = if (outerType != obj.outerType) outerType else null,
+                            innerType = if (innerType != obj.innerType) innerType else null
+                        )
                         onClose()
                     }
                 }
             }
         }
+    }
+}
+
+// 中心地块类型单选条: 未设置 + 各中心类型; 当前类型高亮
+@Composable
+private fun CenterTypeChooser(selected: Int, onSelect: (Int) -> Unit) {
+    if (MapHub.centerTypes.isEmpty()) {
+        Text(
+            i18n("还没有中心地块类型，先在合并集用「中心」工具选择并保存类型"),
+            color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
+        )
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CenterTypeChip(i18n("未设置"), selected <= 0) { onSelect(-1) }
+        for (ct in MapHub.centerTypes) {
+            CenterTypeChip(ct.name.ifBlank { i18n("类型${ct.id}") }, selected == ct.id) {
+                onSelect(ct.id)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterTypeChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(26.dp)
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (on) Color.Black else Ep.Text,
+            fontSize = 9.sp,
+            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, softWrap = false
+        )
     }
 }
 

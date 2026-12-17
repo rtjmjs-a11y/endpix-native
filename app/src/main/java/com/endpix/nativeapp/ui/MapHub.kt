@@ -671,11 +671,30 @@ object MapHub {
         onTilingMapConfig?.invoke(buildTilingMapConfigs())
     }
 
-    fun updateTilingObject(id: Int, name: String, props: String, layerIndex: Int) {
+    fun updateTilingObject(
+        id: Int,
+        name: String,
+        props: String,
+        layerIndex: Int,
+        outerType: Int? = null,
+        innerType: Int? = null,
+    ) {
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
-        tilingObjects[i] = tilingObjects[i].copy(
-            name = name, props = props, layerIndex = layerIndex.coerceAtLeast(-1)
+        val old = tilingObjects[i]
+        // null=保持原值; 显式选择时校验中心类型存在(<=0 或无效=清空并关闭对应外/内标记)
+        val newOuter = if (outerType != null) {
+            if (outerType > 0 && centerTypes.any { it.id == outerType }) outerType else -1
+        } else old.outerType
+        val newInner = if (innerType != null) {
+            if (innerType > 0 && centerTypes.any { it.id == innerType }) innerType else -1
+        } else old.innerType
+        tilingObjects[i] = old.copy(
+            name = name, props = props, layerIndex = layerIndex.coerceAtLeast(-1),
+            outerType = newOuter,
+            innerType = newInner,
+            outerSet = if (outerType != null) newOuter > 0 else old.outerSet,
+            innerSet = if (innerType != null) newInner > 0 else old.innerSet,
         )
         persistTilingObjects()
     }
