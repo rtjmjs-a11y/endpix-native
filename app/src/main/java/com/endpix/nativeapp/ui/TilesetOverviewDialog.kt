@@ -681,28 +681,14 @@ fun TilesetOverviewDialog() {
                                         .padding(end = 8.dp)
                                 )
                             }
-                            // 左下角竖排: 模式按钮(选取地块/平铺编辑) + 平铺编辑模式下的 中心 / 外八 / 内四
-                            Column(
-                                Modifier.align(Alignment.BottomStart)
-                                    .padding(start = 8.dp, bottom = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                horizontalAlignment = Alignment.Start
-                            ) {
-                                MergeToolBtn(
-                                    if (mergeTool == 0) i18n("选取地块") else i18n("平铺编辑"),
-                                    -1, mergeTool == 0
+                            // 左下角竖排: 平铺编辑模式下的 中心 / 外八 / 内四
+                            if (mergeTool != 0) {
+                                Column(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 8.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalAlignment = Alignment.Start
                                 ) {
-                                    if (mergeTool == 0) {
-                                        // 选取地块 -> 平铺编辑: 恢复上次使用的编辑工具(默认外八)
-                                        mergeTool = lastEditTool
-                                    } else {
-                                        // 平铺编辑 -> 选取地块: 清空未保存的中心多选/编辑状态
-                                        mergeTool = 0
-                                        editingCenterId = 0
-                                        centerSelected = emptySet()
-                                    }
-                                }
-                                if (mergeTool != 0) {
                                     MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
                                         mergeTool = 3
                                         lastEditTool = 3
@@ -779,17 +765,37 @@ fun TilesetOverviewDialog() {
                                     MergeToolBtn(i18n("清空"), -1, false) { centerSelected = emptySet() }
                                 }
                             }
-                            // 底部居中: 当前平铺对象名(不拦截触摸)
-                            Text(
-                                if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
-                                color = if (enabledObj != null) Ep.Text else Ep.Sub,
-                                fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                                    .padding(bottom = 14.dp)
-                                    .widthIn(max = 140.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
+                            // 底部居中: 选取/平铺编辑模式切换按钮 + 当前平铺对象名
+                            Column(
+                                Modifier.align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                MergeToolBtn(
+                                    if (mergeTool == 0) i18n("选取地块") else i18n("平铺编辑"),
+                                    -1, mergeTool == 0
+                                ) {
+                                    if (mergeTool == 0) {
+                                        // 选取地块 -> 平铺编辑: 恢复上次使用的编辑工具(默认外八)
+                                        mergeTool = lastEditTool
+                                    } else {
+                                        // 平铺编辑 -> 选取地块: 清空未保存的中心多选/编辑状态
+                                        mergeTool = 0
+                                        editingCenterId = 0
+                                        centerSelected = emptySet()
+                                    }
+                                }
+                                Text(
+                                    if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
+                                    color = if (enabledObj != null) Ep.Text else Ep.Sub,
+                                    fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .widthIn(max = 140.dp)
+                                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 } else if (img == null || blocks.isEmpty()) {
