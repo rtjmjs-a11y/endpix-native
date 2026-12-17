@@ -606,6 +606,27 @@ object MapHub {
         return out
     }
 
+    /** 列表长按切换开始: 若当前没有有效选中对象, 默认选中列表第一个. */
+    fun beginQuickTilingSelect() {
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.isNotEmpty() && ordered.none { it.id == enabledTilingId }) {
+            selectTilingEnabled(ordered.first().id)
+        }
+    }
+
+    /** 对象列表长按上下滑: 按面板显示顺序切换当前平铺对象(上滑=-1 上一个, 下滑=+1 下一个). */
+    fun quickStepTiling(delta: Int) {
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.isEmpty()) return
+        val cur = ordered.indexOfFirst { it.id == enabledTilingId }
+        val next = if (cur < 0) {
+            if (delta >= 0) 0 else ordered.lastIndex
+        } else {
+            (cur + delta).coerceIn(0, ordered.lastIndex)
+        }
+        if (ordered[next].id != enabledTilingId) selectTilingEnabled(ordered[next].id)
+    }
+
     fun changeTilingMode(m: Int) {
         val v = if (m == 1) 1 else 0
         if (v == tilingMode) return

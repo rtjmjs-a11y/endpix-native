@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -249,7 +253,7 @@ fun MapTilingObjectsPanel(
             Spacer(Modifier.height(4.dp))
         }
         Text(
-            i18n("点击行=切换当前平铺对象(外八/内四工具可用)；点右侧「编辑」修改；回到地图后对应地块中心标 AUTO"),
+            i18n("点击行=切换当前平铺对象；长按后上下滑=快速切换对象；点右侧「编辑」修改；回到地图后对应地块中心标 AUTO"),
             color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
         )
     }
@@ -290,6 +294,60 @@ private fun TilingLayerHeader(name: String, count: Int) {
     }
 }
 
+/**
+ * 对象列表行长按上下切换:
+ * - 短按/滑动不消费事件, 保留原来的点击选中与面板纵向滚动;
+ * - 长按 240ms 后进入快速切换, 手指继续上下滑每 10dp 切换一个对象(上滑=上一个, 下滑=下一个),
+ *   滑动时立即切换当前平铺对象; 松手停留在当前对象.
+ */
+@Composable
+private fun Modifier.tilingObjectHoldSwitch(): Modifier {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return this.pointerInput(Unit) {
+        val stepPx = 10.dp.toPx()
+        val slopPx = viewConfiguration.touchSlop
+        kotlinx.coroutines.coroutineScope {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var long = false
+                var lastY = down.position.y
+                var acc = 0f
+                val timer = launch {
+                    kotlinx.coroutines.delay(240)
+                    long = true
+                    MapHub.beginQuickTilingSelect()
+                    haptics.performHapticFeedback(
+                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                    )
+                }
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.pressed } ?: break
+                    if (!long) {
+                        if ((ch.position - down.position).getDistance() > slopPx || ch.isConsumed) {
+                            break
+                        }
+                        lastY = ch.position.y
+                    } else {
+                        ch.consume()
+                        acc += ch.position.y - lastY
+                        lastY = ch.position.y
+                        while (acc <= -stepPx) {
+                            acc += stepPx
+                            MapHub.quickStepTiling(-1)
+                        }
+                        while (acc >= stepPx) {
+                            acc -= stepPx
+                            MapHub.quickStepTiling(1)
+                        }
+                    }
+                }
+                timer.cancel()
+            }
+        }
+    }
+}
+
 // 平铺对象行: 中间地块图片 + 名称(点行切换当前对象; 右侧「编辑」修改名称/属性/使用层)
 @Composable
 private fun TilingObjectRow(
@@ -309,6 +367,7 @@ private fun TilingObjectRow(
         Row(
             Modifier.weight(1f).fillMaxHeight()
                 .epClickable(interactionSource = null, indication = null) { onSelect() }
+                .tilingObjectHoldSwitch()
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

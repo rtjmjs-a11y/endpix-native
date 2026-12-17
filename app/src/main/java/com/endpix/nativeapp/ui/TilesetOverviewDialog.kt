@@ -670,6 +670,68 @@ fun TilesetOverviewDialog() {
                                         .padding(end = 8.dp)
                                 )
                             }
+                            // 左下角竖排: 中心 / 外八 / 内四
+                            Column(
+                                Modifier.align(Alignment.BottomStart)
+                                    .padding(start = 8.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
+                                    mergeTool = if (mergeTool == 3) 0 else 3
+                                }
+                                MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
+                                    mergeTool = if (mergeTool == 1) 0 else 1
+                                }
+                                MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
+                                    mergeTool = if (mergeTool == 2) 0 else 2
+                                }
+                            }
+                            // 右下角竖排: 平铺对象; 中心工具时追加保存类型/清空
+                            Column(
+                                Modifier.align(Alignment.BottomEnd)
+                                    .padding(end = 8.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
+                                    mergeTilingPanel = !mergeTilingPanel
+                                }
+                                if (mergeTool == 3) {
+                                    MergeToolBtn(
+                                        i18n("保存类型(${centerSelected.size})"), -1, false
+                                    ) {
+                                        if (centerSelected.isNotEmpty()) {
+                                            val ct = MapHub.addCenterType(centerSelected.toList())
+                                            centerSelected = emptySet()
+                                            if (ct != null) {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                ctx, i18n("先点选至少一个地块"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                    MergeToolBtn(i18n("清空"), -1, false) { centerSelected = emptySet() }
+                                }
+                            }
+                            // 底部居中: 当前平铺对象名(不拦截触摸)
+                            Text(
+                                if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
+                                color = if (enabledObj != null) Ep.Text else Ep.Sub,
+                                fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp)
+                                    .widthIn(max = 140.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
                         }
                     }
                 } else if (img == null || blocks.isEmpty()) {
@@ -815,69 +877,6 @@ fun TilesetOverviewDialog() {
                                     }
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            // 合并集平铺设置底部按钮条(位于内容下方、系统导航栏上方)
-            if (mergeMode) {
-                val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
-                Column(Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(44.dp)
-                            .clickable(interactionSource = null, indication = null) { },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
-                                mergeTool = if (mergeTool == 3) 0 else 3
-                            }
-                            MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
-                                mergeTool = if (mergeTool == 1) 0 else 1
-                            }
-                            MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
-                                mergeTool = if (mergeTool == 2) 0 else 2
-                            }
-                            MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
-                                mergeTilingPanel = !mergeTilingPanel
-                            }
-                            if (mergeTool == 3) {
-                                MergeToolBtn(
-                                    i18n("保存类型(${centerSelected.size})"), -1, false
-                                ) {
-                                    if (centerSelected.isNotEmpty()) {
-                                        val ct = MapHub.addCenterType(centerSelected.toList())
-                                        centerSelected = emptySet()
-                                        if (ct != null) {
-                                            android.widget.Toast.makeText(
-                                                ctx,
-                                                i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    } else {
-                                        android.widget.Toast.makeText(
-                                            ctx, i18n("先点选至少一个地块"),
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                                MergeToolBtn(i18n("清空"), -1, false) { centerSelected = emptySet() }
-                            }
-                            Text(
-                                if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
-                                color = if (enabledObj != null) Ep.Text else Ep.Sub,
-                                fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 120.dp)
-                            )
                         }
                     }
                 }
