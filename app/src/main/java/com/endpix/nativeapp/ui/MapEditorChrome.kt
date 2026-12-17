@@ -197,18 +197,35 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                             } else if ((t.id == 7 || t.id == 8) && MapHub.enabledTilingId <= 0) {
                                 Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
-                            // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
-                            if (MapHub.tool == t.id && MapHub.showToolSub) {
-                                MapHub.showToolSub = false
-                            } else {
-                                MapHub.chooseTool(t.id)
-                                MapHub.showToolSub = true
+                            if (MapHub.draftKind == 1) {
+                                // 平铺化: 切换工具不弹子菜单; 只有再点当前选中的工具才开关子菜单
+                                val same = MapHub.tool == t.id
+                                if (same) {
+                                    MapHub.showToolSub = !MapHub.showToolSub
+                                } else {
+                                    MapHub.chooseTool(t.id)
+                                    MapHub.showToolSub = false
+                                }
                                 MapHub.showMoreTools = false
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false
                                 MapHub.showAdjust = false
                                 MapHub.showDrawer = false
                                 MapHub.showTilesetOverview = false
+                            } else {
+                                // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
+                                if (MapHub.tool == t.id && MapHub.showToolSub) {
+                                    MapHub.showToolSub = false
+                                } else {
+                                    MapHub.chooseTool(t.id)
+                                    MapHub.showToolSub = true
+                                    MapHub.showMoreTools = false
+                                    MapHub.showSettingsMenu = false
+                                    MapHub.showLayers = false
+                                    MapHub.showAdjust = false
+                                    MapHub.showDrawer = false
+                                    MapHub.showTilesetOverview = false
+                                }
                             }
                         }
                     }
