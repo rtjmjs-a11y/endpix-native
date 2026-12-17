@@ -105,7 +105,7 @@ fun TilesetOverviewDialog() {
     var mergePropPanel by remember { mutableStateOf(false) }   // 合并集页地块属性列表面板
     var tileProps by remember { mutableStateOf<Map<Int, TilePropInfo>>(emptyMap()) }
     var propItems by remember { mutableStateOf<List<TilePropListItem>>(emptyList()) }
-    var propSelectedId by remember { mutableStateOf<String?>("all") }
+    var propSelectedId by remember { mutableStateOf<String?>("props") }
     var propRev by remember { mutableIntStateOf(0) }
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
@@ -217,50 +217,6 @@ fun TilesetOverviewDialog() {
 
     val bmp = MapHub.tileset
     val img = remember(bmp) { bmp?.asImageBitmap() }
-    // 合并集「地块属性」模式: 从原生读取当前地图全部地块属性并生成属性列表
-    LaunchedEffect(mergeMode, mergeTool, propRev) {
-        if (mergeMode && mergeTool == 4) {
-            val raw = withContext(Dispatchers.Default) { MapInput.tilePropsAll?.invoke() } ?: ""
-            val map = LinkedHashMap<Int, TilePropInfo>()
-            for (line in raw.split('\n')) {
-                if (line.isBlank()) continue
-                val parts = line.split('\t')
-                val tid = parts.getOrNull(0)?.toIntOrNull() ?: 0
-                if (tid <= 0) continue
-                val flags = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                val nm = parts.getOrNull(2) ?: ""
-                val tg = parts.getOrNull(3) ?: ""
-                if (flags == 0 && nm.isBlank() && tg.isBlank()) continue
-                map[tid] = TilePropInfo(tid, flags, nm, tg)
-            }
-            tileProps = map
-            val items = buildTilePropItems(map)
-            propItems = items
-            if (propSelectedId != null && items.none { it.id == propSelectedId }) {
-                propSelectedId = "all"
-            }
-        }
-    }
-    // 当前选中属性对应的地块 id 集合(选中 all 或缺省 = 全部拥有属性的地块)
-    val propMatchedIds: Set<Int> = remember(tileProps, propSelectedId) {
-        val sel = propSelectedId
-        when {
-            sel == null || sel == "all" -> tileProps.keys
-            sel.startsWith("flag:") -> {
-                val bit = sel.removePrefix("flag:").toIntOrNull() ?: 0
-                tileProps.values.filter { (it.flags and bit) != 0 }.map { it.id }.toSet()
-            }
-            sel.startsWith("tag:") -> {
-                val tag = sel.removePrefix("tag:")
-                tileProps.values.filter { splitTileTags(it.tags).contains(tag) }.map { it.id }.toSet()
-            }
-            sel.startsWith("name:") -> {
-                val nm = sel.removePrefix("name:")
-                tileProps.values.filter { it.name == nm }.map { it.id }.toSet()
-            }
-            else -> tileProps.keys
-        }
-    }
     // 仅平铺对象的中间地块: 格中心标白色 AUTO(外八/内四不标)
     val autoIds = MapHub.allTilingCenterIds()
     val cols = MapHub.tsCols
@@ -300,6 +256,66 @@ fun TilesetOverviewDialog() {
     // 合并集布局: 仅合并集视图需要时计算(所有源地块集块按面积拼成近 1:1 大板块)
     val mergeLayout = remember(blocks, tileW, tileH, mergeMode) {
         if (mergeMode) packTilesetBlocks(blocks) else null
+    }
+    // 当前合并集包含的全部地块 tileId 集合(所有源地块集块)
+    val mergedTileIds: Set<Int> = remember(blocks) {
+        if (blocks.isEmpty()) emptySet()
+        else {
+            val out = HashSet<Int>()
+            for (b in blocks) out.addAll(MapHub.tilingBlockIds(b))
+            out
+        }
+    }
+    // 合并集「地块属性」模式: 从原生读取当前地图全部地块属性, 仅统计合并集内全部地块
+    LaunchedEffect(mergeMode, mergeTool, propRev, mergedTileIds) {
+        if (mergeMode && mergeTool == 4) {
+            val raw = withContext(Dispatchers.Default) { MapInput.tilePropsAll?.invoke() } ?: ""
+            val map = LinkedHashMap<Int, TilePropInfo>()
+            for (line in raw.split('\n')) {
+                if (line.isBlank()) continue
+                val parts = line.split('\t')
+                val tid = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                if (tid <= 0) continue
+                val flags = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val nm = parts.getOrNull(2) ?: ""
+                val tg = parts.getOrNull(3) ?: ""
+                if (flags == 0 && nm.isBlank() && tg.isBlank()) continue
+                map[tid] = TilePropInfo(tid, flags, nm, tg)
+            }
+            tileProps = map
+            val items = buildTilePropItems(mergedTileIds, map)
+            propItems = items
+            if (propSelectedId != null && items.none { it.id == propSelectedId }) {
+                propSelectedId = "props"
+            }
+        }
+    }
+    // 合并集内拥有有效属性的地块
+    val mergedProps: Map<Int, TilePropInfo> = remember(tileProps, mergedTileIds) {
+        tileProps.filterKeys { it in mergedTileIds }
+    }
+    // 当前选中属性对应的地块 id 集合:
+    //   props=全部属性地块; all=合并集全部地块; none=无属性地块; flag/tag/name=携带该属性的地块
+    val propMatchedIds: Set<Int> = remember(mergedTileIds, mergedProps, propSelectedId) {
+        val sel = propSelectedId
+        when {
+            sel == null || sel == "props" -> mergedProps.keys
+            sel == "all" -> mergedTileIds
+            sel == "none" -> mergedTileIds - mergedProps.keys
+            sel.startsWith("flag:") -> {
+                val bit = sel.removePrefix("flag:").toIntOrNull() ?: 0
+                mergedProps.values.filter { (it.flags and bit) != 0 }.map { it.id }.toSet()
+            }
+            sel.startsWith("tag:") -> {
+                val tag = sel.removePrefix("tag:")
+                mergedProps.values.filter { splitTileTags(it.tags).contains(tag) }.map { it.id }.toSet()
+            }
+            sel.startsWith("name:") -> {
+                val nm = sel.removePrefix("name:")
+                mergedProps.values.filter { it.name == nm }.map { it.id }.toSet()
+            }
+            else -> mergedProps.keys
+        }
     }
     // 每行块数上限 = min(10, 当前地块集数量 / 2)(数量 ≤ 5 时上限就是 2, 不显示滑动条)
     val maxPerRow = minOf(10, maxOf(2, blocks.size / 2))
@@ -658,7 +674,7 @@ fun TilesetOverviewDialog() {
                                 tilingObj = if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) enabledObj else null,
                                 tilingRoleMask = if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) roleMask else 0,
                                 selectedCenterTiles = centerSelected,
-                                propTiles = if (mergeTool == 4) tileProps else emptyMap(),
+                                propTiles = if (mergeTool == 4) mergedProps else emptyMap(),
                                 propMarkedIds = if (mergeTool == 4) propMatchedIds else emptySet(),
                                 onPick = { id, blockIdx ->
                                     if (mergeTool == 3) {
@@ -749,7 +765,7 @@ fun TilesetOverviewDialog() {
                                 MapTilePropListPanel(
                                     items = propItems,
                                     selectedId = propSelectedId,
-                                    totalTiles = tileProps.size,
+                                    totalTiles = mergedTileIds.size,
                                     onSelect = { propSelectedId = it },
                                     onRefresh = { propRev++ },
                                     onClose = { mergePropPanel = false },
@@ -1887,19 +1903,25 @@ private fun splitTileTags(raw: String): List<String> {
         .distinct()
 }
 
-private fun buildTilePropItems(map: Map<Int, TilePropInfo>): List<TilePropListItem> {
-    if (map.isEmpty()) return emptyList()
+private fun buildTilePropItems(
+    allIds: Set<Int>,
+    map: Map<Int, TilePropInfo>,
+): List<TilePropListItem> {
+    val merged = map.filterKeys { it in allIds }
+    val total = allIds.size
     val items = ArrayList<TilePropListItem>()
-    items.add(TilePropListItem("all", i18n("全部属性地块"), map.size, 0))
+    // 全部属性地块(点击显示全部拥有属性的地块)
+    items.add(TilePropListItem("props", i18n("全部属性地块"), merged.size, 0))
+    // 三种内置属性始终列出(当前合并集所有地块的属性类别)
     fun addFlag(bit: Int, label: String, kind: Int) {
-        val n = map.values.count { (it.flags and bit) != 0 }
-        if (n > 0) items.add(TilePropListItem("flag:$bit", i18n(label), n, kind))
+        val n = merged.values.count { (it.flags and bit) != 0 }
+        items.add(TilePropListItem("flag:$bit", i18n(label), n, kind))
     }
     addFlag(1, "实心", 1)
     addFlag(2, "水", 2)
     addFlag(4, "危险", 3)
     val tagCounts = LinkedHashMap<String, Int>()
-    for (p in map.values) {
+    for (p in merged.values) {
         for (t in splitTileTags(p.tags)) {
             tagCounts[t] = (tagCounts[t] ?: 0) + 1
         }
@@ -1908,13 +1930,15 @@ private fun buildTilePropItems(map: Map<Int, TilePropInfo>): List<TilePropListIt
         items.add(TilePropListItem("tag:$tag", i18n("标签：$tag"), n, 4))
     }
     val nameCounts = LinkedHashMap<String, Int>()
-    for (p in map.values) {
+    for (p in merged.values) {
         val nm = p.name.trim()
         if (nm.isNotEmpty()) nameCounts[nm] = (nameCounts[nm] ?: 0) + 1
     }
     for ((nm, n) in nameCounts) {
         items.add(TilePropListItem("name:$nm", i18n("名称：$nm"), n, 5))
     }
+    items.add(TilePropListItem("all", i18n("全部地块"), total, 6))
+    items.add(TilePropListItem("none", i18n("无属性"), (total - merged.size).coerceAtLeast(0), 7))
     return items
 }
 
