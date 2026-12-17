@@ -57,7 +57,8 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     }
     val sel = MapHub.selectedTile
     val sourceBlock: MapTilesetBlock? = if (activeIdx in blocks.indices) blocks[activeIdx] else {
-        if (sel > 0) blocks.firstOrNull { tilingBlockHasTile(it, sel) } else null
+        if (sel > 0) blocks.firstOrNull { tilingBlockHasTile(it, sel) } ?: blocks.firstOrNull()
+        else blocks.firstOrNull()
     }
     val objs = MapHub.tilingObjects
     val layerMeta = MapHub.layerMeta

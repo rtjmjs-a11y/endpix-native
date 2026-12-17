@@ -60,23 +60,10 @@ fun MapEditorChrome(
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧 3 个固定非空地块快捷片 + 工作区切换按钮(同画布 ColorColumn, 垂直居中)
-        val railSlot = EpLayout.swatch + 3.dp
-        val railH = railSlot * 4f - 3.dp
-        val switchTop = ((maxHeight - railH) / 2f).coerceAtLeast(0.dp) + railSlot * 3f
+        // 右侧 3 个固定非空地块快捷片(同画布 ColorColumn, 垂直居中)
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
-        // 工作区子菜单: 面板高度中间与切换按钮高度中间对齐
-        if (MapHub.showWorkspaceSwitch) {
-            val switchCenterY = switchTop + EpLayout.swatch / 2f
-            val wsPanelTop = (switchCenterY - EpWorkspacePanelHeight / 2f).coerceAtLeast(0.dp)
-            MapWorkspacePanel(
-                onClose = { MapHub.showWorkspaceSwitch = false },
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = wsPanelTop, end = EpLayout.edge + EpLayout.swatch + 6.dp)
-            )
-        }
         // 底部按钮组(同画布 BottomButtons 位置)
         MapChromeBottomBar(
             onZoomIn = onZoomIn,
@@ -303,94 +290,6 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                     }
                 }
             }
-        }
-        // 三个地块快捷片下方: 切换工作区按钮(地图 / 平铺化 / 拼装块)
-        // 短按开关子菜单; 长按 240ms 立即弹菜单并上下滑 10dp/档实时切换工作区, 松手收起
-        val wsActive = MapHub.showWorkspaceSwitch
-        val wsHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-        Box(
-            Modifier.size(EpLayout.swatch)
-                .background(if (wsActive) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(2.dp))
-                .border(1.dp, if (wsActive) Ep.HighlightSel else Ep.Line, RoundedCornerShape(2.dp))
-                .pointerInput(Unit) {
-                    val stepPx = 10.dp.toPx()
-                    kotlinx.coroutines.coroutineScope {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            var long = false
-                            var lastY = down.position.y
-                            var acc = 0f
-                            var curIdx = MapHub.draftKind.coerceIn(0, 2)
-                            val timer = launch {
-                                kotlinx.coroutines.delay(240)
-                                long = true
-                                MapHub.showWorkspaceSwitch = true
-                                MapHub.showTilingObjects = false
-                                MapHub.showExtraTilesets = false
-                                MapHub.showLayers = false
-                                MapHub.showMoreTools = false
-                                MapHub.showSettingsMenu = false
-                                MapHub.showDrawer = false
-                                MapHub.showAdjust = false
-                                MapHub.showToolSub = false
-                                MapHub.showMinimap = false
-                                wsHaptics.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            }
-                            while (true) {
-                                val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
-                                ch.consume()
-                                if (long) {
-                                    acc += ch.position.y - lastY
-                                    lastY = ch.position.y
-                                    // 上滑(负 dy)=上一个; 下滑=下一个; 每跨 10dp 切一个工作区
-                                    while (acc <= -stepPx) {
-                                        acc += stepPx
-                                        val n = (curIdx - 1).coerceAtLeast(0)
-                                        if (n != curIdx) {
-                                            curIdx = n
-                                            MapHub.switchDraft(curIdx)
-                                            MapHub.showWorkspaceSwitch = true
-                                        }
-                                    }
-                                    while (acc >= stepPx) {
-                                        acc -= stepPx
-                                        val n = (curIdx + 1).coerceAtMost(2)
-                                        if (n != curIdx) {
-                                            curIdx = n
-                                            MapHub.switchDraft(curIdx)
-                                            MapHub.showWorkspaceSwitch = true
-                                        }
-                                    }
-                                } else {
-                                    lastY = ch.position.y
-                                }
-                            }
-                            timer.cancel()
-                            if (long) {
-                                // 长按=快速切换工作区: 松手落定并收起菜单
-                                MapHub.showWorkspaceSwitch = false
-                            } else {
-                                MapHub.showWorkspaceSwitch = !MapHub.showWorkspaceSwitch
-                                if (MapHub.showWorkspaceSwitch) {
-                                    MapHub.showTilingObjects = false
-                                    MapHub.showExtraTilesets = false
-                                    MapHub.showLayers = false
-                                    MapHub.showMoreTools = false
-                                    MapHub.showSettingsMenu = false
-                                    MapHub.showDrawer = false
-                                    MapHub.showAdjust = false
-                                    MapHub.showToolSub = false
-                                    MapHub.showMinimap = false
-                                }
-                            }
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            EpIcon(99, if (wsActive) Color.Black else Color.White, size = 22.dp)
         }
     }
 }

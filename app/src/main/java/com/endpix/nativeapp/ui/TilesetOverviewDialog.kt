@@ -92,10 +92,11 @@ fun TilesetOverviewDialog() {
     }
     // 当前放大的块(null=总览态); 与 TilesetOverviewHub 同步, 关闭/重开/切视图都保留上次选择
     var focused by remember { mutableStateOf(TilesetOverviewHub.sourceFocus) }
-    // 地块集 / 组装块 / 合并集 视图(保留上次选择)
-    var boardMode by remember { mutableStateOf(TilesetOverviewHub.boardMode) }
+    // 地块集 / 合并集 视图(保留上次选择; 组装块视图已移除)
+    var boardMode by remember { mutableStateOf(false) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
-    if (boardMode && mergeMode) mergeMode = false
+    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四
+    var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
     // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
@@ -354,16 +355,10 @@ fun TilesetOverviewDialog() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !boardMode && !mergeMode) {
-                            boardMode = false
-                            mergeMode = false
-                        }
-                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan"), boardMode) {
-                            boardMode = true
+                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !mergeMode) {
                             mergeMode = false
                         }
                         ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan"), mergeMode) {
-                            boardMode = false
                             mergeMode = true
                         }
                     }
@@ -582,22 +577,70 @@ fun TilesetOverviewDialog() {
                     }
                 } else if (mergeMode) {
                     val lay = mergeLayout
+                    val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
+                    val roleMask = if (enabledObj == null) 0 else
+                        (if (enabledObj.outerSet) 0x1FF else 0) or
+                        (if (enabledObj.innerSet) 0x1E00 else 0)
                     if (img == null || blocks.isEmpty() || lay == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
                         }
                     } else {
-                        MergedTilesetView(
-                            layout = lay,
-                            blocks = blocks,
-                            atlas = img,
-                            tileW = tileW,
-                            tileH = tileH,
-                            autoIds = autoIds,
-                            onPick = { id -> if (id > 0) MapHub.chooseTile(id) },
-                            onOutsideTap = { requestClose() },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Box(Modifier.fillMaxSize()) {
+                            MergedTilesetView(
+                                layout = lay,
+                                blocks = blocks,
+                                atlas = img,
+                                tileW = tileW,
+                                tileH = tileH,
+                                autoIds = autoIds,
+                                tilingObj = enabledObj,
+                                tilingRoleMask = roleMask,
+                                onPick = { id, blockIdx ->
+                                    if (mergeTool == 0) {
+                                        if (id > 0) MapHub.chooseTile(id)
+                                    } else {
+                                        val target = MapHub.tilingObjects.firstOrNull {
+                                            it.id == MapHub.enabledTilingId
+                                        }
+                                        if (target == null) {
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                i18n("先在平铺对象里选择或新建一个平铺对象"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            val b = blocks.getOrNull(blockIdx)
+                                            val first = b?.let { MapHub.tilingBlockIds(it).firstOrNull() }
+                                            val tplList = MapHub.tilingTemplateBlocks()
+                                            val tpl = if (first != null) tplList.indexOfFirst {
+                                                MapHub.tilingBlockIds(it).firstOrNull() == first
+                                            } else -1
+                                            if (tpl < 0) {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    i18n("这个地块集不是 3×7 或 3×10，不能设置平铺"),
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                MapHub.bindTilingObjectTemplate(
+                                                    target.id, tpl, if (mergeTool == 2) 1 else 0
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onOutsideTap = { requestClose() },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (mergeTilingPanel) {
+                                MapTilingObjectsPanel(
+                                    onClose = { mergeTilingPanel = false },
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                        .padding(end = 8.dp)
+                                )
+                            }
+                        }
                     }
                 } else if (img == null || blocks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -742,6 +785,42 @@ fun TilesetOverviewDialog() {
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 合并集平铺设置底部按钮条(位于内容下方、系统导航栏上方)
+            if (mergeMode) {
+                val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp)
+                            .clickable(interactionSource = null, indication = null) { },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
+                                mergeTool = if (mergeTool == 1) 0 else 1
+                            }
+                            MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
+                                mergeTool = if (mergeTool == 2) 0 else 2
+                            }
+                            MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
+                                mergeTilingPanel = !mergeTilingPanel
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
+                                color = if (enabledObj != null) Ep.Text else Ep.Sub,
+                                fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                         }
                     }
                 }
@@ -1133,7 +1212,9 @@ private fun MergedTilesetView(
     tileW: Int,
     tileH: Int,
     autoIds: Set<Int>,
-    onPick: (Int) -> Unit,
+    tilingObj: TilingObject?,
+    tilingRoleMask: Int,
+    onPick: (Int, Int) -> Unit,
     onOutsideTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1143,6 +1224,7 @@ private fun MergedTilesetView(
     val th = tileH.coerceAtLeast(1)
     val zoomState = remember(layout) { mutableFloatStateOf(1f) }
     val panState = remember(layout) { mutableStateOf(Offset.Zero) }
+    val markerIconImg = remember { TilingMarkerIcons.buildAtlas().asImageBitmap() }
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
     }
@@ -1191,7 +1273,7 @@ private fun MergedTilesetView(
                     val lc = bc - p.x
                     val lr = br - p.y
                     val id = (b.atlasRow + lr) * b.atlasCols + lc + 1
-                    if (id > 0) currentOnPick(id)
+                    if (id > 0) currentOnPick(id, p.index)
                     return
                 }
             }
@@ -1322,6 +1404,49 @@ private fun MergedTilesetView(
                     style = Stroke(blockStroke)
                 )
             }
+            // 当前平铺对象的 13 块角色标记(外八/内四)叠加在合并集对应源地块上
+            if (tilingObj != null && tilingRoleMask != 0) {
+                val roleLocals = intArrayOf(4, 1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20)
+                val roleColors = longArrayOf(
+                    0xFF43A047L,
+                    0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L,
+                    0xFFFF9800L, 0xFFFF9800L, 0xFFFF9800L, 0xFFFF9800L,
+                    0xFFE040FBL, 0xFFE040FBL, 0xFFE040FBL, 0xFFE040FBL
+                )
+                for (p in layout.placements) {
+                    val b = blocks.getOrNull(p.index) ?: continue
+                    val ids = MapHub.tilingBlockIds(b)
+                    if (ids.size != tilingObj.tileIds.size || ids != tilingObj.tileIds) continue
+                    for (role in 0 until 13) {
+                        if ((tilingRoleMask and (1 shl role)) == 0) continue
+                        val local = roleLocals[role]
+                        val lc = local % 3
+                        val lr = local / 3
+                        if (lc >= b.cols || lr >= b.rows) continue
+                        val rx = sx(left + (p.x + lc) * cw)
+                        val ry = sy(top + (p.y + lr) * ch)
+                        val rw = cw * zoom
+                        val rh = ch * zoom
+                        drawRect(Color(roleColors[role]).copy(alpha = 0.40f), Offset(rx, ry), Size(rw, rh))
+                        val cs = minOf(cw, ch) * zoom
+                        if (cs >= 11f) {
+                            val ac = role % 4
+                            val ar = role / 4
+                            val side = (cs * 0.78f).roundToInt().coerceAtLeast(1)
+                            val ix = (rx + rw * 0.5f - side * 0.5f).roundToInt()
+                            val iy = (ry + rh * 0.5f - side * 0.5f).roundToInt()
+                            drawImage(
+                                markerIconImg,
+                                srcOffset = IntOffset(ac * TilingMarkerIcons.CELL, ar * TilingMarkerIcons.CELL),
+                                srcSize = IntSize(TilingMarkerIcons.CELL, TilingMarkerIcons.CELL),
+                                dstOffset = IntOffset(ix, iy),
+                                dstSize = IntSize(side, side),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    }
+                }
+            }
             // 平铺对象中间地块: 白色 AUTO 标记(与其他地块集视图一致)
             val cellScreen = minOf(cw, ch) * zoom
             if (autoIds.isNotEmpty() && cellScreen > 2f) {
@@ -1406,6 +1531,40 @@ private fun MergedTilesetView(
                 Offset(sx(left), sy(top)),
                 Size(bw * zoom, bh * zoom),
                 style = Stroke(1.5.dp.toPx())
+            )
+        }
+    }
+}
+
+/** 合并集页的平铺工具按钮(外八/内四/平铺对象): 扁平胶囊 + 图标 + 选中高亮, 放在屏幕底部导航栏上方. */
+@Composable
+private fun MergeToolBtn(label: String, icon: Int, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(36.dp)
+            .background(
+                if (active) Ep.HighlightSel else Ep.Panel.copy(alpha = 0.88f),
+                RoundedCornerShape(6.dp)
+            )
+            .border(
+                1.dp,
+                if (active) Ep.HighlightSel else Ep.Line,
+                RoundedCornerShape(6.dp)
+            )
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SubIcon(icon, if (active) Color.Black else Ep.Text, size = 17.dp)
+            Text(
+                label,
+                color = if (active) Color.Black else Ep.Text,
+                fontSize = 10.sp,
+                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1, softWrap = false
             )
         }
     }
