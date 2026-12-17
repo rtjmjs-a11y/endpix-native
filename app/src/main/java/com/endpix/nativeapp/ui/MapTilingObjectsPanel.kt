@@ -37,7 +37,11 @@ import kotlin.math.roundToInt
  * 返回地图后, 平铺对象对应地块会在格中心标 AUTO.
  */
 @Composable
-fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun MapTilingObjectsPanel(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onNewCenter: (() -> Unit)? = null,
+) {
     val blocks = remember(MapHub.tilesetBlocks) { MapHub.tilingTemplateBlocks() }
     var activeIdx by remember { mutableStateOf(-1) }
     var probed by remember { mutableStateOf(false) }
@@ -191,12 +195,56 @@ fun MapTilingObjectsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(4.dp))
         }
-        // ---- 中心地块类型: 中心工具多选保存的地块类别(合并同类项) ----
-        if (MapHub.centerTypes.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            TilingLayerHeader(i18n("中心地块类型"), MapHub.centerTypes.size)
+        // ---- 中心地块类型: 中心工具多选保存的地块类别(合并同类项), 在平铺对象面板内管理 ----
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                i18n("中心地块类型"),
+                color = Ep.Sub, fontSize = 8.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false
+            )
+            Spacer(Modifier.width(5.dp))
+            if (MapHub.centerTypes.isNotEmpty()) {
+                Text(
+                    "${MapHub.centerTypes.size}", color = Ep.Sub,
+                    fontSize = 8.5.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (onNewCenter != null) {
+                Box(
+                    Modifier.height(22.dp)
+                        .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                        .epClickable(interactionSource = null, indication = null) { onNewCenter() }
+                        .padding(horizontal = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        i18n("+ 新建"), color = Ep.Text, fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false
+                    )
+                }
+            }
+        }
+        if (MapHub.centerTypes.isEmpty()) {
+            Text(
+                i18n("还没有中心地块类型：点「+ 新建」，在合并集点选多个地块后点底部「保存类型」创建"),
+                color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+            )
+        } else {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (ct in MapHub.centerTypes) CenterTypeRow(ct)
+                for (ct in MapHub.centerTypes) {
+                    CenterTypeRow(
+                        ct = ct,
+                        selected = MapHub.selectedCenterId == ct.id,
+                        onSelect = { MapHub.selectCenterType(ct.id) }
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -456,22 +504,32 @@ private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
  * 平铺衔接对象行内的 13 块紧凑预览：
  * 左侧 3×3 九块(四角外角+四边+中心)，右侧 2×2 四块内四角(不散开)；每格 7dp，总 43×27dp。
  */
-// 中心地块类型行: 类型名 + 该类型多选合并的地块缩略图
+// 中心地块类型行: 类型名 + 该类型多选合并的地块缩略图; 点行切换当前中心地块类型
 @Composable
-private fun CenterTypeRow(ct: CenterType) {
+private fun CenterTypeRow(ct: CenterType, selected: Boolean, onSelect: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(34.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+        Modifier.fillMaxWidth().height(36.dp)
+            .background(
+                if (selected) Ep.HighlightSel else Ep.Panel2,
+                RoundedCornerShape(3.dp)
+            )
+            .border(
+                1.dp,
+                if (selected) Ep.HighlightSel else Ep.Line,
+                RoundedCornerShape(3.dp)
+            )
+            .epClickable(interactionSource = null, indication = null) { onSelect() }
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             ct.name.ifBlank { i18n("类型${ct.id}") },
-            color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, softWrap = false
+            color = if (selected) Color.Black else Ep.Text,
+            fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 72.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Row(
             Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -479,12 +537,17 @@ private fun CenterTypeRow(ct: CenterType) {
         ) {
             for (tid in ct.tileIds.take(6)) TilingTileSwatch(tid, 20.dp)
             if (ct.tileIds.size > 6) {
-                Text("+${ct.tileIds.size - 6}", color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+                Text(
+                    "+${ct.tileIds.size - 6}",
+                    color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
+                    fontSize = 8.sp, maxLines = 1
+                )
             }
         }
         Text(
             i18n("${ct.tileIds.size} 块"),
-            color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
+            color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
+            fontSize = 8.sp, maxLines = 1, softWrap = false
         )
     }
 }
