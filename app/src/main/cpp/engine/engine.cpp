@@ -2294,8 +2294,9 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 : (l >= 0 && l < mapDoc_.layerCount &&
                    mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
             if (okLayer) {
-                // 油漆桶改为「区域消除」: 点按清除连通的同种地块区域
-                if (mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, 0)) {
+                // 油漆桶: 将点按处连通的同种地块区域填充为当前选中地块
+                const uint32_t fillId = mapTileId_.load();
+                if (fillId > 0 && mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, fillId)) {
                     if (!sc) {
                         mapDocDirty_ = true;
                         mapUnsaved_.store(true);

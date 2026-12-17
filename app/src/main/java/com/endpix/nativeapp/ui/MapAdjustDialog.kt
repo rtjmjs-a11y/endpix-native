@@ -294,9 +294,9 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     ) { MapHub.changeEraseSize(it) }
     Text(
         i18n(
-            "油漆桶：点按清除连通的同种地块区域",
-            "Bucket: tap to clear a connected region of the same tile.",
-            "Ember: ketuk untuk menghapus area ubin sejenis yang terhubung."
+            "油漆桶：点按将连通的同种地块区域填充为当前选中地块",
+            "Bucket: tap to fill a connected region of the same tile with the selected tile.",
+            "Ember: ketuk untuk mengisi area ubin sejenis yang terhubung dengan ubin terpilih."
         ),
         color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
         modifier = Modifier.padding(top = 2.dp)
