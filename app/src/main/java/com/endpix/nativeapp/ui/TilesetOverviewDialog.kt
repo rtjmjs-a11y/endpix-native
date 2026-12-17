@@ -95,7 +95,8 @@ fun TilesetOverviewDialog() {
     // 地块集 / 合并集 视图(保留上次选择; 组装块视图已移除)
     var boardMode by remember { mutableStateOf(false) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
-    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集平铺工具: 0=选片 1=外八 2=内四 3=中心
+    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块模式; 1=外八 2=内四 3=中心(平铺编辑模式)
+    var lastEditTool by remember { mutableIntStateOf(1) }     // 平铺编辑模式上次使用的工具(1=外八 2=内四 3=中心)
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板(含中心地块列表)
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
@@ -666,48 +667,63 @@ fun TilesetOverviewDialog() {
                                         editingCenterId = 0
                                         centerSelected = emptySet()
                                         mergeTool = 3
+                                        lastEditTool = 3
                                         mergeTilingPanel = false
                                     },
                                     onReselectCenter = { ct ->
                                         editingCenterId = ct.id
                                         centerSelected = ct.tileIds.toSet()
                                         mergeTool = 3
+                                        lastEditTool = 3
                                         mergeTilingPanel = false
                                     },
                                     modifier = Modifier.align(Alignment.CenterEnd)
                                         .padding(end = 8.dp)
                                 )
                             }
-                            // 左下角竖排: 中心 / 外八 / 内四
+                            // 左下角竖排: 模式按钮(选取地块/平铺编辑) + 平铺编辑模式下的 中心 / 外八 / 内四
                             Column(
                                 Modifier.align(Alignment.BottomStart)
                                     .padding(start = 8.dp, bottom = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 horizontalAlignment = Alignment.Start
                             ) {
-                                MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
-                                    if (mergeTool == 3) {
+                                MergeToolBtn(
+                                    if (mergeTool == 0) i18n("选取地块") else i18n("平铺编辑"),
+                                    -1, mergeTool == 0
+                                ) {
+                                    if (mergeTool == 0) {
+                                        // 选取地块 -> 平铺编辑: 恢复上次使用的编辑工具(默认外八)
+                                        mergeTool = lastEditTool
+                                    } else {
+                                        // 平铺编辑 -> 选取地块: 清空未保存的中心多选/编辑状态
                                         mergeTool = 0
                                         editingCenterId = 0
                                         centerSelected = emptySet()
-                                    } else {
+                                    }
+                                }
+                                if (mergeTool != 0) {
+                                    MergeToolBtn(i18n("中心"), 95, mergeTool == 3) {
                                         mergeTool = 3
+                                        lastEditTool = 3
                                         editingCenterId = 0
                                     }
-                                }
-                                MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
-                                    if (mergeTool == 3) {
-                                        editingCenterId = 0
-                                        centerSelected = emptySet()
+                                    MergeToolBtn(i18n("外八"), 96, mergeTool == 1) {
+                                        if (mergeTool == 3) {
+                                            editingCenterId = 0
+                                            centerSelected = emptySet()
+                                        }
+                                        mergeTool = 1
+                                        lastEditTool = 1
                                     }
-                                    mergeTool = if (mergeTool == 1) 0 else 1
-                                }
-                                MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
-                                    if (mergeTool == 3) {
-                                        editingCenterId = 0
-                                        centerSelected = emptySet()
+                                    MergeToolBtn(i18n("内四"), 97, mergeTool == 2) {
+                                        if (mergeTool == 3) {
+                                            editingCenterId = 0
+                                            centerSelected = emptySet()
+                                        }
+                                        mergeTool = 2
+                                        lastEditTool = 2
                                     }
-                                    mergeTool = if (mergeTool == 2) 0 else 2
                                 }
                             }
                             // 右下角竖排: 平铺对象; 中心工具时追加保存类型/清空
