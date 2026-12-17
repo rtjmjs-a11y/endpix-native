@@ -502,11 +502,11 @@ private fun TilingObjectEditDialog(
                 TilingFieldRow(i18n("属性"), props) { props = it }
                 Spacer(Modifier.height(8.dp))
                 // 3) 外/内中心地块类型选择(单选, 可清空)
-                Text(i18n("外部类型（外八）"), color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("外部视为地块"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(4.dp))
                 CenterTypeListChooser(selected = outerType) { outerType = it }
                 Spacer(Modifier.height(7.dp))
-                Text(i18n("内部类型（内四）"), color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("内部视为地块"), color = Ep.Sub, fontSize = 9.sp)
                 Spacer(Modifier.height(4.dp))
                 CenterTypeListChooser(selected = innerType) { innerType = it }
                 Spacer(Modifier.height(8.dp))
