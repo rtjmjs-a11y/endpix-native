@@ -197,6 +197,7 @@ fun TilesetOverviewDialog() {
     val requestClose: () -> Unit = {
         if (!closing) {
             closing = true
+            MapHub.terrainPickSlot = -1
             scope.launch {
                 animateProgress(0f, 1f, 140, { p -> FastOutSlowInEasing.transform(p) }) { closeProgress = it }
                 MapHub.showTilesetOverview = false
@@ -684,7 +685,17 @@ fun TilesetOverviewDialog() {
                                                 centerSelected - id else centerSelected + id
                                         }
                                     } else if (mergeTool == 0) {
-                                        if (id > 0) MapHub.chooseTile(id)
+                                        if (id > 0) {
+                                            val pickSlot = MapHub.terrainPickSlot
+                                            if (pickSlot >= 0) {
+                                                if (pickSlot == 0) MapHub.terrainTileA = id
+                                                else MapHub.terrainTileB = id
+                                                MapHub.terrainPickSlot = -1
+                                                requestClose()
+                                            } else {
+                                                MapHub.chooseTile(id)
+                                            }
+                                        }
                                     } else if (mergeTool == 4) {
                                         // 地块属性模式: 点按仅查看, 不改数据/不选片
                                     } else {

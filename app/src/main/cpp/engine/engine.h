@@ -143,6 +143,14 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({114, 0.0f, 0.0f, 0.0f});
     }
+    void requestMapApplyGrid(int layer, std::vector<uint32_t> ids) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapApplyGridQ_.push_back({layer, std::move(ids)});
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({113, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapSetGrid(int layer, std::vector<uint32_t> ids) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -955,6 +963,7 @@ private:
     std::deque<MapRectReq> mapRectQ_;
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
+    std::deque<MapGridReq> mapApplyGridQ_;
     std::deque<MapEditReq> mapEditQ_;
     std::string mapLayerPropsCache_, mapSelObjCache_, mapObjsCache_;
     // 背景板(0=画布 1=地图)

@@ -2507,6 +2507,36 @@ void Engine::handleMapAction(const Ev& e) {
         mapRedoN_.store(mapDoc_.redoCount());
         return;
     }
+    if (e.action == 113) {
+        MapGridReq r;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapApplyGridQ_.empty()) return;
+            r = std::move(mapApplyGridQ_.front());
+            mapApplyGridQ_.pop_front();
+        }
+        const int l = r.layer;
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        if (!mapDoc_.layers[(size_t)l].visible || mapDoc_.layers[(size_t)l].locked) return;
+        const int n = mapDoc_.wTiles * mapDoc_.hTiles;
+        if ((int)r.ids.size() < n || n <= 0) return;
+        mapDoc_.beginStroke(l);
+        int changed = 0;
+        for (int y = 0; y < mapDoc_.hTiles; y++) {
+            for (int x = 0; x < mapDoc_.wTiles; x++) {
+                if (mapDoc_.set(l, x, y, r.ids[(size_t)y * (size_t)mapDoc_.wTiles + (size_t)x])) changed++;
+            }
+        }
+        mapDoc_.endStroke();
+        if (changed > 0) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+        }
+        return;
+    }
     if (e.action == 122) {
         MapGridReq r;
         {

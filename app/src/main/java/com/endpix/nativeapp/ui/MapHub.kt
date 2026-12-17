@@ -2,7 +2,9 @@ package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -219,8 +221,16 @@ object MapHub {
     var showSettingsMenu by mutableStateOf(false)
     // 更多工具(左栏第 6 项): 地图显示开关集合
     var showMoreTools by mutableStateOf(false)
-    // 左下抽屉(地图版暂时为空)
+    // 左下抽屉
     var showDrawer by mutableStateOf(false)
+    // 抽屉·地形生成(第一个功能): 双地块 RTS 地形生成
+    var terrainTileA by mutableIntStateOf(0)
+    var terrainTileB by mutableIntStateOf(0)
+    var terrainRatio by mutableFloatStateOf(0.35f)
+    var terrainSeed by mutableLongStateOf(20261218L)
+    var terrainPickSlot by mutableIntStateOf(-1)   // 0=选主地块A 1=选次地块B; >=0 时合并集选片写回槽位并关闭
+    var terrainConfirm by mutableStateOf(false)
+    var terrainBusy by mutableStateOf(false)
     // 竖屏锁(与画布共用 fixedPortrait 设置): 开=锁定竖屏不随重力转横屏
     var portraitLock by mutableStateOf(true)
     var onPortraitLockChanged: ((Boolean) -> Unit)? = null
