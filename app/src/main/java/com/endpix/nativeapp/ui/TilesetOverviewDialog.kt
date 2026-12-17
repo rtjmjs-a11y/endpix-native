@@ -96,9 +96,14 @@ fun TilesetOverviewDialog() {
     // 地块集 / 合并集 视图(保留上次选择; 组装块视图已移除)
     var boardMode by remember { mutableStateOf(false) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
-    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块模式; 1=外八 2=内四 3=中心(平铺编辑模式)
+    var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块; 1=外八 2=内四 3=中心(平铺编辑); 4=地块属性
     var lastEditTool by remember { mutableIntStateOf(1) }     // 平铺编辑模式上次使用的工具(1=外八 2=内四 3=中心)
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板(含中心地块列表)
+    var mergePropPanel by remember { mutableStateOf(false) }   // 合并集页地块属性列表面板
+    var tileProps by remember { mutableStateOf<Map<Int, TilePropInfo>>(emptyMap()) }
+    var propItems by remember { mutableStateOf<List<TilePropListItem>>(emptyList()) }
+    var propSelectedId by remember { mutableStateOf<String?>("all") }
+    var propRev by remember { mutableIntStateOf(0) }
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
     var boardSel by remember { mutableIntStateOf(-1) }
@@ -209,6 +214,50 @@ fun TilesetOverviewDialog() {
 
     val bmp = MapHub.tileset
     val img = remember(bmp) { bmp?.asImageBitmap() }
+    // 合并集「地块属性」模式: 从原生读取当前地图全部地块属性并生成属性列表
+    LaunchedEffect(mergeMode, mergeTool, propRev) {
+        if (mergeMode && mergeTool == 4) {
+            val raw = withContext(Dispatchers.Default) { MapInput.tilePropsAll?.invoke() } ?: ""
+            val map = LinkedHashMap<Int, TilePropInfo>()
+            for (line in raw.split('\n')) {
+                if (line.isBlank()) continue
+                val parts = line.split('\t')
+                val tid = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                if (tid <= 0) continue
+                val flags = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val nm = parts.getOrNull(2) ?: ""
+                val tg = parts.getOrNull(3) ?: ""
+                if (flags == 0 && nm.isBlank() && tg.isBlank()) continue
+                map[tid] = TilePropInfo(tid, flags, nm, tg)
+            }
+            tileProps = map
+            val items = buildTilePropItems(map)
+            propItems = items
+            if (propSelectedId != null && items.none { it.id == propSelectedId }) {
+                propSelectedId = "all"
+            }
+        }
+    }
+    // 当前选中属性对应的地块 id 集合(选中 all 或缺省 = 全部拥有属性的地块)
+    val propMatchedIds: Set<Int> = remember(tileProps, propSelectedId) {
+        val sel = propSelectedId
+        when {
+            sel == null || sel == "all" -> tileProps.keys
+            sel.startsWith("flag:") -> {
+                val bit = sel.removePrefix("flag:").toIntOrNull() ?: 0
+                tileProps.values.filter { (it.flags and bit) != 0 }.map { it.id }.toSet()
+            }
+            sel.startsWith("tag:") -> {
+                val tag = sel.removePrefix("tag:")
+                tileProps.values.filter { splitTileTags(it.tags).contains(tag) }.map { it.id }.toSet()
+            }
+            sel.startsWith("name:") -> {
+                val nm = sel.removePrefix("name:")
+                tileProps.values.filter { it.name == nm }.map { it.id }.toSet()
+            }
+            else -> tileProps.keys
+        }
+    }
     // 仅平铺对象的中间地块: 格中心标白色 AUTO(外八/内四不标)
     val autoIds = MapHub.allTilingCenterIds()
     val cols = MapHub.tsCols
@@ -598,9 +647,11 @@ fun TilesetOverviewDialog() {
                                 tileW = tileW,
                                 tileH = tileH,
                                 autoIds = autoIds,
-                                tilingObj = if (mergeTool == 0) null else enabledObj,
-                                tilingRoleMask = if (mergeTool == 0) 0 else roleMask,
+                                tilingObj = if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) enabledObj else null,
+                                tilingRoleMask = if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) roleMask else 0,
                                 selectedCenterTiles = centerSelected,
+                                propTiles = if (mergeTool == 4) tileProps else emptyMap(),
+                                propMarkedIds = if (mergeTool == 4) propMatchedIds else emptySet(),
                                 onPick = { id, blockIdx ->
                                     if (mergeTool == 3) {
                                         // 中心工具: 多选地块(tileId)合并为同一地块类型(待保存)
@@ -610,6 +661,8 @@ fun TilesetOverviewDialog() {
                                         }
                                     } else if (mergeTool == 0) {
                                         if (id > 0) MapHub.chooseTile(id)
+                                    } else if (mergeTool == 4) {
+                                        // 地块属性模式: 点按仅查看, 不改数据/不选片
                                     } else {
                                         val target = MapHub.tilingObjects.firstOrNull {
                                             it.id == MapHub.enabledTilingId
@@ -661,7 +714,7 @@ fun TilesetOverviewDialog() {
                                 onOutsideTap = { requestClose() },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (mergeTilingPanel && mergeTool != 0) {
+                            if (mergeTilingPanel && (mergeTool == 1 || mergeTool == 2 || mergeTool == 3)) {
                                 MapTilingObjectsPanel(
                                     onClose = { mergeTilingPanel = false },
                                     onNewCenter = {
@@ -670,6 +723,7 @@ fun TilesetOverviewDialog() {
                                         mergeTool = 3
                                         lastEditTool = 3
                                         mergeTilingPanel = false
+                                        mergePropPanel = false
                                     },
                                     onReselectCenter = { ct ->
                                         editingCenterId = ct.id
@@ -677,13 +731,26 @@ fun TilesetOverviewDialog() {
                                         mergeTool = 3
                                         lastEditTool = 3
                                         mergeTilingPanel = false
+                                        mergePropPanel = false
                                     },
                                     modifier = Modifier.align(Alignment.CenterEnd)
                                         .padding(end = 8.dp)
                                 )
                             }
+                            if (mergePropPanel && mergeTool == 4) {
+                                MapTilePropListPanel(
+                                    items = propItems,
+                                    selectedId = propSelectedId,
+                                    totalTiles = tileProps.size,
+                                    onSelect = { propSelectedId = it },
+                                    onRefresh = { propRev++ },
+                                    onClose = { mergePropPanel = false },
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                        .padding(end = 8.dp)
+                                )
+                            }
                             // 左下角竖排: 平铺编辑模式下的 中心 / 外八 / 内四
-                            if (mergeTool != 0) {
+                            if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
                                 Column(
                                     Modifier.align(Alignment.BottomStart)
                                         .padding(start = 8.dp, bottom = 10.dp),
@@ -720,23 +787,44 @@ fun TilesetOverviewDialog() {
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                if (mergeTool != 0) {
+                                if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
                                     MergeToolBtn(i18n("平铺对象"), 98, mergeTilingPanel) {
                                         mergeTilingPanel = !mergeTilingPanel
                                     }
+                                } else if (mergeTool == 4) {
+                                    MergeToolBtn(i18n("属性列表"), -1, mergePropPanel) {
+                                        mergePropPanel = !mergePropPanel
+                                    }
                                 }
                                 MergeModeSwitch(
-                                    editing = mergeTool != 0,
-                                    onClick = {
-                                        if (mergeTool == 0) {
-                                            // 选取地块 -> 平铺编辑: 恢复上次使用的编辑工具(默认外八)
-                                            mergeTool = lastEditTool
-                                        } else {
-                                            // 平铺编辑 -> 选取地块: 隐藏平铺对象按钮/面板/标记并清空未保存状态
-                                            mergeTool = 0
-                                            editingCenterId = 0
-                                            centerSelected = emptySet()
-                                            mergeTilingPanel = false
+                                    mode = when (mergeTool) {
+                                        0 -> 0
+                                        4 -> 2
+                                        else -> 1
+                                    },
+                                    onSelect = { m ->
+                                        when (m) {
+                                            0 -> {
+                                                // 选取地块: 隐藏平铺对象/属性面板/标记并清空未保存状态
+                                                mergeTool = 0
+                                                editingCenterId = 0
+                                                centerSelected = emptySet()
+                                                mergeTilingPanel = false
+                                                mergePropPanel = false
+                                            }
+                                            1 -> {
+                                                // 平铺编辑: 恢复上次使用的编辑工具(默认外八)
+                                                mergeTool = lastEditTool
+                                                mergePropPanel = false
+                                            }
+                                            else -> {
+                                                // 地块属性: 打开属性列表并加载当前地块属性
+                                                mergeTool = 4
+                                                editingCenterId = 0
+                                                centerSelected = emptySet()
+                                                mergeTilingPanel = false
+                                                mergePropPanel = true
+                                            }
                                         }
                                     }
                                 )
@@ -784,7 +872,7 @@ fun TilesetOverviewDialog() {
                                 }
                             }
                             // 底部居中: 仅在平铺编辑模式显示当前平铺对象名
-                            if (mergeTool != 0) {
+                            if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
                                 Text(
                                     if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
                                     color = if (enabledObj != null) Ep.Text else Ep.Sub,
@@ -1372,6 +1460,8 @@ private fun MergedTilesetView(
     tilingObj: TilingObject?,
     tilingRoleMask: Int,
     selectedCenterTiles: Set<Int>,
+    propTiles: Map<Int, TilePropInfo> = emptyMap(),
+    propMarkedIds: Set<Int> = emptySet(),
     onPick: (Int, Int) -> Unit,
     onOutsideTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1605,6 +1695,56 @@ private fun MergedTilesetView(
                     }
                 }
             }
+            // 地块属性模式: 显示拥有属性的地块并标记(全部属性地块/选中属性匹配的地块)
+            if (propTiles.isNotEmpty()) {
+                val propEdge = 1.5.dp.toPx().coerceAtLeast(1f)
+                val propMarkStroke = 2.2.dp.toPx().coerceAtLeast(1.5f)
+                val propNc = drawContext.canvas.nativeCanvas
+                for (p in layout.placements) {
+                    val b = blocks.getOrNull(p.index) ?: continue
+                    for (r in 0 until b.rows) {
+                        for (c in 0 until b.cols) {
+                            val gid = (b.atlasRow + r) * b.atlasCols + c + 1
+                            val info = propTiles[gid] ?: continue
+                            val dx = sx(left + (p.x + c) * cw)
+                            val dy = sy(top + (p.y + r) * ch)
+                            val dw = cw * zoom
+                            val dh = ch * zoom
+                            if (dw <= 0f || dh <= 0f) continue
+                            val marked = gid in propMarkedIds
+                            val col = Color(propMarkerColor(info))
+                            if (marked) {
+                                drawRect(col.copy(alpha = 0.30f), Offset(dx, dy), Size(dw, dh))
+                                drawRect(col, Offset(dx, dy), Size(dw, dh), style = Stroke(propMarkStroke))
+                            } else {
+                                drawRect(col.copy(alpha = 0.80f), Offset(dx, dy), Size(dw, dh), style = Stroke(propEdge))
+                            }
+                            // 左上角属性色块标记
+                            val dot = minOf(dw, dh) * 0.19f
+                            if (dot >= 3f) {
+                                drawRect(col, Offset(dx + 1f, dy + 1f), Size(dot, dot))
+                            }
+                            val cellPx = minOf(dw, dh)
+                            if (cellPx >= 20f) {
+                                val label = propCellLabel(info)
+                                if (label.isNotEmpty()) {
+                                    val fontPx = (cellPx * 0.26f)
+                                        .coerceIn(2.5.dp.toPx(), 11.dp.toPx())
+                                    autoFill.textSize = fontPx
+                                    autoStroke.textSize = fontPx
+                                    autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.2f)
+                                    val fm = autoFill.fontMetrics
+                                    val baseOff = -(fm.ascent + fm.descent) * 0.5f
+                                    val cx = dx + dw * 0.5f
+                                    val cy = dy + dh * 0.62f
+                                    propNc.drawText(label, cx, cy + baseOff, autoStroke)
+                                    propNc.drawText(label, cx, cy + baseOff, autoFill)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // 中心工具多选中的地块: 黄色描边高亮
             if (selectedCenterTiles.isNotEmpty()) {
                 val selStroke = 2.dp.toPx().coerceAtLeast(1f)
@@ -1710,6 +1850,81 @@ private fun MergedTilesetView(
                 style = Stroke(1.5.dp.toPx())
             )
         }
+    }
+}
+
+
+
+// ---- 合并集「地块属性」: 当前地图拥有属性的地块与属性列表 ----
+data class TilePropInfo(
+    val id: Int,
+    val flags: Int,
+    val name: String,
+    val tags: String,
+)
+
+private fun splitTileTags(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return raw.split(',', '，', ';', '；', '|', ' ', '\t', '\n')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+}
+
+private fun buildTilePropItems(map: Map<Int, TilePropInfo>): List<TilePropListItem> {
+    if (map.isEmpty()) return emptyList()
+    val items = ArrayList<TilePropListItem>()
+    items.add(TilePropListItem("all", i18n("全部属性地块"), map.size, 0))
+    fun addFlag(bit: Int, label: String, kind: Int) {
+        val n = map.values.count { (it.flags and bit) != 0 }
+        if (n > 0) items.add(TilePropListItem("flag:$bit", i18n(label), n, kind))
+    }
+    addFlag(1, "实心", 1)
+    addFlag(2, "水", 2)
+    addFlag(4, "危险", 3)
+    val tagCounts = LinkedHashMap<String, Int>()
+    for (p in map.values) {
+        for (t in splitTileTags(p.tags)) {
+            tagCounts[t] = (tagCounts[t] ?: 0) + 1
+        }
+    }
+    for ((tag, n) in tagCounts) {
+        items.add(TilePropListItem("tag:$tag", i18n("标签：$tag"), n, 4))
+    }
+    val nameCounts = LinkedHashMap<String, Int>()
+    for (p in map.values) {
+        val nm = p.name.trim()
+        if (nm.isNotEmpty()) nameCounts[nm] = (nameCounts[nm] ?: 0) + 1
+    }
+    for ((nm, n) in nameCounts) {
+        items.add(TilePropListItem("name:$nm", i18n("名称：$nm"), n, 5))
+    }
+    return items
+}
+
+private fun propMarkerColor(p: TilePropInfo): Long = when {
+    (p.flags and 4) != 0 -> 0xFFE53935L   // 危险 红
+    (p.flags and 2) != 0 -> 0xFF1E88E5L   // 水 蓝
+    (p.flags and 1) != 0 -> 0xFFFB8C00L   // 实心 橙
+    p.tags.isNotBlank() -> 0xFFAB47BCL    // 标签 紫
+    p.name.isNotBlank() -> 0xFF43A047L    // 名称 绿
+    else -> 0xFF29B6F6L
+}
+
+private fun propCellLabel(p: TilePropInfo): String {
+    val flags = buildString {
+        if ((p.flags and 1) != 0) append("实")
+        if ((p.flags and 2) != 0) append("水")
+        if ((p.flags and 4) != 0) append("危")
+    }
+    val extra = p.name.trim().ifBlank {
+        splitTileTags(p.tags).firstOrNull() ?: ""
+    }
+    return when {
+        flags.isNotEmpty() && extra.isNotEmpty() -> "$flags $extra"
+        flags.isNotEmpty() -> flags
+        extra.isNotEmpty() -> extra
+        else -> p.tags.trim()
     }
 }
 

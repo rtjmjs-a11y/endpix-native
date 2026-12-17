@@ -1795,6 +1795,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapTileProp(JNIEnv* env, jobject, j
     std::string s = gEngine->mapTilePropSync((uint32_t)id);
     return env->NewStringUTF(s.c_str());
 }
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilePropsAll(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::string s = gEngine->mapTilePropsSync();
+    return env->NewStringUTF(s.c_str());
+}
 extern "C" JNIEXPORT jint JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSelectedObjId(JNIEnv*, jobject) {
     return gEngine ? gEngine->mapSelectedObjId() : 0;

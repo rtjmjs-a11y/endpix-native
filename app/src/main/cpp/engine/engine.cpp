@@ -542,6 +542,23 @@ std::string Engine::mapTilePropSync(uint32_t id) {
     return out;
 }
 
+std::string Engine::mapTilePropsSync() {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncWait_ = true;
+    mapSyncTilePropsOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return {};
+        queue_.push_back({137, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    std::string out = std::move(mapSyncTilePropsOut_);
+    mapSyncWait_ = false;
+    return out;
+}
+
 void Engine::requestMapSetTileset(int w, int h, int cols, int rows, int margin, int spacing,
                                   const uint32_t* argb, size_t argbN, const uint8_t* png, size_t pngN,
                                   bool markDirty) {
@@ -2604,6 +2621,25 @@ void Engine::handleMapAction(const Ev& e) {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
             mapSyncTilePropOut_ = std::move(s);
             mapSyncOk_ = p != nullptr;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 137) {
+        // 所有地块属性: 每行 id\tflags\tname\ttags\n (供合并集地块属性列表一次读取)
+        std::string s;
+        for (const auto& kv : mapDoc_.tileProps) {
+            if (kv.first == 0) continue;
+            s += std::to_string(kv.first); s += '\t';
+            s += std::to_string(kv.second.flags); s += '\t';
+            s += kv.second.name; s += '\t';
+            s += kv.second.tags; s += '\n';
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncTilePropsOut_ = std::move(s);
+            mapSyncOk_ = true;
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();

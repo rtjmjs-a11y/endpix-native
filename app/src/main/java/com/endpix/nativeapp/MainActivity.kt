@@ -2766,6 +2766,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) nativeMapTilePropSet(id, flags, n, t)
         }
         com.endpix.nativeapp.ui.MapInput.tilePropGet = { id -> nativeMapTileProp(id) }
+        com.endpix.nativeapp.ui.MapInput.tilePropsAll = { nativeMapTilePropsAll() }
         com.endpix.nativeapp.ui.MapInput.appendTiles = { mapAppendTilesLauncher?.launch(arrayOf("image/*")) }
     }
 
@@ -9539,6 +9540,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapObjectRemove(layer: Int, id: Int)
     private external fun nativeMapTilePropSet(id: Int, flags: Int, name: String, tags: String)
     private external fun nativeMapTileProp(id: Int): String?
+    private external fun nativeMapTilePropsAll(): String?
     private external fun nativeMapLayerProps(): String?
     private external fun nativeMapSelectedObject(): String?
     private external fun nativeMapObjects(): String?

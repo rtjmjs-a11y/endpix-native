@@ -32,28 +32,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 合并集页模式切换控件: 96×48dp 扁平两段式.
- *  - 上下两段占满整个控件宽度: 上=选取地块, 下=平铺编辑.
+ * 合并集页模式切换控件: 96×70dp 扁平三段式.
+ *  - 上→下三段占满整个控件宽度: 选取地块(0) / 平铺编辑(1) / 地块属性(2).
  *  - 当前模式: Ep.HighlightSel 纯色高亮 + 黑色图标/文字(与 MergeToolBtn 选中态一致);
  *    非当前模式: 透明底 + Ep.Text 文字 + Ep.Sub 图标.
  *  - 面板 Ep.Panel(0.88) + 1dp Ep.Line 边框, 6dp 外圆角 / 4dp 分段圆角; 无阴影/渐变/ripple.
- *  - 点非当前段触发 onClick 切换; 点当前段不重复触发(避免误触把模式切走).
+ *  - 点非当前段触发 onSelect(对应下标 0/1/2); 点当前段不重复触发(避免误触把模式切走).
  */
 @Composable
 fun MergeModeSwitch(
-    editing: Boolean,
-    onClick: () -> Unit,
+    mode: Int,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier
             .width(96.dp)
-            .height(48.dp)
+            .height(70.dp)
             .background(Ep.Panel.copy(alpha = 0.88f), ModeSwitchShape)
             .border(1.dp, Ep.Line, ModeSwitchShape)
             .clip(ModeSwitchShape)
     ) {
-        // 上下两段占满控件宽度: 选取地块 / 平铺编辑
+        // 上下三段占满控件宽度: 选取地块 / 平铺编辑 / 地块属性
         Column(
             Modifier
                 .fillMaxSize()
@@ -62,17 +62,24 @@ fun MergeModeSwitch(
         ) {
             ModeSwitchSegment(
                 label = "选取地块",
-                selected = !editing,
+                selected = mode == 0,
                 glyph = ModeGlyph.Select,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                onClick = onClick
+                onClick = { onSelect(0) }
             )
             ModeSwitchSegment(
                 label = "平铺编辑",
-                selected = editing,
+                selected = mode == 1,
                 glyph = ModeGlyph.Tiling,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                onClick = onClick
+                onClick = { onSelect(1) }
+            )
+            ModeSwitchSegment(
+                label = "地块属性",
+                selected = mode == 2,
+                glyph = ModeGlyph.Attr,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = { onSelect(2) }
             )
         }
     }
@@ -125,7 +132,7 @@ private fun ModeSwitchSegment(
     }
 }
 
-private enum class ModeGlyph { Select, Tiling }
+private enum class ModeGlyph { Select, Tiling, Attr }
 
 /** 自绘扁平图标(24×24 视口, 1.9 描边, 圆头圆角), 不依赖资源 id. */
 @Composable
@@ -184,6 +191,21 @@ private fun ModeGlyphIcon(glyph: ModeGlyph, tint: Color, size: Dp) {
                     close()
                 }
                 drawPath(pencil, tint, style = stroke)
+            }
+            ModeGlyph.Attr -> {
+                // 吊牌标签 + 挂孔 + 两条属性线(地块属性)
+                val tag = Path().apply {
+                    moveTo(3.8f * u, 12f * u)
+                    lineTo(8.6f * u, 7.2f * u)
+                    lineTo(20f * u, 7.2f * u)
+                    lineTo(20f * u, 16.8f * u)
+                    lineTo(8.6f * u, 16.8f * u)
+                    close()
+                }
+                drawPath(tag, tint, style = stroke)
+                drawCircle(tint, radius = 1.25f * u, center = off(10.4f, 12f))
+                line(14.2f, 10.2f, 17.4f, 10.2f)
+                line(14.2f, 13.8f, 17.4f, 13.8f)
             }
         }
     }

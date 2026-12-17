@@ -79,6 +79,7 @@ object MapInput {
     var objRemove: ((Int, Int) -> Unit)? = null
     var tilePropSet: ((Int, Int, String, String) -> Unit)? = null
     var tilePropGet: ((Int) -> String?)? = null
+    var tilePropsAll: (() -> String?)? = null
     // 矩形填充(layer,x0,y0,x1,y1,id) — 油漆桶子菜单「清空整层」用
     var fillRect: ((Int, Int, Int, Int, Int, Int) -> Unit)? = null
     // 平铺化: 一键 13 块八向衔接整张草稿

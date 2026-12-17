@@ -251,6 +251,7 @@ public:
     std::string mapObjects();
     int mapObjsRev() const;
     std::string mapTilePropSync(uint32_t id);
+    std::string mapTilePropsSync();
     int mapSelectedObjId() const { return mapSelObjId_.load(); }
     void requestMapCenterOn(float wx, float wy, bool animate) {
         std::lock_guard<std::mutex> lk(mu_);
@@ -976,6 +977,7 @@ private:
     std::vector<uint32_t> mapThumbOut_;
     uint32_t mapSyncTileId_ = 0;
     std::string mapSyncTilePropOut_;
+    std::string mapSyncTilePropsOut_;
     std::string mapSyncPath_;
     int mapSyncGridW_ = 0, mapSyncGridH_ = 0;
     std::vector<int32_t> mapSyncGridOut_;
