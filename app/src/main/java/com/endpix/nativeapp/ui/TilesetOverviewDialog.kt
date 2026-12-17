@@ -596,7 +596,7 @@ fun TilesetOverviewDialog() {
                                 atlas = img,
                                 tileW = tileW,
                                 tileH = tileH,
-                                autoIds = if (mergeTool == 0) emptySet() else autoIds,
+                                autoIds = autoIds,
                                 tilingObj = if (mergeTool == 0) null else enabledObj,
                                 tilingRoleMask = if (mergeTool == 0) 0 else roleMask,
                                 selectedCenterTiles = centerSelected,
