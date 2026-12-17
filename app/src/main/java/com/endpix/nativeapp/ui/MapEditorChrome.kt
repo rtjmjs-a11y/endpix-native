@@ -245,10 +245,17 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
     val margin = MapHub.tsMargin.coerceAtLeast(0)
 
-    // 画布色板式快捷片: 固定前 3 个非空地块, 不随当前选择/最近使用变化
-    val shortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing) {
+    // 画布色板式快捷片: 基线固定前 3 个非空地块; 选取新地块时替换原选中片所在槽位
+    val baseShortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing) {
         mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, emptyList(), 3)
     }
+    val shortcutKey = remember(bmp, cols, rows, tw, th, margin, spacing) {
+        "${System.identityHashCode(bmp)}:$cols:$rows:$tw:$th:$margin:$spacing"
+    }
+    LaunchedEffect(shortcutKey, baseShortcutIds) {
+        MapHub.syncQuickRail(shortcutKey, baseShortcutIds)
+    }
+    val shortcutIds = if (MapHub.quickRailKey == shortcutKey) MapHub.quickRailIds else baseShortcutIds
     val autoIds = MapHub.allTilingCenterIds()
 
     Column(

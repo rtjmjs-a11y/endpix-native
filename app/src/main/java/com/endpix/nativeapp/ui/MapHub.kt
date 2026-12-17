@@ -211,6 +211,9 @@ object MapHub {
     var recentLoads by mutableStateOf<List<RecentLoad>>(emptyList())
     // 最近使用的地块 id(最多 3 片; 右侧快捷列与总览面板共用)
     val recentTiles = mutableStateListOf<Int>()
+    // 右侧 3 个快捷片槽位: 选取新地块时替换原选中片所在槽位(原选中不在快捷片则替换第 1 槽)
+    var quickRailKey by mutableStateOf("")
+    var quickRailIds by mutableStateOf<List<Int>>(emptyList())
     var showInfo by mutableStateOf(false)
     // 地图编辑器内 ⚙ 子菜单(调整设置 / 保存) / 快速显示抽屉 / 调整设置对话框
     var showSettingsMenu by mutableStateOf(false)
@@ -1309,7 +1312,15 @@ object MapHub {
         } catch (_: Throwable) { emptyList() }
     }
 
+    /** 右侧快捷片基线(固定前 3 个非空地块)变更时同步槽位; 相同基线保留用户已替换的槽位. */
+    fun syncQuickRail(key: String, base: List<Int>) {
+        if (key == quickRailKey) return
+        quickRailKey = key
+        quickRailIds = base
+    }
+
     fun chooseTile(id: Int) {
+        val oldSel = selectedTile
         clearStamp()   // 点选单个瓦片: 退出印章模式
         selectedTile = id.coerceAtLeast(0)
         // 记录最近使用(去重, 最新在前, 最多 3 片)
@@ -1317,6 +1328,14 @@ object MapHub {
             recentTiles.remove(selectedTile)
             recentTiles.add(0, selectedTile)
             while (recentTiles.size > 3) recentTiles.removeAt(recentTiles.lastIndex)
+            // 右侧快捷片: 新选片不在槽位里时替换原选中片所在槽位(原选中不在则替换第 1 槽)
+            val cur = quickRailIds
+            if (cur.isNotEmpty() && selectedTile !in cur) {
+                val m = cur.toMutableList()
+                val slot = m.indexOf(oldSel).let { if (it >= 0) it else 0 }
+                m[slot] = selectedTile
+                quickRailIds = m
+            }
         }
         onTileChanged?.invoke(selectedTile)
     }
