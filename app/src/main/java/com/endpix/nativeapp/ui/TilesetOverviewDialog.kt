@@ -70,6 +70,7 @@ import kotlin.math.roundToInt
 object TilesetOverviewHub {
     var boardMode by mutableStateOf(false)              // 上次显示: false=地块集 true=组装块
     var mergeMode by mutableStateOf(false)              // 合并集视图
+    var innerOnlyView by mutableStateOf(false)          // 平铺编辑·内四显示切换: false=八格内四(外八+内四) true=四格内四(仅四角)
     var sourceFocus by mutableStateOf<MapTilesetBlock?>(null)  // 上次放大的源地块集块
     var asmFocusId by mutableStateOf<Int?>(null)        // 上次放大的组装地块集 id
     var sourceScroll by mutableIntStateOf(0)            // 源视图滚动位置(px)
@@ -98,6 +99,8 @@ fun TilesetOverviewDialog() {
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
     var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块; 1=外八 2=内四 3=中心(平铺编辑); 4=地块属性
     var lastEditTool by remember { mutableIntStateOf(1) }     // 平铺编辑模式上次使用的工具(1=外八 2=内四 3=中心)
+    var innerOnlyView by remember { mutableStateOf(TilesetOverviewHub.innerOnlyView) } // 内四: 八格内四/四格内四切换
+    LaunchedEffect(innerOnlyView) { TilesetOverviewHub.innerOnlyView = innerOnlyView }
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板(含中心地块列表)
     var mergePropPanel by remember { mutableStateOf(false) }   // 合并集页地块属性列表面板
     var tileProps by remember { mutableStateOf<Map<Int, TilePropInfo>>(emptyMap()) }
@@ -631,9 +634,14 @@ fun TilesetOverviewDialog() {
                 } else if (mergeMode) {
                     val lay = mergeLayout
                     val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
-                    val roleMask = if (enabledObj == null) 0 else
-                        (if (enabledObj.outerSet) 0x1FF else 0) or
-                        (if (enabledObj.innerSet) 0x1E00 else 0)
+                    val roleMask = if (enabledObj == null) 0 else {
+                        val full = (if (enabledObj.outerSet) 0x1FF else 0) or
+                            (if (enabledObj.innerSet) 0x1E00 else 0)
+                        // 内四工具: 可切换 八格内四(外八+内四) / 四格内四(仅四角)
+                        if (mergeTool == 2 && innerOnlyView) {
+                            if (enabledObj.innerSet) 0x1E00 else 0
+                        } else full
+                    }
                     if (img == null || blocks.isEmpty() || lay == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(i18n("无地块集"), color = Ep.Sub, fontSize = 12.sp)
@@ -777,6 +785,14 @@ fun TilesetOverviewDialog() {
                                         }
                                         mergeTool = 2
                                         lastEditTool = 2
+                                    }
+                                    if (mergeTool == 2) {
+                                        MergeToolBtn(
+                                            if (innerOnlyView) i18n("四格内四") else i18n("八格内四"),
+                                            -1, innerOnlyView
+                                        ) {
+                                            innerOnlyView = !innerOnlyView
+                                        }
                                     }
                                 }
                             }
