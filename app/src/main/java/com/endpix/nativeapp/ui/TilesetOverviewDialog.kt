@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1194,29 +1195,65 @@ private fun TilesetBlockView(
                 style = Stroke(1.5.dp.toPx())
             )
 
-            // 具备平铺对象的 13 个角色瓦片(中间地块/外八角/内四角): 格中心写白色 AUTO
+            // 具备平铺对象的瓦片: 格中心写白色 AUTO; 总览小缩略图格内放不下时改为块右上角清晰 AUTO 标签
             if (autoIds.isNotEmpty() && block.atlasCols > 0) {
                 val cellW = tileW * fit.scale
                 val cellH = tileH * fit.scale
                 if (cellW > 2f && cellH > 2f) {
-                    val fontPx = (minOf(cellW, cellH) * 0.30f)
-                        .coerceIn(2.5.dp.toPx(), 14.dp.toPx())
-                    autoFill.textSize = fontPx
-                    autoStroke.textSize = fontPx
-                    autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.2f)
-                    val fm = autoFill.fontMetrics
-                    val baseOff = -(fm.ascent + fm.descent) * 0.5f
-                    val nc = drawContext.canvas.nativeCanvas
+                    val autoCells = ArrayList<IntArray>()
                     for (r in 0 until block.rows) {
                         for (c in 0 until block.cols) {
                             val gid = (block.atlasRow + r) * block.atlasCols + c + 1
-                            if (gid !in autoIds) continue
-                            val dx = fit.left + (margin + c * stepX) * fit.scale
-                            val dy = fit.top + (margin + r * stepY) * fit.scale
-                            val cx = dx + cellW * 0.5f
-                            val cy = dy + cellH * 0.5f
-                            nc.drawText("AUTO", cx, cy + baseOff, autoStroke)
-                            nc.drawText("AUTO", cx, cy + baseOff, autoFill)
+                            if (gid in autoIds) autoCells.add(intArrayOf(c, r))
+                        }
+                    }
+                    if (autoCells.isNotEmpty()) {
+                        val nc = drawContext.canvas.nativeCanvas
+                        val cellSmall = minOf(cellW, cellH) < 34.dp.toPx()
+                        if (cellSmall) {
+                            // 小缩略图: 块内 AUTO 角标(半透明黑底 + 白字), 一眼可见
+                            val txt = "AUTO"
+                            val fontPx = 8.sp.toPx().coerceAtLeast(7.dp.toPx())
+                            autoFill.textSize = fontPx
+                            val fm = autoFill.fontMetrics
+                            val textW = autoFill.measureText(txt)
+                            val padH = 3.dp.toPx()
+                            val padV = 1.5.dp.toPx()
+                            val bw = (textW + padH * 2f).coerceAtMost(fit.width)
+                            val bh = (fm.descent - fm.ascent) + padV * 2f
+                            val edge = 2.dp.toPx()
+                            val bx = (fit.left + fit.width - bw - edge).coerceAtLeast(fit.left)
+                            val by = (fit.top + edge).coerceAtMost(fit.top + fit.height - bh)
+                            drawRoundRect(
+                                Color.Black.copy(alpha = 0.72f),
+                                topLeft = Offset(bx, by),
+                                size = Size(bw, bh),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            nc.drawText(txt, bx + padH, by + padV - fm.ascent, autoFill)
+                        } else {
+                            // 大图/放大态: 格中心 AUTO, 字号按格宽自适应避免溢出
+                            var fontPx = (minOf(cellW, cellH) * 0.34f)
+                                .coerceIn(2.5.dp.toPx(), 16.dp.toPx())
+                            autoFill.textSize = fontPx
+                            val maxTextW = cellW * 0.94f
+                            val tw = autoFill.measureText("AUTO")
+                            if (tw > maxTextW && tw > 0f) fontPx *= maxTextW / tw
+                            autoFill.textSize = fontPx
+                            autoStroke.textSize = fontPx
+                            autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.2f)
+                            val fm = autoFill.fontMetrics
+                            val baseOff = -(fm.ascent + fm.descent) * 0.5f
+                            for (cell in autoCells) {
+                                val c = cell[0]
+                                val r = cell[1]
+                                val dx = fit.left + (margin + c * stepX) * fit.scale
+                                val dy = fit.top + (margin + r * stepY) * fit.scale
+                                val cx = dx + cellW * 0.5f
+                                val cy = dy + cellH * 0.5f
+                                nc.drawText("AUTO", cx, cy + baseOff, autoStroke)
+                                nc.drawText("AUTO", cx, cy + baseOff, autoFill)
+                            }
                         }
                     }
                 }
