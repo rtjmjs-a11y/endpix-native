@@ -1,6 +1,5 @@
 package com.endpix.nativeapp.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,8 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,12 +26,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -43,45 +40,55 @@ private const val TerrainRatioMin = 0.05f
 private const val TerrainRatioMax = 0.75f
 private val TerrainWarnColor = Color(0xFFFFC107)
 
+/** 地形组合预览项: roleLabel=角色(主地形/水域/深水/山地/沙地/熔岩/次要地形), name=地形类型名, tileId=中心瓦片预览 id. */
+data class TerrainGenPreviewItem(
+    val roleLabel: String,
+    val name: String,
+    val tileId: Int,
+)
+
+private fun terrainIsPrimary(index: Int, item: TerrainGenPreviewItem): Boolean =
+    index == 0 || item.roleLabel.contains("主")
+
 /**
- * 地图编辑器抽屉「地形生成」内容(由 MapDrawerPanel 提供外框):
- *  - 头部: 标题「地形生成」+ 副标题 + 右侧关闭;
- *  - 两个地块选择槽(主地块 A / 次地块 B, 44dp 缩略图: 已选 TilingTileSwatch + Ep.Accent 边框,
- *    未选虚线占位 + 「点选地块」), 点整个槽回调 onPickA / onPickB;
- *  - 次地块比例滑条 0.05..0.75(复用 SubSlider, 右侧显示百分比);
- *  - 种子行: 只读种子框 + 「随机」按钮;
- *  - 信息行「目标：图层名 · W×H 格」; !canGenerate 时显示提示
- *    (A/B 未选或相同 →「请选择两个不同的地块」, 否则提示图层/尺寸不可用);
- *  - 底部主按钮「生成地形…」/ busy「生成中…」, 点击仅回调 onGenerate(由父级弹二次确认).
- *  整体宽度 fillMaxWidth(抽屉内约 280dp), 高度约 290dp, 扁平 Ep 风格无阴影/渐变/ripple.
+ * 地图编辑器抽屉「RTS 地形生成」内容(由 MapDrawerPanel 提供外框):
+ *  - 头部: Accent 竖条 +「地形生成」+ 副标题「RTS 地形 · 根据地图大小自动选择地形组合」+ 关闭;
+ *  - 地形组合: terrainItems 直接以 2 列卡片网格展示(不折叠/不下拉):
+ *    每卡 36dp 缩略图 + roleLabel 小字(主地形用 Accent, 其余 Sub) + name 主文字; 空时显示引导提示;
+ *  - 水域比例滑条 0.05..0.75(复用 SubSlider, 显示百分比);
+ *  - 种子行(只读种子框 + 随机); 目标行「图层名 · W×H 格」+ 按 max(W,H) 的地图规模提示(小/中/大型);
+ *  - 生成按钮「生成地形…」/ busy「生成中…」/ !canGenerate 禁用; 点击仅打开二次确认(onGenerate).
+ *  宽 fillMaxWidth, 高不超过 420dp, 超出内部纵向滚动; 扁平 Ep 风格无阴影/渐变/ripple.
  */
 @Composable
 fun MapTerrainGenContent(
-    tileA: Int,
-    tileB: Int,
-    ratio: Float,
+    terrainItems: List<TerrainGenPreviewItem>,
+    waterRatio: Float,
     seed: Long,
     busy: Boolean,
     canGenerate: Boolean,
     layerName: String,
     mapW: Int,
     mapH: Int,
-    onPickA: () -> Unit,
-    onPickB: () -> Unit,
-    onRatio: (Float) -> Unit,
+    onWaterRatio: (Float) -> Unit,
     onNewSeed: () -> Unit,
     onGenerate: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    val normalized = ((ratio - TerrainRatioMin) / (TerrainRatioMax - TerrainRatioMin)).coerceIn(0f, 1f)
-    val pct = (ratio * 100f).roundToInt()
-    val invalidPair = tileA <= 0 || tileB <= 0 || tileA == tileB
+    val normalized = ((waterRatio - TerrainRatioMin) / (TerrainRatioMax - TerrainRatioMin)).coerceIn(0f, 1f)
+    val pct = (waterRatio * 100f).roundToInt()
     val layerLabel = layerName.ifBlank { i18n("未指定图层") }
     val genEnabled = canGenerate && !busy
+    val maxDim = maxOf(mapW, mapH)
 
-    Column(modifier.fillMaxWidth()) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
         // ---- 头部: 强调条 + 标题 + 关闭 ----
         Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -109,37 +116,82 @@ fun MapTerrainGenContent(
         }
         Spacer(Modifier.height(3.dp))
         Text(
-            i18n("用两个地块生成 RTS 地形（后续支持多地块混合）"),
+            i18n("RTS 地形 · 根据地图大小自动选择地形组合"),
             color = Ep.Sub,
             fontSize = 8.5.sp,
             lineHeight = 11.sp
         )
         Spacer(Modifier.height(8.dp))
 
-        // ---- 主/次地块选择槽 ----
+        // ---- 地形组合标题行 ----
         Row(
-            Modifier.fillMaxWidth().height(84.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.fillMaxWidth().height(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TerrainTileSlot(
-                title = i18n("主地块 A"),
-                tileId = tileA,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                onPick = onPickA
+            Text(
+                i18n("地形组合"),
+                color = Ep.Sub,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
-            TerrainTileSlot(
-                title = i18n("次地块 B"),
-                tileId = tileB,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                onPick = onPickB
-            )
+            Spacer(Modifier.weight(1f))
+            if (terrainItems.isNotEmpty()) {
+                Text(
+                    i18n("${terrainItems.size} 种"),
+                    color = Ep.Sub,
+                    fontSize = 7.5.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        // ---- 地形组合卡片网格(2 列, 全部直接展示) ----
+        if (terrainItems.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    i18n("当前图集没有可用的 RTS 地形类型：请先在合并集「平铺编辑」点「自动生成平铺」"),
+                    color = Ep.Sub,
+                    fontSize = 8.5.sp,
+                    lineHeight = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                terrainItems.chunked(2).forEachIndexed { rowIdx, rowItems ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        rowItems.forEachIndexed { colIdx, item ->
+                            val index = rowIdx * 2 + colIdx
+                            TerrainPreviewCard(
+                                item = item,
+                                primary = terrainIsPrimary(index, item),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
 
-        // ---- 次地块比例滑条 ----
+        // ---- 水域比例滑条 ----
         Row(Modifier.fillMaxWidth().height(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                i18n("次地块比例（目标占比）"),
+                i18n("水域比例（目标占比）"),
                 color = Ep.Text,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
@@ -162,7 +214,7 @@ fun MapTerrainGenContent(
             onChange = { t ->
                 val raw = TerrainRatioMin + t * (TerrainRatioMax - TerrainRatioMin)
                 val rounded = (raw * 100f).roundToInt() / 100f
-                onRatio(rounded.coerceIn(TerrainRatioMin, TerrainRatioMax))
+                onWaterRatio(rounded.coerceIn(TerrainRatioMin, TerrainRatioMax))
             },
             gestureKey = TerrainRatioMin to TerrainRatioMax,
             track = {
@@ -243,7 +295,7 @@ fun MapTerrainGenContent(
         }
         Spacer(Modifier.height(6.dp))
 
-        // ---- 目标信息行 ----
+        // ---- 目标信息行 + 地图规模提示 ----
         Text(
             i18n("目标：$layerLabel · ${mapW}×${mapH} 格"),
             color = Ep.Sub,
@@ -252,15 +304,26 @@ fun MapTerrainGenContent(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-
-        // ---- 不可生成提示 ----
-        if (!canGenerate) {
-            Spacer(Modifier.height(5.dp))
-            val prompt = if (invalidPair) {
-                i18n("请选择两个不同的地块")
-            } else {
-                i18n("当前图层不可编辑或地图尺寸无效，暂时无法生成")
+        if (mapW > 0 && mapH > 0) {
+            Spacer(Modifier.height(3.dp))
+            val sizeHint = when {
+                maxDim <= 120 -> i18n("小型地图 · 地形组合较精简，尺寸越大组合越丰富")
+                maxDim <= 180 -> i18n("中型地图 · 自动包含水域/山地等多种地形")
+                else -> i18n("大型地图 · 地形组合更丰富，自动生成过渡")
             }
+            Text(
+                sizeHint,
+                color = Ep.Sub.copy(alpha = 0.85f),
+                fontSize = 8.sp,
+                lineHeight = 10.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // ---- 不可生成提示(地形为空时已显示上方空提示, 不重复) ----
+        if (!canGenerate && terrainItems.isNotEmpty()) {
+            Spacer(Modifier.height(5.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.width(3.dp).height(11.dp)
@@ -268,7 +331,7 @@ fun MapTerrainGenContent(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    prompt,
+                    i18n("当前图层不可编辑或地图尺寸无效，暂时无法生成"),
                     color = TerrainWarnColor,
                     fontSize = 8.5.sp,
                     lineHeight = 11.sp,
@@ -278,7 +341,7 @@ fun MapTerrainGenContent(
         }
         Spacer(Modifier.height(8.dp))
 
-        // ---- 生成按钮(仅打开二次确认, 不直接生成) ----
+        // ---- 生成按钮(仅打开二次确认) ----
         Box(
             Modifier.fillMaxWidth().height(34.dp)
                 .background(if (genEnabled) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
@@ -306,114 +369,62 @@ fun MapTerrainGenContent(
     }
 }
 
-/** 地块选择槽: 整槽可点; 已选显示 44dp 缩略图 + #id + Accent 边框, 未选显示虚线占位 + 点选地块. */
+/** 地形组合预览卡: 36dp 缩略图 + roleLabel 小字 + name 主文字; 主地形卡用 Accent 边与 Accent 角色字. */
 @Composable
-private fun TerrainTileSlot(
-    title: String,
-    tileId: Int,
+private fun TerrainPreviewCard(
+    item: TerrainGenPreviewItem,
+    primary: Boolean,
     modifier: Modifier = Modifier,
-    onPick: () -> Unit,
 ) {
-    val selected = tileId > 0
-    val shape = RoundedCornerShape(5.dp)
-    Column(
-        modifier
-            .background(
-                if (selected) Ep.Panel2 else Ep.Panel.copy(alpha = 0.55f),
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        modifier.height(48.dp)
+            .background(Ep.Panel2, shape)
+            .border(
+                1.dp,
+                if (primary) Ep.Accent.copy(alpha = 0.55f) else Ep.Line,
                 shape
             )
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, shape)
-            .epClickable(interactionSource = null, indication = null) { onPick() }
             .padding(horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(
-                Modifier.size(5.dp)
-                    .background(
-                        if (selected) Ep.Accent else Ep.Sub.copy(alpha = 0.65f),
-                        CircleShape
-                    )
-            )
+        TilingTileSwatch(item.tileId, 36.dp)
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                title,
-                color = if (selected) Ep.Accent else Ep.Sub,
-                fontSize = 8.sp,
-                lineHeight = 10.sp,
+                item.roleLabel,
+                color = if (primary) Ep.Accent else Ep.Sub,
+                fontSize = 7.sp,
+                lineHeight = 9.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                softWrap = false
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                item.name,
+                color = Ep.Text,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(4.dp))
-        if (selected) {
-            TilingTileSwatch(tileId, 44.dp)
-        } else {
-            TerrainEmptySwatch(44.dp)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (selected) "#$tileId" else i18n("点选地块"),
-            color = if (selected) Ep.Text else Ep.Sub,
-            fontSize = 8.5.sp,
-            lineHeight = 10.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-/** 未选地块占位: 44dp 虚线圆角框 + 中央加号(扁平 Canvas, 不依赖资源). */
-@Composable
-private fun TerrainEmptySwatch(size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val inset = 0.5.dp.toPx()
-        val cr = 4.dp.toPx()
-        val w = this.size.width - inset * 2f
-        val h = this.size.height - inset * 2f
-        drawRoundRect(
-            color = Ep.Panel,
-            topLeft = Offset(inset, inset),
-            size = Size(w, h),
-            cornerRadius = CornerRadius(cr, cr)
-        )
-        drawRoundRect(
-            color = Ep.Sub.copy(alpha = 0.75f),
-            topLeft = Offset(inset, inset),
-            size = Size(w, h),
-            cornerRadius = CornerRadius(cr, cr),
-            style = Stroke(
-                width = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(
-                    floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f
-                )
-            )
-        )
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val arm = 6.dp.toPx()
-        val sw = 1.6.dp.toPx()
-        drawLine(Ep.Sub, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = sw, cap = StrokeCap.Round)
-        drawLine(Ep.Sub, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = sw, cap = StrokeCap.Round)
     }
 }
 
 /**
  * 地形生成二次确认弹窗: 0.55 黑遮罩 + 居中 300dp 扁平面板(epMenuBackground + 1dp Ep.Line).
- *  - 标题「确认生成地形」; 摘要卡: 主地块 #A(含 18dp 缩略图) / 次地块 #B / 比例 / 种子 / 目标图层与尺寸;
- *  - 黄色提醒条「将覆盖当前图层地形，可用撤销恢复」;
- *  - 「取消」「确认生成」; busy 时按钮禁用且确认按钮显示「生成中…」, 遮罩/返回键不可关闭.
+ *  - 标题「确认生成地形」; 摘要卡: 全部 terrainItems(roleLabel + 小缩略图 + name, 项多时卡内滚动),
+ *    分隔线下列出 水域比例 / 种子 / 目标 图层名（W×H 格）;
+ *  - 黄色提醒「将覆盖当前图层地形，可用撤销恢复；会按 RTS 地形自动拼接过渡」;
+ *  - 「取消」「确认生成」; busy 时均禁用且确认按钮显示「生成中…」, 遮罩/返回键不可关闭.
  */
 @Composable
 fun MapTerrainConfirmDialog(
-    tileA: Int,
-    tileB: Int,
-    ratio: Float,
+    terrainItems: List<TerrainGenPreviewItem>,
+    waterRatio: Float,
     seed: Long,
     mapW: Int,
     mapH: Int,
@@ -422,7 +433,7 @@ fun MapTerrainConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val pct = (ratio * 100f).roundToInt()
+    val pct = (waterRatio * 100f).roundToInt()
     val layerLabel = layerName.ifBlank { i18n("未指定图层") }
     Dialog(
         onDismissRequest = { if (!busy) onCancel() },
@@ -463,36 +474,57 @@ fun MapTerrainConfirmDialog(
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // 摘要卡
+                // 摘要卡: 地形组合 + 参数
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Ep.Panel2, RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 9.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 9.dp, vertical = 8.dp)
                 ) {
-                    TerrainSummaryRow(
-                        label = i18n("主地块"),
-                        value = "#$tileA",
-                        swatchId = tileA
+                    Text(
+                        i18n("本次生成的地形组合"),
+                        color = Ep.Sub,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
                     )
-                    TerrainSummaryRow(
-                        label = i18n("次地块"),
-                        value = "#$tileB",
-                        swatchId = tileB
+                    Spacer(Modifier.height(4.dp))
+                    if (terrainItems.isEmpty()) {
+                        Text(
+                            i18n("当前图集没有可用的 RTS 地形类型"),
+                            color = Ep.Sub,
+                            fontSize = 8.5.sp,
+                            lineHeight = 11.sp
+                        )
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 210.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            terrainItems.forEachIndexed { index, item ->
+                                TerrainSummaryTerrainRow(
+                                    item = item,
+                                    primary = terrainIsPrimary(index, item)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(1.dp)
+                            .background(Ep.Line.copy(alpha = 0.7f))
                     )
-                    TerrainSummaryRow(
-                        label = i18n("次地块比例"),
-                        value = "$pct%"
-                    )
-                    TerrainSummaryRow(
-                        label = i18n("种子"),
-                        value = "$seed"
-                    )
-                    TerrainSummaryRow(
-                        label = i18n("目标"),
-                        value = i18n("$layerLabel（${mapW}×${mapH} 格）")
-                    )
+                    Spacer(Modifier.height(5.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TerrainSummaryRow(label = i18n("水域比例"), value = "$pct%")
+                        TerrainSummaryRow(label = i18n("种子"), value = "$seed")
+                        TerrainSummaryRow(
+                            label = i18n("目标"),
+                            value = i18n("$layerLabel（${mapW}×${mapH} 格）")
+                        )
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
 
@@ -511,7 +543,7 @@ fun MapTerrainConfirmDialog(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        i18n("将覆盖当前图层地形，可用撤销恢复"),
+                        i18n("将覆盖当前图层地形，可用撤销恢复；会按 RTS 地形自动拼接过渡"),
                         color = TerrainWarnColor,
                         fontSize = 8.5.sp,
                         lineHeight = 11.sp,
@@ -543,29 +575,58 @@ fun MapTerrainConfirmDialog(
     }
 }
 
-/** 确认弹窗摘要行: 标签 + 可选小缩略图 + 值. */
+/** 摘要卡中的地形行: roleLabel + 20dp 缩略图 + name. */
+@Composable
+private fun TerrainSummaryTerrainRow(
+    item: TerrainGenPreviewItem,
+    primary: Boolean,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 24.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            item.roleLabel,
+            color = if (primary) Ep.Accent else Ep.Sub,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(52.dp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        TilingTileSwatch(item.tileId, 20.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            item.name,
+            color = Ep.Text,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** 摘要卡中的参数行: 固定宽标签 + 值. */
 @Composable
 private fun TerrainSummaryRow(
     label: String,
     value: String,
-    swatchId: Int = 0,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 22.dp),
+        Modifier.fillMaxWidth().heightIn(min = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
             color = Ep.Sub,
             fontSize = 9.sp,
-            modifier = Modifier.width(62.dp),
+            modifier = Modifier.width(56.dp),
             maxLines = 1,
             softWrap = false
         )
-        if (swatchId > 0) {
-            TilingTileSwatch(swatchId, 18.dp)
-            Spacer(Modifier.width(5.dp))
-        }
         Text(
             value,
             color = Ep.Text,
@@ -579,7 +640,7 @@ private fun TerrainSummaryRow(
     }
 }
 
-/** 弹窗扁平按钮: 主按钮 Ep.Accent 底 Ep.Bg 字, 次按钮 Ep.Panel2 底 Ep.Text; 禁用 Panel2+Ep.Sub. */
+/** 弹窗扁平按钮: 主按钮 Ep.Accent 底 Ep.Bg 字, 次按钮 Ep.Panel2 底 Ep.Text; 禁用 Panel2 + Ep.Sub. */
 @Composable
 private fun TerrainDialogBtn(
     label: String,

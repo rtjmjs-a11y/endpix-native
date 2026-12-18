@@ -1621,6 +1621,183 @@ int Engine::mapTilingApplyAll(int mode) {
     return changed;
 }
 
+// 对真实地图整层按当前中心类型平铺对象配置自动拼接 13 块(与 mapTilingAutoLocal 同一套匹配逻辑，一次遍历整层)
+int Engine::mapTilingApplyRealLayer(int layer) {
+    if (layer < 0 || layer >= mapDoc_.layerCount) return 0;
+    const auto& lay = mapDoc_.layers[(size_t)layer];
+    if (!lay.visible || lay.locked) return 0;
+    const int mw = mapDoc_.wTiles, mh = mapDoc_.hTiles;
+    if (mw <= 0 || mh <= 0) return 0;
+    std::vector<TilingTemplate> tpls;
+    std::vector<int> cfg;
+    {
+        std::lock_guard<std::mutex> lk(tilingMu_);
+        tpls = tilingTemplates_;
+        cfg = mapTilingMapCfg_;
+    }
+    if (cfg.empty() || tpls.empty()) return 0;
+    const int count = cfg[0];
+    struct MCfg { int tpl, layer, flags, outerType, innerType; };
+    struct MType { int id; std::vector<uint32_t> ids; };
+    std::vector<MCfg> cfgs;
+    std::vector<MType> types;
+    {
+        size_t p = 1;
+        for (int k = 0; k < count && p + 4 < cfg.size(); k++) {
+            MCfg c;
+            c.tpl = cfg[p]; c.layer = cfg[p + 1]; c.flags = cfg[p + 2];
+            c.outerType = cfg[p + 3]; c.innerType = cfg[p + 4];
+            cfgs.push_back(c);
+            p += 5;
+        }
+        if (p < cfg.size()) {
+            const int tc = cfg[p++];
+            for (int t = 0; t < tc && p + 1 < cfg.size(); t++) {
+                MType ty;
+                ty.id = cfg[p++];
+                const int n = cfg[p++];
+                for (int k = 0; k < n && p < cfg.size(); k++) {
+                    ty.ids.push_back((uint32_t)cfg[p++]);
+                }
+                types.push_back(std::move(ty));
+            }
+        }
+    }
+    auto tplOfCfg = [&](const MCfg& c) -> const TilingTemplate* {
+        if (c.tpl < 0 || c.tpl >= (int)tpls.size()) return nullptr;
+        const auto& t = tpls[(size_t)c.tpl];
+        if (t.cols != 3 || t.rows < 7) return nullptr;
+        return &t;
+    };
+    std::unordered_map<uint32_t, int> idType;
+    for (const auto& ty : types) {
+        for (uint32_t x : ty.ids) idType.emplace(x, ty.id);
+    }
+    for (const auto& c : cfgs) {
+        if (c.layer >= 0 && c.layer != layer) continue;
+        if (c.innerType < 0) continue;
+        const auto* t = tplOfCfg(c);
+        if (!t) continue;
+        for (uint32_t id : t->ids) {
+            if (id && idType.find(id) == idType.end()) idType.emplace(id, c.innerType);
+        }
+    }
+    for (const auto& c : cfgs) {
+        if (c.innerType < 0) continue;
+        const auto* t = tplOfCfg(c);
+        if (!t) continue;
+        for (uint32_t id : t->ids) {
+            if (id && idType.find(id) == idType.end()) idType.emplace(id, c.innerType);
+        }
+    }
+    auto typeOfId = [&](uint32_t id) -> int {
+        if (!id) return -1;
+        auto it = idType.find(id);
+        return it == idType.end() ? -1 : it->second;
+    };
+    auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
+        if (!id) return false;
+        int bestScore = -1;
+        for (const auto& c : cfgs) {
+            if (c.layer >= 0 && c.layer != layer) continue;
+            const auto* t = tplOfCfg(c);
+            if (!t) continue;
+            if (!tilingIdInTpl(*t, id)) continue;
+            const int score = (c.layer == layer) ? 2 : 1;
+            if (score > bestScore) {
+                bestScore = score; tplOut = c.tpl; innerOut = (c.flags & 2) != 0;
+            }
+        }
+        return bestScore >= 0;
+    };
+    const int n = mw * mh;
+    std::vector<uint32_t> orig((size_t)n, 0);
+    std::vector<int> ownTypes((size_t)n, -1);
+    for (int y = 0; y < mh; y++) {
+        for (int x = 0; x < mw; x++) {
+            const int i = y * mw + x;
+            orig[(size_t)i] = mapDoc_.get(layer, x, y);
+            ownTypes[(size_t)i] = typeOfId(orig[(size_t)i]);
+        }
+    }
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    int changed = 0;
+    for (int y = 0; y < mh; y++) {
+        for (int x = 0; x < mw; x++) {
+            const int i = y * mw + x;
+            const uint32_t cur = orig[(size_t)i];
+            if (!cur) continue;
+            const int ownType = ownTypes[(size_t)i];
+            int ti = -1;
+            bool innerOn = true;
+            bool typeAware = false;
+            if (ownType >= 0) {
+                int dominantType = ownType;
+                int dominantCount = 0;
+                int counts[64] = {0};
+                int idsOrder[8];
+                int orderN = 0;
+                int extCount = 0;
+                for (int d = 0; d < 8; d++) {
+                    const int nx = x + dx[d], ny = y + dy[d];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+                    const int nt = ownTypes[(size_t)ny * (size_t)mw + (size_t)nx];
+                    if (nt >= 0 && nt != ownType) {
+                        extCount++;
+                        int slot = -1;
+                        for (int j = 0; j < orderN; j++) if (idsOrder[j] == nt) { slot = j; break; }
+                        if (slot < 0 && orderN < 8) { idsOrder[orderN++] = nt; slot = orderN - 1; }
+                        if (slot >= 0 && nt >= 0 && nt < 64) counts[nt]++;
+                    }
+                }
+                if (extCount > 0) {
+                    for (int j = 0; j < orderN; j++) {
+                        const int tid = idsOrder[j];
+                        const int c = (tid >= 0 && tid < 64) ? counts[tid] : 0;
+                        if (c > dominantCount) { dominantCount = c; dominantType = tid; }
+                    }
+                }
+                int bestScore = -1;
+                for (const auto& c : cfgs) {
+                    if (c.layer >= 0 && c.layer != layer) continue;
+                    if (c.innerType != ownType) continue;
+                    if (!tplOfCfg(c)) continue;
+                    int score = (c.layer == layer) ? 2 : 1;
+                    if (c.outerType == dominantType) score += 10;
+                    else if (extCount == 0 && c.outerType < 0) score += 3;
+                    if (score > bestScore) {
+                        bestScore = score; ti = c.tpl; innerOn = (c.flags & 2) != 0;
+                    }
+                }
+                if (bestScore >= 0) typeAware = true;
+            }
+            const TilingTemplate* tp = nullptr;
+            bool nb[8];
+            if (typeAware) {
+                tp = &tpls[(size_t)ti];
+                for (int d = 0; d < 8; d++) {
+                    const int nx = x + dx[d], ny = y + dy[d];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[d] = false; continue; }
+                    nb[d] = ownTypes[(size_t)ny * (size_t)mw + (size_t)nx] == ownType;
+                }
+            } else {
+                if (!lookupOld(cur, ti, innerOn)) continue;
+                tp = &tpls[(size_t)ti];
+                for (int d = 0; d < 8; d++) {
+                    const int nx = x + dx[d], ny = y + dy[d];
+                    if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[d] = false; continue; }
+                    const uint32_t nid = orig[(size_t)ny * (size_t)mw + (size_t)nx];
+                    nb[d] = nid && tilingIdInTpl(*tp, nid);
+                }
+            }
+            const uint32_t nid = tilingPickTile(*tp, nb, innerOn);
+            if (nid && nid != cur && mapDoc_.set(layer, x, y, nid)) changed++;
+        }
+    }
+    return changed;
+}
+
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
     const bool scratch = mapScratchMode_;
@@ -2527,6 +2704,7 @@ void Engine::handleMapAction(const Ev& e) {
                 if (mapDoc_.set(l, x, y, r.ids[(size_t)y * (size_t)mapDoc_.wTiles + (size_t)x])) changed++;
             }
         }
+        if (r.autoTile) changed += mapTilingApplyRealLayer(l);
         mapDoc_.endStroke();
         if (changed > 0) {
             mapDocDirty_ = true;

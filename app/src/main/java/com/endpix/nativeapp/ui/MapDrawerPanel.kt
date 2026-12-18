@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,10 +19,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 地图编辑器抽屉: 第一个功能是「地形生成」.
- *  - 使用主地块 A / 次地块 B 生成 RTS 2D 地形(算法见 MapTerrainGen);
- *  - 生成前弹出二次确认对话框;
- *  - 生成结果一次写入当前图层为单步撤销.
+ * 地图编辑器抽屉: 第一个功能「地形生成」.
+ *  - 按地图尺寸自动从当前图集中心地块类型里选择 RTS 地形组合(主地形/水域/山地/次要地形/熔岩);
+ *  - 生成前二次确认; 生成后调用引擎整层自动 13 块平铺拼接过渡, 单步撤销.
  */
 @Composable
 fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -34,21 +33,20 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val layerName = meta?.name?.ifBlank { i18n("图层${layerIdx + 1}") } ?: i18n("图层${layerIdx + 1}")
     val mapW = tab?.wTiles ?: 0
     val mapH = tab?.hTiles ?: 0
-    val tileA = MapHub.terrainTileA
-    val tileB = MapHub.terrainTileB
-    val ratio = MapHub.terrainRatio
     val seed = MapHub.terrainSeed
-
-    // 打开抽屉时若未选主地块, 默认用当前选中地块
-    LaunchedEffect(Unit) {
-        if (MapHub.terrainTileA <= 0 && MapHub.selectedTile > 0) {
-            MapHub.terrainTileA = MapHub.selectedTile
+    val centerKeys = MapHub.centerTypes.toList()
+    val plan = remember(centerKeys, mapW, mapH, seed) {
+        try {
+            MapTerrainGen.buildRtsPlan(centerKeys, mapW, mapH, seed)
+        } catch (_: Throwable) {
+            null
         }
-        if (MapHub.terrainSeed == 0L) MapHub.terrainSeed = 20261218L
     }
-
+    val items = remember(plan) {
+        plan?.slots?.map { TerrainGenPreviewItem(it.roleLabel, it.name, it.tileId) } ?: emptyList()
+    }
     val canGenerate = tab != null && mapW > 0 && mapH > 0 &&
-        meta?.type == 0 && tileA > 0 && tileB > 0 && tileA != tileB && !MapHub.terrainBusy
+        meta?.type == 0 && plan != null && plan.slots.isNotEmpty() && !MapHub.terrainBusy
 
     Column(
         modifier.width(300.dp)
@@ -58,26 +56,15 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         MapTerrainGenContent(
-            tileA = tileA,
-            tileB = tileB,
-            ratio = ratio,
+            terrainItems = items,
+            waterRatio = MapHub.terrainRatio,
             seed = seed,
             busy = MapHub.terrainBusy,
             canGenerate = canGenerate,
             layerName = layerName,
             mapW = mapW,
             mapH = mapH,
-            onPickA = {
-                MapHub.terrainPickSlot = 0
-                TilesetOverviewHub.mergeMode = true
-                MapHub.showTilesetOverview = true
-            },
-            onPickB = {
-                MapHub.terrainPickSlot = 1
-                TilesetOverviewHub.mergeMode = true
-                MapHub.showTilesetOverview = true
-            },
-            onRatio = { MapHub.terrainRatio = it },
+            onWaterRatio = { MapHub.terrainRatio = it },
             onNewSeed = {
                 MapHub.terrainSeed = kotlin.random.Random.nextLong(1L, 999_999_999L)
             },
@@ -90,9 +77,8 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     if (MapHub.terrainConfirm) {
         MapTerrainConfirmDialog(
-            tileA = tileA,
-            tileB = tileB,
-            ratio = ratio,
+            terrainItems = items,
+            waterRatio = MapHub.terrainRatio,
             seed = seed,
             mapW = mapW,
             mapH = mapH,
@@ -101,8 +87,9 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             onConfirm = {
                 if (MapHub.terrainBusy) return@MapTerrainConfirmDialog
                 val t = MapHub.activeTab()
-                if (t == null || t.wTiles <= 0 || t.hTiles <= 0) {
-                    Toast.makeText(ctx, i18n("地图尺寸无效"), Toast.LENGTH_SHORT).show()
+                val p = plan
+                if (t == null || t.wTiles <= 0 || t.hTiles <= 0 || p == null) {
+                    Toast.makeText(ctx, i18n("当前无法生成地形"), Toast.LENGTH_SHORT).show()
                     MapHub.terrainConfirm = false
                     return@MapTerrainConfirmDialog
                 }
@@ -113,8 +100,6 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     MapHub.terrainConfirm = false
                     return@MapTerrainConfirmDialog
                 }
-                val a = MapHub.terrainTileA
-                val b = MapHub.terrainTileB
                 val r = MapHub.terrainRatio
                 val s = MapHub.terrainSeed
                 val layer = MapHub.activeLayer
@@ -122,18 +107,20 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 scope.launch {
                     val ids = withContext(Dispatchers.Default) {
                         try {
-                            MapTerrainGen.generate(w, h, a, b, r, s)
+                            MapTerrainGen.generateRts(w, h, p, r, s)
                         } catch (_: Throwable) {
                             IntArray(0)
                         }
                     }
                     if (ids.isNotEmpty()) {
-                        MapInput.applyGrid?.invoke(layer, ids)
-                        Toast.makeText(ctx, i18n("地形已生成（可用撤销恢复）"), Toast.LENGTH_SHORT).show()
+                        // 先把最新平铺对象/中心类型配置下发给原生, 再整层写入并自动 13 块拼接
+                        MapHub.pushTilingForced()
+                        MapInput.applyGrid?.invoke(layer, ids, true)
+                        Toast.makeText(ctx, i18n("RTS 地形已生成（可撤销）"), Toast.LENGTH_SHORT).show()
                         MapHub.terrainConfirm = false
                         MapHub.showDrawer = false
                     } else {
-                        Toast.makeText(ctx, i18n("生成失败：请检查地块与图层"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, i18n("生成失败：请检查地形类型与图层"), Toast.LENGTH_SHORT).show()
                     }
                     MapHub.terrainBusy = false
                 }

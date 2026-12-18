@@ -1488,7 +1488,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFloodFill(JNIEnv*, jobject, jint
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_endpix_nativeapp_MainActivity_nativeMapApplyGrid(JNIEnv* env, jobject, jint layer, jintArray ids) {
+Java_com_endpix_nativeapp_MainActivity_nativeMapApplyGrid(JNIEnv* env, jobject, jint layer, jintArray ids, jboolean autoTile) {
     if (!gEngine || !ids) return;
     const jsize len = env->GetArrayLength(ids);
     if (len <= 0) return;
@@ -1496,7 +1496,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapApplyGrid(JNIEnv* env, jobject, 
     std::vector<jint> tmp((size_t)len);
     env->GetIntArrayRegion(ids, 0, len, tmp.data());
     for (jsize i = 0; i < len; i++) v[(size_t)i] = (uint32_t)tmp[(size_t)i];
-    gEngine->requestMapApplyGrid((int)layer, std::move(v));
+    gEngine->requestMapApplyGrid((int)layer, std::move(v), autoTile != 0);
 }
 
 extern "C" JNIEXPORT void JNICALL

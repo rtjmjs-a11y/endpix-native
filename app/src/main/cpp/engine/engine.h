@@ -143,10 +143,10 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({114, 0.0f, 0.0f, 0.0f});
     }
-    void requestMapApplyGrid(int layer, std::vector<uint32_t> ids) {
+    void requestMapApplyGrid(int layer, std::vector<uint32_t> ids, bool autoTile = false) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
-            mapApplyGridQ_.push_back({layer, std::move(ids)});
+            mapApplyGridQ_.push_back({layer, std::move(ids), autoTile});
         }
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({113, 0.0f, 0.0f, 0.0f});
@@ -954,7 +954,7 @@ private:
     bool mapTsDirty_ = true;
     struct MapRectReq { int layer, x0, y0, x1, y1; uint32_t id; };
     struct MapFloodReq { int layer, x, y; uint32_t id; };
-    struct MapGridReq { int layer; std::vector<uint32_t> ids; };
+    struct MapGridReq { int layer; std::vector<uint32_t> ids; bool autoTile = false; };
     struct MapEditReq {
         int op = 0, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
         float val = 0.f, val2 = 0.f;
@@ -1008,6 +1008,7 @@ private:
     void mapTilingPrepare(bool ignoreForced = false);
     // mode: 0=完整(中心/外八/内四) 1=仅外八角处理(不含内角) 2=仅内四角处理
     int mapTilingApplyAll(int mode = 0);
+    int mapTilingApplyRealLayer(int layer);
     void mapStrokeTo(int tx, int ty);
     void mapRefreshLayerAtomics();
     void mapMarkAllDirty();
