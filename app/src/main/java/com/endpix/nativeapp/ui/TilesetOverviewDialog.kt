@@ -711,22 +711,17 @@ fun TilesetOverviewDialog() {
                                             ).show()
                                         } else {
                                             val b = blocks.getOrNull(blockIdx)
-                                            val first = b?.let { MapHub.tilingBlockIds(it).firstOrNull() }
-                                            val tplList = MapHub.tilingTemplateBlocks()
-                                            val tpl = if (first != null) tplList.indexOfFirst {
-                                                MapHub.tilingBlockIds(it).firstOrNull() == first
-                                            } else -1
-                                            if (tpl < 0) {
+                                            if (b == null) {
                                                 android.widget.Toast.makeText(
                                                     ctx,
-                                                    i18n("这个地块集不是 3×7 或 3×10，不能设置平铺"),
+                                                    i18n("找不到这个地块集块"),
                                                     android.widget.Toast.LENGTH_SHORT
                                                 ).show()
                                             } else {
-                                                MapHub.bindTilingObjectTemplate(
-                                                    target.id, tpl, if (mergeTool == 2) 1 else 0
+                                                MapHub.bindTilingObjectBlock(
+                                                    target.id, b, id, if (mergeTool == 2) 1 else 0
                                                 )
-                                                val blockCenter = b?.let { MapHub.tilingBlockIds(it).getOrNull(4) } ?: 0
+                                                val blockCenter = MapHub.tilingBlockCenter(b, id)
                                                 val ct = MapHub.findCenterTypeForTile(id)
                                                     ?: MapHub.findCenterTypeForTile(blockCenter)
                                                     ?: MapHub.centerTypes.firstOrNull {

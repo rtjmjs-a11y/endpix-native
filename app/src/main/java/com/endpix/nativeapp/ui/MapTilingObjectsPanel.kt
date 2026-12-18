@@ -50,7 +50,7 @@ fun MapTilingObjectsPanel(
     onNewCenter: (() -> Unit)? = null,
     onReselectCenter: ((CenterType) -> Unit)? = null,
 ) {
-    val blocks = remember(MapHub.tilesetBlocks) { MapHub.tilingTemplateBlocks() }
+    val blocks = remember(MapHub.tilesetBlocks) { MapHub.tilingSourceBlocks() }
     var activeIdx by remember { mutableStateOf(-1) }
     var probed by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
@@ -86,7 +86,9 @@ fun MapTilingObjectsPanel(
             MapHub.requestNewTilingObject = false
             val b = sourceBlock
             if (b != null) {
-                val o = MapHub.createTilingObject(b)
+                val o = MapHub.createTilingObject(
+                    b, if (sel > 0 && MapHub.tilingBlockIds(b).contains(sel)) sel else 0
+                )
                 editingId = o.id
             }
         }
@@ -131,7 +133,9 @@ fun MapTilingObjectsPanel(
                 modifier = Modifier
                     .epClickable(enabled = canNew, interactionSource = null, indication = null) {
                         val b = sourceBlock ?: return@epClickable
-                        val o = MapHub.createTilingObject(b)
+                        val o = MapHub.createTilingObject(
+                            b, if (sel > 0 && MapHub.tilingBlockIds(b).contains(sel)) sel else 0
+                        )
                         editingId = o.id
                     }
                     .padding(horizontal = 4.dp, vertical = 2.dp)

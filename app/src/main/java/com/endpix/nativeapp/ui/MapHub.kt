@@ -471,6 +471,32 @@ object MapHub {
             it.atlasCols > 0 && it.atlasRow >= 0 && it.w > 0 && it.h > 0
     }
 
+    /**
+     * 当前地图可用于「新建平铺对象」的源块:
+     * 有标准 3×7 / 3×10 模板块时用模板块; 没有时(如 base64 自定义图集/任意尺寸地块集)
+     * 退回任意有效地块集块, 仍可创建平铺对象并编辑.
+     */
+    fun tilingSourceBlocks(): List<MapTilesetBlock> {
+        val std = tilingTemplateBlocks()
+        if (std.isNotEmpty()) return std
+        return tilesetBlocks.filter {
+            it.cols > 0 && it.rows > 0 && it.atlasCols > 0 && it.atlasRow >= 0 &&
+                it.w > 0 && it.h > 0
+        }
+    }
+
+    /** 平铺对象默认中间地块: 标准块固定 3 列第 2 行; 自定义块优先当前选中片, 否则取块中心. */
+    fun tilingBlockCenter(block: MapTilesetBlock, preferTile: Int = 0): Int {
+        val ids = tilingBlockIds(block)
+        if (ids.isEmpty()) return 0
+        val standard = block.cols == 3 && (block.rows == 7 || block.rows == 10)
+        if (standard) return ids.getOrElse(1 * block.cols + 1) { ids[0] }
+        if (preferTile > 0 && ids.contains(preferTile)) return preferTile
+        val r = (block.rows / 2).coerceIn(0, block.rows - 1)
+        val c = (block.cols / 2).coerceIn(0, block.cols - 1)
+        return ids.getOrElse(r * block.cols + c) { ids[0] }
+    }
+
     /** 由当前图集分块生成 13 块模板(3×7 / 3×10 地块集整块): flat=[count,(cols,rows,id...)*]. */
     fun tilingBlockIds(block: MapTilesetBlock): ArrayList<Int> {
         val tw = tsTileW.coerceAtLeast(1)
@@ -546,19 +572,17 @@ object MapHub {
         return tilingTemplateBlocks().indexOfFirst { tilingBlockIds(it).contains(clickedId) }
     }
 
-    /** 把当前选中的平铺对象绑定到点击处的源地块集模板, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象. */
-    fun bindTilingObjectTemplate(id: Int, tplIdx: Int, mode: Int) {
+    /** 把当前选中的平铺对象绑定到点击处的任意源地块集块, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象. */
+    fun bindTilingObjectBlock(id: Int, b: MapTilesetBlock, clickedTile: Int, mode: Int) {
         if (id <= 0) return
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
-        val blocks = tilingTemplateBlocks()
-        val b = blocks.getOrNull(tplIdx) ?: return
         val ids = tilingBlockIds(b)
         val o = tilingObjects[i]
         val same = o.tileIds == ids
         val outer = if (same) (o.outerSet || mode == 0) else (mode == 0)
         val inner = if (same) (o.innerSet || mode == 1) else (mode == 1)
-        val center = ids.getOrElse(b.cols + 1) { 0 }
+        val center = tilingBlockCenter(b, clickedTile)
         val n = o.copy(
             blockName = b.name, centerId = center, tileIds = ids,
             outerSet = outer, innerSet = inner,
@@ -570,10 +594,16 @@ object MapHub {
         persistTilingObjects()
     }
 
+    /** 把当前选中的平铺对象绑定到点击处的源地块集模板, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象. */
+    fun bindTilingObjectTemplate(id: Int, tplIdx: Int, mode: Int) {
+        val b = tilingTemplateBlocks().getOrNull(tplIdx) ?: return
+        bindTilingObjectBlock(id, b, 0, mode)
+    }
+
     // ---- 平铺对象(可平铺处理单元) ----
-    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String): TilingObject {
+    private fun tilingObjectFromBlock(block: MapTilesetBlock, id: Int, name: String, preferTile: Int = 0): TilingObject {
         val ids = tilingBlockIds(block)
-        val center = ids.getOrElse(1 * block.cols + 1) { 0 }
+        val center = tilingBlockCenter(block, preferTile)
         return TilingObject(
             id = id, name = name, props = "", layerIndex = -1,
             blockName = block.name, centerId = center, tileIds = ids
@@ -586,9 +616,9 @@ object MapHub {
         onPortraitLockChanged?.invoke(on)
     }
 
-    fun createTilingObject(block: MapTilesetBlock): TilingObject {
+    fun createTilingObject(block: MapTilesetBlock, preferTile: Int = 0): TilingObject {
         val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
-        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"))
+        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"), preferTile)
         tilingObjects.add(o)
         // 平铺对象单选: 若当前没有有效选中对象, 默认选中列表第一个
         val ordered = tilingObjectsInPanelOrder()
