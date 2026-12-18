@@ -1597,6 +1597,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapTilingApply(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTilingRepairLayer(JNIEnv*, jobject, jint layer) {
+    if (gEngine) gEngine->requestMapTilingRepair((int)layer);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapTilingProbe(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapTilingProbe();
 }

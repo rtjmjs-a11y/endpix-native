@@ -1649,7 +1649,7 @@ int Engine::mapTilingApplyAll(int mode) {
 }
 
 // 对真实地图整层按当前中心类型平铺对象配置自动拼接 13 块(与 mapTilingAutoLocal 同一套匹配逻辑，一次遍历整层)
-int Engine::mapTilingApplyRealLayer(int layer) {
+int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
     if (layer < 0 || layer >= mapDoc_.layerCount) return 0;
     const auto& lay = mapDoc_.layers[(size_t)layer];
     if (!lay.visible || lay.locked) return 0;
@@ -1758,6 +1758,112 @@ int Engine::mapTilingApplyRealLayer(int layer) {
     static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
     static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
     int changed = 0;
+    if (fillNothing && mapDoc_.tsCols > 0 && mapDoc_.tileW > 0 && mapDoc_.tileH > 0 &&
+        (int)mapDoc_.atlas.size() >= mapDoc_.tsW * mapDoc_.tsH) {
+        int nothingType = -1;
+        for (const auto& ty : types) {
+            if (ty.ids.empty()) continue;
+            bool allTrans = true;
+            for (uint32_t tid : ty.ids) {
+                if (!tid) continue;
+                const int z = (int)tid - 1;
+                const int c = z % mapDoc_.tsCols;
+                const int r = z / mapDoc_.tsCols;
+                const int sx = mapDoc_.tsMargin + c * (mapDoc_.tileW + mapDoc_.tsSpacing);
+                const int sy = mapDoc_.tsMargin + r * (mapDoc_.tileH + mapDoc_.tsSpacing);
+                if (sx < 0 || sy < 0 || sx + mapDoc_.tileW > mapDoc_.tsW ||
+                    sy + mapDoc_.tileH > mapDoc_.tsH) { allTrans = false; break; }
+                bool anyOpaque = false;
+                for (int yy = 0; yy < mapDoc_.tileH && !anyOpaque; yy++) {
+                    const int row = (sy + yy) * mapDoc_.tsW + sx;
+                    for (int xx = 0; xx < mapDoc_.tileW; xx++) {
+                        if (((mapDoc_.atlas[(size_t)row + (size_t)xx] >> 24) & 255u) >= 8u) {
+                            anyOpaque = true; break;
+                        }
+                    }
+                }
+                if (anyOpaque) { allTrans = false; break; }
+            }
+            if (allTrans) { nothingType = ty.id; break; }
+        }
+        if (nothingType >= 0) {
+            // 修复旧透明占位/意外 Nothing 区域: 被真实地形包围时按周围主导地形由外向内补回
+            std::unordered_map<uint32_t, int> opaqueCnt;
+            auto opaqueOf = [&](uint32_t tid) -> int {
+                auto it = opaqueCnt.find(tid);
+                if (it != opaqueCnt.end()) return it->second;
+                int cnt = 0;
+                if (tid && mapDoc_.tsCols > 0) {
+                    const int z = (int)tid - 1;
+                    const int c = z % mapDoc_.tsCols;
+                    const int r = z / mapDoc_.tsCols;
+                    const int sx = mapDoc_.tsMargin + c * (mapDoc_.tileW + mapDoc_.tsSpacing);
+                    const int sy = mapDoc_.tsMargin + r * (mapDoc_.tileH + mapDoc_.tsSpacing);
+                    if (sx >= 0 && sy >= 0 && sx + mapDoc_.tileW <= mapDoc_.tsW &&
+                        sy + mapDoc_.tileH <= mapDoc_.tsH) {
+                        for (int yy = 0; yy < mapDoc_.tileH; yy++) {
+                            const int row = (sy + yy) * mapDoc_.tsW + sx;
+                            for (int xx = 0; xx < mapDoc_.tileW; xx++) {
+                                if (((mapDoc_.atlas[(size_t)row + (size_t)xx] >> 24) & 255u) >= 8u) cnt++;
+                            }
+                        }
+                    }
+                }
+                opaqueCnt.emplace(tid, cnt);
+                return cnt;
+            };
+            const int tileArea = mapDoc_.tileW * mapDoc_.tileH;
+            std::vector<int> fill = ownTypes;
+            for (int i = 0; i < mw * mh; i++) {
+                if (fill[(size_t)i] < 0 && orig[(size_t)i] != 0 &&
+                    opaqueOf(orig[(size_t)i]) * 4 < tileArea) {
+                    // 归属不明的稀疏透明占位(旧地图残留装饰/占位瓦片)同样按空缺补回
+                    fill[(size_t)i] = nothingType;
+                }
+            }
+            const int maxIter = mw + mh;
+            for (int it = 0; it < maxIter; it++) {
+                bool any = false;
+                std::vector<int> next = fill;
+                for (int y = 0; y < mh; y++) {
+                    for (int x = 0; x < mw; x++) {
+                        const int i = y * mw + x;
+                        if (fill[(size_t)i] != nothingType) continue;
+                        int bestType = -1, bestCnt = 0;
+                        for (int d = 0; d < 8; d++) {
+                            const int nx = x + dx[d], ny = y + dy[d];
+                            if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+                            const int nt = fill[(size_t)ny * mw + nx];
+                            if (nt < 0 || nt == nothingType) continue;
+                            int cnt = 0;
+                            for (int e = 0; e < 8; e++) {
+                                const int mx = x + dx[e], my = y + dy[e];
+                                if (mx < 0 || my < 0 || mx >= mw || my >= mh) continue;
+                                if (fill[(size_t)my * mw + mx] == nt) cnt++;
+                            }
+                            if (cnt > bestCnt) { bestCnt = cnt; bestType = nt; }
+                        }
+                        if (bestType >= 0) { next[(size_t)i] = bestType; any = true; }
+                    }
+                }
+                fill.swap(next);
+                if (!any) break;
+            }
+            for (int y = 0; y < mh; y++) {
+                for (int x = 0; x < mw; x++) {
+                    const int i = y * mw + x;
+                    if (fill[(size_t)i] == nothingType || fill[(size_t)i] == ownTypes[(size_t)i]) continue;
+                    if (fill[(size_t)i] < 0) continue;
+                    const uint32_t cc = centerOfType(fill[(size_t)i]);
+                    if (cc && cc != orig[(size_t)i] && mapDoc_.set(layer, x, y, cc)) {
+                        orig[(size_t)i] = cc;
+                        ownTypes[(size_t)i] = fill[(size_t)i];
+                        changed++;
+                    }
+                }
+            }
+        }
+    }
     for (int y = 0; y < mh; y++) {
         for (int x = 0; x < mw; x++) {
             const int i = y * mw + x;
@@ -2755,6 +2861,28 @@ void Engine::handleMapAction(const Ev& e) {
             }
         }
         if (r.autoTile) changed += mapTilingApplyRealLayer(l);
+        mapDoc_.endStroke();
+        if (changed > 0) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+        }
+        return;
+    }
+    if (e.action == 126) {
+        int l = -1;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapRepairQ_.empty()) return;
+            l = mapRepairQ_.front();
+            mapRepairQ_.pop_front();
+        }
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        if (!mapDoc_.layers[(size_t)l].visible || mapDoc_.layers[(size_t)l].locked) return;
+        mapDoc_.beginStroke(l);
+        const int changed = mapTilingApplyRealLayer(l, true);
         mapDoc_.endStroke();
         if (changed > 0) {
             mapDocDirty_ = true;

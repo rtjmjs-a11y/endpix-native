@@ -81,6 +81,8 @@ object MapInput {
     var tilePropGet: ((Int) -> String?)? = null
     var tilePropsAll: (() -> String?)? = null
     var applyGrid: ((Int, IntArray, Boolean) -> Unit)? = null
+    // 平铺对象/中心类型更新后, 让原生按最新配置重排当前地图层的 13 块衔接(修复旧占位/错配)
+    var tilingRepairLayer: ((Int) -> Unit)? = null
     // 矩形填充(layer,x0,y0,x1,y1,id) — 油漆桶子菜单「清空整层」用
     var fillRect: ((Int, Int, Int, Int, Int, Int) -> Unit)? = null
     // 平铺化: 一键 13 块八向衔接整张草稿

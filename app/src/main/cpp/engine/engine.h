@@ -151,6 +151,15 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({113, 0.0f, 0.0f, 0.0f});
     }
+    // 平铺对象/中心类型更新后重排当前地图层衔接(修复旧占位中心/错配衔接, 单步撤销)
+    void requestMapTilingRepair(int layer) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapRepairQ_.push_back(layer);
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({126, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapSetGrid(int layer, std::vector<uint32_t> ids) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -964,6 +973,7 @@ private:
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
     std::deque<MapGridReq> mapApplyGridQ_;
+    std::deque<int> mapRepairQ_;
     std::deque<MapEditReq> mapEditQ_;
     std::string mapLayerPropsCache_, mapSelObjCache_, mapObjsCache_;
     // 背景板(0=画布 1=地图)
@@ -1008,7 +1018,7 @@ private:
     void mapTilingPrepare(bool ignoreForced = false);
     // mode: 0=完整(中心/外八/内四) 1=仅外八角处理(不含内角) 2=仅内四角处理
     int mapTilingApplyAll(int mode = 0);
-    int mapTilingApplyRealLayer(int layer);
+    int mapTilingApplyRealLayer(int layer, bool fillNothing = false);
     void mapStrokeTo(int tx, int ty);
     void mapRefreshLayerAtomics();
     void mapMarkAllDirty();

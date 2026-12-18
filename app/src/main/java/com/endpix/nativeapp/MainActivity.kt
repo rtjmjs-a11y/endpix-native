@@ -2899,6 +2899,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.tilePropGet = { id -> nativeMapTileProp(id) }
         com.endpix.nativeapp.ui.MapInput.tilePropsAll = { nativeMapTilePropsAll() }
         com.endpix.nativeapp.ui.MapInput.applyGrid = { l, ids, autoTile -> if (started) nativeMapApplyGrid(l, ids, autoTile) }
+        com.endpix.nativeapp.ui.MapInput.tilingRepairLayer = { l -> if (started) try { nativeMapTilingRepairLayer(l) } catch (_: Throwable) { } }
         com.endpix.nativeapp.ui.MapInput.appendTiles = { mapAppendTilesLauncher?.launch(arrayOf("image/*")) }
     }
 
@@ -9676,6 +9677,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTileProp(id: Int): String?
     private external fun nativeMapTilePropsAll(): String?
     private external fun nativeMapApplyGrid(layer: Int, ids: IntArray, autoTile: Boolean)
+    private external fun nativeMapTilingRepairLayer(layer: Int)
     private external fun nativeMapLayerProps(): String?
     private external fun nativeMapSelectedObject(): String?
     private external fun nativeMapObjects(): String?

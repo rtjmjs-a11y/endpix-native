@@ -1030,6 +1030,13 @@ object MapHub {
             hashToIds.getOrPut(h) { ArrayList() }.add(id)
             if (transparentHash == null && tileOpaque(id) == 0) transparentHash = h
         }
+        // 标准衔接块 local4 若全透明只是占位中心, 不能算进 Nothing 中心类型:
+        // 否则旧地图里透明的模板占位格会被误认成 Nothing, 无法按模板内型修复成真实地形.
+        val stdTransparentCenters = HashSet<Int>()
+        for (b in allBlocks) {
+            val cid = tilingBlockIds(b).getOrNull(4) ?: 0
+            if (cid > 0 && tileOpaque(cid) == 0) stdTransparentCenters.add(cid)
+        }
 
         // 外八外侧/内侧采样区(按 3×3 格位)
         val outerLocs = intArrayOf(0, 1, 2, 3, 5, 6, 7, 8)
@@ -1431,7 +1438,11 @@ object MapHub {
         var nextTypeId = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
         var createdTypes = 0
         for (name in terrainOrder) {
-            val ids = nameCanonHash[name]?.let { hashToIds[it]?.toList() } ?: emptyList()
+            var ids = nameCanonHash[name]?.let { hashToIds[it]?.toList() } ?: emptyList()
+            val nameHash = nameCanonHash[name]
+            if (nameHash != null && nameHash == transparentHash && stdTransparentCenters.isNotEmpty()) {
+                ids = ids.filter { it !in stdTransparentCenters }
+            }
             val existing = oldAutoByName[name]
             if (existing != null) {
                 newTypes.add(CenterType(existing.id, name, ids))
@@ -1471,6 +1482,16 @@ object MapHub {
         for (info in rawInfos) {
             val outerName = info.outerOverride ?: clusterNames[info.outerC] ?: continue
             val innerName = info.innerOverride ?: clusterNames[info.innerC] ?: continue
+            val toksOfBlock = tokenListOf(info.block.name)
+            val shapeTail = info.block.name.substringAfter(" - ", "").trim()
+            val canonicalObjectName = if (toksOfBlock.size <= 1) {
+                info.block.name.trim().take(40).ifBlank { i18n("平铺对象") }
+            } else {
+                buildString {
+                    append(outerName); append(' '); append(innerName)
+                    if (shapeTail.isNotEmpty()) append(" - ").append(shapeTail)
+                }.take(48)
+            }
             val innerHash = nameCanonHash[innerName]
             val centerId = info.ids.firstOrNull { innerHash != null && tileHash(it) == innerHash }
                 ?: innerHash?.let { hashToIds[it]?.firstOrNull() }
@@ -1482,8 +1503,15 @@ object MapHub {
             val innerType = typeIdByName[innerName] ?: -1
             val old = existingTemplateObjs[info.ids]
             if (old != null) {
+                // 旧自动命名(等于源块名或源块名(2)等)跟随实际内外地形纠正; 用户自定义名称保留
+                val oldTrim = old.name.trim()
+                val blkTrim = info.block.name.trim()
+                val autoOldName = oldTrim.isEmpty() || oldTrim == blkTrim ||
+                    oldTrim.startsWith(blkTrim + " (") || oldTrim == canonicalObjectName
+                val finalName = if (autoOldName) canonicalObjectName else old.name
                 generated.add(
                     old.copy(
+                        name = finalName,
                         blockName = info.block.name,
                         centerId = centerId,
                         tileIds = info.ids,
@@ -1494,11 +1522,11 @@ object MapHub {
                         roleIds = roles,
                     )
                 )
-                val nm = old.name.trim()
+                val nm = finalName.trim()
                 if (nm.isNotEmpty()) usedNames[nm] = (usedNames[nm] ?: 0) + 1
             } else {
                 val id = nextObjId++
-                val baseName = info.block.name.trim().ifBlank { i18n("平铺对象$id") }.take(40)
+                val baseName = canonicalObjectName.trim().ifBlank { i18n("平铺对象$id") }.take(40)
                 val seen = usedNames[baseName] ?: 0
                 val name = if (seen == 0) baseName else "${baseName} (${seen + 1})".take(48)
                 usedNames[baseName] = seen + 1
@@ -1553,6 +1581,17 @@ object MapHub {
             activeTab()?.centerSelectedId = selectedCenterId
         }
         persistTilingObjects()
+        // 自动检查并修复当前地图层的衔接(旧模板中心/透明占位/错误外部地形), 单步可撤销
+        val repairLayer = activeLayer
+        val doRepair: () -> Unit = {
+            try { MapInput.tilingRepairLayer?.invoke(repairLayer) } catch (_: Throwable) { }
+        }
+        val mainLooper = android.os.Looper.getMainLooper()
+        if (mainLooper != null && android.os.Looper.myLooper() != mainLooper) {
+            android.os.Handler(mainLooper).post(doRepair)
+        } else {
+            doRepair()
+        }
         return AutoTilingGenResult(
             objects = tilingObjects.size,
             types = centerTypes.size,
