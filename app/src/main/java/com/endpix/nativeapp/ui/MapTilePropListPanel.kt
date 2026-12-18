@@ -353,25 +353,48 @@ private fun TilePropCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                item.name,
-                color = if (selected) Color.Black else Ep.Text,
-                fontSize = 10.5.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (item.description.isNotBlank()) {
-                Spacer(Modifier.height(1.dp))
+            if (item.code.isNotBlank()) {
                 Text(
-                    item.description,
+                    item.code,
+                    color = if (selected) Color.Black else Ep.Text,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(1.dp))
+                val sub = if (item.description.isNotBlank())
+                    item.name + " · " + item.description else item.name
+                Text(
+                    sub,
                     color = if (selected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                     fontSize = 8.5.sp,
                     lineHeight = 11.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+            } else {
+                Text(
+                    item.name,
+                    color = if (selected) Color.Black else Ep.Text,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.description.isNotBlank()) {
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        item.description,
+                        color = if (selected) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         Spacer(Modifier.width(5.dp))

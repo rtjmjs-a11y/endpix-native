@@ -2045,7 +2045,7 @@ private fun buildTilePropItems(
         name = i18n("全部属性地块"),
         count = merged.size,
         kind = TilePropCatalog.KIND_ALL_PROPS,
-        code = "TSX <tile>",
+        code = "",
         description = i18n(
             "带 TSX 属性的地块",
             "Tiles with TSX properties",

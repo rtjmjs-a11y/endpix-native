@@ -677,17 +677,18 @@ private fun TsTilePropCard(p: TsTileProp) {
             .padding(8.dp)
     ) {
         Text(
-            TilePropCatalog.displayName(p.name, p.value),
+            TilePropCatalog.rawLine(p.name, p.value),
             color = Ep.Text,
             fontSize = 10.5.sp,
-            lineHeight = 13.5.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            TilePropCatalog.descriptionOf(p.name),
+            TilePropCatalog.displayName(p.name, p.value) + " · " +
+                TilePropCatalog.descriptionOf(p.name),
             color = Ep.Sub,
             fontSize = 9.sp,
             lineHeight = 12.5.sp
