@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -34,6 +35,19 @@ fun MapDrawerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val mapW = tab?.wTiles ?: 0
     val mapH = tab?.hTiles ?: 0
     val seed = MapHub.terrainSeed
+    // 地形生成不依赖手动平铺配置：若当前还没有可用的 RTS 地形类型，自动按图集地块集建立
+    LaunchedEffect(Unit) {
+        val known = setOf(
+            "longgrass", "grass", "shortgrass", "dirt", "sand", "snow", "ice",
+            "stone", "mountain", "lava", "shallowwater", "water", "deepwater"
+        )
+        val hasRts = MapHub.centerTypes.any { ct ->
+            ct.tileIds.isNotEmpty() && ct.name.trim().replace(" ", "").lowercase() in known
+        }
+        if (!hasRts) {
+            try { MapHub.autoGenerateTiling() } catch (_: Throwable) { }
+        }
+    }
     val centerKeys = MapHub.centerTypes.toList()
     val plan = remember(centerKeys, mapW, mapH, seed) {
         try {
