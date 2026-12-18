@@ -38,66 +38,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 合并集「地块属性」列表项.
- * kind: 0=全部属性地块 1=实心 2=水 3=危险 4=标签 5=名称 6=全部地块 7=无属性
+ * 合并集「地块属性」列表项(直接对应原版 TSX <tile><properties><property/>).
+ * kind: 0=全部带属性地块; 1..5=按 TSX 属性名哈希分配的 5 种颜色变体; 6=全部地块; 7=无属性
  */
 data class TilePropListItem(
-    val id: String,     // 唯一 id，如 "all" / "flag:1" / "tag:水" / "name:xx"
-    val name: String,   // 显示名：全部 / 实心 / 水 / 危险 / 标签:xxx / 名称:xxx
-    val count: Int,     // 拥有该属性的地块数量
-    val kind: Int,      // 0=全部属性地块 1=实心 2=水 3=危险 4=标签 5=名称 6=全部地块 7=无属性
+    val id: String,     // 唯一 id，如 "all" / "prop:large-cliff" / "alltiles" / "none"
+    val name: String,   // 显示名：全部带属性地块 / 原始 TSX 属性名 / 全部地块 / 无属性
+    val count: Int,     // 拥有该 TSX 属性的地块数量(或范围内地块总数)
+    val kind: Int,      // 0=全部带属性地块 1..5=TSX 属性名哈希颜色变体 6=全部地块 7=无属性
 )
 
-// 类型色: 全部属性=Accent, 实心=橙, 水=蓝, 危险=红, 标签=紫, 名称=绿, 全部地块=灰蓝, 无属性=灰
+// 类型色: 全部带属性地块=Accent, 1..5=TSX 属性名哈希色变体(仅视觉区分), 全部地块=灰蓝, 无属性=灰
 private val TilePropAllPropsColor = Ep.Accent
-private val TilePropSolidColor = Color(0xFFF0883E)
-private val TilePropWaterColor = Color(0xFF4CC9F0)
-private val TilePropDangerColor = Color(0xFFF85149)
-private val TilePropTagColor = Color(0xFFBC8CFF)
-private val TilePropNameColor = Color(0xFF3FB950)
+private val TilePropTsxColor1 = Color(0xFFF0883E)
+private val TilePropTsxColor2 = Color(0xFF4CC9F0)
+private val TilePropTsxColor3 = Color(0xFFF85149)
+private val TilePropTsxColor4 = Color(0xFFBC8CFF)
+private val TilePropTsxColor5 = Color(0xFF3FB950)
 private val TilePropAllTilesColor = Color(0xFF8FA3BF)
 private val TilePropNoneColor = Ep.Sub
 
 private fun tilePropKindColor(kind: Int): Color = when (kind) {
     0 -> TilePropAllPropsColor
-    1 -> TilePropSolidColor
-    2 -> TilePropWaterColor
-    3 -> TilePropDangerColor
-    4 -> TilePropTagColor
-    5 -> TilePropNameColor
+    1 -> TilePropTsxColor1
+    2 -> TilePropTsxColor2
+    3 -> TilePropTsxColor3
+    4 -> TilePropTsxColor4
+    5 -> TilePropTsxColor5
     6 -> TilePropAllTilesColor
     else -> TilePropNoneColor
 }
 
 private fun tilePropKindCaption(kind: Int): String = when (kind) {
-    0 -> i18n("全部带属性的地块")
-    1 -> i18n("地块标志 · 实心")
-    2 -> i18n("地块标志 · 水")
-    3 -> i18n("地块标志 · 危险")
-    4 -> i18n("自定义标签")
-    5 -> i18n("自定义名称")
-    6 -> i18n("合并集全部地块")
-    7 -> i18n("没有任何属性的地块")
-    else -> i18n("地块属性")
+    0 -> i18n("全部带 TSX 属性的地块", "Tiles with TSX properties", "Ubin dengan properti TSX")
+    in 1..5 -> i18n("TSX 地块属性", "TSX tile property", "Properti ubin TSX")
+    6 -> i18n("合并集全部地块", "All merged tiles", "Semua ubin gabungan")
+    7 -> i18n("没有任何属性的地块", "Tiles without properties", "Ubin tanpa properti")
+    else -> i18n("地块属性", "Tile property", "Properti ubin")
 }
 
-// 分组类别: 0=总览(全部属性) 1=地块标志(实心/水/危险) 2=标签 3=名称 4=地块范围(全部/无属性) 5=其他
+// 分组类别: 0=总览(全部带属性) 1=TSX 地块属性(颜色变体) 2=地块范围(全部/无属性) 3=其他
 private fun tilePropCategory(kind: Int): Int = when (kind) {
     0 -> 0
-    1, 2, 3 -> 1
-    4 -> 2
-    5 -> 3
-    6, 7 -> 4
-    else -> 5
+    in 1..5 -> 1
+    6, 7 -> 2
+    else -> 3
 }
 
 private fun tilePropCategoryTitle(cat: Int): String = when (cat) {
-    0 -> i18n("总览")
-    1 -> i18n("地块标志")
-    2 -> i18n("标签")
-    3 -> i18n("名称")
-    4 -> i18n("地块范围")
-    else -> i18n("其他")
+    0 -> i18n("总览", "Overview", "Ringkasan")
+    1 -> i18n("TSX 地块属性", "TSX Tile Properties", "Properti Ubin TSX")
+    2 -> i18n("地块范围", "Tile Range", "Rentang Ubin")
+    else -> i18n("其他", "Other", "Lainnya")
 }
 
 private data class TilePropSection(
@@ -131,7 +123,7 @@ private fun buildTilePropSections(items: List<TilePropListItem>): List<TilePropS
  *  - 260dp 宽 / max 470dp 高, epMenuBackground(6dp) + 1dp Ep.Line 边框, 纵向滚动, 面板吃点击不穿透.
  *  - 头部: 标题「地块属性」+ 刷新胶囊 + ✕.
  *  - 统计卡(Ep.Panel2): 总地块 / 有属性 / 无属性 三列数字.
- *  - 属性项按 kind 分段(总览/地块标志/标签/名称/地块范围), 全部直接显示; 每项为 48dp 卡片:
+ *  - 属性项按 kind 分段(总览/TSX 地块属性/地块范围), 全部直接显示; 每项为 48dp 卡片:
  *    左侧 30dp 彩色类型图标块, 中间属性名 + 类型说明, 右侧「N 块」胶囊 + 圆形选中标记(选中黑圆白勾).
  *  - 选中卡片: Ep.HighlightSel 底 + 黑字 + 黑色图标块; 未选中: Ep.Panel2 底 + Ep.Text.
  */
@@ -253,7 +245,7 @@ fun MapTilePropListPanel(
                 TilePropKindIcon(kind = 7, tint = Ep.Sub, size = 24.dp)
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    i18n("当前合并集中没有地块属性"),
+                    i18n("当前合并集中没有 TSX 地块属性", "No TSX tile properties in this merged set", "Tidak ada properti ubin TSX di set gabungan ini"),
                     color = Ep.Text,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -262,7 +254,11 @@ fun MapTilePropListPanel(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    i18n("可在地块集/属性里给地块设置实心/水/危险/名称/标签"),
+                    i18n(
+                        "请在地块集中导入带 <properties> 的 TSX 属性",
+                        "Import TSX properties with <properties> in the tileset",
+                        "Impor properti TSX dengan <properties> di tileset"
+                    ),
                     color = Ep.Sub,
                     fontSize = 8.sp,
                     lineHeight = 11.sp,
@@ -291,7 +287,7 @@ fun MapTilePropListPanel(
     }
 }
 
-/** 统计卡单列: 大数字 + 小标签. */
+/** 统计卡单列: 大数字 + 小字说明. */
 @Composable
 private fun TilePropStatCell(
     value: Int,
@@ -490,13 +486,13 @@ private fun TilePropKindIcon(kind: Int, tint: Color, size: Dp) {
         }
         when (kind) {
             0 -> {
-                // 全部属性地块: 叠层(三层菱形)
+                // 全部带属性地块: 叠层(三层菱形)
                 poly(12f to 4.5f, 20f to 9f, 12f to 13.5f, 4f to 9f)
                 poly(4f to 13f, 12f to 17.5f, 20f to 13f, close = false)
                 poly(4f to 17f, 12f to 21.5f, 20f to 17f, close = false)
             }
             1 -> {
-                // 实心: 方块外框 + 中央实心块
+                // TSX 属性色变体 1: 方块外框 + 中央方块
                 drawRect(
                     tint,
                     topLeft = off(4f, 4f),
@@ -506,7 +502,7 @@ private fun TilePropKindIcon(kind: Int, tint: Color, size: Dp) {
                 drawRect(tint, topLeft = off(8.5f, 8.5f), size = Size(7f * u, 7f * u))
             }
             2 -> {
-                // 水: 水滴轮廓
+                // TSX 属性色变体 2: 下尖轮廓图形
                 val drop = Path().apply {
                     moveTo(12f * u, 3.5f * u)
                     cubicTo(12f * u, 3.5f * u, 5.5f * u, 10.2f * u, 5.5f * u, 14.6f * u)
@@ -518,19 +514,19 @@ private fun TilePropKindIcon(kind: Int, tint: Color, size: Dp) {
                 drawPath(drop, tint, style = stroke)
             }
             3 -> {
-                // 危险: 三角警示 + 感叹号
+                // TSX 属性色变体 3: 三角形 + 感叹号
                 poly(12f to 4.5f, 21f to 19.5f, 3f to 19.5f)
                 line(12f, 9.8f, 12f, 14.2f)
                 drawCircle(tint, radius = 1.25f * u, center = off(12f, 17.2f))
             }
             4 -> {
-                // 标签: 吊牌 + 挂孔 + 短横线
+                // TSX 属性色变体 4: 吊牌 + 挂孔 + 短横线
                 poly(4.5f to 12f, 9f to 7.5f, 19.5f to 7.5f, 19.5f to 16.5f, 9f to 16.5f)
                 drawCircle(tint, radius = 1.2f * u, center = off(11.2f, 12f))
                 line(14.2f, 12f, 17.2f, 12f)
             }
             5 -> {
-                // 名称: 长短不一的三行文本线
+                // TSX 属性色变体 5: 长短不一的三行文本线
                 line(5f, 7.5f, 19f, 7.5f)
                 line(5f, 12f, 16f, 12f)
                 line(5f, 16.5f, 12.5f, 16.5f)

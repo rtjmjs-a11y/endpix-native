@@ -603,7 +603,11 @@ fun MapEditorScreen(
     }
 
     if (MapHub.showTileProp) {
-            TilePropDialog()
+            TsTilePropDialog(
+                tileId = MapHub.selectedTile,
+                props = MapHub.tsTileProps[MapHub.selectedTile].orEmpty(),
+                onClose = { MapHub.showTileProp = false }
+            )
         }
     }
     // 地图专属调整设置对话框(地图设置 + 软件声明), 独立全屏 Dialog
@@ -676,80 +680,6 @@ private fun DialogField(label: String, value: String, onChange: (String) -> Unit
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Ep.Accent),
                 modifier = Modifier.fillMaxSize(), singleLine = true
             )
-        }
-    }
-}
-
-@Composable
-private fun TilePropDialog() {
-    val id = MapHub.selectedTile
-    var flags by remember(id) { mutableIntStateOf(0) }
-    var name by remember(id) { mutableStateOf("") }
-    var tags by remember(id) { mutableStateOf("") }
-    var loaded by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        val s = withContext(Dispatchers.Default) { MapInput.tilePropGet?.invoke(id) } ?: ""
-        val p = s.split('\t')
-        if (p.size >= 3 && s.isNotBlank()) {
-            flags = p[0].toIntOrNull() ?: 0
-            name = p[1]
-            tags = p[2]
-        }
-        loaded = true
-    }
-    MapDialogFrame(i18n("地块属性 #$id", "Tile Properties #$id", "Properti ubin #$id"),
-        { MapHub.showTileProp = false }) {
-        if (!loaded) {
-            Text(i18n("读取中…"), color = Ep.Sub, fontSize = 9.sp)
-        } else {
-            DialogField(i18n("名称"), name) { name = it }
-            Spacer(Modifier.height(4.dp))
-            DialogField(i18n("标签"), tags) { tags = it }
-            Spacer(Modifier.height(4.dp))
-            val flagDefs = listOf(1 to i18n("实心"), 2 to i18n("水"), 4 to i18n("危险"))
-            val flagText = flagDefs.filter { (bit, _) -> (flags and bit) != 0 }
-                .map { it.second }
-                .joinToString(" · ")
-            val isNone = flagText.isEmpty()
-            val shownFlags = if (isNone) i18n("无", "None", "Tidak ada") else flagText
-            Text(i18n("当前属性类型：$shownFlags", "Current property types: $shownFlags", "Tipe properti saat ini: $shownFlags"),
-                color = if (isNone) Ep.Sub else Ep.Accent,
-                fontSize = 8.5.sp, maxLines = 1)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                flagDefs.forEach { (bit, label) ->
-                    val on = (flags and bit) != 0
-                    Box(
-                        Modifier.height(22.dp)
-                            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-                            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
-                            .epClickable(interactionSource = null, indication = null) {
-                                flags = if (on) flags and bit.inv() else flags or bit
-                            }.padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (on) Color.Black else Ep.Text, fontSize = 9.sp) }
-                    Spacer(Modifier.width(5.dp))
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    Modifier.weight(1f).height(30.dp).background(Ep.Accent, RoundedCornerShape(4.dp))
-                        .epClickable(interactionSource = null, indication = null) {
-                            MapInput.tilePropSet?.invoke(id, flags, name, tags)
-                            MapHub.showTileProp = false
-                        },
-                    contentAlignment = Alignment.Center
-                ) { Text(i18n("保存"), color = Ep.Bg, fontSize = 11.sp) }
-                Box(
-                    Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .epClickable(interactionSource = null, indication = null) {
-                            MapHub.showTileProp = false
-                        },
-                    contentAlignment = Alignment.Center
-                ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
-            }
         }
     }
 }

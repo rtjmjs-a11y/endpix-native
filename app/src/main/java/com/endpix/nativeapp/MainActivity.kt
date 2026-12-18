@@ -1345,6 +1345,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
         // 自动拼接/宏瓷砖元数据(wangsets/terraintypes, 已按 gid 重映射), 随标签持久化
         hub.activeTab()?.autoJson = lv.autoJson
+        // 原版 TSX 地块属性(按图集 tileId 重映射), 随标签持久化
+        hub.setTilePropsJson(lv.tilePropsJson)
         val autoMeta = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(lv.autoJson)
         if (!autoMeta.isEmpty) {
             android.widget.Toast.makeText(this, i18n(
@@ -1383,7 +1385,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "m_${System.currentTimeMillis()}_" +
                             "${com.endpix.nativeapp.ui.MapTemplateFiles.safeName(templateName)}.tmx")
                     tplOk = try { nativeMapExportTmx(tf.absolutePath) } catch (_: Throwable) { false }
-                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson)
+                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson, lv.tilePropsJson)
                     if (!tplOk) try { tf.delete() } catch (_: Throwable) { }
                 }
                 runOnUiThread {
@@ -1941,20 +1943,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
     /**
-     * 给 nativeMapExportTmx 导出的 TMX 注入源地块集分块元数据(endpix_blocks),
-     * 这样模板重开时总览还能按源地块集分块显示(而不是整张图集变成一块).
+     * 给 nativeMapExportTmx 导出的 TMX 注入模板元数据:
+     *  - endpix_blocks: 源地块集分块(重开模板时恢复总览分块显示);
+     *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...]).
      */
-    private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String): Boolean {
+    private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String,
+                                   tilePropsJson: String = ""): Boolean {
         return try {
-            if (blocksJson.isBlank() || !f.isFile) return blocksJson.isBlank()
+            if ((blocksJson.isBlank() && tilePropsJson.isBlank()) || !f.isFile) return true
             var s = f.readText(Charsets.UTF_8)
-            if (s.contains("name=\"endpix_blocks\"")) return true
-            val idx = s.indexOf("</properties>")
-            if (idx < 0) return false
-            val esc = blocksJson
+            fun escXml(raw: String): String = raw
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            val prop = "<property name=\"endpix_blocks\">$esc</property>"
-            s = s.substring(0, idx) + prop + s.substring(idx)
+            fun addProp(s0: String, name: String, raw: String): String {
+                if (raw.isBlank() || s0.contains("name=\"$name\"")) return s0
+                val idx = s0.indexOf("</properties>")
+                if (idx < 0) return s0
+                val prop = "<property name=\"$name\">" + escXml(raw) + "</property>"
+                return s0.substring(0, idx) + prop + s0.substring(idx)
+            }
+            val before = s
+            s = addProp(s, "endpix_blocks", blocksJson)
+            s = addProp(s, "endpix_tileprops", tilePropsJson)
+            if (s == before) return true
             val tmp = java.io.File(f.absolutePath + ".meta.tmp")
             tmp.writeText(s, Charsets.UTF_8)
             try { f.delete() } catch (_: Throwable) { }
@@ -1970,9 +1980,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val dir = com.endpix.nativeapp.ui.MapTemplateFiles.dir(this)
         val f = java.io.File(dir, "m_${System.currentTimeMillis()}_$name.tmx")
         val blocksJson = hub.currentBlocksJson()
+        val tilePropsJson = hub.currentTilePropsJson()
         Thread {
             val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
-            if (ok) patchTmxBlocksMeta(f, blocksJson)
+            if (ok) patchTmxBlocksMeta(f, blocksJson, tilePropsJson)
             if (!ok) try { f.delete() } catch (_: Throwable) { }
             runOnUiThread {
                 if (ok) com.endpix.nativeapp.ui.RwImport.bump()
@@ -2162,6 +2173,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         pushAutoForActiveMap()
         try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
         hub.loadTilingObjects(t)
+        ensureTileProps(t.id)
         if (!already && !ok) { try { nativeMapSave(f.absolutePath) } catch (_: Throwable) { } }
     }
 
@@ -2405,6 +2417,47 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 i18n("地图尺寸已调整为 ${nw}×${nh}", "Map resized to ${nw}×${nh}", "Ukuran peta diubah ke ${nw}×${nh}"),
                 android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) { }
+    }
+
+    private val tilePropsBusy = HashSet<Int>()
+    private val tilePropsTried = HashSet<String>()
+
+    /** 旧地图标签没有存 TSX 地块属性时, 用最近读取的游戏 APK 按分块名补读一次. */
+    private fun ensureTileProps(tabId: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val t = hub.tab(tabId) ?: return
+        if (t.tilePropsJson.isNotBlank() || t.blocksJson.isBlank()) return
+        if (!tilePropsBusy.add(tabId)) return
+        val blocksJson = t.blocksJson
+        val triedKey = tabId.toString() + "|" + blocksJson.hashCode()
+        if (!tilePropsTried.add(triedKey)) { tilePropsBusy.remove(tabId); return }
+        Thread {
+            var json = ""
+            try {
+                val candidates = ArrayList<java.io.File>()
+                com.endpix.nativeapp.ui.RwImport.apk?.let { candidates.add(it) }
+                com.endpix.nativeapp.ui.GameApkCache.latest(this)?.let { candidates.add(it) }
+                val cached = java.io.File(cacheDir, "rw_game.apk")
+                if (cached.isFile) candidates.add(cached)
+                val apk = candidates.firstOrNull {
+                    it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
+                }
+                if (apk != null) {
+                    json = com.endpix.nativeapp.ui.RwImport.supplementTilePropsFromApk(apk, blocksJson)
+                }
+            } catch (_: Throwable) { }
+            runOnUiThread {
+                tilePropsBusy.remove(tabId)
+                if (json.isNotBlank()) {
+                    val tt = hub.tab(tabId)
+                    if (tt != null && tt.tilePropsJson.isBlank()) {
+                        tt.tilePropsJson = json
+                        if (hub.activeId == tabId) hub.refreshTileProps()
+                        saveMapPrefs()
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun installMapHooks() {
@@ -8994,6 +9047,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
+                if (t != null) ensureTileProps(t.id)
                 restoreDraftAfterMapLoad()
                 if (!already && !mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
@@ -9095,6 +9149,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
+                if (t != null) ensureTileProps(t.id)
                 restoreDraftAfterMapLoad()
                 if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false

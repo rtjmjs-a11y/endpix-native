@@ -27,6 +27,8 @@ data class MapTabInfo(
     var blocksJson: String = "",
     // 自动拼接/宏瓷砖元数据(JSON: wangsets/terrains/macros; 空=tileset 无此信息)
     var autoJson: String = "",
+    // 原版 TSX 地块属性(JSON: tileId -> [[name,value],...]; 来自源 TSX/tile 属性)
+    var tilePropsJson: String = "",
     // 平铺对象列表(JSON: 名称/属性/使用层/源地块集/中间地块/整块瓦片 id; 用于 AUTO 标记与平铺化面板)
     var tilingJson: String = "",
     // 当前启用(勾选)的平铺对象 id; -1=未启用(外八/内四工具不可用)
@@ -177,6 +179,8 @@ object MapHub {
     var tsSpacing by mutableIntStateOf(0)
     // 源地块集分块(总览按块整图显示; 空时由 reloadMapAtlas 补默认整图块)
     var tilesetBlocks by mutableStateOf<List<MapTilesetBlock>>(emptyList())
+    // 当前地图的原版 TSX 地块属性表(tileId -> 属性名/值列表), 供合并集属性模式与地块属性弹窗读取
+    var tsTileProps by mutableStateOf<Map<Int, List<TsTileProp>>>(emptyMap())
 
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
@@ -1070,10 +1074,25 @@ object MapHub {
         persistTilingObjects()
     }
 
+    /** 重新解析当前地图标签保存的 TSX 地块属性到 UI 镜像. */
+    fun refreshTileProps() {
+        tsTileProps = TileTsProps.fromJson(activeTab()?.tilePropsJson)
+    }
+
+    /** 设置当前地图标签的原版 TSX 地块属性(JSON)并刷新镜像. */
+    fun setTilePropsJson(raw: String?) {
+        activeTab()?.tilePropsJson = raw ?: ""
+        tsTileProps = TileTsProps.fromJson(raw)
+    }
+
+    /** 把当前地图标签的 TSX 地块属性序列化为 TMX 模板元数据用字符串. */
+    fun currentTilePropsJson(): String = activeTab()?.tilePropsJson ?: ""
+
     /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
     fun loadTilingObjects(tab: MapTabInfo?) {
         tilingObjects.clear()
         centerTypes.clear()
+        tsTileProps = TileTsProps.fromJson(tab?.tilePropsJson)
         if (tab != null) {
             tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
             centerTypes.addAll(centerTypesFromJson(tab.centerJson))
@@ -1808,6 +1827,7 @@ object MapHub {
                 put("created", t.createdAt)
                 put("blocks", t.blocksJson)
                 put("auto", t.autoJson)
+                put("tprops", t.tilePropsJson)
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
                 put("centers", t.centerJson)
@@ -1848,6 +1868,7 @@ object MapHub {
                     createdAt = j.optLong("created", System.currentTimeMillis()),
                     blocksJson = j.optString("blocks", ""),
                     autoJson = j.optString("auto", ""),
+                    tilePropsJson = j.optString("tprops", ""),
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
                     centerJson = j.optString("centers", ""),

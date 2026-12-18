@@ -62,6 +62,8 @@ data class RwLevelData(
     val blocks: List<RwTilesetBlock> = emptyList(),
     // 自动拼接/宏瓷砖元数据(wangsets/terrains), 已按 gid 重映射到拼好的图集
     val autoJson: String = "",
+    // 原版 TSX 地块属性(JSON: tileId -> [[name,value],...], 已按图集 tileId 重映射)
+    val tilePropsJson: String = "",
 )
 
 /**
@@ -351,11 +353,18 @@ object RwImport {
             } catch (_: Throwable) { com.endpix.nativeapp.ui.TilesetAutoMeta() }
         }
         val autoJson = com.endpix.nativeapp.ui.TilesetAutoMeta.merge(autoMetas).toJson()
+        // 原版 TSX 地块属性: 模板 TMX 的 endpix_tileprops 元数据优先, 否则逐块解析源 TSX 的 <tile><properties>
+        val metaTileProps = TileTsProps.parseMetaProperty(xml)
+        val tilePropsJson = if (metaTileProps != null) {
+            TileTsProps.toJson(metaTileProps)
+        } else {
+            tilePropsFromBlocks(blocks, atlasCols)
+        }
         // 地图模板自带的分块元数据(exportTmx 后写入的 endpix_blocks): 重开模板时恢复源地块集分块
         val finalBlocks = parseEndpixBlocks(xml, atlasW, atlasH) ?: rwBlocks
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings, finalBlocks, autoJson,
+            atlasCols, totalRows, warnings, finalBlocks, autoJson, tilePropsJson,
         )
     }
 
@@ -506,9 +515,10 @@ object RwImport {
             } catch (_: Throwable) { TilesetAutoMeta() }
         }
         val autoJson = TilesetAutoMeta.merge(autoMetas).toJson()
+        val tilePropsJson = tilePropsFromBlocks(blocks, atlasCols)
         return RwLevelData(
             "RW空地图", wTiles, hTiles, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings, rwBlocks, autoJson,
+            atlasCols, totalRows, warnings, rwBlocks, autoJson, tilePropsJson,
         )
     }
 
@@ -566,6 +576,76 @@ object RwImport {
         val s = b64.filterNot { it.isWhitespace() }
         if (s.isEmpty()) return null
         return try { Base64.decode(s, Base64.DEFAULT) } catch (_: Throwable) { null }
+    }
+
+    /** 解析各源地块集 TSX 的 <tile><properties>, 按拼好的图集 tileId 汇总成 JSON. */
+    private fun tilePropsFromBlocks(blocks: List<Block>, atlasCols: Int): String {
+        val out = LinkedHashMap<Int, List<TsTileProp>>()
+        for (b in blocks) {
+            val mapped = TileTsProps.parseTilesetXml(b.ts.xml) { local ->
+                val r = local / b.cols
+                val c = local % b.cols
+                if (local < 0 || r < 0 || r >= b.rows || c < 0 || c >= b.cols) 0
+                else (b.blockRow + r) * atlasCols + c + 1
+            }
+            for ((id, ps) in mapped) out[id] = ps
+        }
+        return TileTsProps.toJson(out)
+    }
+
+    /**
+     * 旧地图标签补读 TSX 地块属性: 按 blocks 名称在游戏安装包 assets/tilesets/**/*.tsx 里找同名 tileset,
+     * 把 <tile> 属性映射到该块在图集里的 tileId. 找不到/无属性返回 "".
+     */
+    fun supplementTilePropsFromApk(apk: File, blocksJson: String): String {
+        val blocks = MapHub.parseBlocksJson(blocksJson)
+        if (blocks.isEmpty()) return ""
+        return try {
+            // 按 zip 路径排序读取全部 TSX(与 buildAllTilesetsBlankLevel 的分块顺序一致);
+            // 同名 TSX(如 Mountain ShallowWater 与 LongGrass ShallowWater 重名)优先按顺序对齐, 否则按名字兜底
+            val entries = ArrayList<Triple<String, String, String>>() // path, name, xml
+            val xmlByName = HashMap<String, String>()
+            ZipFile(apk).use { zip ->
+                val names = ArrayList<String>()
+                val en = zip.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (!e.isDirectory && e.name.startsWith("assets/tilesets/") &&
+                        e.name.endsWith(".tsx", true)) names.add(e.name)
+                }
+                names.sort()
+                for (path in names) {
+                    val e = zip.getEntry(path) ?: continue
+                    val text = try {
+                        zip.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
+                    } catch (_: Throwable) { continue }
+                    val tag = Regex("<tileset\\b[^>]*>").find(text)?.value ?: continue
+                    val nm = attrs(tag)["name"] ?: ""
+                    entries.add(Triple(path, nm, text))
+                    if (nm.isNotBlank() && !xmlByName.containsKey(nm)) xmlByName[nm] = text
+                }
+            }
+            if (entries.isEmpty()) return ""
+            val orderMatch = blocks.size == entries.size &&
+                blocks.indices.count { blocks[it].name.trim() == entries[it].second.trim() } >=
+                    (blocks.size * 8) / 10
+            val out = LinkedHashMap<Int, List<TsTileProp>>()
+            for ((idx, b) in blocks.withIndex()) {
+                val xml = if (orderMatch) entries[idx].third
+                          else xmlByName[b.name.trim()] ?: continue
+                if (b.cols <= 0 || b.rows <= 0 || b.atlasCols <= 0) continue
+                val mapped = TileTsProps.parseTilesetXml(xml) { local ->
+                    val r = local / b.cols
+                    val c = local % b.cols
+                    if (local < 0 || r < 0 || r >= b.rows || c < 0 || c >= b.cols) 0
+                    else (b.atlasRow + r) * b.atlasCols + c + 1
+                }
+                for ((id, ps) in mapped) out[id] = ps
+            }
+            TileTsProps.toJson(out)
+        } catch (_: Throwable) {
+            ""
+        }
     }
 
     private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
