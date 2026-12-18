@@ -428,6 +428,7 @@ void SelectionTool::cancelFloat() {
     ext_.clear();
     extW_ = extH_ = 0;
     extActive_ = false;
+    extPadded_ = false;
     pendingMove_ = false;
     if (floating_) {
         // 预览消失: 当前变换包围盒也要重绘(不只是基础矩形)
@@ -455,6 +456,7 @@ void SelectionTool::clearState() {
     copyFloat_ = false;
     textFloat_ = false;
     extActive_ = false;
+    extPadded_ = false;
     holdFloat_ = false;
     pendingMove_ = false;
     moveDstMask_.clear();
@@ -511,6 +513,7 @@ void SelectionTool::saveState(std::vector<uint8_t>& out) const {
     if (canvas_ && canvas_->cutActive()) flags |= 1u << 12;
     if (perspective_) flags |= 1u << 13;
     if (pqValid_) flags |= 1u << 14;
+    if (extPadded_) flags |= 1u << 15;
     put32(flags);
     puti(x0_); puti(y0_); puti(x1_); puti(y1_);
     puti(fx_); puti(fy_); puti(fw_); puti(fh_); puti(srcX_); puti(srcY_);
@@ -612,6 +615,7 @@ bool SelectionTool::loadState(const uint8_t* data, size_t len, size_t& off) {
     gpuFloat_ = (flags >> 3) & 1u;
     copyFloat_ = (flags >> 4) & 1u;
     extActive_ = (flags >> 5) & 1u;
+    extPadded_ = ((flags >> 15) & 1u) != 0;
     stretchMode_ = (flags >> 6) & 1u;
     allLayers_ = (flags >> 7) & 1u;
     flipH_ = (flags >> 8) & 1u;
@@ -1205,11 +1209,6 @@ void SelectionTool::commitTransform() {
         prepareMap(&mp);
         for (int cy = by0; cy <= by1; cy++) {
             for (int cx = bx0; cx <= bx1; cx++) {
-                if (!mask_.empty()) {
-                    const int mx = cx - x0_, my = cy - y0_;
-                    if (mx < 0 || my < 0 || mx >= maskW_ || my >= maskH_) continue;
-                    if (!mask_[(size_t)my * maskW_ + mx]) continue;
-                }
                 const uint32_t v = extAtPre(mp, cx, cy);        // 预计算逆变换
                 if (!v) continue;
                 const int ti = (cy >> Canvas::TILE_SHIFT) * cwx + (cx >> Canvas::TILE_SHIFT);
@@ -1217,7 +1216,33 @@ void SelectionTool::commitTransform() {
                 uint32_t& d = t[((size_t)(cy & (Canvas::TILE - 1)) << Canvas::TILE_SHIFT) + (cx & (Canvas::TILE - 1))];
                 // 本层蒙版: 用清空/写入前的目标 alpha 判断, 而不是被清成 0 的 alpha
                 if (canvas_->alphaLock() && !(d >> 24)) continue;
-                d = v;
+                // 原选区(或套索/魔棒蒙版)以内是取材内容, 直接替换;
+                // 选区外是抽屉效果(外发光/外描边/模糊)扩散出的像素, 按 over 混合, 不盖掉已有内容
+                const bool core = mask_.empty()
+                    ? (cx >= x0_ && cx <= x1_ && cy >= y0_ && cy <= y1_)
+                    : maskAt(cx, cy);
+                if (core) {
+                    d = v;
+                } else if (v) {
+                    // 选区外光晕: 直通 alpha 的 source-over(与 ext 直通像素一致), 不盖掉已有内容
+                    const uint32_t sa = v >> 24;
+                    const uint32_t da = d >> 24;
+                    if (da == 0) {
+                        d = v;
+                    } else {
+                        const uint32_t inv = 255u - sa;
+                        const uint32_t sr = v & 255u, sg = (v >> 8) & 255u, sb = (v >> 16) & 255u;
+                        const uint32_t dr = d & 255u, dg = (d >> 8) & 255u, db = (d >> 16) & 255u;
+                        const uint32_t dstW = da * inv / 255u;
+                        uint32_t oa = sa + dstW;
+                        if (oa == 0) oa = 1;
+                        uint32_t rr = (sr * sa + dr * dstW) / oa;
+                        uint32_t gg = (sg * sa + dg * dstW) / oa;
+                        uint32_t bb = (sb * sa + db * dstW) / oa;
+                        rr = std::min(255u, rr); gg = std::min(255u, gg); bb = std::min(255u, bb);
+                        d = (oa << 24) | (bb << 16) | (gg << 8) | rr;
+                    }
+                }
             }
         }
         if (bx1 >= bx0 && by1 >= by0) {
@@ -1225,6 +1250,7 @@ void SelectionTool::commitTransform() {
             if (invalidate_) invalidate_(bx0, by0, bx1, by1);
         }
         ext_.clear(); extW_ = extH_ = 0; extActive_ = false;
+        extPadded_ = false;
         matExt_ = false;
         // 落定后选区矩形跟到内容的新包围盒, 后续抽屉取材才不会读旧位置
         if (bx1 >= bx0 && by1 >= by0) {
@@ -2321,6 +2347,7 @@ bool SelectionTool::materializeExt() {
     canvas_->setCutRect(x0_, y0_, x1_, y1_,
                         allLayers_ ? -1 : canvas_->active());   // 合成时只挖空被剪的层(像素先不动, 提交时再清)
     extW_ = w; extH_ = h; extActive_ = true;
+    extPadded_ = false;
     matExt_ = true;
     floating_ = false; bufFloat_ = false; gpuFloat_ = false;
     resetTransform();
@@ -2336,6 +2363,7 @@ void SelectionTool::cancelExtPreview() {
     ext_.clear();
     extW_ = extH_ = 0;
     extActive_ = false;
+    extPadded_ = false;
     matExt_ = false;
     origSaved_ = false;
     origExt_.clear();
@@ -2428,8 +2456,14 @@ void SelectionTool::markExtDirty() {
 
 void SelectionTool::refreshFloatRect() {
     fullDirty_ = true;
-    if (markScreen_) markScreen_(x0_, y0_, x1_, y1_);
-    if (invalidate_) invalidate_(x0_, y0_, x1_, y1_);
+    int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+    transformedBBox(fx_, fy_, &bx0, &by0, &bx1, &by1);
+    bx0 = std::max(0, bx0); by0 = std::max(0, by0);
+    bx1 = std::min(canvas_->width() - 1, bx1);
+    by1 = std::min(canvas_->height() - 1, by1);
+    if (bx0 > bx1 || by0 > by1) return;
+    if (markScreen_) markScreen_(bx0, by0, bx1, by1);
+    if (invalidate_) invalidate_(bx0, by0, bx1, by1);
 }
 
 void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float alphaMul, float blurAmt) {
@@ -2493,8 +2527,76 @@ void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float a
     markExtDirty();
 }
 
+// 3 次可分离盒式模糊(滑窗 O(n), 零填充边界)近似高斯: 单次半径 r 方差 r(r+1)/3, 3 次约 r(r+1)
+static void boxBlur3(std::vector<float>& m, int w, int h, int r) {
+    if (r <= 0 || w <= 0 || h <= 0) return;
+    std::vector<float> tmp((size_t)w * (size_t)h);
+    const float inv = 1.f / (float)(2 * r + 1);
+    for (int pass = 0; pass < 3; pass++) {
+        for (int y = 0; y < h; y++) {
+            const float* row = m.data() + (size_t)y * (size_t)w;
+            float* out = tmp.data() + (size_t)y * (size_t)w;
+            float sum = 0.f;
+            for (int k = 0; k <= r && k < w; k++) sum += row[k];
+            for (int x = 0; x < w; x++) {
+                out[x] = sum * inv;
+                const int add = x + r + 1;
+                const int sub = x - r;
+                if (add < w) sum += row[add];
+                if (sub >= 0) sum -= row[sub];
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            float sum = 0.f;
+            for (int k = 0; k <= r && k < h; k++) sum += tmp[(size_t)k * (size_t)w + (size_t)x];
+            for (int y = 0; y < h; y++) {
+                m[(size_t)y * (size_t)w + (size_t)x] = sum * inv;
+                const int add = y + r + 1;
+                const int sub = y - r;
+                if (add < h) sum += tmp[(size_t)add * (size_t)w + (size_t)x];
+                if (sub >= 0) sum -= tmp[(size_t)sub * (size_t)w + (size_t)x];
+            }
+        }
+    }
+}
+
 void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color) {
     if (mode <= 0 || !extActive_ || extW_ <= 0 || extH_ <= 0) return;
+    if (mode == 3 && !extPadded_ && canvas_) {
+        // 外发光可以扩散到选区外: 在画布范围内给 ext 留出一圈透明边距.
+        // 选区矩形 x0..y1 与蒙版保持原样(预览蚂蚁线/取消还原不变), 仅同步 fx/fy/fw/fh 与 extW/H.
+        constexpr int kExtPad = 24;
+        const int cw = canvas_->width(), ch = canvas_->height();
+        const int w0 = extW_, h0 = extH_, bx = fx_, by = fy_;
+        const int px0 = std::max(0, bx - kExtPad);
+        const int py0 = std::max(0, by - kExtPad);
+        const int px1 = std::min(cw - 1, bx + w0 - 1 + kExtPad);
+        const int py1 = std::min(ch - 1, by + h0 - 1 + kExtPad);
+        const int nw = px1 - px0 + 1, nh = py1 - py0 + 1;
+        if (nw >= w0 && nh >= h0) {
+            const int ox = bx - px0, oy = by - py0;
+            const bool useOrig = origSaved_ && origExtW_ == w0 && origExtH_ == h0 &&
+                                 origExt_.size() == (size_t)w0 * (size_t)h0;
+            const std::vector<uint32_t>& base = useOrig ? origExt_ : ext_;
+            std::vector<uint32_t> padded((size_t)nw * (size_t)nh, 0u);
+            for (int y = 0; y < h0; y++) {
+                memcpy(padded.data() + (size_t)(y + oy) * (size_t)nw + (size_t)ox,
+                       base.data() + (size_t)y * (size_t)w0, (size_t)w0 * sizeof(uint32_t));
+            }
+            ext_ = padded;
+            if (useOrig) {
+                origExt_ = padded;
+                origExtW_ = nw; origExtH_ = nh;
+            } else {
+                origSaved_ = false;
+                origExt_.clear();
+                origExtW_ = origExtH_ = 0;
+            }
+            extW_ = nw; extH_ = nh;
+            fx_ = px0; fy_ = py0; fw_ = nw; fh_ = nh;
+            extPadded_ = true;
+        }
+    }
     if (origSaved_ && (origExtW_ != extW_ || origExtH_ != extH_ ||
                        origExt_.size() != ext_.size())) {
         origSaved_ = false;
@@ -2502,9 +2604,61 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
     }
     saveOrigIfNeeded();
     const int w = extW_, h = extH_;
+    size = std::max(1, std::min(size, 10));
+    if (mode == 3) {
+        // 发光 = 内容轮廓的平滑高斯辉光: 宽范围柔光 + 窄范围亮芯, 靠近边缘偏白, 只写在透明处保留原内容.
+        if (origExt_.size() < (size_t)w * (size_t)h) return;
+        const size_t n = (size_t)w * (size_t)h;
+        std::vector<uint32_t> dst = origExt_;
+        std::vector<float> outer(n);
+        const float invA = 1.f / 255.f;
+        for (size_t i = 0; i < n; i++) outer[i] = (float)((origExt_[i] >> 24) & 255u) * invA;
+        const int rOuter = std::max(1, (int)std::lround((float)size * 0.65f));
+        const int rCore = std::max(1, (int)std::lround((float)size * 0.24f));
+        std::vector<float> core;
+        if (rCore == rOuter) {
+            boxBlur3(outer, w, h, rOuter);
+        } else {
+            core = outer;
+            boxBlur3(outer, w, h, rOuter);
+            boxBlur3(core, w, h, rCore);
+        }
+        const float cr = (float)(color & 0xFF);
+        const float cg = (float)((color >> 8) & 0xFF);
+        const float cb = (float)((color >> 16) & 0xFF);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const size_t i = (size_t)y * (size_t)w + (size_t)x;
+                if (origExt_[i] >> 24) continue;           // 原内容像素不动
+                const float bo = outer[i];
+                const float bc = (rCore == rOuter) ? bo : core[i];
+                if (bo <= 0.002f && bc <= 0.002f) continue;
+                const float gWide = std::min(1.f, bo * 2.0f);
+                const float gCore = std::min(1.f, bc * 0.90f);
+                float ga = std::min(1.f, (1.f - (1.f - gWide) * (1.f - gCore)));
+                // 强化中段透明度: 画布透明处合成时 alpha 会被再乘一次, 普通高斯衰减在棋盘底上会发闷
+                ga = 1.f - (1.f - ga) * (1.f - ga);
+                if (ga <= 0.003f) continue;
+                // 亮芯: 越靠近内容越偏白, 外圈回归发光颜色
+                const float hot = std::min(1.f, bc * 2.0f) * 0.50f;
+                const float rr = cr + (255.f - cr) * hot;
+                const float gg = cg + (255.f - cg) * hot;
+                const float bb = cb + (255.f - cb) * hot;
+                const uint32_t aa = (uint32_t)std::lround(ga * 255.f);
+                if (!aa) continue;
+                // 直通(stright)RGBA: 屏幕合成链会对 alpha 再做一次混合, 预乘会让低透明度光晕被反复压暗
+                dst[i] = (aa << 24) |
+                         ((uint32_t)std::lround(std::min(255.f, bb)) << 16) |
+                         ((uint32_t)std::lround(std::min(255.f, gg)) << 8) |
+                         (uint32_t)std::lround(std::min(255.f, rr));
+            }
+        }
+        ext_ = std::move(dst);
+        markExtDirty();
+        return;
+    }
     std::vector<uint32_t> src = origExt_;
     std::vector<uint32_t> dst = src;
-    size = std::max(1, std::min(size, 10));
     if (dirMask == 0) dirMask = 15;
     struct D { int dx, dy, bit; };
     D dirs[4] = { {0, -1, 8}, {0, 1, 4}, {-1, 0, 1}, {1, 0, 2} };
@@ -2527,60 +2681,6 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
         }
         return color;
     };
-    if (mode == 3) {
-        // 发光: 从内容边缘向外按距离衰减, 生成一圈柔和光晕(只加在透明区域)
-        const int INF = 1 << 20;
-        std::vector<int> dist((size_t)w * h, INF);
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if ((src[(size_t)y * w + x] >> 24) != 0) dist[(size_t)y * w + x] = 0;
-            }
-        }
-        auto at = [&](int x, int y) -> int& { return dist[(size_t)y * w + x]; };
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int d = at(x, y);
-                if (x > 0) d = std::min(d, at(x - 1, y) + 1);
-                if (y > 0) {
-                    d = std::min(d, at(x, y - 1) + 1);
-                    if (x > 0) d = std::min(d, at(x - 1, y - 1) + 1);
-                    if (x + 1 < w) d = std::min(d, at(x + 1, y - 1) + 1);
-                }
-                at(x, y) = d;
-            }
-        }
-        for (int y = h - 1; y >= 0; y--) {
-            for (int x = w - 1; x >= 0; x--) {
-                int d = at(x, y);
-                if (x + 1 < w) d = std::min(d, at(x + 1, y) + 1);
-                if (y + 1 < h) {
-                    d = std::min(d, at(x, y + 1) + 1);
-                    if (x > 0) d = std::min(d, at(x - 1, y + 1) + 1);
-                    if (x + 1 < w) d = std::min(d, at(x + 1, y + 1) + 1);
-                }
-                at(x, y) = d;
-            }
-        }
-        const uint32_t cr = color & 0xFF;
-        const uint32_t cg = (color >> 8) & 0xFF;
-        const uint32_t cb = (color >> 16) & 0xFF;
-        const float inv = 1.f / (float)(size + 1);
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                const int d = at(x, y);
-                if (d <= 0 || d > size) continue;
-                const float t = 1.f - (float)d * inv;
-                float a = t * t;                       // 二次衰减, 靠近边缘最亮
-                if (a <= 0.f) continue;
-                const uint32_t aa = (uint32_t)std::lround(std::min(1.f, a) * 255.f);
-                dst[(size_t)y * w + x] = (aa << 24) |
-                    ((cb * aa / 255u) << 16) | ((cg * aa / 255u) << 8) | (cr * aa / 255u);
-            }
-        }
-        ext_ = dst;
-        markExtDirty();
-        return;
-    }
     if (outer) {
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {

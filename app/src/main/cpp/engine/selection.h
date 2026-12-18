@@ -306,6 +306,7 @@ public:
     void applyStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color);
     int extW_ = 0, extH_ = 0;
     bool extActive_ = false;
+    bool extPadded_ = false;   // 外发光: ext 已向选区外扩过边距(仅发光路径)
     bool fullDirty_ = false;
     std::vector<uint32_t> pendingPaste_;                // 待粘贴(下个 drainInput 执行)
     int pasteW_ = 0, pasteH_ = 0;
