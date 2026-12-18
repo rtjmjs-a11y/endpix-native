@@ -652,11 +652,8 @@ fun TilesetOverviewDialog() {
                     val roleMask = if (enabledObj == null) 0 else {
                         val outerBits = if (enabledObj.outerSet) 0x1FF else 0
                         val innerBits = if (enabledObj.innerSet) 0x1E00 else 0
-                        when (mergeTool) {
-                            1 -> outerBits
-                            2 -> innerBits
-                            else -> outerBits or innerBits
-                        }
+                        // 当前对象已设置的外八与内四必须一起显示
+                        outerBits or innerBits
                     }
                     if (img == null || blocks.isEmpty() || lay == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -799,14 +799,28 @@ private fun CenterTilesPreview(ct: CenterType, width: Dp = 43.dp, height: Dp = 2
                     val sx = margin + (zero % cols) * (tw + spacing)
                     val sy = margin + (zero / cols) * (th + spacing)
                     if (sx >= 0 && sy >= 0 && sx + tw <= bmp.width && sy + th <= bmp.height) {
+                        // 保持瓦片原始宽高比(contain), 不拉伸压扁
+                        val tileAspect = tw.toFloat() / th.coerceAtLeast(1).toFloat()
+                        val cellAspect = cw / chh.coerceAtLeast(0.0001f)
+                        val dw: Float
+                        val dh: Float
+                        if (tileAspect >= cellAspect) {
+                            dw = cw
+                            dh = (cw / tileAspect).coerceAtMost(chh)
+                        } else {
+                            dh = chh
+                            dw = (chh * tileAspect).coerceAtMost(cw)
+                        }
+                        val dx = left + (cw - dw) * 0.5f
+                        val dy = top + (chh - dh) * 0.5f
                         drawImage(
                             img,
                             srcOffset = IntOffset(sx, sy),
                             srcSize = IntSize(tw, th),
-                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstOffset = IntOffset(dx.roundToInt(), dy.roundToInt()),
                             dstSize = IntSize(
-                                cw.roundToInt().coerceAtLeast(1),
-                                chh.roundToInt().coerceAtLeast(1)
+                                dw.roundToInt().coerceAtLeast(1),
+                                dh.roundToInt().coerceAtLeast(1)
                             ),
                             filterQuality = FilterQuality.None
                         )
