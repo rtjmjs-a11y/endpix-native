@@ -64,6 +64,8 @@ data class RwLevelData(
     val autoJson: String = "",
     // 原版 TSX 地块属性(JSON: tileId -> [[name,value],...], 已按图集 tileId 重映射)
     val tilePropsJson: String = "",
+    // 用户自定义地块属性(JSON 同上格式, 模板元数据 endpix_custom_tileprops)
+    val customTilePropsJson: String = "",
 )
 
 /**
@@ -360,11 +362,15 @@ object RwImport {
         } else {
             tilePropsFromBlocks(blocks, atlasCols)
         }
+        // 用户自定义地块属性(模板元数据; 原始 TSX 属性仍保持只读)
+        val metaCustomProps = TileTsProps.parseMetaProperty(xml, TileTsProps.CUSTOM_META_PROPERTY)
+        val customTilePropsJson = if (metaCustomProps != null) TileTsProps.toJson(metaCustomProps) else ""
         // 地图模板自带的分块元数据(exportTmx 后写入的 endpix_blocks): 重开模板时恢复源地块集分块
         val finalBlocks = parseEndpixBlocks(xml, atlasW, atlasH) ?: rwBlocks
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
             atlasCols, totalRows, warnings, finalBlocks, autoJson, tilePropsJson,
+            customTilePropsJson,
         )
     }
 
@@ -519,6 +525,7 @@ object RwImport {
         return RwLevelData(
             "RW空地图", wTiles, hTiles, tileW, tileH, layers, atlas,
             atlasCols, totalRows, warnings, rwBlocks, autoJson, tilePropsJson,
+            "",
         )
     }
 

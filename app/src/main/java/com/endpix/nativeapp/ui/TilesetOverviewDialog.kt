@@ -105,6 +105,7 @@ fun TilesetOverviewDialog() {
     var mergePropPanel by remember { mutableStateOf(false) }   // 合并集页地块属性列表面板
     var propSelectedId by remember { mutableStateOf<String?>("props") }
     var propRev by remember { mutableIntStateOf(0) }
+    var propEditTileId by remember { mutableIntStateOf(0) } // >0=正在查看/编辑该单个地块属性
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var centerLastPick by remember { mutableIntStateOf(0) } // 中心工具最近点选的地块(自动同类参考)
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
@@ -266,13 +267,19 @@ fun TilesetOverviewDialog() {
             out
         }
     }
-    // 合并集「地块属性」模式: 直接读取原版 TSX 的地块属性(MapHub.tsTileProps), 仅统计合并集内全部地块
+    // 合并集「地块属性」模式: 原版 TSX 属性(只读) + 用户自定义属性(可编辑), 仅统计合并集内全部地块
     val allTsTileProps = MapHub.tsTileProps
-    // 合并集内拥有 TSX 属性的地块
-    val mergedProps: Map<Int, List<TsTileProp>> = remember(allTsTileProps, mergedTileIds) {
-        allTsTileProps.filterKeys { it in mergedTileIds }
+    val allCustomTileProps = MapHub.tsCustomTileProps
+    // 合并集内拥有属性(原版+自定义)的地块
+    val mergedProps: Map<Int, List<TsTileProp>> = remember(allTsTileProps, allCustomTileProps, mergedTileIds) {
+        val out = LinkedHashMap<Int, List<TsTileProp>>()
+        for (id in mergedTileIds) {
+            val list = TileTsProps.combined(allTsTileProps[id], allCustomTileProps[id])
+            if (list.isNotEmpty()) out[id] = list
+        }
+        out
     }
-    // 属性列表: 全部属性地块 / 每个原版 TSX 属性(名+值) / 全部地块 / 无属性
+    // 属性列表: 全部属性地块 / 每个属性(名+值) / 全部地块 / 无属性
     val propItems: List<TilePropListItem> = remember(mergedTileIds, mergedProps, propRev) {
         buildTilePropItems(mergedTileIds, mergedProps)
     }
@@ -690,7 +697,8 @@ fun TilesetOverviewDialog() {
                                             }
                                         }
                                     } else if (mergeTool == 4) {
-                                        // 地块属性模式: 点按仅查看, 不改数据/不选片
+                                        // 地块属性模式: 点按单个地块 → 先显示该地块属性(原版只读+自定义可编辑)
+                                        if (id > 0) propEditTileId = id
                                     } else {
                                         val target = MapHub.tilingObjects.firstOrNull {
                                             it.id == MapHub.enabledTilingId
@@ -912,11 +920,13 @@ fun TilesetOverviewDialog() {
                                                 centerSelected = emptySet()
                                                 mergeTilingPanel = false
                                                 mergePropPanel = false
+                                                propEditTileId = 0
                                             }
                                             1 -> {
                                                 // 平铺编辑: 恢复上次使用的编辑工具(默认外八)
                                                 mergeTool = lastEditTool
                                                 mergePropPanel = false
+                                                propEditTileId = 0
                                             }
                                             else -> {
                                                 // 地块属性: 打开属性列表并加载当前地块属性
@@ -1166,6 +1176,20 @@ fun TilesetOverviewDialog() {
                     }
                 }
             }
+        }
+        // 单地块属性弹窗: 先显示该地块全部属性(原版 TSX 固定只读 + 自定义属性可编辑)
+        if (propEditTileId > 0) {
+            val tid = propEditTileId
+            TsTilePropDialog(
+                tileId = tid,
+                originalProps = MapHub.tsTileProps[tid].orEmpty(),
+                customProps = MapHub.tsCustomTileProps[tid].orEmpty(),
+                onSave = { list ->
+                    MapHub.setCustomTileProps(tid, list)
+                    propRev++
+                },
+                onClose = { propEditTileId = 0 },
+            )
         }
     }
 }
@@ -2023,9 +2047,9 @@ private fun buildTilePropItems(
         kind = TilePropCatalog.KIND_ALL_PROPS,
         code = "TSX <tile>",
         description = i18n(
-            "当前合并集内所有带原版 TSX 属性的地块",
-            "All merged tiles carrying original TSX properties",
-            "Semua ubin gabungan dengan properti TSX asli"
+            "带 TSX 属性的地块",
+            "Tiles with TSX properties",
+            "Ubin dengan properti TSX"
         ),
         valueType = "",
     ))
@@ -2074,9 +2098,9 @@ private fun buildTilePropItems(
         kind = TilePropCatalog.KIND_NO_PROPS,
         code = "",
         description = i18n(
-            "当前合并集内没有任何 TSX 属性的地块",
-            "Merged tiles without any TSX properties",
-            "Ubin gabungan tanpa properti TSX"
+            "没有任何属性的地块",
+            "Tiles without properties",
+            "Ubin tanpa properti"
         ),
         valueType = "",
     ))

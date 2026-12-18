@@ -21,6 +21,8 @@ data class TsTileProp(
 object TileTsProps {
     /** 地图/模板元数据里存放 TSX 地块属性的 property 名(写进 TMX 的 tileset <properties>). */
     const val META_PROPERTY = "endpix_tileprops"
+    /** 地图/模板元数据里存放用户自定义地块属性的 property 名(原版 TSX 属性保持只读). */
+    const val CUSTOM_META_PROPERTY = "endpix_custom_tileprops"
 
     fun unescapeXml(raw: String): String {
         if (raw.indexOf('&') < 0) return raw
@@ -75,15 +77,26 @@ object TileTsProps {
         return out
     }
 
-    /** 解析模板 TMX 里由 patchTmxMeta 写入的 endpix_tileprops JSON 属性. */
-    fun parseMetaProperty(xml: String): Map<Int, List<TsTileProp>>? {
+    /** 解析模板 TMX 里由 patchTmxMeta 写入的地块属性元数据 JSON(endpix_tileprops / endpix_custom_tileprops). */
+    fun parseMetaProperty(xml: String, propName: String = META_PROPERTY): Map<Int, List<TsTileProp>>? {
         if (xml.isBlank()) return null
-        val m = Regex("(?s)<property\\b[^>]*name=\"" + META_PROPERTY +
+        val m = Regex("(?s)<property\\b[^>]*name=\"" + Regex.escape(propName) +
                 "\"[^>]*?(?:/>|>(.*?)</property>)").find(xml) ?: return null
         val a = attrs(m.groupValues[0])
         val raw = unescapeXml(a["value"] ?: m.groupValues.getOrNull(1).orEmpty()).trim()
         if (raw.isEmpty()) return null
         return fromJson(raw)
+    }
+
+    /** 展示/统计用: 合并原版 TSX 属性与自定义属性(原版在前, 完全相同对去重). */
+    fun combined(original: List<TsTileProp>?, custom: List<TsTileProp>?): List<TsTileProp> {
+        if (original.isNullOrEmpty()) return custom.orEmpty()
+        if (custom.isNullOrEmpty()) return original
+        val out = ArrayList<TsTileProp>(original.size + custom.size)
+        val seen = HashSet<TsTileProp>()
+        for (p in original) if (seen.add(p)) out.add(p)
+        for (p in custom) if (seen.add(p)) out.add(p)
+        return out
     }
 
     fun toJson(map: Map<Int, List<TsTileProp>>): String {

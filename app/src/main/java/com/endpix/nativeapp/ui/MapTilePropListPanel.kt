@@ -173,9 +173,9 @@ fun MapTilePropListPanel(
         Spacer(Modifier.height(4.dp))
         Text(
             i18n(
-                "点击属性标记拥有该属性的地块",
-                "Tap a property to mark tiles that have it",
-                "Ketuk properti untuk menandai ubin yang memilikinya"
+                "点击属性标记对应地块",
+                "Tap a property to mark matching tiles",
+                "Ketuk properti untuk menandai ubin"
             ),
             color = Ep.Sub,
             fontSize = 8.sp,

@@ -29,6 +29,8 @@ data class MapTabInfo(
     var autoJson: String = "",
     // 原版 TSX 地块属性(JSON: tileId -> [[name,value],...]; 来自源 TSX/tile 属性)
     var tilePropsJson: String = "",
+    // 用户自定义地块属性(JSON 同上格式; 可编辑, 原版 TSX 属性仍只读固定)
+    var customTilePropsJson: String = "",
     // 平铺对象列表(JSON: 名称/属性/使用层/源地块集/中间地块/整块瓦片 id; 用于 AUTO 标记与平铺化面板)
     var tilingJson: String = "",
     // 当前启用(勾选)的平铺对象 id; -1=未启用(外八/内四工具不可用)
@@ -181,6 +183,8 @@ object MapHub {
     var tilesetBlocks by mutableStateOf<List<MapTilesetBlock>>(emptyList())
     // 当前地图的原版 TSX 地块属性表(tileId -> 属性名/值列表), 供合并集属性模式与地块属性弹窗读取
     var tsTileProps by mutableStateOf<Map<Int, List<TsTileProp>>>(emptyMap())
+    // 当前地图的用户自定义地块属性表(原版 TSX 保持只读, 自定义属性可编辑)
+    var tsCustomTileProps by mutableStateOf<Map<Int, List<TsTileProp>>>(emptyMap())
 
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
@@ -1074,9 +1078,10 @@ object MapHub {
         persistTilingObjects()
     }
 
-    /** 重新解析当前地图标签保存的 TSX 地块属性到 UI 镜像. */
+    /** 重新解析当前地图标签保存的 TSX 地块属性与自定义属性到 UI 镜像. */
     fun refreshTileProps() {
         tsTileProps = TileTsProps.fromJson(activeTab()?.tilePropsJson)
+        tsCustomTileProps = TileTsProps.fromJson(activeTab()?.customTilePropsJson)
     }
 
     /** 设置当前地图标签的原版 TSX 地块属性(JSON)并刷新镜像. */
@@ -1085,14 +1090,46 @@ object MapHub {
         tsTileProps = TileTsProps.fromJson(raw)
     }
 
+    /** 设置当前地图标签的用户自定义地块属性(JSON)并刷新镜像. */
+    fun setCustomTilePropsJson(raw: String?) {
+        activeTab()?.customTilePropsJson = raw ?: ""
+        tsCustomTileProps = TileTsProps.fromJson(raw)
+    }
+
     /** 把当前地图标签的 TSX 地块属性序列化为 TMX 模板元数据用字符串. */
     fun currentTilePropsJson(): String = activeTab()?.tilePropsJson ?: ""
+
+    /** 把当前地图标签的自定义地块属性序列化为 TMX 模板元数据用字符串. */
+    fun currentCustomTilePropsJson(): String = activeTab()?.customTilePropsJson ?: ""
+
+    /**
+     * 保存单个地块的自定义属性(可编辑部分). 原版 TSX 属性只读:
+     * 与原版属性同名的自定义项会被忽略(不允许修改原版固定属性), 空名去重.
+     */
+    fun setCustomTileProps(tileId: Int, props: List<TsTileProp>) {
+        if (tileId <= 0) return
+        val tab = activeTab() ?: return
+        val lockedNames = tsTileProps[tileId].orEmpty().map { it.name }.toHashSet()
+        val clean = ArrayList<TsTileProp>(props.size)
+        val usedNames = HashSet<String>()
+        for (p in props) {
+            val n = p.name.trim()
+            if (n.isEmpty() || n in lockedNames || !usedNames.add(n)) continue
+            clean.add(TsTileProp(n, p.value.trim()))
+        }
+        val next = LinkedHashMap(tsCustomTileProps)
+        if (clean.isEmpty()) next.remove(tileId) else next[tileId] = clean
+        tsCustomTileProps = next
+        tab.customTilePropsJson = TileTsProps.toJson(next)
+        saveNow()
+    }
 
     /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
     fun loadTilingObjects(tab: MapTabInfo?) {
         tilingObjects.clear()
         centerTypes.clear()
         tsTileProps = TileTsProps.fromJson(tab?.tilePropsJson)
+        tsCustomTileProps = TileTsProps.fromJson(tab?.customTilePropsJson)
         if (tab != null) {
             tilingObjects.addAll(tilingObjectsFromJson(tab.tilingJson))
             centerTypes.addAll(centerTypesFromJson(tab.centerJson))
@@ -1828,6 +1865,7 @@ object MapHub {
                 put("blocks", t.blocksJson)
                 put("auto", t.autoJson)
                 put("tprops", t.tilePropsJson)
+                put("cprops", t.customTilePropsJson)
                 put("tiling", t.tilingJson)
                 put("tilingOn", t.tilingEnabledId)
                 put("centers", t.centerJson)
@@ -1869,6 +1907,7 @@ object MapHub {
                     blocksJson = j.optString("blocks", ""),
                     autoJson = j.optString("auto", ""),
                     tilePropsJson = j.optString("tprops", ""),
+                    customTilePropsJson = j.optString("cprops", ""),
                     tilingJson = j.optString("tiling", ""),
                     tilingEnabledId = j.optInt("tilingOn", -1),
                     centerJson = j.optString("centers", ""),

@@ -1347,6 +1347,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.activeTab()?.autoJson = lv.autoJson
         // 原版 TSX 地块属性(按图集 tileId 重映射), 随标签持久化
         hub.setTilePropsJson(lv.tilePropsJson)
+        // 用户自定义地块属性(模板元数据), 随标签持久化
+        hub.setCustomTilePropsJson(lv.customTilePropsJson)
         val autoMeta = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(lv.autoJson)
         if (!autoMeta.isEmpty) {
             android.widget.Toast.makeText(this, i18n(
@@ -1385,7 +1387,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "m_${System.currentTimeMillis()}_" +
                             "${com.endpix.nativeapp.ui.MapTemplateFiles.safeName(templateName)}.tmx")
                     tplOk = try { nativeMapExportTmx(tf.absolutePath) } catch (_: Throwable) { false }
-                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson, lv.tilePropsJson)
+                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson, lv.tilePropsJson, lv.customTilePropsJson)
                     if (!tplOk) try { tf.delete() } catch (_: Throwable) { }
                 }
                 runOnUiThread {
@@ -1945,12 +1947,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     /**
      * 给 nativeMapExportTmx 导出的 TMX 注入模板元数据:
      *  - endpix_blocks: 源地块集分块(重开模板时恢复总览分块显示);
-     *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...]).
+     *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...]);
+     *  - endpix_custom_tileprops: 用户自定义地块属性(原版 TSX 仍只读固定).
      */
     private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String,
-                                   tilePropsJson: String = ""): Boolean {
+                                   tilePropsJson: String = "",
+                                   customTilePropsJson: String = ""): Boolean {
         return try {
-            if ((blocksJson.isBlank() && tilePropsJson.isBlank()) || !f.isFile) return true
+            if ((blocksJson.isBlank() && tilePropsJson.isBlank() && customTilePropsJson.isBlank()) ||
+                !f.isFile) return true
             var s = f.readText(Charsets.UTF_8)
             fun escXml(raw: String): String = raw
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -1964,6 +1969,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val before = s
             s = addProp(s, "endpix_blocks", blocksJson)
             s = addProp(s, "endpix_tileprops", tilePropsJson)
+            s = addProp(s, "endpix_custom_tileprops", customTilePropsJson)
             if (s == before) return true
             val tmp = java.io.File(f.absolutePath + ".meta.tmp")
             tmp.writeText(s, Charsets.UTF_8)
@@ -1981,9 +1987,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val f = java.io.File(dir, "m_${System.currentTimeMillis()}_$name.tmx")
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
+        val customTilePropsJson = hub.currentCustomTilePropsJson()
         Thread {
             val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
-            if (ok) patchTmxBlocksMeta(f, blocksJson, tilePropsJson)
+            if (ok) patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson)
             if (!ok) try { f.delete() } catch (_: Throwable) { }
             runOnUiThread {
                 if (ok) com.endpix.nativeapp.ui.RwImport.bump()

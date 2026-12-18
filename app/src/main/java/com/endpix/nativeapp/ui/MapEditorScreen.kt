@@ -603,9 +603,12 @@ fun MapEditorScreen(
     }
 
     if (MapHub.showTileProp) {
+            val tid = MapHub.selectedTile
             TsTilePropDialog(
-                tileId = MapHub.selectedTile,
-                props = MapHub.tsTileProps[MapHub.selectedTile].orEmpty(),
+                tileId = tid,
+                originalProps = MapHub.tsTileProps[tid].orEmpty(),
+                customProps = MapHub.tsCustomTileProps[tid].orEmpty(),
+                onSave = { list -> MapHub.setCustomTileProps(tid, list) },
                 onClose = { MapHub.showTileProp = false }
             )
         }

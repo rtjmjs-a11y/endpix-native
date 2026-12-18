@@ -16,6 +16,13 @@ object TilePropCatalog {
     const val KIND_CUSTOM = 4
     const val KIND_ALL_TILES = 6
     const val KIND_NO_PROPS = 7
+    // 属性值编辑类型(自定义属性快速挑选时右侧控件用)
+    const val VAL_NONE = 0      // 无需填写(地块类型/资源池/随机角度等)
+    const val VAL_UNIT = 1      // 单位(从参考值单位表挑选)
+    const val VAL_TEAM = 2      // 队伍(none/1..8)
+    const val VAL_INT = 3       // 整数
+    const val VAL_FLOAT = 4     // 小数
+    const val VAL_TEXT = 5      // 文本
 
     data class Meta(
         val code: String,
@@ -27,30 +34,30 @@ object TilePropCatalog {
     )
 
     val all: List<Meta> = listOf(
-        Meta("land", "陆地", "海军，陆军，空军可通过，可建造（除了海军工厂）。", "不需要填写", 1, 0),
-        Meta("water", "水", "水面。海军，两栖之类可通过，可建造。", "不需要填写", 1, 1),
-        Meta("water-bridge", "水桥", "水面和地面属性混合，都可以通过。建筑都可以建造", "不需要填写", 1, 2),
-        Meta("lava", "岩浆", "阻止地面单位通过，并随机播放岩浆动画。", "不需要填写", 1, 3),
-        Meta("lava-cliff", "岩浆-悬崖", "只有空军可以通过。阻止机甲。", "不需要填写", 1, 4),
-        Meta("cliff-soft", "悬崖-软", "阻止陆军，阻止建造，机甲可通过，两栖可通过，飞机可降落", "不需要填写", 1, 5),
-        Meta("cliff", "悬崖", "与cliff-soft没区别", "不需要填写", 1, 6),
-        Meta("large-cliff", "悬崖-大", "只允许可跨悬崖单位通过，如机甲。", "不需要填写", 1, 7),
-        Meta("block-land", "锁定陆军", "此处阻止陆军通过，阻止机甲用过，飞行器可降落", "不需要填写", 1, 8),
-        Meta("block-buildings", "锁定建筑", "此处阻止建造建筑，1.14无效", "不需要填写", 1, 9),
-        Meta("trees", "树", "阻止陆军、悬浮通行，阻止建造，但不阻止机甲，不阻止空军降落", "不需要填写", 1, 10),
-        Meta("tree", "树", "阻止陆军、悬浮通行，阻止建造，但不阻止机甲，不阻止空军降落（被废弃）", "不需要填写", 1, 11),
-        Meta("large-rock", "大石头", "禁止通行，禁止建造，只有飞行器能降落", "不需要填写", 1, 12),
+        Meta("land", "陆地", "全单位可通行，可建造", "不需要填写", 1, 0),
+        Meta("water", "水", "海军/两栖可通行，可建造", "不需要填写", 1, 1),
+        Meta("water-bridge", "水桥", "水面与地面均可通行、建造", "不需要填写", 1, 2),
+        Meta("lava", "岩浆", "地面单位不可通行", "不需要填写", 1, 3),
+        Meta("lava-cliff", "岩浆-悬崖", "仅空军可通行", "不需要填写", 1, 4),
+        Meta("cliff-soft", "悬崖-软", "陆军不可通行，机甲可过", "不需要填写", 1, 5),
+        Meta("cliff", "悬崖", "同悬崖-软", "不需要填写", 1, 6),
+        Meta("large-cliff", "悬崖-大", "仅可跨越悬崖单位通过", "不需要填写", 1, 7),
+        Meta("block-land", "锁定陆军", "陆军不可通行，可降落", "不需要填写", 1, 8),
+        Meta("block-buildings", "锁定建筑", "不可建造建筑", "不需要填写", 1, 9),
+        Meta("trees", "树", "陆军不可通行，机甲可过", "不需要填写", 1, 10),
+        Meta("tree", "树", "同 trees（已废弃）", "不需要填写", 1, 11),
+        Meta("large-rock", "大石头", "不可通行，仅飞行器可降落", "不需要填写", 1, 12),
         Meta("stone", "石头", "未知", "不需要填写", 1, 13),
-        Meta("small-rock", "小石头", "可建造。影响陆地单位的正常行进，使其潜意识绕过这种地形，但仍可强行跨过。", "不需要填写", 1, 14),
-        Meta("res_pool", "资源池", "只有在此属性才能处放置资源提取器。", "不需要填写", 2, 15),
-        Meta("unit", "单位", "填要生成的单位", "unit name", 3, 16),
-        Meta("customUnit", "自定义单位", "填自定义单位", "unit name", 3, 17),
-        Meta("team", "队伍", "填单位所属的玩家", "team id", 3, 18),
-        Meta("showFog", "显示迷雾", "填数值,用于揭开一个区域迷雾", "integer", 3, 19),
-        Meta("type", "类型", "只用于树木,填1.0~1.4，2.0~2.4是对应的雪地版本。", "float", 3, 20),
-        Meta("randomRotate", "随机角度", "使单位在生成时在-180~180度之间随机旋转。", "不需要填写", 3, 21),
-        Meta("randomTileBy", "随机地块", "填写大于零的整数，和randomTileFixedOffset配合实现随机地块", "integer", 3, 22),
-        Meta("randomTileFixedOffset", "随机地块混合偏移", "填写整数，声明随机的区间（-/+）", "integer", 3, 23),
+        Meta("small-rock", "小石头", "可建造，陆军会绕行", "不需要填写", 1, 14),
+        Meta("res_pool", "资源池", "可放置资源提取器", "不需要填写", 2, 15),
+        Meta("unit", "单位", "生成的单位", "unit name", 3, 16),
+        Meta("customUnit", "自定义单位", "自定义单位名", "unit name", 3, 17),
+        Meta("team", "队伍", "所属玩家", "team id", 3, 18),
+        Meta("showFog", "显示迷雾", "揭开区域迷雾", "integer", 3, 19),
+        Meta("type", "类型", "树木样式 1.0~2.4", "float", 3, 20),
+        Meta("randomRotate", "随机角度", "生成时随机旋转", "不需要填写", 3, 21),
+        Meta("randomTileBy", "随机地块", "随机地块数量", "integer", 3, 22),
+        Meta("randomTileFixedOffset", "随机地块混合偏移", "随机偏移范围", "integer", 3, 23),
     )
 
     private val byCode: Map<String, Meta> = all.associateBy { it.code }
@@ -252,6 +259,34 @@ object TilePropCatalog {
     fun orderOf(code: String): Int = find(code)?.order ?: 1000
 
     fun unitName(raw: String): String? = unitNames[raw.trim()]
+
+    /** 单位挑选列表: (内部代码, 中文名), 按中文名排序. */
+    val unitOptions: List<Pair<String, String>> by lazy {
+        unitNames.entries.map { it.key to it.value }.sortedWith(compareBy({ it.second }, { it.first }))
+    }
+
+    /** 某属性的值编辑类型: 决定右侧填写控件(无需填写/单位/队伍/整数/小数/文本). */
+    fun valueKind(code: String): Int {
+        return when (code.trim().lowercase()) {
+            "unit", "customunit" -> VAL_UNIT
+            "team" -> VAL_TEAM
+            "showfog", "randomtileby", "randomtilefixedoffset" -> VAL_INT
+            "type" -> VAL_FLOAT
+            "land", "water", "water-bridge", "lava", "lava-cliff", "cliff-soft",
+            "cliff", "large-cliff", "block-land", "block-buildings", "trees", "tree",
+            "large-rock", "stone", "small-rock", "res_pool", "randomrotate" -> VAL_NONE
+            else -> if (find(code) != null) VAL_TEXT else VAL_TEXT
+        }
+    }
+
+    /** 队伍可选项: none(无) 与 1..8. */
+    val teamOptions: List<String> = listOf("none", "1", "2", "3", "4", "5", "6", "7", "8")
+
+    /** 新挑选该属性时的默认值. */
+    fun defaultValueFor(code: String): String = when (valueKind(code)) {
+        VAL_TEAM -> "none"
+        else -> ""
+    }
 
     /** 属性值的中文/可读显示(空值返回空串; unit/customUnit 查单位表; team none 显示无). */
     fun valueLabel(code: String, value: String): String {
