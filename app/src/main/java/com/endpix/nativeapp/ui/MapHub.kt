@@ -671,61 +671,241 @@ object MapHub {
     }
 
     /**
+     * 每块 13 角色在源块内的局部瓦片下标(中心/外八/内四), 与引擎 kTilingRoles 一致.
+     * 局部 4 = 中心; 0,1,2,3,5,6,7,8 = 外八; 12,14,18,20 = 内四.
+     */
+    private val tilingRoleLocals = intArrayOf(4, 1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20)
+
+    /** 取瓦片平均颜色(仅不透明像素); 全透明/无像素返回 null. */
+    private fun tileColorSignature(tileId: Int): FloatArray? {
+        val bmp = tileset ?: return null
+        val cols = tsCols
+        val tw = tsTileW
+        val th = tsTileH
+        if (tileId <= 0 || cols <= 0 || tw <= 0 || th <= 0) return null
+        val zero = tileId - 1
+        val c = zero % cols
+        val r = zero / cols
+        val m = tsMargin.coerceAtLeast(0)
+        val sp = tsSpacing.coerceAtLeast(0)
+        val sx = m + c * (tw + sp)
+        val sy = m + r * (th + sp)
+        if (sx < 0 || sy < 0 || sx + tw > bmp.width || sy + th > bmp.height) return null
+        val px = IntArray(tw * th)
+        try {
+            bmp.getPixels(px, 0, tw, sx, sy, tw, th)
+        } catch (_: Throwable) {
+            return null
+        }
+        var cnt = 0
+        var sr = 0f
+        var sg = 0f
+        var sb = 0f
+        for (v in px) {
+            val a = v ushr 24
+            if (a < 8) continue
+            cnt++
+            sr += (v shr 16) and 0xFF
+            sg += (v shr 8) and 0xFF
+            sb += v and 0xFF
+        }
+        if (cnt == 0) return null
+        return floatArrayOf(sr / cnt, sg / cnt, sb / cnt)
+    }
+
+    private fun colorDistance(a: FloatArray, b: FloatArray): Float =
+        (kotlin.math.abs(a[0] - b[0]) + kotlin.math.abs(a[1] - b[1]) + kotlin.math.abs(a[2] - b[2])) / 3f
+
+    private fun minColorDistance(sig: FloatArray, refs: List<FloatArray>): Float {
+        var best = Float.MAX_VALUE
+        for (r in refs) {
+            val d = colorDistance(sig, r)
+            if (d < best) best = d
+        }
+        return best
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (kotlin.math.abs(a.length - b.length) > 3) return 99
+        val dp = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..b.length) {
+                val tmp = dp[j]
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[j] = minOf(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+                prev = tmp
+            }
+        }
+        return dp[b.length]
+    }
+
+    /**
      * 根据当前全部源地块集块一键自动生成平铺:
-     *  - 解析块名 "<外部地形> <中心地形> - 形状", 建立地形中心类型(按中心地块瓦片 id 自动归类);
-     *  - 为每个 3×7/3×10 可平铺块创建/更新平铺对象, 自动设置外八+内四标记以及 outerType/innerType;
-     *  - 保留已有同块对象的名称/属性/使用层, 保留原有其他中心类型; 新生成的地形类型排在前面优先识别.
+     *  - 只接受 3×7 / 3×10 且 13 个角色瓦片都有不透明像素的块(跳过 Nothing/透明无像素块);
+     *  - 解析块名 "<A> <B> - 形状", 用中心瓦片颜色与各同名地形块(如 X X)参考色比对来修正
+     *    实际内部/外部地形(部分块名字顺序与中心瓦片实际地形相反); 合并拼写近似地形名;
+     *  - 每种地形建立中心地块类型(只包含该地形真实中心瓦片, 透明块不进入中心);
+     *  - 为每个有效块创建/更新平铺对象并自动设置外八+内四与 outerType/innerType;
+     *  - 清理上次自动生成但已失效的对象/命名地形类型; 未匹配模板块的自定义对象保留.
      */
     fun autoGenerateTiling(): AutoTilingGenResult {
-        val blocks = tilingTemplateBlocks()
-        if (blocks.isEmpty()) return AutoTilingGenResult(0, 0, 0, 0)
+        val allBlocks = tilingTemplateBlocks()
+        if (allBlocks.isEmpty()) return AutoTilingGenResult(0, 0, 0, 0)
+        val allTemplateIds: Set<List<Int>> = allBlocks.map { tilingBlockIds(it) }.toSet()
+        val roleLocals = tilingRoleLocals
+
         data class BlkInfo(
             val block: MapTilesetBlock,
             val ids: List<Int>,
-            val outerName: String,
-            val innerName: String,
+            val rawA: String,
+            val rawB: String,
             val centerId: Int,
+            val centerSig: FloatArray,
         )
-        fun parseTerrain(name: String): Pair<String, String> {
+
+        // 原始地形名解析(外部名在前, 中心名在后)
+        fun rawTokens(name: String): Pair<String, String> {
             val base = name.substringBefore(" - ").trim()
             val toks = base.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val outer = toks.getOrNull(0) ?: "默认地形"
-            val inner = toks.getOrNull(1) ?: outer
-            return Pair(outer, inner)
+            val a = toks.getOrNull(0) ?: "默认地形"
+            val b = toks.getOrNull(1) ?: a
+            return Pair(a, b)
         }
-        val infos = ArrayList<BlkInfo>(blocks.size)
-        for (b in blocks) {
+        val tokenCounts = HashMap<String, Int>()
+        for (b in allBlocks) {
+            val (a, c) = rawTokens(b.name)
+            tokenCounts[a] = (tokenCounts[a] ?: 0) + 1
+            tokenCounts[c] = (tokenCounts[c] ?: 0) + 1
+        }
+        // 相近拼写合并(如 ShalowWater→ShallowWater, LandGrass→LongGrass)
+        val canonical = HashMap<String, String>()
+        for (t in tokenCounts.keys) {
+            var best = t
+            var bestD = 99
+            for (u in tokenCounts.keys) {
+                if (u == t) continue
+                if ((tokenCounts[u] ?: 0) < (tokenCounts[t] ?: 0)) continue
+                val d = editDistance(t, u)
+                if (d in 1..2 && d < bestD) {
+                    bestD = d
+                    best = u
+                }
+            }
+            canonical[t] = best
+        }
+        fun canon(t: String): String = canonical[t] ?: t
+
+        // 读取每块 13 个角色瓦片; 任一角色全透明/无像素则视为无效块跳过
+        val infos = ArrayList<BlkInfo>()
+        for (b in allBlocks) {
             val ids = tilingBlockIds(b)
-            val (outer, inner) = parseTerrain(b.name)
-            val center = ids.getOrElse(b.cols + 1) { 0 }
-            infos.add(BlkInfo(b, ids, outer, inner, center))
+            var valid = true
+            var centerSig: FloatArray? = null
+            for ((ri, loc) in roleLocals.withIndex()) {
+                val tid = ids.getOrNull(loc) ?: 0
+                val sig = tileColorSignature(tid)
+                if (sig == null) {
+                    valid = false
+                    break
+                }
+                if (ri == 0) centerSig = sig
+            }
+            if (!valid || centerSig == null) continue
+            val centerId = ids.getOrNull(b.cols + 1) ?: 0
+            if (centerId <= 0) continue
+            val (ra, rb) = rawTokens(b.name)
+            infos.add(BlkInfo(b, ids, canon(ra), canon(rb), centerId, centerSig))
         }
-        val terrainOrder = LinkedHashSet<String>()
-        for (info in infos) {
-            terrainOrder.add(info.outerName)
-            terrainOrder.add(info.innerName)
+        if (infos.isEmpty()) return AutoTilingGenResult(0, 0, 0, 0)
+
+        // 参考色初始化: 同名地形块(X X)的中心瓦片必然是地形 X
+        val refs = HashMap<String, MutableList<FloatArray>>()
+        fun addRef(name: String, sig: FloatArray) {
+            val list = refs.getOrPut(name) { ArrayList() }
+            // 避免重复参考过多
+            if (list.size < 12) list.add(sig)
         }
-        val centerTiles = HashMap<String, LinkedHashSet<Int>>()
         for (info in infos) {
-            if (info.centerId > 0) {
-                centerTiles.getOrPut(info.innerName) { LinkedHashSet() }.add(info.centerId)
+            if (info.rawA == info.rawB) addRef(info.rawA, info.centerSig)
+        }
+        // 迭代判断每块真实的内部/外部地形: 中心瓦片颜色更接近哪个地形参考
+        val orientation = arrayOfNulls<Pair<String, String>>(infos.size)
+        var changed = true
+        while (changed) {
+            changed = false
+            for (i in infos.indices) {
+                if (orientation[i] != null) continue
+                val info = infos[i]
+                val a = info.rawA
+                val b = info.rawB
+                if (a == b) {
+                    orientation[i] = Pair(a, b)
+                    changed = true
+                    continue
+                }
+                val ra = refs[a]
+                val rb = refs[b]
+                if (ra != null && rb != null) {
+                    val da = minColorDistance(info.centerSig, ra)
+                    val db = minColorDistance(info.centerSig, rb)
+                    val inner = if (da + 6f < db) a else b
+                    val outer = if (inner == a) b else a
+                    orientation[i] = Pair(outer, inner)
+                    addRef(inner, info.centerSig)
+                    changed = true
+                } else if (ra != null || rb != null) {
+                    val knownName = if (ra != null) a else b
+                    val knownRefs = (ra ?: rb)!!
+                    val d = minColorDistance(info.centerSig, knownRefs)
+                    val inner = if (d < 28f) knownName else (if (knownName == a) b else a)
+                    val outer = if (inner == a) b else a
+                    orientation[i] = Pair(outer, inner)
+                    addRef(inner, info.centerSig)
+                    changed = true
+                }
             }
         }
-        val oldIdsByName = centerTypes.groupBy { it.name }
-        val retained = centerTypes.filter { it.name !in terrainOrder }
+        for (i in infos.indices) {
+            if (orientation[i] == null) {
+                val info = infos[i]
+                orientation[i] = Pair(info.rawA, info.rawB)
+                addRef(info.rawB, info.centerSig)
+            }
+        }
+
+        // 有效地形顺序 + 每种地形的真实中心瓦片(只取有效不透明块的中心)
+        val terrainOrder = LinkedHashSet<String>()
+        val centerTiles = HashMap<String, LinkedHashSet<Int>>()
+        for (i in infos.indices) {
+            val (outer, inner) = orientation[i]!!
+            terrainOrder.add(outer)
+            terrainOrder.add(inner)
+            centerTiles.getOrPut(inner) { LinkedHashSet() }.add(infos[i].centerId)
+        }
+
+        // 所有可能由自动生成产生的旧命名地形类型(含被跳过/拼写变体)
+        val oldAutoNames = HashSet<String>()
+        for (b in allBlocks) {
+            val (a, c) = rawTokens(b.name)
+            oldAutoNames.add(a); oldAutoNames.add(c)
+            oldAutoNames.add(canon(a)); oldAutoNames.add(canon(c))
+        }
+        val retained = centerTypes.filter { it.name !in oldAutoNames }
+        val oldTypesByName = centerTypes.filter { it.name !in oldAutoNames }.associateBy { it.name } // none of auto names
+        val oldAutoByName = centerTypes.filter { it.name in oldAutoNames }.associateBy { it.name }
         val newTypes = ArrayList<CenterType>()
         val typeIdByName = HashMap<String, Int>()
         var nextTypeId = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
         var createdTypes = 0
         for (name in terrainOrder) {
             val ids = centerTiles[name]?.toList() ?: emptyList()
-            val existingList = oldIdsByName[name].orEmpty()
-            if (existingList.isNotEmpty()) {
-                val first = existingList.first()
-                val merged = LinkedHashSet(first.tileIds)
-                merged.addAll(ids)
-                newTypes.add(CenterType(first.id, name, merged.toList()))
-                typeIdByName[name] = first.id
+            val existing = oldAutoByName[name] ?: oldTypesByName[name]
+            if (existing != null) {
+                newTypes.add(CenterType(existing.id, name, ids))
+                typeIdByName[name] = existing.id
             } else {
                 val id = nextTypeId++
                 newTypes.add(CenterType(id, name, ids))
@@ -733,38 +913,58 @@ object MapHub {
                 createdTypes++
             }
         }
+        // 同名旧类型(可能多条)只保留最新合并后的一条; 其余旧手动类型保留在后
+        val mergedIds = newTypes.map { it.id }.toSet()
+        val extraRetained = retained.filter { it.id !in mergedIds && it.name !in terrainOrder }
         centerTypes.clear()
         centerTypes.addAll(newTypes)
-        centerTypes.addAll(retained)
+        centerTypes.addAll(extraRetained)
+
+        // 平铺对象: 现有匹配模板块的全部重建/更新; 失效块对象删除; 自定义对象保留
+        val existingTemplateObjs = LinkedHashMap<List<Int>, TilingObject>()
+        val keptCustom = ArrayList<TilingObject>()
+        for (o in tilingObjects) {
+            if (o.tileIds in allTemplateIds) {
+                if (!existingTemplateObjs.containsKey(o.tileIds)) existingTemplateObjs[o.tileIds] = o
+            } else {
+                keptCustom.add(o)
+            }
+        }
         var nextObjId = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
         val usedNames = HashMap<String, Int>()
-        for (o in tilingObjects) {
+        for (o in keptCustom) {
             val nm = o.name.trim()
             if (nm.isNotEmpty()) usedNames[nm] = (usedNames[nm] ?: 0) + 1
         }
+        val generated = ArrayList<TilingObject>()
         var created = 0
-        for (info in infos) {
-            val outerType = typeIdByName[info.outerName] ?: -1
-            val innerType = typeIdByName[info.innerName] ?: -1
-            val matchIdx = tilingObjects.indexOfFirst { it.tileIds == info.ids }
-            if (matchIdx >= 0) {
-                val o = tilingObjects[matchIdx]
-                tilingObjects[matchIdx] = o.copy(
-                    blockName = info.block.name,
-                    centerId = info.centerId,
-                    tileIds = info.ids,
-                    outerSet = true,
-                    innerSet = true,
-                    outerType = outerType,
-                    innerType = innerType,
+        for (i in infos.indices) {
+            val info = infos[i]
+            val (outerName, innerName) = orientation[i]!!
+            val outerType = typeIdByName[outerName] ?: -1
+            val innerType = typeIdByName[innerName] ?: -1
+            val old = existingTemplateObjs[info.ids]
+            if (old != null) {
+                generated.add(
+                    old.copy(
+                        blockName = info.block.name,
+                        centerId = info.centerId,
+                        tileIds = info.ids,
+                        outerSet = true,
+                        innerSet = true,
+                        outerType = outerType,
+                        innerType = innerType,
+                    )
                 )
+                val nm = old.name.trim()
+                if (nm.isNotEmpty()) usedNames[nm] = (usedNames[nm] ?: 0) + 1
             } else {
                 val id = nextObjId++
                 val baseName = info.block.name.trim().ifBlank { i18n("平铺对象$id") }.take(40)
                 val seen = usedNames[baseName] ?: 0
                 val name = if (seen == 0) baseName else "${baseName} (${seen + 1})".take(48)
                 usedNames[baseName] = seen + 1
-                tilingObjects.add(
+                generated.add(
                     TilingObject(
                         id = id,
                         name = name,
@@ -782,13 +982,18 @@ object MapHub {
                 created++
             }
         }
+        tilingObjects.clear()
+        tilingObjects.addAll(keptCustom)
+        tilingObjects.addAll(generated)
+
         val ordered = tilingObjectsInPanelOrder()
         if (ordered.none { it.id == enabledTilingId }) {
             enabledTilingId = ordered.firstOrNull()?.id ?: -1
         }
         activeTab()?.tilingEnabledId = enabledTilingId
         if (centerTypes.none { it.id == selectedCenterId }) {
-            selectedCenterId = newTypes.firstOrNull()?.id ?: retained.firstOrNull()?.id ?: -1
+            selectedCenterId = centerTypes.firstOrNull { it.tileIds.isNotEmpty() }?.id
+                ?: centerTypes.firstOrNull()?.id ?: -1
             activeTab()?.centerSelectedId = selectedCenterId
         }
         persistTilingObjects()
