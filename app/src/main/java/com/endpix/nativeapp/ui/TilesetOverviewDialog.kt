@@ -2007,7 +2007,7 @@ private fun samePixelTileIds(
     return out
 }
 
-// ---- 合并集「地块属性」: 原版 TSX 地块属性与标记 ----
+// ---- 合并集「地块属性」: 原版 TSX 地块属性(翻译/说明来自 RW 代码表)与标记 ----
 private fun buildTilePropItems(
     allIds: Set<Int>,
     map: Map<Int, List<TsTileProp>>,
@@ -2016,8 +2016,20 @@ private fun buildTilePropItems(
     val total = allIds.size
     val items = ArrayList<TilePropListItem>()
     // 全部属性地块(点击显示全部拥有 TSX 属性的地块)
-    items.add(TilePropListItem("props", i18n("全部属性地块"), merged.size, 0))
-    // 原版 TSX 的每个 property(name, value) 逐项列出, 按属性名/值排序, 不合并/不臆造类别
+    items.add(TilePropListItem(
+        id = "props",
+        name = i18n("全部属性地块"),
+        count = merged.size,
+        kind = TilePropCatalog.KIND_ALL_PROPS,
+        code = "TSX <tile>",
+        description = i18n(
+            "当前合并集内所有带原版 TSX 属性的地块",
+            "All merged tiles carrying original TSX properties",
+            "Semua ubin gabungan dengan properti TSX asli"
+        ),
+        valueType = "",
+    ))
+    // 原版 TSX 的每个 property(name, value) 逐项列出, 按 代码表分类→代码表顺序→属性值 排序
     val pairCounts = LinkedHashMap<TsTileProp, Int>()
     for (id in allIds.sorted()) {
         val list = merged[id] ?: continue
@@ -2028,29 +2040,56 @@ private fun buildTilePropItems(
         }
     }
     val sortedPairs = pairCounts.entries.sortedWith(
-        compareBy({ it.key.name.lowercase() }, { it.key.value.lowercase() })
+        compareBy(
+            { TilePropCatalog.kindOf(it.key.name) },
+            { TilePropCatalog.orderOf(it.key.name) },
+            { it.key.name.lowercase() },
+            { it.key.value.lowercase() }
+        )
     )
     for ((p, n) in sortedPairs) {
         items.add(TilePropListItem(
             id = "prop:" + p.name + "\u0000" + p.value,
-            name = p.label,
+            name = TilePropCatalog.displayName(p.name, p.value),
             count = n,
-            kind = TileTsProps.colorKindOf(p.name),
+            kind = TilePropCatalog.kindOf(p.name),
+            code = TilePropCatalog.rawLine(p.name, p.value),
+            description = TilePropCatalog.descriptionOf(p.name),
+            valueType = TilePropCatalog.valueTypeOf(p.name),
         ))
     }
-    items.add(TilePropListItem("all", i18n("全部地块"), total, 6))
-    items.add(TilePropListItem("none", i18n("无属性"), (total - merged.size).coerceAtLeast(0), 7))
+    items.add(TilePropListItem(
+        id = "all",
+        name = i18n("全部地块"),
+        count = total,
+        kind = TilePropCatalog.KIND_ALL_TILES,
+        code = "",
+        description = i18n("合并集全部地块", "All merged tiles", "Semua ubin gabungan"),
+        valueType = "",
+    ))
+    items.add(TilePropListItem(
+        id = "none",
+        name = i18n("无属性"),
+        count = (total - merged.size).coerceAtLeast(0),
+        kind = TilePropCatalog.KIND_NO_PROPS,
+        code = "",
+        description = i18n(
+            "当前合并集内没有任何 TSX 属性的地块",
+            "Merged tiles without any TSX properties",
+            "Ubin gabungan tanpa properti TSX"
+        ),
+        valueType = "",
+    ))
     return items
 }
 
 private fun propMarkerColor(props: List<TsTileProp>): Long {
-    val kind = TileTsProps.colorKindOf(props.firstOrNull()?.name ?: "")
+    val kind = TilePropCatalog.kindOf(props.firstOrNull()?.name ?: "")
     return when (kind) {
-        1 -> 0xFFF0883EL
-        2 -> 0xFF4CC9F0L
-        3 -> 0xFFF85149L
-        4 -> 0xFFBC8CFFL
-        else -> 0xFF3FB950L
+        TilePropCatalog.KIND_TERRAIN -> 0xFFF0883EL
+        TilePropCatalog.KIND_RESOURCE -> 0xFF4CC9F0L
+        TilePropCatalog.KIND_UNIT -> 0xFFBC8CFFL
+        else -> 0xFF8FA3BFL
     }
 }
 
@@ -2062,10 +2101,12 @@ private fun propCellLabel(
     if (props.isEmpty()) return ""
     if (marked && selected != null &&
         props.any { it.name == selected.name && it.value == selected.value }) {
-        return selected.shortLabel.take(12)
+        return TilePropCatalog.shortLabel(selected.name, selected.value).take(12)
     }
-    val p = props.firstOrNull { it.value.isNotBlank() } ?: props.first()
-    return p.shortLabel.take(12)
+    val preferred = props.firstOrNull {
+        it.name.equals("unit", ignoreCase = true) || it.name.equals("customUnit", ignoreCase = true)
+    } ?: props.firstOrNull { it.value.isNotBlank() } ?: props.first()
+    return TilePropCatalog.shortLabel(preferred.name, preferred.value).take(12)
 }
 
 /** 合并集页的平铺工具按钮(外八/内四/平铺对象): 扁平胶囊 + 图标 + 选中高亮, 放在屏幕底部导航栏上方. */
