@@ -108,6 +108,7 @@ fun TilesetOverviewDialog() {
     var propSelectedId by remember { mutableStateOf<String?>("props") }
     var propRev by remember { mutableIntStateOf(0) }
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
+    var centerLastPick by remember { mutableIntStateOf(0) } // 中心工具最近点选的地块(自动同类参考)
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
@@ -681,6 +682,7 @@ fun TilesetOverviewDialog() {
                                     if (mergeTool == 3) {
                                         // 中心工具: 多选地块(tileId)合并为同一地块类型(待保存)
                                         if (id > 0) {
+                                            centerLastPick = id
                                             centerSelected = if (id in centerSelected)
                                                 centerSelected - id else centerSelected + id
                                         }
@@ -755,6 +757,7 @@ fun TilesetOverviewDialog() {
                                     onNewCenter = {
                                         editingCenterId = 0
                                         centerSelected = emptySet()
+                                        centerLastPick = 0
                                         mergeTool = 3
                                         lastEditTool = 3
                                         mergeTilingPanel = false
@@ -763,6 +766,7 @@ fun TilesetOverviewDialog() {
                                     onReselectCenter = { ct ->
                                         editingCenterId = ct.id
                                         centerSelected = ct.tileIds.toSet()
+                                        centerLastPick = ct.tileIds.firstOrNull() ?: 0
                                         mergeTool = 3
                                         lastEditTool = 3
                                         mergeTilingPanel = false
@@ -819,6 +823,41 @@ fun TilesetOverviewDialog() {
                                             -1, innerOnlyView
                                         ) {
                                             innerOnlyView = !innerOnlyView
+                                        }
+                                    }
+                                    if (mergeTool == 3) {
+                                        MergeToolBtn(i18n("自动同类"), -1, false) {
+                                            val ref = if (centerLastPick > 0) centerLastPick else MapHub.selectedTile
+                                            if (ref <= 0) {
+                                                android.widget.Toast.makeText(
+                                                    ctx, i18n("先点选一个参考地块"),
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                scope.launch {
+                                                    val same = withContext(Dispatchers.Default) {
+                                                        samePixelTileIds(
+                                                            ref, mergedTileIds, bmp, cols,
+                                                            tw = tileW, th = tileH,
+                                                            margin = margin, spacing = spacing
+                                                        )
+                                                    }
+                                                    if (same.isNotEmpty()) {
+                                                        centerSelected = centerSelected + same
+                                                        centerLastPick = ref
+                                                        android.widget.Toast.makeText(
+                                                            ctx,
+                                                            i18n("已自动选取 ${same.size} 个同像素类型地块"),
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    } else {
+                                                        android.widget.Toast.makeText(
+                                                            ctx, i18n("未找到同像素类型的地块"),
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1897,6 +1936,55 @@ private fun MergedTilesetView(
 }
 
 
+
+// 同像素类型地块: 在当前合并集候选中找出与参考地块像素完全一致的地块(全透明像素统一归一化为 0)
+private fun samePixelTileIds(
+    refId: Int,
+    candidates: Set<Int>,
+    bmp: android.graphics.Bitmap?,
+    cols: Int,
+    tw: Int,
+    th: Int,
+    margin: Int,
+    spacing: Int,
+): Set<Int> {
+    if (bmp == null || cols <= 0 || tw <= 0 || th <= 0 || refId <= 0) return emptySet()
+    val n = tw * th
+    if (n <= 0) return emptySet()
+    val stepX = tw + spacing.coerceAtLeast(0)
+    val stepY = th + spacing.coerceAtLeast(0)
+    val m = margin.coerceAtLeast(0)
+
+    fun load(id: Int, out: IntArray): Boolean {
+        val zero = id - 1
+        if (zero < 0) return false
+        val c = zero % cols
+        val r = zero / cols
+        val sx = m + c * stepX
+        val sy = m + r * stepY
+        if (sx < 0 || sy < 0 || sx + tw > bmp.width || sy + th > bmp.height) return false
+        try {
+            bmp.getPixels(out, 0, tw, sx, sy, tw, th)
+        } catch (_: Throwable) {
+            return false
+        }
+        for (i in out.indices) {
+            if ((out[i] ushr 24) == 0) out[i] = 0
+        }
+        return true
+    }
+
+    val ref = IntArray(n)
+    if (!load(refId, ref)) return emptySet()
+    val buf = IntArray(n)
+    val out = HashSet<Int>()
+    for (id in candidates) {
+        if (id <= 0) continue
+        if (!load(id, buf)) continue
+        if (buf.contentEquals(ref)) out.add(id)
+    }
+    return out
+}
 
 // ---- 合并集「地块属性」: 当前地图拥有属性的地块与属性列表 ----
 data class TilePropInfo(
