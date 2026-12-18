@@ -307,8 +307,8 @@ fun MapTerrainGenContent(
         if (mapW > 0 && mapH > 0) {
             Spacer(Modifier.height(3.dp))
             val sizeHint = when {
-                maxDim <= 120 -> i18n("小型地图 · 地形组合较精简，尺寸越大组合越丰富")
-                maxDim <= 180 -> i18n("中型地图 · 自动包含水域/山地等多种地形")
+                maxDim <= 130 -> i18n("小型地图 · 地形组合较精简，尺寸越大组合越丰富")
+                maxDim <= 195 -> i18n("中型地图 · 自动包含水域/山地等多种地形")
                 else -> i18n("大型地图 · 地形组合更丰富，自动生成过渡")
             }
             Text(

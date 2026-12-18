@@ -238,7 +238,7 @@ object MapHub {
     // 抽屉·地形生成(第一个功能): 双地块 RTS 地形生成
     var terrainTileA by mutableIntStateOf(0)
     var terrainTileB by mutableIntStateOf(0)
-    var terrainRatio by mutableFloatStateOf(0.35f)
+    var terrainRatio by mutableFloatStateOf(0.45f)
     var terrainSeed by mutableLongStateOf(20261218L)
     var terrainPickSlot by mutableIntStateOf(-1)   // 0=选主地块A 1=选次地块B; >=0 时合并集选片写回槽位并关闭
     var terrainConfirm by mutableStateOf(false)
