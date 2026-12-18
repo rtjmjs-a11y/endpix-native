@@ -939,6 +939,8 @@ object MapHub {
         val sameToken: Boolean,
         val outerC: Int,
         val innerC: Int,
+        var outerOverride: String? = null,
+        var innerOverride: String? = null,
     )
 
     /**
@@ -1395,6 +1397,19 @@ object MapHub {
             clusterNames[r.outerC]?.let { terrainOrder.add(it) }
             clusterNames[r.innerC]?.let { terrainOrder.add(it) }
         }
+        // 衔接性修正: 两个不同地形名的块若被图像聚类成同一地形(例如 LongGrass ShortGrass 的旧深绿纹理),
+        // 按块名拆回外/内两种地形, 否则会缺少该衔接对并变成无效自衔接.
+        for (r in rawInfos) {
+            val no = clusterNames[r.outerC]
+            val ni = clusterNames[r.innerC]
+            if (r.twoTokens && r.a != r.b && no == ni &&
+                nameCanonHash.containsKey(r.a) && nameCanonHash.containsKey(r.b)) {
+                r.outerOverride = r.a
+                r.innerOverride = r.b
+                terrainOrder.add(r.a)
+                terrainOrder.add(r.b)
+            }
+        }
 
         // 中心地块类型: 每种地形只捕获与规范图像完全一致的瓦片(一样图像)
         val oldAutoNames = HashSet<String>()
@@ -1454,8 +1469,8 @@ object MapHub {
         val generated = ArrayList<TilingObject>()
         var created = 0
         for (info in rawInfos) {
-            val outerName = clusterNames[info.outerC] ?: continue
-            val innerName = clusterNames[info.innerC] ?: continue
+            val outerName = info.outerOverride ?: clusterNames[info.outerC] ?: continue
+            val innerName = info.innerOverride ?: clusterNames[info.innerC] ?: continue
             val innerHash = nameCanonHash[innerName]
             val centerId = info.ids.firstOrNull { innerHash != null && tileHash(it) == innerHash }
                 ?: innerHash?.let { hashToIds[it]?.firstOrNull() }
@@ -1509,6 +1524,23 @@ object MapHub {
         tilingObjects.clear()
         tilingObjects.addAll(keptCustom)
         tilingObjects.addAll(generated)
+
+        // 衔接性监测: 生成后校验中心类型有效性与可用内外衔接对, 异常写入日志便于排查
+        var missingCenterTypes = 0
+        for (ct in centerTypes) {
+            if (ct.tileIds.isEmpty() && ct.name != "Nothing") missingCenterTypes++
+        }
+        val pairSet = HashSet<Long>()
+        for (o in tilingObjects) {
+            if (o.outerType > 0 && o.innerType > 0 && o.outerSet && o.innerSet) {
+                pairSet.add((o.outerType.toLong() shl 32) or (o.innerType.toLong() and 0xFFFFFFFFL))
+            }
+        }
+        android.util.Log.i(
+            "EndpixTiling",
+            "connectivity monitor: objects=${tilingObjects.size} types=${centerTypes.size} " +
+                "pairs=${pairSet.size} missingCenterTypes=$missingCenterTypes"
+        )
 
         val ordered = tilingObjectsInPanelOrder()
         if (ordered.none { it.id == enabledTilingId }) {

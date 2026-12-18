@@ -1457,6 +1457,14 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
         }
         return -1;
     };
+    // 规范中心地块: 中心类型组内第一块(自动生成时保证同图像)
+    auto centerOfType = [&](int typeId) -> uint32_t {
+        if (typeId < 0) return 0u;
+        for (const auto& ty : types) {
+            if (ty.id == typeId) return ty.ids.empty() ? 0u : ty.ids[0];
+        }
+        return 0u;
+    };
     auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
         if (!id) return false;
         int bestScore = -1;
@@ -1515,8 +1523,9 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
                         if (c > dominantCount) { dominantCount = c; dominantType = tid; }
                     }
                 }
-                // 找匹配 (内部类型=ownType, 外部类型=邻居类型) 的衔接对象, 其他对象按类型自动启用
+                // 找匹配 (内部类型=ownType, 外部类型=邻居类型) 的衔接对象
                 int bestScore = -1;
+                int bestOuter = -2;
                 for (const auto& c : cfgs) {
                     if (c.layer >= 0 && c.layer != layer) continue;
                     if (c.innerType != ownType) continue;
@@ -1526,9 +1535,27 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
                     else if (extCount == 0 && c.outerType < 0) score += 3;
                     if (score > bestScore) {
                         bestScore = score; ti = c.tpl; innerOn = (c.flags & 2) != 0;
+                        bestOuter = c.outerType;
                     }
                 }
-                if (bestScore >= 0) typeAware = true;
+                if (bestScore >= 0) {
+                    if (extCount == 0) {
+                        // 同类内部/地图边缘: 用本类型纯中心地块(模板 local4 可能透明或异常)
+                        const uint32_t cc = centerOfType(ownType);
+                        if (cc) {
+                            if (cc != cur && mapDoc_.set(layer, x, y, cc)) changed = true;
+                            continue;
+                        }
+                    } else if (bestOuter != dominantType) {
+                        // 没有与邻居地形匹配的衔接块: 不用错误外部地形覆盖, 回退本类型中心地块
+                        const uint32_t cc = centerOfType(ownType);
+                        if (cc) {
+                            if (cc != cur && mapDoc_.set(layer, x, y, cc)) changed = true;
+                        }
+                        continue;
+                    }
+                    typeAware = true;
+                }
             }
             const TilingTemplate* tp = nullptr;
             bool nb[8];
@@ -1695,6 +1722,14 @@ int Engine::mapTilingApplyRealLayer(int layer) {
         auto it = idType.find(id);
         return it == idType.end() ? -1 : it->second;
     };
+    // 规范中心地块: 中心类型组内第一块(自动生成时保证同图像)
+    auto centerOfType = [&](int typeId) -> uint32_t {
+        if (typeId < 0) return 0u;
+        for (const auto& ty : types) {
+            if (ty.id == typeId) return ty.ids.empty() ? 0u : ty.ids[0];
+        }
+        return 0u;
+    };
     auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
         if (!id) return false;
         int bestScore = -1;
@@ -1759,6 +1794,7 @@ int Engine::mapTilingApplyRealLayer(int layer) {
                     }
                 }
                 int bestScore = -1;
+                int bestOuter = -2;
                 for (const auto& c : cfgs) {
                     if (c.layer >= 0 && c.layer != layer) continue;
                     if (c.innerType != ownType) continue;
@@ -1768,9 +1804,23 @@ int Engine::mapTilingApplyRealLayer(int layer) {
                     else if (extCount == 0 && c.outerType < 0) score += 3;
                     if (score > bestScore) {
                         bestScore = score; ti = c.tpl; innerOn = (c.flags & 2) != 0;
+                        bestOuter = c.outerType;
                     }
                 }
-                if (bestScore >= 0) typeAware = true;
+                if (bestScore >= 0) {
+                    if (extCount == 0) {
+                        const uint32_t cc = centerOfType(ownType);
+                        if (cc) {
+                            if (cc != cur && mapDoc_.set(layer, x, y, cc)) changed++;
+                            continue;
+                        }
+                    } else if (bestOuter != dominantType) {
+                        const uint32_t cc = centerOfType(ownType);
+                        if (cc && cc != cur && mapDoc_.set(layer, x, y, cc)) changed++;
+                        continue;
+                    }
+                    typeAware = true;
+                }
             }
             const TilingTemplate* tp = nullptr;
             bool nb[8];
