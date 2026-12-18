@@ -59,6 +59,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 // 抽屉: 颜色调整 / 像素描边(有选区时才可用)
@@ -66,6 +68,7 @@ object SelDrawer {
     var open by mutableStateOf(false)
     var tab by mutableIntStateOf(0)          // 0=颜色调整 1=像素描边
     var dirty by mutableStateOf(false)       // 是否已发出过预览(用于取消还原)
+    var strokeColor by mutableIntStateOf(0)  // 描边/发光上次使用的颜色(含 HSV 调色板选色; 0=跟随画笔)
 }
 
 object SelOps {
@@ -79,12 +82,14 @@ fun closeDrawerRestore() {
     if (SelDrawer.dirty) SelOps.restore?.invoke()
     SelDrawer.dirty = false
     SelDrawer.open = false
+    SelDrawer.strokeColor = 0
 }
 
 private fun cancelRestore() {
     if (SelDrawer.dirty) SelOps.restore?.invoke()
     SelDrawer.dirty = false
     SelDrawer.open = false
+    SelDrawer.strokeColor = 0
 }
 
 private val STROKE_COLORS = intArrayOf(
@@ -233,7 +238,11 @@ private fun StrokeTab(brushColor: Int) {
     var dir by remember { mutableIntStateOf(15) }      // 位掩码 15 全部 / 8 上 / 4 下 / 1 左 / 2 右
     var size by remember { mutableIntStateOf(2) }
     var depth by remember { mutableStateOf(0.3f) }
-    var color by remember(brushColor) { mutableIntStateOf(brushColor) }
+    var color by remember {
+        mutableIntStateOf(if (SelDrawer.strokeColor != 0) SelDrawer.strokeColor else brushColor)
+    }
+    var hsvOpen by remember { mutableStateOf(false) }
+    var hsvBefore by remember { mutableIntStateOf(color) }
 
     fun push(m: Int = mode, o: Boolean = outer, d: Int = dir, sz: Int = size,
              dp: Float = depth, col: Int = color, commit: Boolean = false) {
@@ -241,6 +250,32 @@ private fun StrokeTab(brushColor: Int) {
         if (!commit) SelDrawer.dirty = true
     }
 
+    fun selectColor(c: Int) {
+        val opaque = (c and 0x00FFFFFF) or 0xFF000000.toInt()
+        color = opaque
+        SelDrawer.strokeColor = opaque
+        push(col = opaque)
+    }
+
+    if (hsvOpen) {
+        Dialog(
+            onDismissRequest = {
+                val c = hsvBefore
+                color = c
+                SelDrawer.strokeColor = c
+                push(col = c)
+                hsvOpen = false
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            HsvDialog(
+                current = color,
+                onColor = { c -> selectColor(c) },
+                onClose = { hsvOpen = false },
+                startMode = 0
+            )
+        }
+    }
     Spacer(Modifier.height(7.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
         StrokeModeCard(i18n("无"), 0, mode == 0, size, color, Modifier.weight(1f)) {
@@ -292,14 +327,19 @@ private fun StrokeTab(brushColor: Int) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(if (mode == 3) i18n("发光颜色", "Glow color", "Warna cahaya")
                          else i18n("描边颜色"), Modifier.weight(1f))
-            BrushColorChip(brushColor, color == brushColor) { color = brushColor; push(col = brushColor) }
+            BrushColorChip(brushColor, color == brushColor) { selectColor(brushColor) }
+            Spacer(Modifier.width(5.dp))
+            HsvColorChip(color) {
+                hsvBefore = color
+                hsvOpen = true
+            }
         }
         Spacer(Modifier.height(4.dp))
         for (row in 0 until 2) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (i in 0 until 6) {
                     val c = STROKE_COLORS[row * 6 + i]
-                    ColorDot(c, color == c) { color = c; push(col = c) }
+                    ColorDot(c, color == c) { selectColor(c) }
                 }
             }
             if (row == 0) Spacer(Modifier.height(5.dp))
@@ -469,6 +509,25 @@ private fun BrushColorChip(c: Int, on: Boolean, onClick: () -> Unit) {
         Box(Modifier.size(12.dp).background(Color(c), CircleShape).border(1.dp, Ep.Line, CircleShape))
         Spacer(Modifier.width(4.dp))
         Text(i18n("画笔"), color = if (on) Color.Black else Ep.Sub, fontSize = 8.5.sp)
+    }
+}
+
+@Composable
+private fun HsvColorChip(c: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.height(22.dp)
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(12.dp).background(Color(c), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text("HSV", color = Ep.Sub, fontSize = 8.5.sp)
     }
 }
 
