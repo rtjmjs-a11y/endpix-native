@@ -655,6 +655,72 @@ object RwImport {
         }
     }
 
+    /**
+     * 旧地图标签缺原版 TSX 属性时，从原始地图压缩包/自包含 TMX 补读：
+     * 找尺寸一致且名字匹配的 TMX，解析各 TSX/内嵌 tileset 的 <tile><properties>；
+     * 若拼出的图集布局（尺寸/列/行）与当前地图图集一致，返回属性 JSON 与源分块。
+     */
+    fun recoverTilePropsFromArchive(
+        srcZip: File, mapW: Int, mapH: Int, tabName: String,
+        atlasW: Int, atlasH: Int, curCols: Int, curRows: Int,
+    ): Pair<String, List<MapTilesetBlock>>? {
+        try {
+            val cands = ArrayList<Pair<String, RwMapEntry>>()
+            ZipFile(srcZip).use { z ->
+                val en = z.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (e.isDirectory || !e.name.endsWith(".tmx", true)) continue
+                    val head = try {
+                        z.getInputStream(e).use { ins ->
+                            val buf = ByteArray(4096)
+                            val n = ins.read(buf)
+                            if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
+                        }
+                    } catch (_: Throwable) { "" }
+                    val tag = Regex("<map\\b[^>]*>").find(head)?.value ?: continue
+                    val a = attrs(tag)
+                    val w = a["width"]?.toIntOrNull() ?: 0
+                    val h = a["height"]?.toIntOrNull() ?: 0
+                    if (w != mapW || h != mapH) continue
+                    val tw = a["tilewidth"]?.toIntOrNull() ?: 20
+                    val base = e.name.removePrefix("assets/maps/").removeSuffix(".tmx")
+                        .substringAfterLast('/')
+                    cands.add(Pair(e.name, RwMapEntry(e.name, base, "", w, h, tw)))
+                }
+            }
+            if (cands.isEmpty()) return null
+            fun norm(s: String): String = s.filter { it.isLetterOrDigit() }.lowercase()
+            val tn = norm(tabName)
+            if (tn.isNotEmpty()) {
+                cands.sortByDescending { (_, e) ->
+                    val en = norm(e.name)
+                    if (en.isNotEmpty() && (tn.startsWith(en.take(4)) || en.startsWith(tn.take(4)))) 1 else 0
+                }
+            }
+            for ((_, entry) in cands) {
+                val lv = try { loadLevel(srcZip, entry) } catch (_: Throwable) { continue }
+                try {
+                    if (lv.tilePropsJson.isBlank()) continue
+                    val same = lv.atlas.width == atlasW && lv.atlas.height == atlasH &&
+                        lv.cols == curCols && lv.rows == curRows
+                    if (!same) continue
+                    val blocks = lv.blocks.map {
+                        MapTilesetBlock(
+                            name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
+                            cols = it.cols, rows = it.rows,
+                            atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+                        )
+                    }
+                    return Pair(lv.tilePropsJson, blocks)
+                } finally {
+                    try { lv.atlas.recycle() } catch (_: Throwable) { }
+                }
+            }
+        } catch (_: Throwable) { }
+        return null
+    }
+
     private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
 
     private fun loadTsx(apk: File, source: String, firstgid: Int): TsDef? {

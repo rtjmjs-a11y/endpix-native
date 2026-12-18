@@ -2429,36 +2429,107 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val tilePropsBusy = HashSet<Int>()
     private val tilePropsTried = HashSet<String>()
 
-    /** 旧地图标签没有存 TSX 地块属性时, 用最近读取的游戏 APK 按分块名补读一次. */
+    /**
+     * 旧地图标签没有存 TSX 地块属性时补读一次:
+     *  1. 先用游戏 APK 按分块名补读(原版地图);
+     *  2. 仍为空时, 从最近加载过的原始地图压缩包/自包含 base64 TMX 补读 TSX 属性
+     *     (base64 内嵌图集的地图/旧模板地图也能显示地块属性).
+     */
     private fun ensureTileProps(tabId: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val t = hub.tab(tabId) ?: return
-        if (t.tilePropsJson.isNotBlank() || t.blocksJson.isBlank()) return
+        if (t.tilePropsJson.isNotBlank()) return
         if (!tilePropsBusy.add(tabId)) return
         val blocksJson = t.blocksJson
-        val triedKey = tabId.toString() + "|" + blocksJson.hashCode()
+        val triedKey = tabId.toString() + "|" + blocksJson.hashCode() + "|" + t.wTiles + "x" + t.hTiles
         if (!tilePropsTried.add(triedKey)) { tilePropsBusy.remove(tabId); return }
+        val mapW = t.wTiles; val mapH = t.hTiles; val mapName = t.name
+        val curW = hub.tileset?.width ?: 0; val curH = hub.tileset?.height ?: 0
+        val curCols = hub.tsCols; val curRows = hub.tsRows
+        val recent = hub.recentLoads.toList()
         Thread {
             var json = ""
+            var recBlocks: List<com.endpix.nativeapp.ui.MapTilesetBlock> = emptyList()
             try {
-                val candidates = ArrayList<java.io.File>()
-                com.endpix.nativeapp.ui.RwImport.apk?.let { candidates.add(it) }
-                com.endpix.nativeapp.ui.GameApkCache.latest(this)?.let { candidates.add(it) }
-                val cached = java.io.File(cacheDir, "rw_game.apk")
-                if (cached.isFile) candidates.add(cached)
-                val apk = candidates.firstOrNull {
-                    it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
-                }
-                if (apk != null) {
-                    json = com.endpix.nativeapp.ui.RwImport.supplementTilePropsFromApk(apk, blocksJson)
+                if (blocksJson.isNotBlank()) {
+                    val candidates = ArrayList<java.io.File>()
+                    com.endpix.nativeapp.ui.RwImport.apk?.let { candidates.add(it) }
+                    com.endpix.nativeapp.ui.GameApkCache.latest(this)?.let { candidates.add(it) }
+                    val cached = java.io.File(cacheDir, "rw_game.apk")
+                    if (cached.isFile) candidates.add(cached)
+                    val apk = candidates.firstOrNull {
+                        it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
+                    }
+                    if (apk != null) {
+                        json = com.endpix.nativeapp.ui.RwImport.supplementTilePropsFromApk(apk, blocksJson)
+                    }
                 }
             } catch (_: Throwable) { }
+            if (json.isBlank() && recent.isNotEmpty() && curW > 0 && curH > 0) {
+                try {
+                    val normTab = mapName.filter { it.isLetterOrDigit() }.take(4)
+                    val ordered = recent.filter { !it.folder && it.uri.isNotBlank() }
+                        .filter {
+                            val low = it.name.lowercase()
+                            low.endsWith(".zip") || low.endsWith(".tmx")
+                        }
+                        .sortedByDescending { r ->
+                            val stem = r.name.substringBeforeLast('.')
+                            if (normTab.isNotEmpty() &&
+                                (stem.contains(normTab) || r.name.contains(normTab))) 1 else 0
+                        }
+                    val tmpZip = java.io.File(cacheDir, "recover_props_src.zip")
+                    for (r in ordered) {
+                        if (json.isNotBlank()) break
+                        try {
+                            val uri = android.net.Uri.parse(r.uri)
+                            val bytes = contentResolver.openInputStream(uri)?.use { ins ->
+                                val bos = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(1 shl 16)
+                                var total = 0L
+                                while (true) {
+                                    val n = ins.read(buf)
+                                    if (n <= 0) break
+                                    total += n
+                                    if (total > 128L * 1024 * 1024) throw IllegalStateException("too big")
+                                    bos.write(buf, 0, n)
+                                }
+                                bos.toByteArray()
+                            } ?: continue
+                            if (bytes.isEmpty()) continue
+                            val srcFile = if (r.name.lowercase().endsWith(".tmx")) {
+                                java.util.zip.ZipOutputStream(tmpZip.outputStream()).use { zos ->
+                                    zos.putNextEntry(java.util.zip.ZipEntry("map.tmx"))
+                                    zos.write(bytes)
+                                    zos.closeEntry()
+                                }
+                                tmpZip
+                            } else {
+                                java.io.File(cacheDir, "recover_props_src_zip.tmp").also { it.writeBytes(bytes) }
+                            }
+                            val res = com.endpix.nativeapp.ui.RwImport.recoverTilePropsFromArchive(
+                                srcFile, mapW, mapH, mapName, curW, curH, curCols, curRows
+                            )
+                            if (res != null && res.first.isNotBlank()) {
+                                json = res.first
+                                recBlocks = res.second
+                            }
+                        } catch (_: Throwable) { }
+                    }
+                    try { tmpZip.delete() } catch (_: Throwable) { }
+                    try { java.io.File(cacheDir, "recover_props_src_zip.tmp").delete() } catch (_: Throwable) { }
+                } catch (_: Throwable) { }
+            }
             runOnUiThread {
                 tilePropsBusy.remove(tabId)
                 if (json.isNotBlank()) {
                     val tt = hub.tab(tabId)
                     if (tt != null && tt.tilePropsJson.isBlank()) {
                         tt.tilePropsJson = json
+                        if (recBlocks.isNotEmpty() && hub.activeId == tabId &&
+                            hub.parseBlocksJson(tt.blocksJson).size <= 1) {
+                            hub.updateTilesetBlocks(recBlocks)
+                        }
                         if (hub.activeId == tabId) hub.refreshTileProps()
                         saveMapPrefs()
                     }
