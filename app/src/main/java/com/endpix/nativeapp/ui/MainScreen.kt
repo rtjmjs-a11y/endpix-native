@@ -506,15 +506,14 @@ fun MainScreen(
                 interactionSource = null, indication = null
             ) { showSettingsMenu = false })
         }
-        // 工具子菜单/更多工具/颜色菜单/抽屉打开时: 画布点击只负责关闭菜单, 不再落笔
-        if (showMore || toolMenu != -1 || colorMenu || SelDrawer.open) {
+        // 工具子菜单/更多工具/颜色菜单打开时: 画布点击只负责关闭菜单, 不再落笔
+        if (showMore || toolMenu != -1 || colorMenu) {
             Box(Modifier.fillMaxSize().clickable(
                 interactionSource = null, indication = null
             ) {
                 showMore = false
                 toolMenu = -1
                 colorMenu = false
-                if (SelDrawer.open) closeDrawerRestore()
             })
         }
 
@@ -885,6 +884,29 @@ fun MainScreen(
             panMode = panMode, onMove = onMove,
             modifier = Modifier.align(Alignment.BottomStart)
         )
+
+        // 抽屉打开期间为模态: 吃掉工具栏/调色板/底部按钮/画布的全部触摸, 只有抽屉按钮可关闭抽屉
+        if (SelDrawer.open) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            ev.changes.forEach { it.consume() }
+                            if (ev.changes.none { it.pressed }) break
+                        }
+                    }
+                }
+            )
+            // 抽屉按钮重绘在遮罩之上: 只有它能关闭抽屉(与底部原按钮同位置同外观)
+            BottomIcon(
+                16,
+                Modifier.align(Alignment.BottomStart)
+                    .padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1),
+                { closeDrawerRestore() }
+            )
+        }
 
         // 抽屉面板(颜色调整/像素描边): 横向从设置列到时间轴列, 底边压在"单指移动"那一排上面
         MotionPanel(SelDrawer.open, Modifier.align(Alignment.BottomCenter), side = 0) {
