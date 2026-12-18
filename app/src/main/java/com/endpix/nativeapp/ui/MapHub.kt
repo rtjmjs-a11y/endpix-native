@@ -98,6 +98,14 @@ data class CenterType(
     val tileIds: List<Int> = emptyList(),
 )
 
+/** 自动生成平铺结果: 对象总数 / 地块类型总数 / 新建对象数 / 新建类型数. */
+data class AutoTilingGenResult(
+    val objects: Int,
+    val types: Int,
+    val createdObjects: Int,
+    val createdTypes: Int,
+)
+
 /**
  * 拼装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
  * 不要求先从地图图集选来源地块. 每个组装地块集是一个独立「层」:
@@ -660,6 +668,136 @@ object MapHub {
             (cur + delta).coerceIn(0, ordered.lastIndex)
         }
         if (ordered[next].id != enabledTilingId) selectTilingEnabled(ordered[next].id)
+    }
+
+    /**
+     * 根据当前全部源地块集块一键自动生成平铺:
+     *  - 解析块名 "<外部地形> <中心地形> - 形状", 建立地形中心类型(按中心地块瓦片 id 自动归类);
+     *  - 为每个 3×7/3×10 可平铺块创建/更新平铺对象, 自动设置外八+内四标记以及 outerType/innerType;
+     *  - 保留已有同块对象的名称/属性/使用层, 保留原有其他中心类型; 新生成的地形类型排在前面优先识别.
+     */
+    fun autoGenerateTiling(): AutoTilingGenResult {
+        val blocks = tilingTemplateBlocks()
+        if (blocks.isEmpty()) return AutoTilingGenResult(0, 0, 0, 0)
+        data class BlkInfo(
+            val block: MapTilesetBlock,
+            val ids: List<Int>,
+            val outerName: String,
+            val innerName: String,
+            val centerId: Int,
+        )
+        fun parseTerrain(name: String): Pair<String, String> {
+            val base = name.substringBefore(" - ").trim()
+            val toks = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val outer = toks.getOrNull(0) ?: "默认地形"
+            val inner = toks.getOrNull(1) ?: outer
+            return Pair(outer, inner)
+        }
+        val infos = ArrayList<BlkInfo>(blocks.size)
+        for (b in blocks) {
+            val ids = tilingBlockIds(b)
+            val (outer, inner) = parseTerrain(b.name)
+            val center = ids.getOrElse(b.cols + 1) { 0 }
+            infos.add(BlkInfo(b, ids, outer, inner, center))
+        }
+        val terrainOrder = LinkedHashSet<String>()
+        for (info in infos) {
+            terrainOrder.add(info.outerName)
+            terrainOrder.add(info.innerName)
+        }
+        val centerTiles = HashMap<String, LinkedHashSet<Int>>()
+        for (info in infos) {
+            if (info.centerId > 0) {
+                centerTiles.getOrPut(info.innerName) { LinkedHashSet() }.add(info.centerId)
+            }
+        }
+        val oldIdsByName = centerTypes.groupBy { it.name }
+        val retained = centerTypes.filter { it.name !in terrainOrder }
+        val newTypes = ArrayList<CenterType>()
+        val typeIdByName = HashMap<String, Int>()
+        var nextTypeId = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
+        var createdTypes = 0
+        for (name in terrainOrder) {
+            val ids = centerTiles[name]?.toList() ?: emptyList()
+            val existingList = oldIdsByName[name].orEmpty()
+            if (existingList.isNotEmpty()) {
+                val first = existingList.first()
+                val merged = LinkedHashSet(first.tileIds)
+                merged.addAll(ids)
+                newTypes.add(CenterType(first.id, name, merged.toList()))
+                typeIdByName[name] = first.id
+            } else {
+                val id = nextTypeId++
+                newTypes.add(CenterType(id, name, ids))
+                typeIdByName[name] = id
+                createdTypes++
+            }
+        }
+        centerTypes.clear()
+        centerTypes.addAll(newTypes)
+        centerTypes.addAll(retained)
+        var nextObjId = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
+        val usedNames = HashMap<String, Int>()
+        for (o in tilingObjects) {
+            val nm = o.name.trim()
+            if (nm.isNotEmpty()) usedNames[nm] = (usedNames[nm] ?: 0) + 1
+        }
+        var created = 0
+        for (info in infos) {
+            val outerType = typeIdByName[info.outerName] ?: -1
+            val innerType = typeIdByName[info.innerName] ?: -1
+            val matchIdx = tilingObjects.indexOfFirst { it.tileIds == info.ids }
+            if (matchIdx >= 0) {
+                val o = tilingObjects[matchIdx]
+                tilingObjects[matchIdx] = o.copy(
+                    blockName = info.block.name,
+                    centerId = info.centerId,
+                    tileIds = info.ids,
+                    outerSet = true,
+                    innerSet = true,
+                    outerType = outerType,
+                    innerType = innerType,
+                )
+            } else {
+                val id = nextObjId++
+                val baseName = info.block.name.trim().ifBlank { i18n("平铺对象$id") }.take(40)
+                val seen = usedNames[baseName] ?: 0
+                val name = if (seen == 0) baseName else "${baseName} (${seen + 1})".take(48)
+                usedNames[baseName] = seen + 1
+                tilingObjects.add(
+                    TilingObject(
+                        id = id,
+                        name = name,
+                        props = "",
+                        layerIndex = -1,
+                        blockName = info.block.name,
+                        centerId = info.centerId,
+                        tileIds = info.ids,
+                        outerSet = true,
+                        innerSet = true,
+                        outerType = outerType,
+                        innerType = innerType,
+                    )
+                )
+                created++
+            }
+        }
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.none { it.id == enabledTilingId }) {
+            enabledTilingId = ordered.firstOrNull()?.id ?: -1
+        }
+        activeTab()?.tilingEnabledId = enabledTilingId
+        if (centerTypes.none { it.id == selectedCenterId }) {
+            selectedCenterId = newTypes.firstOrNull()?.id ?: retained.firstOrNull()?.id ?: -1
+            activeTab()?.centerSelectedId = selectedCenterId
+        }
+        persistTilingObjects()
+        return AutoTilingGenResult(
+            objects = tilingObjects.size,
+            types = centerTypes.size,
+            createdObjects = created,
+            createdTypes = createdTypes,
+        )
     }
 
     fun changeTilingMode(m: Int) {

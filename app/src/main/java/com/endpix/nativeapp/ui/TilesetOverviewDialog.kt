@@ -860,6 +860,31 @@ fun TilesetOverviewDialog() {
                                             }
                                         }
                                     }
+                                    if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
+                                        MergeToolBtn(i18n("自动生成平铺"), -1, false) {
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.Default) {
+                                                    try {
+                                                        MapHub.autoGenerateTiling()
+                                                    } catch (_: Throwable) {
+                                                        null
+                                                    }
+                                                }
+                                                if (res != null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("已根据全部地块集生成平铺：${res.objects} 个对象（新建 ${res.createdObjects}）· ${res.types} 种地块类型（新建 ${res.createdTypes}）"),
+                                                        android.widget.Toast.LENGTH_LONG
+                                                    ).show()
+                                                } else {
+                                                    android.widget.Toast.makeText(
+                                                        ctx, i18n("自动生成平铺失败"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             // 右下角竖排: 模式切换新 UI 在「平铺对象」上方; 选取地块模式隐藏平铺对象按钮; 中心工具时追加保存类型/清空
