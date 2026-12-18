@@ -905,10 +905,10 @@ private fun TilingBlocksPreview(o: TilingObject) {
     val th = MapHub.tsTileH
     val margin = MapHub.tsMargin.coerceAtLeast(0)
     val spacing = MapHub.tsSpacing.coerceAtLeast(0)
-    val locals = remember { intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 18, 20) }
-    val ids = remember(o.id, o.tileIds) {
-        IntArray(13) { i -> o.tileIds.getOrElse(locals[i]) { 0 } }
+    val roles = remember(o.id, o.tileIds, o.roleIds, o.centerId, o.inner2x2) {
+        MapHub.tilingRoleTileIds(o)
     }
+    val outerOrder = remember { intArrayOf(5, 1, 6, 4, 0, 2, 7, 3, 8) }
     val cell = 7.dp
     val gap = 1.dp
     val gridW = cell * 5f + gap * 4f
@@ -947,17 +947,17 @@ private fun TilingBlocksPreview(o: TilingObject) {
                     size = androidx.compose.ui.geometry.Size(cw, cw)
                 )
             }
-            // 左侧 3×3(0..8: 外角/四边/中心)
+            // 左侧 3×3(外角/四边/中心)
             for (i in 0 until 9) {
                 val r = i / 3
                 val c = i % 3
-                drawCell(ids[i], c * (cw + gp), r * (cw + gp))
+                drawCell(roles.getOrElse(outerOrder[i]) { 0 }, c * (cw + gp), r * (cw + gp))
             }
-            // 右侧 2×2(9..12: 左上/右上/左下/右下内角, 四块聚在一起)
+            // 右侧 2×2(左上/右上/左下/右下内角, 四块聚在一起)
             for (i in 0 until 4) {
                 val r = i / 2
                 val c = i % 2
-                drawCell(ids[9 + i], rightX + c * (cw + gp), rightY + r * (cw + gp))
+                drawCell(roles.getOrElse(9 + i) { 0 }, rightX + c * (cw + gp), rightY + r * (cw + gp))
             }
         }
     }

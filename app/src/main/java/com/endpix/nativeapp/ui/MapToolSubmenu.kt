@@ -211,29 +211,31 @@ private fun TilingRoleToolSubmenu(mode: Int) {
 // 平铺化 外八/内四 当前平铺对象的方向与使用区域(3×3 邻域示意: 格位=使用区域, 文字=方向)
 @Composable
 private fun TilingDirectionGrid(mode: Int, obj: TilingObject) {
-    val ids = obj.tileIds
-    fun idAt(local: Int): Int = ids.getOrElse(local) { 0 }
+    val roles = remember(obj.id, obj.tileIds, obj.roleIds, obj.centerId, obj.inner2x2) {
+        MapHub.tilingRoleTileIds(obj)
+    }
+    fun roleAt(i: Int): Int = roles.getOrElse(i) { 0 }
     if (mode == 0) {
         // 外八角: 3×3 外圈 = 上/下/左/右四边 + 四角外角, 中间为中间地块
         val cells = listOf(
-            Pair(0, i18n("左上外角")), Pair(1, i18n("上边")), Pair(2, i18n("右上外角")),
-            Pair(3, i18n("左边")), Pair(4, i18n("中间")), Pair(5, i18n("右边")),
-            Pair(6, i18n("左下外角")), Pair(7, i18n("下边")), Pair(8, i18n("右下外角")),
+            Pair(5, i18n("左上外角")), Pair(1, i18n("上边")), Pair(6, i18n("右上外角")),
+            Pair(4, i18n("左边")), Pair(0, i18n("中间")), Pair(2, i18n("右边")),
+            Pair(7, i18n("左下外角")), Pair(3, i18n("下边")), Pair(8, i18n("右下外角")),
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             for (r in 0..2) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     for (c in 0..2) {
-                        val (local, label) = cells[r * 3 + c]
+                        val (role, label) = cells[r * 3 + c]
                         Column(
                             Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            TilingTileSwatch(idAt(local), 30.dp)
+                            TilingTileSwatch(roleAt(role), 30.dp)
                             Spacer(Modifier.height(1.dp))
                             Text(
                                 label,
-                                color = if (local == 4) Ep.Sub else Ep.Text,
+                                color = if (role == 0) Ep.Sub else Ep.Text,
                                 fontSize = 7.sp, maxLines = 1, softWrap = false
                             )
                         }
@@ -244,10 +246,10 @@ private fun TilingDirectionGrid(mode: Int, obj: TilingObject) {
         Spacer(Modifier.height(3.dp))
         Text(i18n("外八角：四周四边 + 四个外角使用区"), color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1)
     } else {
-        // 内四角: 3×3 示意, 四个角落放内角瓦片, 其余格为占位
+        // 内四角: 九格(3×3)四角 / 四格(2×2)内四
         val corners = mapOf(
-            0 to Pair(12, i18n("左上内角")), 2 to Pair(14, i18n("右上内角")),
-            6 to Pair(18, i18n("左下内角")), 8 to Pair(20, i18n("右下内角")),
+            0 to Pair(9, i18n("左上内角")), 2 to Pair(10, i18n("右上内角")),
+            6 to Pair(11, i18n("左下内角")), 8 to Pair(12, i18n("右下内角")),
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             for (r in 0..2) {
@@ -260,7 +262,7 @@ private fun TilingDirectionGrid(mode: Int, obj: TilingObject) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             if (corner != null) {
-                                TilingTileSwatch(idAt(corner.first), 30.dp)
+                                TilingTileSwatch(roleAt(corner.first), 30.dp)
                                 Spacer(Modifier.height(1.dp))
                                 Text(corner.second, color = Ep.Text, fontSize = 7.sp, maxLines = 1, softWrap = false)
                             } else {
@@ -281,6 +283,10 @@ private fun TilingDirectionGrid(mode: Int, obj: TilingObject) {
             }
         }
         Spacer(Modifier.height(3.dp))
-        Text(i18n("内四角：四角内侧使用区（对角缺相邻时）"), color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1)
+        Text(
+            if (obj.inner2x2) i18n("内四角：四格(2×2)内四")
+            else i18n("内四角：九格(3×3)四角使用区"),
+            color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
+        )
     }
 }

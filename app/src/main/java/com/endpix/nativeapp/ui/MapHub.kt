@@ -91,6 +91,9 @@ data class TilingObject(
     val innerSet: Boolean = false,     // 内四角已设置(在 外八/内四 工具里点过内四角)
     val outerType: Int = -1,           // 外八工具选择的外部中心定义类型 id (-1=未设置)
     val innerType: Int = -1,           // 内四工具选择的内部中心定义类型 id (-1=未设置)
+    val inner2x2: Boolean = false,     // 内四布局: false=九格(3×3)内四, true=四格(2×2)内四
+    val innerAnchor: Int = 0,          // 内四点击锚点瓦片 id(切换布局时按此位置重新部署)
+    val roleIds: List<Int> = emptyList(), // 13 个角色实际瓦片(自定义块按点击位置部署; 空=按源块标准角色)
 ) {
     val previewReady: Boolean get() = outerSet && innerSet
 }
@@ -572,8 +575,45 @@ object MapHub {
         return tilingTemplateBlocks().indexOfFirst { tilingBlockIds(it).contains(clickedId) }
     }
 
-    /** 把当前选中的平铺对象绑定到点击处的任意源地块集块, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象. */
-    fun bindTilingObjectBlock(id: Int, b: MapTilesetBlock, clickedTile: Int, mode: Int) {
+    private fun isStandardTilingBlock(b: MapTilesetBlock): Boolean =
+        b.cols == 3 && (b.rows == 7 || b.rows == 10)
+
+    /**
+     * 平铺对象 13 个角色实际瓦片 id, 顺序与引擎角色一致:
+     * [0]中心 [1]上 [2]右 [3]下 [4]左 [5]左上 [6]右上 [7]左下 [8]右下
+     * [9]内左上 [10]内右上 [11]内左下 [12]内右下
+     */
+    fun tilingRoleTileIds(o: TilingObject): List<Int> {
+        if (o.roleIds.size == 13 && o.roleIds.any { it > 0 }) return o.roleIds
+        val blk = tilesetBlocks.firstOrNull { tilingBlockIds(it) == o.tileIds }
+        if (blk != null && !isStandardTilingBlock(blk)) {
+            val ids = tilingBlockIds(blk)
+            val center = o.centerId.takeIf { ids.contains(it) } ?: ids.firstOrNull() ?: 0
+            val idx = ids.indexOf(center)
+            if (idx >= 0 && blk.cols > 0) {
+                val c = idx % blk.cols
+                val r = idx / blk.cols
+                fun at(cc: Int, rr: Int): Int =
+                    if (cc in 0 until blk.cols && rr in 0 until blk.rows) ids[rr * blk.cols + cc] else 0
+                return listOf(
+                    center,
+                    at(c, r - 1), at(c + 1, r), at(c, r + 1), at(c - 1, r),
+                    at(c - 1, r - 1), at(c + 1, r - 1), at(c - 1, r + 1), at(c + 1, r + 1),
+                    at(c - 1, r - 1), at(c + 1, r - 1), at(c - 1, r + 1), at(c + 1, r + 1)
+                )
+            }
+        }
+        return tilingRoleLocals.map { o.tileIds.getOrElse(it) { 0 } }
+    }
+
+    /**
+     * 把当前选中的平铺对象绑定到点击处的任意源地块集块, 并设置对应外八(mode=0)/内四(mode=1)标记; 不动其他对象.
+     * 标准 3×7/3×10 块沿用固定 13 角色; 自定义块按点击位置部署:
+     *  - 外八: 以点击格为中心的 3×3 (中心+外八)
+     *  - 内四九格: 以点击格为中心的 3×3 四角
+     *  - 内四四格(inner2x2): 以点击格为左上的 2×2 四格
+     */
+    fun bindTilingObjectBlock(id: Int, b: MapTilesetBlock, clickedTile: Int, mode: Int, inner2x2: Boolean = false) {
         if (id <= 0) return
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
@@ -582,13 +622,114 @@ object MapHub {
         val same = o.tileIds == ids
         val outer = if (same) (o.outerSet || mode == 0) else (mode == 0)
         val inner = if (same) (o.innerSet || mode == 1) else (mode == 1)
-        val center = tilingBlockCenter(b, clickedTile)
+        if (isStandardTilingBlock(b)) {
+            val center = tilingBlockCenter(b)
+            val n = o.copy(
+                blockName = b.name, centerId = center, tileIds = ids,
+                outerSet = outer, innerSet = inner,
+                outerType = if (same) o.outerType else -1,
+                innerType = if (same) o.innerType else -1,
+                roleIds = emptyList(), innerAnchor = 0, inner2x2 = false
+            )
+            if (n == o) return
+            tilingObjects[i] = n
+            persistTilingObjects()
+            return
+        }
+        val idx = ids.indexOf(clickedTile)
+        if (idx < 0) return
+        val c = idx % b.cols
+        val r = idx / b.cols
+        fun at(cc: Int, rr: Int): Int =
+            if (cc in 0 until b.cols && rr in 0 until b.rows) ids[rr * b.cols + cc] else 0
+        val roles = if (same) tilingRoleTileIds(o).toMutableList() else MutableList(13) { 0 }
+        if (roles.size != 13) {
+            while (roles.size < 13) roles.add(0)
+        }
+        var newInnerAnchor = if (same) o.innerAnchor else 0
+        var newInner2x2 = if (same) o.inner2x2 else false
+        if (mode == 0) {
+            // 外八: 以当前点击位置为中心部署 3×3
+            roles[0] = clickedTile
+            roles[1] = at(c, r - 1)
+            roles[2] = at(c + 1, r)
+            roles[3] = at(c, r + 1)
+            roles[4] = at(c - 1, r)
+            roles[5] = at(c - 1, r - 1)
+            roles[6] = at(c + 1, r - 1)
+            roles[7] = at(c - 1, r + 1)
+            roles[8] = at(c + 1, r + 1)
+        } else {
+            // 内四: 九格=以点击为中心的 3×3 四角; 四格=以点击为左上的 2×2
+            if (inner2x2) {
+                roles[9] = at(c, r)
+                roles[10] = at(c + 1, r)
+                roles[11] = at(c, r + 1)
+                roles[12] = at(c + 1, r + 1)
+            } else {
+                roles[9] = at(c - 1, r - 1)
+                roles[10] = at(c + 1, r - 1)
+                roles[11] = at(c - 1, r + 1)
+                roles[12] = at(c + 1, r + 1)
+            }
+            newInnerAnchor = clickedTile
+            newInner2x2 = inner2x2
+        }
+        val center = if (roles[0] > 0) roles[0] else clickedTile
         val n = o.copy(
-            blockName = b.name, centerId = center, tileIds = ids,
+            blockName = b.name, centerId = center, tileIds = ids, roleIds = roles,
             outerSet = outer, innerSet = inner,
             outerType = if (same) o.outerType else -1,
-            innerType = if (same) o.innerType else -1
+            innerType = if (same) o.innerType else -1,
+            innerAnchor = newInnerAnchor, inner2x2 = newInner2x2
         )
+        if (n == o) return
+        tilingObjects[i] = n
+        persistTilingObjects()
+    }
+
+    /** 切换当前对象内四布局(九格 3×3 / 四格 2×2), 用保存的点击锚点重新部署内四角色. */
+    fun setTilingInnerLayout(id: Int, inner2x2: Boolean) {
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val o = tilingObjects[i]
+        val blk = tilesetBlocks.firstOrNull { tilingBlockIds(it) == o.tileIds } ?: run {
+            if (o.inner2x2 != inner2x2) {
+                tilingObjects[i] = o.copy(inner2x2 = inner2x2)
+                persistTilingObjects()
+            }
+            return
+        }
+        if (isStandardTilingBlock(blk)) return
+        val ids = tilingBlockIds(blk)
+        val anchorRaw = if (o.innerAnchor > 0) o.innerAnchor else if (o.innerSet) o.centerId else 0
+        val anchor = anchorRaw.takeIf { ids.contains(it) }
+        if (anchor == null) {
+            if (o.inner2x2 != inner2x2) {
+                tilingObjects[i] = o.copy(inner2x2 = inner2x2)
+                persistTilingObjects()
+            }
+            return
+        }
+        val idx = ids.indexOf(anchor)
+        val c = idx % blk.cols
+        val r = idx / blk.cols
+        fun at(cc: Int, rr: Int): Int =
+            if (cc in 0 until blk.cols && rr in 0 until blk.rows) ids[rr * blk.cols + cc] else 0
+        val roles = tilingRoleTileIds(o).toMutableList()
+        while (roles.size < 13) roles.add(0)
+        if (inner2x2) {
+            roles[9] = at(c, r)
+            roles[10] = at(c + 1, r)
+            roles[11] = at(c, r + 1)
+            roles[12] = at(c + 1, r + 1)
+        } else {
+            roles[9] = at(c - 1, r - 1)
+            roles[10] = at(c + 1, r - 1)
+            roles[11] = at(c - 1, r + 1)
+            roles[12] = at(c + 1, r + 1)
+        }
+        val n = o.copy(roleIds = roles, inner2x2 = inner2x2, innerSet = true, innerAnchor = anchor)
         if (n == o) return
         tilingObjects[i] = n
         persistTilingObjects()
@@ -1608,6 +1749,8 @@ object MapHub {
                 put("center", o.centerId)
                 put("outerSet", o.outerSet); put("innerSet", o.innerSet)
                 put("outerType", o.outerType); put("innerType", o.innerType)
+                put("inner2x2", o.inner2x2); put("innerAnchor", o.innerAnchor)
+                put("roles", JSONArray().apply { for (v in o.roleIds) put(v) })
                 put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
             })
         }
@@ -1626,6 +1769,9 @@ object MapHub {
                 val idsArr = j.optJSONArray("ids") ?: JSONArray()
                 val ids = ArrayList<Int>(idsArr.length())
                 for (k in 0 until idsArr.length()) ids.add(idsArr.optInt(k, 0))
+                val rolesArr = j.optJSONArray("roles") ?: JSONArray()
+                val roles = ArrayList<Int>(rolesArr.length())
+                for (k in 0 until rolesArr.length()) roles.add(rolesArr.optInt(k, 0))
                 out.add(TilingObject(
                     id = id,
                     name = j.optString("name", ""),
@@ -1638,6 +1784,9 @@ object MapHub {
                     innerSet = j.optBoolean("innerSet", false),
                     outerType = j.optInt("outerType", -1),
                     innerType = j.optInt("innerType", -1),
+                    inner2x2 = j.optBoolean("inner2x2", false),
+                    innerAnchor = j.optInt("innerAnchor", 0),
+                    roleIds = roles,
                 ))
             }
             out

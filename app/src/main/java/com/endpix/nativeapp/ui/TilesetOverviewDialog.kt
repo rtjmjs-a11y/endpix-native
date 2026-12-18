@@ -650,12 +650,13 @@ fun TilesetOverviewDialog() {
                     val lay = mergeLayout
                     val enabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
                     val roleMask = if (enabledObj == null) 0 else {
-                        val full = (if (enabledObj.outerSet) 0x1FF else 0) or
-                            (if (enabledObj.innerSet) 0x1E00 else 0)
-                        // 内四工具: 可切换 八格内四(外八+内四) / 四格内四(仅四角)
-                        if (mergeTool == 2 && innerOnlyView) {
-                            if (enabledObj.innerSet) 0x1E00 else 0
-                        } else full
+                        val outerBits = if (enabledObj.outerSet) 0x1FF else 0
+                        val innerBits = if (enabledObj.innerSet) 0x1E00 else 0
+                        when (mergeTool) {
+                            1 -> outerBits
+                            2 -> innerBits
+                            else -> outerBits or innerBits
+                        }
                     }
                     if (img == null || blocks.isEmpty() || lay == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -719,7 +720,8 @@ fun TilesetOverviewDialog() {
                                                 ).show()
                                             } else {
                                                 MapHub.bindTilingObjectBlock(
-                                                    target.id, b, id, if (mergeTool == 2) 1 else 0
+                                                    target.id, b, id, if (mergeTool == 2) 1 else 0,
+                                                    inner2x2 = innerOnlyView
                                                 )
                                                 val blockCenter = MapHub.tilingBlockCenter(b, id)
                                                 val ct = MapHub.findCenterTypeForTile(id)
@@ -816,10 +818,11 @@ fun TilesetOverviewDialog() {
                                     }
                                     if (mergeTool == 2) {
                                         MergeToolBtn(
-                                            if (innerOnlyView) i18n("四格内四") else i18n("八格内四"),
+                                            if (innerOnlyView) i18n("四格内四") else i18n("九格内四"),
                                             -1, innerOnlyView
                                         ) {
                                             innerOnlyView = !innerOnlyView
+                                            MapHub.setTilingInnerLayout(MapHub.enabledTilingId, innerOnlyView)
                                         }
                                     }
                                     if (mergeTool == 3) {
@@ -1774,8 +1777,9 @@ private fun MergedTilesetView(
                 )
             }
             // 当前平铺对象的 13 块角色标记(外八/内四)叠加在合并集对应源地块上
+            // 按角色实际瓦片 id 定位到源块内对应格子(自定义块按点击位置部署也能跟随)
             if (tilingObj != null && tilingRoleMask != 0) {
-                val roleLocals = intArrayOf(4, 1, 5, 7, 3, 0, 2, 6, 8, 12, 14, 18, 20)
+                val roles = MapHub.tilingRoleTileIds(tilingObj)
                 val roleColors = longArrayOf(
                     0xFF43A047L,
                     0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L,
@@ -1788,9 +1792,12 @@ private fun MergedTilesetView(
                     if (ids.size != tilingObj.tileIds.size || ids != tilingObj.tileIds) continue
                     for (role in 0 until 13) {
                         if ((tilingRoleMask and (1 shl role)) == 0) continue
-                        val local = roleLocals[role]
-                        val lc = local % 3
-                        val lr = local / 3
+                        val tid = roles.getOrElse(role) { 0 }
+                        if (tid <= 0) continue
+                        val local = ids.indexOf(tid)
+                        if (local < 0) continue
+                        val lc = local % b.cols
+                        val lr = local / b.cols
                         if (lc >= b.cols || lr >= b.rows) continue
                         val rx = sx(left + (p.x + lc) * cw)
                         val ry = sy(top + (p.y + lr) * ch)
