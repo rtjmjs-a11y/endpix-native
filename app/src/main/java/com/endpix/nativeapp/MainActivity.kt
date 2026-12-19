@@ -1117,6 +1117,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val all = folderScanFiles(uri, rootId)
                 val maps = ArrayList<com.endpix.nativeapp.ui.ZipMapItem>()
                 val images = ArrayList<com.endpix.nativeapp.ui.ZipImageItem>()
+                val folderResolver by lazy { folderTmxPreviewResolver(uri, all) }
                 for (f in all) {
                     val low = f.rel.lowercase(java.util.Locale.ROOT)
                     if (low.endsWith(".tmx")) {
@@ -1134,6 +1135,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             it.rel.equals(noExt + "_map.png", true)
                         }
                         val preview = previewFile?.let { folderDecodeThumb(uri, it.docId, 112) }
+                            ?: folderReadBytes(uri, f.docId, 40 * 1024 * 1024)?.let { mb ->
+                                com.endpix.nativeapp.ui.TmxPreview.render(f.rel, mb, folderResolver, 112)
+                            }
                         maps.add(com.endpix.nativeapp.ui.ZipMapItem(
                             base, category, f.rel, w, h, tw, th, preview
                         ))
@@ -5334,6 +5338,101 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun tmxAttr(head: String, key: String): String? =
         Regex("\\b" + key + "\\s*=\\s*\"([^\"]*)\"").find(head)?.groupValues?.get(1)
 
+    /** ZIP 内 TMX 轻量预览的素材解析(TSX/图集 PNG, 支持 RW assets/maps -> assets/tilesets 路径映射). */
+    private fun zipTmxPreviewResolver(
+        zf: java.util.zip.ZipFile,
+        lowerNames: Map<String, String>,
+    ): (String, String) -> Pair<ByteArray, String>? {
+        val byBase = HashMap<String, String>()
+        for ((k, real) in lowerNames) {
+            val bn = k.substringAfterLast('/')
+            if (!byBase.containsKey(bn)) byBase[bn] = real
+        }
+        return resolve@{ base, rel ->
+            val joined = com.endpix.nativeapp.ui.TmxPreview.joinPath(base, rel)
+            val cands = ArrayList<String>()
+            cands.add(joined)
+            if (joined.lowercase().startsWith("assets/maps/")) {
+                cands.add("assets/tilesets/" + joined.substring("assets/maps/".length))
+            }
+            val relNorm = rel.replace('\\', '/').trimStart('/')
+            cands.add("assets/tilesets/$relNorm")
+            cands.add(relNorm)
+            for (c in cands) {
+                val real = lowerNames[c.lowercase(java.util.Locale.ROOT)] ?: continue
+                val bytes = zipEntryBytes(zf, real) ?: continue
+                return@resolve bytes to real
+            }
+            val bn = relNorm.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+            val real = byBase[bn] ?: return@resolve null
+            val bytes = zipEntryBytes(zf, real) ?: return@resolve null
+            bytes to real
+        }
+    }
+
+    /** 文件夹内 TMX 轻量预览的素材解析(TSX/图集 PNG, 支持相对目录与同名兜底). */
+    private fun folderTmxPreviewResolver(
+        tree: android.net.Uri,
+        all: List<FolderFile>,
+    ): (String, String) -> Pair<ByteArray, String>? {
+        val byLower = HashMap<String, FolderFile>()
+        val byBase = HashMap<String, FolderFile>()
+        for (f in all) {
+            val k = f.rel.replace('\\', '/').lowercase(java.util.Locale.ROOT)
+            byLower[k] = f
+            val bn = k.substringAfterLast('/')
+            if (!byBase.containsKey(bn)) byBase[bn] = f
+        }
+        val cache = HashMap<String, ByteArray?>()
+        fun read(f: FolderFile): ByteArray? = cache.getOrPut(f.docId) {
+            folderReadBytes(tree, f.docId, 64 * 1024 * 1024)
+        }
+        return resolve@{ base, rel ->
+            val joined = com.endpix.nativeapp.ui.TmxPreview.joinPath(base, rel)
+            val cands = ArrayList<String>()
+            cands.add(joined)
+            if (joined.lowercase().startsWith("assets/maps/")) {
+                cands.add("assets/tilesets/" + joined.substring("assets/maps/".length))
+            }
+            val relNorm = rel.replace('\\', '/').trimStart('/')
+            cands.add("assets/tilesets/$relNorm")
+            cands.add(relNorm)
+            for (c in cands) {
+                val f = byLower[c.lowercase(java.util.Locale.ROOT)] ?: continue
+                val bytes = read(f) ?: continue
+                return@resolve bytes to f.rel
+            }
+            val bn = relNorm.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+            val f = byBase[bn] ?: return@resolve null
+            val bytes = read(f) ?: return@resolve null
+            bytes to f.rel
+        }
+    }
+
+    /** 单文件 .tmx: 包成临时 zip 走 RwImport 解析(自包含/内嵌图集 TMX 可直接加载). */
+    private fun loadSingleTmx(tmp: java.io.File, name: String): com.endpix.nativeapp.ui.RwLevelData {
+        val bytes = tmp.readBytes()
+        val head = String(bytes.copyOfRange(0, minOf(bytes.size, 8192)), Charsets.UTF_8)
+        val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
+        val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
+        val tw = tmxAttr(head, "tilewidth")?.toIntOrNull() ?: 20
+        val th = tmxAttr(head, "tileheight")?.toIntOrNull() ?: tw
+        if (w <= 0 || h <= 0) throw IllegalStateException(i18n("不是 TMX 地图"))
+        val zip = java.io.File(cacheDir, "single_tmx.zip")
+        val outTmp = java.io.File(cacheDir, "single_tmx.zip.tmp")
+        java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(outTmp))).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("map.tmx"))
+            zos.write(bytes)
+            zos.closeEntry()
+        }
+        if (zip.exists()) zip.delete()
+        if (!outTmp.renameTo(zip)) { outTmp.copyTo(zip, true); outTmp.delete() }
+        val e = com.endpix.nativeapp.ui.RwMapEntry(
+            "map.tmx", name.substringBeforeLast('.').ifBlank { "地图" }, "", w, h, tw, null
+        )
+        return com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e)
+    }
+
     private val archiveCacheBusy = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private fun archiveCacheBase(displayName: String, f: java.io.File): String {
@@ -5485,6 +5584,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         .filter { !it.isDirectory && it.size <= 32L * 1024 * 1024 }
                         .map { it.name }.toList()
                     val lowerNames = names.associateBy { it.lowercase(java.util.Locale.ROOT) }
+                    val previewResolver = zipTmxPreviewResolver(zf, lowerNames)
                     for (nm in names) {
                         val low = nm.lowercase(java.util.Locale.ROOT)
                         if (low.endsWith(".tmx")) {
@@ -5507,6 +5607,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             val base = rel.substringAfterLast('/')
                             val previewName = nm.substring(0, nm.length - 4) + "_map.png"
                             val preview = zipDecodeThumb(zf, lowerNames[previewName.lowercase(java.util.Locale.ROOT)] ?: previewName, 112)
+                                ?: zipEntryBytes(zf, nm)?.let { mb ->
+                                    com.endpix.nativeapp.ui.TmxPreview.render(nm, mb, previewResolver, 112)
+                                }
                             maps.add(com.endpix.nativeapp.ui.ZipMapItem(
                                 base, category, nm, w, h, tw, th, preview
                             ))
@@ -5718,7 +5821,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun doLoadFile(uri: android.net.Uri) {
         val name = displayName(uri)
         val lower = name.lowercase()
-        if (lower.endsWith(".apk") || lower.endsWith(".zip")) noteRecent(uri, false, name)
+        if (lower.endsWith(".apk") || lower.endsWith(".zip") || lower.endsWith(".tmx")) noteRecent(uri, false, name)
         if (lower.endsWith(".ldtk")) {
             android.widget.Toast.makeText(this, i18n("请用「加载文件夹」读取 LDtk 项目"),
                 android.widget.Toast.LENGTH_LONG).show()
@@ -5731,7 +5834,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     tmp.outputStream().use { out -> ins.copyTo(out) }
                 } != null
                 android.util.Log.i("EndpixLoad", "doLoadFile name=$name copied=$copied size=${tmp.length()}")
-                if (copied && com.endpix.nativeapp.ui.ReplayIO.isReplay(tmp)) {
+                if (lower.endsWith(".tmx") && copied) {
+                    // 地图方面优先加载 TMX(即使没有 _map.png/图像也按地图解析)
+                    try {
+                        val lv = loadSingleTmx(tmp, name)
+                        runOnUiThread {
+                            if (lv.warnings.isNotEmpty()) {
+                                android.widget.Toast.makeText(this, lv.warnings.first(),
+                                    android.widget.Toast.LENGTH_LONG).show()
+                            }
+                            val hub = com.endpix.nativeapp.ui.MapHub
+                            hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
+                                lv.name, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
+                                lv.layers.size, lv.atlas.width, lv.atlas.height,
+                                i18n("TMX 地图", "TMX map", "Peta TMX"), ""
+                            )
+                            hub.onConfirmImport = { importRwLevel(lv) }
+                            hub.showImportInfo = true
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.i("EndpixLoad", "tmx parse failed: $t", t)
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this,
+                                i18n("地图解析失败: ${t.message}", "Failed to parse map: ${t.message}",
+                                    "Gagal mengurai peta: ${t.message}"),
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else if (copied && com.endpix.nativeapp.ui.ReplayIO.isReplay(tmp)) {
                     // 回放唯一入口: 加载文件(旧 .replay 与新导出的 EPREPLAY 都走这里)
                     val stable = java.io.File(cacheDir, "endpix_replay_view.replay")
                     tmp.copyTo(stable, overwrite = true)

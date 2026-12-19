@@ -135,10 +135,38 @@ object RwImport {
                 val category = if (rel.contains('/')) rel.substringBefore('/') else ""
                 val name = if (rel.contains('/')) rel.substringAfter('/') else rel
                 val stem = e.name.removeSuffix(".tmx")
-                val thumb = decodeZipThumb(zip,
+                var thumb = decodeZipThumb(zip,
                     lower[(stem + "_map.png").lowercase(java.util.Locale.ROOT)]
                         ?: lower[(stem + ".png").lowercase(java.util.Locale.ROOT)]
                         ?: lower[(stem + "_preview.png").lowercase(java.util.Locale.ROOT)])
+                if (thumb == null) {
+                    try {
+                        val mb = zip.getInputStream(e).use { it.readBytes() }
+                        val resolver: (String, String) -> Pair<ByteArray, String>? = resolve@{ base, rel ->
+                            val joined = com.endpix.nativeapp.ui.TmxPreview.joinPath(base, rel)
+                            val cands = ArrayList<String>()
+                            cands.add(joined)
+                            if (joined.lowercase().startsWith("assets/maps/")) {
+                                cands.add("assets/tilesets/" + joined.substring("assets/maps/".length))
+                            }
+                            val relNorm = rel.replace('\\', '/').trimStart('/')
+                            cands.add("assets/tilesets/$relNorm")
+                            cands.add(relNorm)
+                            for (c in cands) {
+                                val ent = lower[c.lowercase(java.util.Locale.ROOT)] ?: continue
+                                val bb = zip.getInputStream(ent).use { it.readBytes() }
+                                return@resolve bb to ent.name
+                            }
+                            val bn = relNorm.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+                            val ent = lower.entries.firstOrNull {
+                                it.key.substringAfterLast('/') == bn
+                            }?.value ?: return@resolve null
+                            val bb = zip.getInputStream(ent).use { it.readBytes() }
+                            bb to ent.name
+                        }
+                        thumb = com.endpix.nativeapp.ui.TmxPreview.render(e.name, mb, resolver, 112)
+                    } catch (_: Throwable) { }
+                }
                 out.add(RwMapEntry(e.name, name, category, w, h, tile, thumb))
             }
         }
