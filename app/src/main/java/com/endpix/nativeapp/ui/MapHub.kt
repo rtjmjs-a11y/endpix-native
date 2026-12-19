@@ -925,14 +925,87 @@ object MapHub {
         return dp[b.length]
     }
 
+    /** 瓦片精确像素哈希(全透明归一为 0, 其余逐像素完全一致才算同图); 越界/无图返回 null. */
+    private fun exactTileHash(
+        id: Int, bmp: android.graphics.Bitmap?, cols: Int, tw: Int, th: Int,
+        margin: Int, spacing: Int, buf: IntArray,
+    ): Long? {
+        if (id <= 0 || bmp == null || cols <= 0 || tw <= 0 || th <= 0) return null
+        if (tw * th > buf.size) return null
+        val zero = id - 1
+        val c = zero % cols
+        val r = zero / cols
+        val sx = margin + c * (tw + spacing)
+        val sy = margin + r * (th + spacing)
+        if (sx < 0 || sy < 0 || sx + tw > bmp.width || sy + th > bmp.height) return null
+        try {
+            bmp.getPixels(buf, 0, tw, sx, sy, tw, th)
+        } catch (_: Throwable) { return null }
+        var h = -3750763034362895579L
+        for (i in 0 until tw * th) {
+            val v = buf[i]
+            val nv = if ((v ushr 24) < 8) 0 else v
+            h = (h xor nv.toLong()) * 1099511628211L
+        }
+        return h
+    }
+
+    /** 合并集里所有地块 id(按源地块集块顺序). */
+    private fun allMergedTileIds(): List<Int> {
+        val out = LinkedHashSet<Int>()
+        for (b in tilesetBlocks) out.addAll(tilingBlockIds(b))
+        return out.toList()
+    }
+
+    /**
+     * 归一化中心地块类型地块列表: 中心地块类型必须是完全一样图像的地块.
+     * 多选里若混入不同图像, 自动挑选数量最多的一组同图像地块, 并自动补全合并集里所有同图像副本;
+     * 无图集/异常时退回原去重列表.
+     */
+    private fun normalizeSameImageCenterIds(ids: List<Int>): List<Int> {
+        val uniq = ids.filter { it > 0 }.distinct()
+        if (uniq.isEmpty()) return emptyList()
+        val bmp = tileset ?: return uniq
+        val cols = tsCols; val tw = tsTileW; val th = tsTileH
+        if (cols <= 0 || tw <= 0 || th <= 0) return uniq
+        val mg = tsMargin.coerceAtLeast(0); val sp = tsSpacing.coerceAtLeast(0)
+        val buf = IntArray(tw * th)
+        val hashCache = HashMap<Int, Long>()
+        fun h(id: Int): Long? = hashCache.getOrPut(id) {
+            exactTileHash(id, bmp, cols, tw, th, mg, sp, buf) ?: Long.MIN_VALUE
+        }.let { if (it == Long.MIN_VALUE) null else it }
+        // 先按选中地块自身分组, 选数量最多的一组(并列取先出现)
+        val groups = LinkedHashMap<Long, ArrayList<Int>>()
+        for (id in uniq) {
+            val hh = h(id) ?: continue
+            groups.getOrPut(hh) { ArrayList() }.add(id)
+        }
+        if (groups.isEmpty()) return uniq
+        var bestGroup: ArrayList<Int>? = null
+        for (g in groups.values) if (bestGroup == null || g.size > bestGroup!!.size) bestGroup = g
+        val ref = bestGroup!!.firstOrNull() ?: return uniq
+        val refHash = h(ref) ?: return uniq
+        // 自动挑选合并集里全部同图像地块(包括不同块的复制品)
+        val expanded = ArrayList<Int>()
+        for (id in allMergedTileIds()) {
+            if (h(id) == refHash) expanded.add(id)
+        }
+        if (expanded.isEmpty()) return uniq
+        // 参考地块放第一位, 保证引擎 centerOfType 取到的规范中心就是它
+        if (expanded.remove(ref)) expanded.add(0, ref)
+        return expanded
+    }
+
     /**
      * 根据当前全部源地块集块一键自动生成平铺:
      *  - 只接受 3×7 / 3×10 且 13 个角色瓦片都有不透明像素的块(跳过 Nothing/透明无像素块);
      *  - 解析块名 "<A> <B> - 形状", 用中心瓦片颜色与各同名地形块(如 X X)参考色比对来修正
      *    实际内部/外部地形(部分块名字顺序与中心瓦片实际地形相反); 合并拼写近似地形名;
-     *  - 每种地形建立中心地块类型(只包含该地形真实中心瓦片, 透明块不进入中心);
-     *  - 为每个有效块创建/更新平铺对象并自动设置外八+内四与 outerType/innerType;
-     *  - 清理上次自动生成但已失效的对象/命名地形类型; 未匹配模板块的自定义对象保留.
+     *  - 中心地块类型必须是完全一样图像的地块: 每种地形自动挑选最通用/纯地形块的中心图像,
+     *    类型只收该图像完全一致(精确像素哈希)的全部地块副本, 不混入其它外观变体;
+     *  - 为每个有效块创建/更新平铺对象并自动设置外八+内四、outerType/innerType, 并自动挑选
+     *    块内与中心类型同图像的中心瓦片(块内没有时取合并集里的同图像地块);
+     *  - 清理上次自动生成但已失效的对象/命名地形类型; 自定义对象保留并同样只保留同图像中心.
      */
     fun autoGenerateTiling(): AutoTilingGenResult {
         val allBlocks = tilingTemplateBlocks()
@@ -1069,6 +1142,53 @@ object MapHub {
             centerTiles.getOrPut(inner) { LinkedHashSet() }.add(infos[i].centerId)
         }
 
+        // ---- 图像去重: 精确像素哈希 + 合并集同图像分组(中心地块类型只能是完全一样的地块) ----
+        val bmp = tileset
+        val pxBuf = IntArray(tsTileW * tsTileH)
+        val hashCache = HashMap<Int, Long?>()
+        fun th(id: Int): Long? {
+            if (hashCache.containsKey(id)) return hashCache[id]
+            val h = exactTileHash(id, bmp, tsCols, tsTileW, tsTileH,
+                tsMargin.coerceAtLeast(0), tsSpacing.coerceAtLeast(0), pxBuf)
+            hashCache[id] = h
+            return h
+        }
+        val hashToIds = HashMap<Long, ArrayList<Int>>()
+        if (bmp != null) {
+            for (id in allMergedTileIds()) {
+                val h = th(id) ?: continue
+                hashToIds.getOrPut(h) { ArrayList() }.add(id)
+            }
+        }
+        // 每种地形自动挑选一个规范中心图像: 优先同名纯地形块(X X)的中心; 否则候选块数最多者
+        val terrainCenterHash = HashMap<String, Long>()
+        val centerIdsForType = HashMap<String, List<Int>>()
+        for (name in terrainOrder) {
+            val counts = LinkedHashMap<Long, Int>()
+            var pureHash: Long? = null
+            for (i in infos.indices) {
+                val (_, inner) = orientation[i]!!
+                if (inner != name) continue
+                val h = th(infos[i].centerId) ?: continue
+                counts[h] = (counts[h] ?: 0) + 1
+                val info = infos[i]
+                if (pureHash == null && info.rawA == info.rawB && info.rawA == name) pureHash = h
+            }
+            var bestHash: Long? = null
+            var bestScore = Long.MIN_VALUE
+            for ((h, cnt) in counts) {
+                val score = cnt.toLong() * 10L +
+                    (if (h == pureHash) 100L else 0L) +
+                    (hashToIds[h]?.size ?: 0).toLong()
+                if (score > bestScore) { bestScore = score; bestHash = h }
+            }
+            if (bestHash != null) {
+                terrainCenterHash[name] = bestHash
+                val same = hashToIds[bestHash]
+                if (same != null && same.isNotEmpty()) centerIdsForType[name] = same.toList()
+            }
+        }
+
         // 所有可能由自动生成产生的旧命名地形类型(含被跳过/拼写变体)
         val oldAutoNames = HashSet<String>()
         for (b in allBlocks) {
@@ -1084,7 +1204,8 @@ object MapHub {
         var nextTypeId = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
         var createdTypes = 0
         for (name in terrainOrder) {
-            val ids = centerTiles[name]?.toList() ?: emptyList()
+            val ids = (centerIdsForType[name] ?: centerTiles[name]?.toList() ?: emptyList())
+                .ifEmpty { centerTiles[name]?.toList() ?: emptyList() }
             val existing = oldAutoByName[name] ?: oldTypesByName[name]
             if (existing != null) {
                 newTypes.add(CenterType(existing.id, name, ids))
@@ -1099,6 +1220,10 @@ object MapHub {
         // 同名旧类型(可能多条)只保留最新合并后的一条; 其余旧手动类型保留在后
         val mergedIds = newTypes.map { it.id }.toSet()
         val extraRetained = retained.filter { it.id !in mergedIds && it.name !in terrainOrder }
+            .map { ct ->
+                val norm = normalizeSameImageCenterIds(ct.tileIds)
+                if (norm != ct.tileIds) ct.copy(tileIds = norm) else ct
+            }
         centerTypes.clear()
         centerTypes.addAll(newTypes)
         centerTypes.addAll(extraRetained)
@@ -1126,12 +1251,32 @@ object MapHub {
             val (outerName, innerName) = orientation[i]!!
             val outerType = typeIdByName[outerName] ?: -1
             val innerType = typeIdByName[innerName] ?: -1
+            // 自动挑选块内与中心类型规范图像完全一致的中心瓦片; 块内没有则取合并集同图像地块
+            val innerHash = terrainCenterHash[innerName]
+            var centerId = info.centerId
+            if (innerHash != null) {
+                val local4Ok = th(info.centerId) == innerHash
+                if (!local4Ok) {
+                    var picked = 0
+                    for (loc in tilingRoleLocals) {
+                        val tid = info.ids.getOrNull(loc) ?: 0
+                        if (tid > 0 && th(tid) == innerHash) { picked = tid; break }
+                    }
+                    if (picked == 0) picked = hashToIds[innerHash]?.firstOrNull() ?: 0
+                    if (picked > 0) centerId = picked
+                }
+            }
+            val roleList = if (centerId != info.centerId) {
+                tilingRoleLocals.mapIndexed { idx, loc ->
+                    if (idx == 0) centerId else info.ids.getOrElse(loc) { 0 }
+                }
+            } else emptyList()
             val old = existingTemplateObjs[info.ids]
             if (old != null) {
                 generated.add(
                     old.copy(
                         blockName = info.block.name,
-                        centerId = info.centerId,
+                        centerId = centerId,
                         tileIds = info.ids,
                         outerSet = true,
                         innerSet = true,
@@ -1139,7 +1284,7 @@ object MapHub {
                         innerType = innerType,
                         inner2x2 = false,
                         innerAnchor = 0,
-                        roleIds = emptyList(),
+                        roleIds = roleList,
                     )
                 )
                 val nm = old.name.trim()
@@ -1157,12 +1302,13 @@ object MapHub {
                         props = "",
                         layerIndex = -1,
                         blockName = info.block.name,
-                        centerId = info.centerId,
+                        centerId = centerId,
                         tileIds = info.ids,
                         outerSet = true,
                         innerSet = true,
                         outerType = outerType,
                         innerType = innerType,
+                        roleIds = roleList,
                     )
                 )
                 created++
@@ -1618,7 +1764,7 @@ object MapHub {
 
     /** 新建中心地块类型(多选地块合并为同一类型); 保存并同步给原生. */
     fun addCenterType(tileIds: List<Int>): CenterType? {
-        val ids = tileIds.filter { it > 0 }.distinct()
+        val ids = normalizeSameImageCenterIds(tileIds)
         if (ids.isEmpty()) return null
         val id = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
         val ct = CenterType(id, i18n("类型$id"), ids)
@@ -1646,7 +1792,7 @@ object MapHub {
         val i = centerTypes.indexOfFirst { it.id == id }
         if (i < 0) return null
         val old = centerTypes[i]
-        val newIds = tileIds?.map { it }?.filter { it > 0 }?.distinct()?.takeIf { it.isNotEmpty() }
+        val newIds = tileIds?.let { normalizeSameImageCenterIds(it) }?.takeIf { it.isNotEmpty() }
             ?: old.tileIds
         val newName = name?.trim()?.takeIf { it.isNotEmpty() } ?: old.name
         val n = old.copy(name = newName, tileIds = newIds)
