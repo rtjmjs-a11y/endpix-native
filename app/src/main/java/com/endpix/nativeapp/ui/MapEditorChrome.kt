@@ -130,14 +130,16 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     .epClickable(interactionSource = src, indication = null) {
                         if (t.switchTool) {
                             // 切换工具: 框选(10) <-> 触发器(5); 组装块禁用触发器
-                            MapHub.showToolSub = false
                             if (MapHub.tool == 5 || MapHub.tool == 10) {
                                 val switched = MapHub.toggleMapSwitchTool()
+                                // 切到触发器时展开触发器子菜单(图层/显示属性); 切回框选收起
+                                MapHub.showToolSub = switched && MapHub.tool == 5
                                 if (!switched) {
                                     Toast.makeText(ctx, i18n("组装块已禁用触发器"), Toast.LENGTH_SHORT).show()
                                 }
                             } else {
                                 MapHub.activateMapSwitchTool()
+                                MapHub.showToolSub = MapHub.tool == 5
                                 MapHub.showMoreTools = false
                                 MapHub.showSettingsMenu = false
                                 MapHub.showLayers = false

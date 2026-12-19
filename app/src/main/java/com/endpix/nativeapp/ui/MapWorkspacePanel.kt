@@ -55,7 +55,7 @@ fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 Modifier.size(18.dp)
                     .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
-            ) { EpIcon(36, Ep.Sub, size = 10.dp) }
+            ) { EpIcon(36, Ep.DangerSoft, size = 10.dp) }
         }
         WorkspaceRow(i18n("地图"), 93, subIcon = false, current = MapHub.draftKind == 0) {
             MapHub.switchDraft(0)

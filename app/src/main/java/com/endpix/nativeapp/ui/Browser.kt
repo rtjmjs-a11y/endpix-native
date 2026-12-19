@@ -1493,7 +1493,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 Box(
                     Modifier.size(24.dp).epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(36, Ep.Sub, size = 17.dp) }
+                ) { EpIcon(36, Ep.DangerSoft, size = 17.dp) }
             }
             PanelLabel(i18n("搜索"))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

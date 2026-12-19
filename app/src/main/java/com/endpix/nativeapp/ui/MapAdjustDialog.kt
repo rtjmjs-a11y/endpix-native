@@ -107,7 +107,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                                     onClose()
                                 },
                             contentAlignment = Alignment.Center
-                        ) { EpIcon(36, Ep.Sub, size = 14.dp) }
+                        ) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
@@ -180,14 +180,14 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         Box(
                             Modifier.width(112.dp).height(30.dp)
-                                .background(Ep.Accent, RoundedCornerShape(4.dp))
+                                .background(Ep.Danger, RoundedCornerShape(4.dp))
                                 .epClickable(interactionSource = null, indication = null) {
                                     onClose()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                i18n("关闭", "Close", "Tutup"), color = Ep.Bg, fontSize = 11.sp,
+                                i18n("关闭", "Close", "Tutup"), color = Color.White, fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }

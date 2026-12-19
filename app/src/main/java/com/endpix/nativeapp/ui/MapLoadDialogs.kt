@@ -39,7 +39,7 @@ fun LoadFileDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("加载文件"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showLoadFile = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -200,7 +200,7 @@ fun MapImportInfoDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("确认加载项目"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showImportInfo = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }

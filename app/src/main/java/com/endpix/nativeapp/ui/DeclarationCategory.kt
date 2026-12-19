@@ -198,12 +198,13 @@ fun DeclarationCategory(versionName: String) {
                     Spacer(Modifier.height(14.dp))
                     Box(
                         Modifier.fillMaxWidth().height(30.dp)
-                            .background(Ep.HighlightSel, RoundedCornerShape(4.dp))
+                            .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
                             .epClickable(interactionSource = null, indication = null) {
                                 showThanks = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
                 }
             }
         }

@@ -45,7 +45,7 @@ fun AudioDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("音效转换器"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, if (AudioHub.busy) Ep.Sub else Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             if (!AudioHub.busy) AudioHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -183,13 +183,13 @@ fun AudioDialog() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier.weight(1f).height(32.dp)
-                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
                             .epClickable(interactionSource = null, indication = null) {
                                 if (!AudioHub.busy) AudioHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 11.sp) }
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(

@@ -19,6 +19,7 @@ object Ep {
     val Accent = Color(0xFF58A6FF)
     val HighlightSel = Color(0xFF858383)
     val Danger = Color(0xFFCC4040)
+    val DangerSoft = Color(0xFFE05A5A)
 }
 
 @Composable

@@ -256,12 +256,12 @@ fun PaletteDialog(
                 }
                 Box(
                     Modifier.height(26.dp)
-                        .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                        .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(3.dp))
+                        .border(1.dp, Ep.Danger, RoundedCornerShape(3.dp))
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Sub, fontSize = 9.sp) }
+                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 9.sp) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
@@ -421,7 +421,7 @@ fun PaletteDialog(
                                     saving = false
                                 }
                                 Spacer(Modifier.width(4.dp))
-                                PalBtn(i18n("删除"), true) { onPresetDelete(i) }
+                                PalBtn(i18n("删除"), true, danger = true) { onPresetDelete(i) }
                             }
                             if (renaming == i) {
                                 Row(
@@ -637,17 +637,33 @@ private fun PalChoice(text: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PalBtn(text: String, enabled: Boolean, onClick: () -> Unit) {
+private fun PalBtn(text: String, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.height(24.dp)
-            .background(if (enabled) Ep.Panel2 else Ep.Panel, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    enabled -> Ep.Panel2
+                    else -> Ep.Panel
+                },
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, if (danger) Ep.Danger else Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null, enabled = enabled) {
                 onClick()
             }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 9.sp, maxLines = 1)
+        Text(
+            text,
+            color = when {
+                danger && enabled -> Ep.DangerSoft
+                danger -> Ep.DangerSoft.copy(alpha = 0.4f)
+                enabled -> Ep.Text
+                else -> Ep.Sub
+            },
+            fontSize = 9.sp, maxLines = 1
+        )
     }
 }

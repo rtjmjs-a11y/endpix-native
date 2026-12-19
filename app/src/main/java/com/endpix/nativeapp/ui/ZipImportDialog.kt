@@ -106,7 +106,7 @@ private fun ZipHeader() {
                     ZipImportHub.close()
                 },
             contentAlignment = Alignment.Center
-        ) { EpIcon(36, Ep.Sub, size = 15.dp) }
+        ) { EpIcon(36, Ep.DangerSoft, size = 15.dp) }
     }
 }
 
@@ -773,7 +773,7 @@ private fun ZipLayerOrder(
                         }
                     }
                     Spacer(Modifier.width(2.dp))
-                    ZipMiniBtn(i18n("移除")) {
+                    ZipMiniBtn(i18n("移除"), danger = true) {
                         if (index in layerOrder.indices) layerOrder.removeAt(index)
                     }
                 }
@@ -847,15 +847,19 @@ private fun ZipMiniBtn(
     label: String,
     enabled: Boolean = true,
     active: Boolean = false,
+    danger: Boolean = false,
     icon: Int = -1,
     onClick: () -> Unit,
 ) {
     val bg = when {
+        danger -> Ep.Danger.copy(alpha = 0.16f)
         active -> Ep.HighlightSel
         enabled -> Ep.Panel2
         else -> Ep.Panel2.copy(alpha = 0.5f)
     }
     val fg = when {
+        danger && enabled -> Ep.DangerSoft
+        danger -> Ep.DangerSoft.copy(alpha = 0.4f)
         active -> Color.Black
         enabled -> Ep.Text
         else -> Ep.Disabled
@@ -863,7 +867,11 @@ private fun ZipMiniBtn(
     Box(
         Modifier.height(24.dp)
             .background(bg, RoundedCornerShape(3.dp))
-            .border(1.dp, if (active) Color.White else Ep.Line, RoundedCornerShape(3.dp))
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                active -> Color.White
+                else -> Ep.Line
+            }, RoundedCornerShape(3.dp))
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = if (icon >= 0) 4.dp else 6.dp),
         contentAlignment = Alignment.Center

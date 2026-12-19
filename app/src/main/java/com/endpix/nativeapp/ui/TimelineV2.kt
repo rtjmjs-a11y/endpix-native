@@ -342,7 +342,7 @@ fun TimelinePanel2(
                         })
                 Spacer(Modifier.width(4.dp))
                 Box(Modifier.size(24.dp).epClickable(interactionSource = null, indication = null) { onClose() },
-                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
+                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
 
@@ -1316,7 +1316,7 @@ private fun TlLoopMenu(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(i18n("循环区间"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f))
-                EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
+                EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
             }
             Spacer(Modifier.height(10.dp))
             for (isStart in listOf(true, false)) {

@@ -72,7 +72,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             )
-            EpIcon(36, Ep.Sub, modifier = Modifier
+            EpIcon(36, Ep.DangerSoft, modifier = Modifier
                 .epClickable(interactionSource = null, indication = null) { onClose() }
                 .padding(horizontal = 5.dp), size = 12.dp)
         }
@@ -193,7 +193,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         Text(i18n("新建组装地块集", "New assembled tileset", "Tileset rakitan baru"),
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        EpIcon(36, Ep.Sub, modifier = Modifier
+                        EpIcon(36, Ep.DangerSoft, modifier = Modifier
                             .epClickable(interactionSource = null, indication = null) { creating = false }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                     }
@@ -251,7 +251,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         Text(i18n("编辑组装地块集", "Edit assembled tileset", "Edit tileset rakitan"),
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        EpIcon(36, Ep.Sub, modifier = Modifier
+                        EpIcon(36, Ep.DangerSoft, modifier = Modifier
                             .epClickable(interactionSource = null, indication = null) { editingId = null }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                     }
@@ -318,7 +318,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ExtraDialogBtn(i18n("删除", "Delete", "Hapus"), false) {
+                        ExtraDialogBtn(i18n("删除", "Delete", "Hapus"), false, danger = true) {
                             MapHub.deleteExtraTileset(editObj.id)
                             editingId = null
                         }
@@ -399,18 +399,33 @@ private fun ExtraNumField(label: String, value: String, onChange: (String) -> Un
 }
 
 @Composable
-private fun ExtraDialogBtn(label: String, primary: Boolean, onClick: () -> Unit) {
+private fun ExtraDialogBtn(label: String, primary: Boolean, danger: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.height(26.dp)
-            .background(if (primary) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (primary) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    primary -> Ep.HighlightSel
+                    else -> Ep.Panel2
+                },
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                primary -> Ep.HighlightSel
+                else -> Ep.Line
+            }, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (primary) Color.Black else Ep.Text,
+            color = when {
+                danger -> Ep.DangerSoft
+                primary -> Color.Black
+                else -> Ep.Text
+            },
             fontSize = 9.5.sp,
             fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal
         )

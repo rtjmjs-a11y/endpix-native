@@ -261,7 +261,7 @@ fun ImageImportDialog() {
                         .epClickable(interactionSource = null, indication = null) {
                             ImageImportHub.close(true)
                         }, contentAlignment = Alignment.Center) {
-                        EpIcon(36, Ep.Sub, size = 12.dp)
+                        EpIcon(36, Ep.DangerSoft, size = 12.dp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))

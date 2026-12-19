@@ -135,7 +135,7 @@ fun MapMoreToolsPanel(
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
-            ) { EpIcon(36, Ep.Sub, size = 12.dp) }
+            ) { EpIcon(36, Ep.DangerSoft, size = 12.dp) }
         }
         Spacer(Modifier.height(6.dp))
         Text(i18n("地图显示"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)

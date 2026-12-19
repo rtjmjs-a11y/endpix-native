@@ -111,7 +111,7 @@ fun MapTerrainGenContent(
                     .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) {
-                EpIcon(36, Ep.Sub, size = 14.dp)
+                EpIcon(36, Ep.DangerSoft, size = 14.dp)
             }
         }
         Spacer(Modifier.height(3.dp))

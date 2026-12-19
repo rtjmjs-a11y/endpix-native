@@ -92,7 +92,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Text(i18n("$count 层", "$count layers", "$count lapisan"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
-            EpIcon(36, Ep.Sub, modifier = Modifier
+            EpIcon(36, Ep.DangerSoft, modifier = Modifier
                     .epClickable(interactionSource = null, indication = null) { onClose() }
                     .padding(horizontal = 5.dp), size = 12.dp)
         }
@@ -129,7 +129,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             LayerActionBtn(i18n("+触发"), icon = 13, enabled = true) {
                 MapInput.layerAdd?.invoke(1)
             }
-            LayerActionBtn(i18n("删除"), icon = 35, enabled = count > 1) {
+            LayerActionBtn(i18n("删除"), icon = 35, enabled = count > 1, danger = true) {
                 MapInput.layerRemove?.invoke(active)
             }
         }
@@ -218,19 +218,31 @@ private fun RowScope.LayerActionBtn(
     label: String,
     icon: Int?,
     enabled: Boolean,
+    danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val textTint = if (enabled) Ep.Text else Ep.Sub.copy(alpha = 0.45f)
+    val textTint = when {
+        danger && enabled -> Ep.DangerSoft
+        danger -> Ep.DangerSoft.copy(alpha = 0.35f)
+        enabled -> Ep.Text
+        else -> Ep.Sub.copy(alpha = 0.45f)
+    }
+    val iconTint = when {
+        danger && enabled -> Ep.DangerSoft
+        danger -> Ep.DangerSoft.copy(alpha = 0.35f)
+        enabled -> Ep.Text
+        else -> Ep.Disabled
+    }
     Box(
         Modifier.weight(1f).height(30.dp)
-            .background(Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .background(if (danger) Ep.Danger.copy(alpha = 0.16f) else Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, if (danger) Ep.Danger else Ep.Line, RoundedCornerShape(4.dp))
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                EpIcon(icon, if (enabled) Ep.Text else Ep.Disabled, size = 13.dp)
+                EpIcon(icon, iconTint, size = 13.dp)
                 Spacer(Modifier.width(3.dp))
             }
             Text(label, color = textTint, fontSize = 8.sp,
@@ -467,7 +479,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                     Text(i18n("重命名图层"), color = Ep.Text, fontSize = 14.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier
                             .epClickable(interactionSource = null, indication = null) { onClose() }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                 }

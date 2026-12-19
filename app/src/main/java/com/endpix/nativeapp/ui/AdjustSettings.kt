@@ -146,7 +146,7 @@ fun CanvasTabBar(
                             )
                         }
                         // 每个浏览器标签都能单独关闭; 只剩一个也显示 ✕(浏览器不是画布)
-                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                        EpIcon(36, Ep.DangerSoft,
                             modifier = Modifier.padding(start = 4.dp)
                                 .pointerInput(bt.id) {
                                     detectTapGestures(onTap = { BrowserHub.closeTab(bi) })
@@ -245,7 +245,7 @@ fun CanvasTabBar(
                                 color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                                 fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1)
                         }
-                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                        EpIcon(36, Ep.DangerSoft,
                             modifier = Modifier.padding(start = 4.dp)
                                 .pointerInput(mt.id) {
                                     detectTapGestures(onTap = {
@@ -288,7 +288,7 @@ fun CanvasTabBar(
                             }
                         }
                         // 与地图标签一致: 每个画布标签都显示关闭按钮(不再只在当前标签显示)
-                        EpIcon(36, if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
+                        EpIcon(36, Ep.DangerSoft,
                             modifier = Modifier.padding(start = 5.dp, end = 2.dp)
                                 .pointerInput(tab.id) {
                                     detectTapGestures(onTap = {
@@ -575,7 +575,7 @@ private fun DlgClose(onClose: () -> Unit) {
         .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
         .epClickable(interactionSource = null, indication = null) { onClose() },
         contentAlignment = Alignment.Center) {
-        EpIcon(36, Ep.Sub, size = 12.dp)
+        EpIcon(36, Ep.DangerSoft, size = 12.dp)
     }
 }
 
@@ -776,7 +776,7 @@ fun AdjustSettingsDialog(
                     .background(Ep.Panel2, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = null, indication = null) { cancelColors() },
                     contentAlignment = Alignment.Center) {
-                    EpIcon(36, Ep.Sub, size = 14.dp)
+                    EpIcon(36, Ep.DangerSoft, size = 14.dp)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
@@ -1524,7 +1524,7 @@ private fun DlgBtn(
         Modifier.width(width).height(30.dp)
             .background(if (accent) Ep.Accent else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, when {
-                danger -> Color(0xFFE05A5A)
+                danger -> Ep.DangerSoft
                 accent -> Ep.Accent
                 else -> Ep.Line
             }, RoundedCornerShape(4.dp))
@@ -1533,7 +1533,7 @@ private fun DlgBtn(
     ) {
         Text(text, color = when {
             accent -> Ep.Bg
-            danger -> Color(0xFFE05A5A)
+            danger -> Ep.DangerSoft
             else -> Ep.Text
         }, fontSize = 10.5.sp)
     }

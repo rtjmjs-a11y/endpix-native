@@ -46,7 +46,7 @@ fun RwMapsDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("导入游戏地图"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showRwMaps = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }
@@ -141,7 +141,7 @@ fun RwApksDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("选择游戏 APK"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Text, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             MapHub.showRwApks = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
                 }

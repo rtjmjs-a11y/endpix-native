@@ -56,7 +56,7 @@ fun SamDialog() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("SAM 语音"), color = Ep.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                             SamHub.onStop?.invoke()
                             SamHub.open = false
                         }.padding(horizontal = 6.dp, vertical = 2.dp), size = 16.dp)
@@ -170,14 +170,14 @@ fun SamDialog() {
                         "Simpan ${SamHub.outFormat}"), color = Ep.Text, fontSize = 10.sp) }
                     Box(
                         Modifier.weight(0.8f).height(32.dp)
-                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                            .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
                             .epClickable(interactionSource = null, indication = null) {
                                 SamHub.onStop?.invoke()
                                 SamHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
+                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp) }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(i18n("SAM © 1982 Don't Ask Software / SoftVoice；C 版移植 S. Macke。仅供非商业使用。"),

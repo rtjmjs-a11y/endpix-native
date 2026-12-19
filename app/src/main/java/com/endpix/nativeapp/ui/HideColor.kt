@@ -212,7 +212,7 @@ fun HideColorPanel(
                 modifier = Modifier.weight(1f))
             Text(hexOf(cur), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.size(22.dp).epClickable(interactionSource = null, indication = null) { onClose() },
-                contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 16.dp) }
+                contentAlignment = Alignment.Center) { EpIcon(36, Ep.DangerSoft, size = 16.dp) }
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

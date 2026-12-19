@@ -441,7 +441,7 @@ fun TilesetOverviewDialog() {
                             .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                             .epClickable(interactionSource = null, indication = null) { requestClose() },
                         contentAlignment = Alignment.Center
-                    ) { EpIcon(36, Ep.Sub, size = 14.dp) }
+                    ) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
                 }
                 Row(
                     Modifier.fillMaxWidth().weight(1f),

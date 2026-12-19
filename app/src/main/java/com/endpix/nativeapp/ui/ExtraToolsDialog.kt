@@ -40,7 +40,7 @@ fun ExtraToolsDialog(
                 Text(i18n("额外工具"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                EpIcon(36, Ep.Sub, modifier = Modifier
+                EpIcon(36, Ep.DangerSoft, modifier = Modifier
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp, vertical = 2.dp), size = 14.dp)
             }

@@ -106,6 +106,10 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         MapHub.showLayers = true
                         MapHub.showToolSub = false
                     })
+                    SquareBtn(44, i18n("显示属性"), {
+                        MapHub.showTriggerProps = true
+                        MapHub.showToolSub = false
+                    })
                 }
             }
         }

@@ -110,7 +110,7 @@ fun MapTilingObjectsPanel(
                 modifier = Modifier.epClickable(interactionSource = null, indication = null) { tick++ }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             )
-            EpIcon(36, Ep.Sub, modifier = Modifier
+            EpIcon(36, Ep.DangerSoft, modifier = Modifier
                 .epClickable(interactionSource = null, indication = null) { onClose() }
                 .padding(horizontal = 5.dp), size = 12.dp)
         }
@@ -493,7 +493,7 @@ private fun TilingObjectEditDialog(
                     Text(i18n("编辑平铺对象"), color = Ep.Text, fontSize = 14.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
@@ -546,7 +546,7 @@ private fun TilingObjectEditDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TilingBtn(i18n("删除"), false) {
+                    TilingBtn(i18n("删除"), false, danger = true) {
                         MapHub.deleteTilingObject(obj.id)
                         onClose()
                     }
@@ -674,16 +674,31 @@ private fun TilingFieldRow(label: String, value: String, onChange: (String) -> U
 }
 
 @Composable
-private fun TilingBtn(label: String, primary: Boolean, onClick: () -> Unit) {
+private fun TilingBtn(label: String, primary: Boolean, danger: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.height(26.dp)
-            .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    primary -> Ep.Accent
+                    else -> Ep.Panel2
+                },
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                primary -> Ep.Accent
+                else -> Ep.Line
+            }, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (primary) Ep.Bg else Ep.Text, fontSize = 9.5.sp,
+        Text(label, color = when {
+            danger -> Ep.DangerSoft
+            primary -> Ep.Bg
+            else -> Ep.Text
+        }, fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
@@ -857,7 +872,7 @@ private fun CenterTypeEditDialog(
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
@@ -893,7 +908,7 @@ private fun CenterTypeEditDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TilingBtn(i18n("删除"), false) {
+                    TilingBtn(i18n("删除"), false, danger = true) {
                         MapHub.deleteCenterType(ct.id)
                         onClose()
                     }

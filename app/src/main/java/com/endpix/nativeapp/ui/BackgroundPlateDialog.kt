@@ -67,7 +67,7 @@ fun BackgroundPlateDialog() {
                             BackgroundPlateHub.open = false
                         },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(36, Ep.Sub, size = 14.dp) }
+                ) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
             }
             Text(
                 i18n("画在内容下方，不遮挡已画内容，不参与导出。",
@@ -114,7 +114,7 @@ fun BackgroundPlateDialog() {
                         BackgroundPlateHub.push()
                     }
                 }
-                BgBtn(i18n("移除", "Remove", "Hapus"), modifier = Modifier.weight(1f)) {
+                BgBtn(i18n("移除", "Remove", "Hapus"), danger = true, modifier = Modifier.weight(1f)) {
                     s.bitmap = null
                     s.on = false
                     BackgroundPlateHub.push()
@@ -141,7 +141,7 @@ fun BackgroundPlateDialog() {
                 s.offY, -ch * 0.5f..ch * 0.5f) { s.offY = it }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                BgBtn(i18n("关闭", "Close", "Tutup"), primary = false, modifier = Modifier.width(96.dp)) {
+                BgBtn(i18n("关闭", "Close", "Tutup"), primary = false, danger = true, modifier = Modifier.width(96.dp)) {
                     BackgroundPlateHub.open = false
                 }
             }
@@ -170,17 +170,32 @@ private fun BgSlider(
 }
 
 @Composable
-private fun BgBtn(label: String, primary: Boolean = false, modifier: Modifier = Modifier,
-                  onClick: () -> Unit) {
+private fun BgBtn(label: String, primary: Boolean = false, danger: Boolean = false,
+                  modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.height(30.dp)
-            .background(if (primary) Ep.Accent else Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, if (primary) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    primary -> Ep.Accent
+                    else -> Ep.Panel2
+                },
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                primary -> Ep.Accent
+                else -> Ep.Line
+            }, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label, color = if (primary) Ep.Bg else Ep.Text,
+            label, color = when {
+                danger -> Ep.DangerSoft
+                primary -> Ep.Bg
+                else -> Ep.Text
+            },
             fontSize = 9.5.sp, maxLines = 1, softWrap = false
         )
     }

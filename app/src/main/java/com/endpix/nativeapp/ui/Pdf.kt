@@ -302,12 +302,12 @@ fun PdfViewer(ctx: Context) {
                 ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
                 Spacer(Modifier.width(6.dp))
                 Box(
-                    Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                    Modifier.height(28.dp).background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
                         .epClickable(interactionSource = null, indication = null) { PdfHub.close() }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
+                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp) }
             }
             when {
                 PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -347,15 +347,15 @@ fun PdfInTab(ctx: Context) {
             ) { Text(i18n("重新下载"), color = Ep.Sub, fontSize = 10.sp) }
             Spacer(Modifier.width(6.dp))
             Box(
-                Modifier.height(28.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
-                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                Modifier.height(28.dp).background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                    .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
                     .epClickable(interactionSource = null, indication = null) {
                         PdfHub.close()
                         BrowserHub.goHome()   // 关闭 PDF 回浏览器主页, 不退出应用
                     }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
-            ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.Text, fontSize = 10.sp) }
+            ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp) }
         }
         when {
             PdfHub.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

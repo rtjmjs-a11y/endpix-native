@@ -97,7 +97,7 @@ fun CloseTabDialogHost() {
                 CloseTabBtn(i18n("取消", "Cancel", "Batal"), modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                 }
-                CloseTabBtn(i18n("关闭", "Close", "Tutup"), modifier = Modifier.weight(1f)) {
+                CloseTabBtn(i18n("关闭", "Close", "Tutup"), danger = true, modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.mapDelete?.invoke(id) else CloseTabHub.close(id)
                 }
@@ -108,17 +108,36 @@ fun CloseTabDialogHost() {
 
 @Composable
 private fun CloseTabBtn(
-    text: String, accent: Boolean = false, modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    text: String, accent: Boolean = false, danger: Boolean = false,
+    modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     Box(
         modifier.height(30.dp)
-            .background(if (accent) Ep.Accent.copy(alpha = 0.24f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (accent) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    accent -> Ep.Accent.copy(alpha = 0.24f)
+                    else -> Ep.Panel2
+                },
+                RoundedCornerShape(4.dp)
+            )
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                accent -> Ep.Accent
+                else -> Ep.Line
+            }, RoundedCornerShape(4.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (accent) Ep.Accent else Ep.Text, fontSize = 9.5.sp, maxLines = 1)
+        Text(
+            text,
+            color = when {
+                danger -> Ep.DangerSoft
+                accent -> Ep.Accent
+                else -> Ep.Text
+            },
+            fontSize = 9.5.sp, maxLines = 1
+        )
     }
 }

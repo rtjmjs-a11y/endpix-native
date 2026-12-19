@@ -148,7 +148,7 @@ fun SelectionDrawer(
                     .background(Ep.Panel2, RoundedCornerShape(5.dp))
                     .epClickable(interactionSource = null, indication = null) { cancelRestore() },
                 contentAlignment = Alignment.Center
-            ) { EpIcon(36, Ep.Sub, size = 17.dp) }
+            ) { EpIcon(36, Ep.DangerSoft, size = 17.dp) }
         }
         Spacer(Modifier.height(7.dp))
         Divider()

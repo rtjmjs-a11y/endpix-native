@@ -1154,7 +1154,7 @@ fun ProcessDialog(
                     Modifier.size(26.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(36, Ep.Sub, size = 13.5.dp) }
+                ) { EpIcon(36, Ep.DangerSoft, size = 13.5.dp) }
             }
             Spacer(Modifier.height(10.dp))
             Row(

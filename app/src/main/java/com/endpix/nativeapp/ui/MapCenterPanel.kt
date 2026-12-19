@@ -66,7 +66,7 @@ fun MapCenterPanel(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            EpIcon(36, Ep.Sub, modifier = Modifier
+            EpIcon(36, Ep.DangerSoft, modifier = Modifier
                 .epClickable(interactionSource = null, indication = null) { onClose() }
                 .padding(horizontal = 5.dp), size = 12.dp)
         }

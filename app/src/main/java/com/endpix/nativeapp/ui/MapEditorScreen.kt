@@ -482,12 +482,15 @@ fun MapEditorScreen(
                         color = Ep.Text, fontSize = 9.sp, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     MapTextBtn(i18n("编辑"), true) { editObj = true }
-                    MapTextBtn(i18n("删除"), true) { MapInput.objRemove?.invoke(o.layer, o.id) }
+                    MapTextBtn(i18n("删除"), true, danger = true) { MapInput.objRemove?.invoke(o.layer, o.id) }
                 }
             }
         }
         if (editObj && MapHub.selectedObject != null) {
             TriggerEditDialog(MapHub.selectedObject!!) { editObj = false }
+        }
+        if (MapHub.showTriggerProps) {
+            MapTriggerPropsDialog(MapHub.selectedObject) { MapHub.showTriggerProps = false }
         }
         if (MapHub.showResize) {
         val dk = MapHub.draftKind
@@ -946,15 +949,20 @@ private fun MapMiniBtn(text: String, size: androidx.compose.ui.unit.Dp, onClick:
 }
 
 @Composable
-private fun MapTextBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun MapTextBtn(label: String, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
     Text(
         label,
-        color = if (enabled) Ep.Text else Ep.Sub.copy(alpha = 0.5f),
+        color = when {
+            danger && enabled -> Ep.DangerSoft
+            danger -> Ep.DangerSoft.copy(alpha = 0.4f)
+            enabled -> Ep.Text
+            else -> Ep.Sub.copy(alpha = 0.5f)
+        },
         fontSize = 9.sp,
         modifier = Modifier
             .padding(horizontal = 3.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .background(if (danger) Ep.Danger.copy(alpha = 0.16f) else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (danger) Ep.Danger else Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 5.dp, vertical = 3.dp)
     )
@@ -982,7 +990,7 @@ private fun MapDialogFrame(title: String, onClose: () -> Unit, content: @Composa
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    EpIcon(36, Ep.Sub, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }
+                    EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }
                             .padding(horizontal = 6.dp), size = 15.5.dp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1084,7 +1092,7 @@ private fun MapBase64Dialog() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MapTextBtn(i18n("从 .txt 读取"), true) { MapHub.onPickBase64File?.invoke() }
             Spacer(Modifier.width(6.dp))
-            MapTextBtn(i18n("清空"), text.isNotEmpty()) { MapHub.base64Text = "" }
+            MapTextBtn(i18n("清空"), text.isNotEmpty(), danger = true) { MapHub.base64Text = "" }
             Spacer(Modifier.weight(1f))
             Text(i18n("共 ${text.length} 字符", "${text.length} characters", "Total ${text.length} karakter"),
                 color = Ep.Sub, fontSize = 8.sp)

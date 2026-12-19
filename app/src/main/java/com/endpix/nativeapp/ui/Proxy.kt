@@ -1607,7 +1607,7 @@ fun ProxyDialog(ctx: Context) {
                         ProxyHub.dialogOpen = false
                     },
                     contentAlignment = Alignment.Center
-                ) { EpIcon(36, Ep.Sub, size = 17.dp) }
+                ) { EpIcon(36, Ep.DangerSoft, size = 17.dp) }
             }
             Spacer(Modifier.height(4.dp))
             Text(ProxyHub.status, color = Ep.Sub, fontSize = 10.sp, maxLines = 3)

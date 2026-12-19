@@ -2207,7 +2207,7 @@ private fun TimelineSheet(
                 ) { Text(i18n("洋葱"), color = if (onion) Color.Black else Ep.Text, fontSize = 9.sp) }
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(26.dp).epClickable(interactionSource = null, indication = null) { onClose() },
-                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.Sub, size = 14.dp) }
+                    contentAlignment = Alignment.Center) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
