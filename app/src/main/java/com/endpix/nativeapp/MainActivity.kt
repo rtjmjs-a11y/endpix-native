@@ -7447,12 +7447,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ReplayViewOps.setFrame = { bmp ->
             try {
                 if (started) {
-                    if (bmp == null || bmp.width <= 0 || bmp.height <= 0) {
+                    if (!com.endpix.nativeapp.ui.ReplayHub.visible) {
+                        // 退出回放后残留的协程帧推送不能盖住项目画布, 直接清理
+                        nativeReplayClear()
+                    } else if (bmp == null || bmp.width <= 0 || bmp.height <= 0) {
                         nativeReplaySetFrame(1, 1, intArrayOf(0))
                     } else {
                         val w = bmp.width; val h = bmp.height
                         val px = IntArray(w * h)
                         bmp.getPixels(px, 0, w, 0, 0, w, h)
+                        // Bitmap 是 ARGB(0xAARRGGBB), 显示缓冲/原生画布按 ABGR 字节序(R 在低字节)
+                        for (i in px.indices) {
+                            val c = px[i]
+                            px[i] = (c and 0xFF00FF00.toInt()) or ((c and 0xFF) shl 16) or
+                                    ((c ushr 16) and 0xFF)
+                        }
                         nativeReplaySetFrame(w, h, px)
                     }
                 }

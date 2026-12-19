@@ -151,14 +151,25 @@ bool PngExporter::step(const Canvas& c, int msBudget) {
                 const int sx = x0_ + (int)ox;
                 const int run = (int)std::min<long long>(
                     Canvas::TILE - (sx & (Canvas::TILE - 1)), w_ - ox);
-                // 每层在本 run 内的行指针(缺块为 nullptr), 避免逐像素查 tile
+                // 每层在本 run 内的行指针/整块同色(缺块为 nullptr), 避免逐像素查 tile
                 const uint32_t* srcs[32];
                 float ops[32];
+                bool solids[32];
+                uint32_t solidCols[32];
                 int nv = 0;
                 for (size_t vi = 0; vi < vis_.size() && nv < 32; vi++) {
                     if (vis_[vi] >= 32) continue;
-                    const uint32_t* t = c.tile(vis_[vi], ty * tw + (sx >> Canvas::TILE_SHIFT));
-                    srcs[nv] = t ? (t + rowInTile + (sx & (Canvas::TILE - 1))) : nullptr;
+                    const int li = vis_[vi];
+                    const int ti = ty * tw + (sx >> Canvas::TILE_SHIFT);
+                    const bool sol = c.isSolidTile(li, ti);
+                    solids[nv] = sol;
+                    solidCols[nv] = sol ? c.solidTileColor(li, ti) : 0u;
+                    if (sol) {
+                        srcs[nv] = nullptr;
+                    } else {
+                        const uint32_t* t = c.tile(li, ti);
+                        srcs[nv] = t ? (t + rowInTile + (sx & (Canvas::TILE - 1))) : nullptr;
+                    }
                     ops[nv] = visOp_[vi];
                     nv++;
                 }
@@ -168,9 +179,10 @@ bool PngExporter::step(const Canvas& c, int msBudget) {
                         acc = exportCompositePixel(c, sx + i, sy);
                     } else {
                         for (int k = 0; k < nv; k++) {
-                            const uint32_t* src = srcs[k];
-                            if (!src) continue;
-                            uint32_t v = src[i];
+                            uint32_t v;
+                            if (solids[k]) v = solidCols[k];
+                            else if (srcs[k]) v = srcs[k][i];
+                            else continue;
                             if (ops[k] < 0.999f) v = raster::applyLayerOpacity(v, ops[k]);
                             raster::overPixel(acc, v);
                         }
@@ -191,9 +203,15 @@ bool PngExporter::step(const Canvas& c, int msBudget) {
                     acc = exportCompositePixel(c, sx, sy);
                 } else {
                     for (size_t vi = 0; vi < vis_.size(); vi++) {
-                        const uint32_t* t = c.tile(vis_[vi], ty * tw + (sx >> Canvas::TILE_SHIFT));
-                        if (!t) continue;
-                        uint32_t v = t[rowInTile + (sx & (Canvas::TILE - 1))];
+                        const int li = vis_[vi];
+                        const int ti = ty * tw + (sx >> Canvas::TILE_SHIFT);
+                        uint32_t v;
+                        if (c.isSolidTile(li, ti)) v = c.solidTileColor(li, ti);
+                        else {
+                            const uint32_t* t = c.tile(li, ti);
+                            if (!t) continue;
+                            v = t[rowInTile + (sx & (Canvas::TILE - 1))];
+                        }
                         raster::overPixel(acc, visOp_[vi] < 0.999f ?
                             raster::applyLayerOpacity(v, visOp_[vi]) : v);
                     }

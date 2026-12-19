@@ -186,7 +186,10 @@ class ReplaySession(
                 ((box[0] + box[2]) * sx).roundToInt().coerceAtMost(base.width),
                 ((box[1] + box[3]) * sy).roundToInt().coerceAtMost(base.height)
             )
-            val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            // 增量帧矩形内是最终像素(含橡皮擦出的透明), 必须用 SRC 完整替换, 不能 SRC_OVER 叠在旧帧上
+            val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC)
+            }
             android.graphics.Canvas(base).drawBitmap(bmp, null, dst, paint)
         } finally {
             bmp.recycle()
@@ -443,9 +446,12 @@ object ReplayIO {
                 seqArr.put(seq)
                 msArr.put(dur.coerceIn(40, 30000))
                 val colorNative = m[3].toInt()
-                // meta.csv 存的是引擎 ARGB(0xAARRGGBB)，不是 ABGR；旧代码按 ABGR 重排会把红色画成蓝色
-                val packed = if ((colorNative ushr 24) != 0) colorNative
-                             else colorNative or (0xFF shl 24)
+                // 引擎/画布颜色字节序是 ABGR(0xAABBGGRR: R 在低字节), 事件 color 统一存 ARGB 供轨迹绘制
+                val a = (colorNative ushr 24) and 0xFF
+                val packed = ((if (a != 0) a else 0xFF) shl 24) or
+                    ((colorNative and 0xFF) shl 16) or
+                    (colorNative and 0xFF00) or
+                    ((colorNative ushr 16) and 0xFF)
                 val brushPx = m[4].toInt().coerceAtLeast(1)
                 val layer = m[5].toInt().coerceAtLeast(0)
                 val docFrame = m[6].toInt().coerceAtLeast(0)
@@ -709,36 +715,90 @@ private fun buildReplayTrailFrame(
     if (base == null) return final
     if (final == null || ev == null || ev.pts.size < 3 || drawn <= 0) return base
     val out = base.copy(Bitmap.Config.ARGB_8888, true) ?: return base
-    val n = min(drawn, ev.pts.size / 3)
-    if (n <= 0) return out
-    val c = android.graphics.Canvas(out)
-    val save = c.saveLayer(0f, 0f, out.width.toFloat(), out.height.toFloat(), null)
-    c.drawBitmap(final, null, android.graphics.Rect(0, 0, out.width, out.height),
-        android.graphics.Paint())
+    val n = min(drawn, ev.pts.size / 3).coerceAtLeast(1)
     val sx = out.width.toFloat() / max(1, metaW)
     val sy = out.height.toFloat() / max(1, metaH)
-    val mp = android.graphics.Paint().apply {
-        isAntiAlias = true
-        color = android.graphics.Color.WHITE
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-    }
     val path = android.graphics.Path()
     val x0 = ev.pts[0] * sx
     val y0 = ev.pts[1] * sy
     path.moveTo(x0, y0)
     for (p in 1 until n) path.lineTo(ev.pts[p * 3] * sx, ev.pts[p * 3 + 1] * sy)
-    val sw = max(1f, ev.brush * min(sx, sy) * 1.8f)
-    if (n <= 1) {
-        mp.style = android.graphics.Paint.Style.FILL
-        c.drawCircle(x0, y0, sw * 0.5f, mp)
-    } else {
-        mp.style = android.graphics.Paint.Style.STROKE
-        mp.strokeWidth = sw
-        mp.strokeCap = android.graphics.Paint.Cap.ROUND
-        mp.strokeJoin = android.graphics.Paint.Join.ROUND
-        c.drawPath(path, mp)
+    val c = android.graphics.Canvas(out)
+    val freehand = ev.tool == 0 || ev.tool == 2
+    if (freehand) {
+        // 画笔/橡皮: 上一帧为底, 沿真实轨迹逐点显影当前真实帧(含橡皮擦出的透明像素)
+        val sw = max(1f, ev.brush * min(sx, sy) * 1.15f)
+        fun drawMask(paint: android.graphics.Paint) {
+            if (n <= 1) {
+                paint.style = android.graphics.Paint.Style.FILL
+                c.drawCircle(x0, y0, max(1f, sw * 0.5f), paint)
+            } else {
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = sw
+                paint.strokeCap = android.graphics.Paint.Cap.ROUND
+                paint.strokeJoin = android.graphics.Paint.Join.ROUND
+                c.drawPath(path, paint)
+            }
+        }
+        // 先清掉底图上轨迹覆盖的区域(否则橡皮擦后透明像素不会覆盖旧帧), 再叠加被遮罩的当前真实帧
+        val clear = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+        }
+        drawMask(clear)
+        val save = c.saveLayer(0f, 0f, out.width.toFloat(), out.height.toFloat(), null)
+        c.drawBitmap(final, null, android.graphics.Rect(0, 0, out.width, out.height),
+            android.graphics.Paint())
+        val mask = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        }
+        drawMask(mask)
+        c.restoreToCount(save)
+        return out
     }
-    c.restoreToCount(save)
+    // 图形/选区/油漆桶等工具: 上一帧为底, 按工具使用期间记录的输入轨迹逐点绘出操作轨迹(动画结束切实际帧)
+    val strokeW = max(2f, max(out.width, out.height) * 0.006f)
+    val rgb = when (ev.tool) {
+        1 -> 0xFF4FC3F7.toInt()             // 框选: 浅蓝
+        3 -> ev.color or 0xFF000000.toInt() // 油漆桶: 填充色
+        else -> {
+            val col = ev.color
+            if ((col ushr 24) == 0 || (col and 0xFFFFFF) == 0) 0xFFFFC107.toInt()
+            else col or 0xFF000000.toInt()
+        }
+    }
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = rgb
+        alpha = 215
+        style = android.graphics.Paint.Style.FILL
+    }
+    val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = rgb
+        alpha = 220
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = strokeW
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    val halo = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF10141A.toInt()
+        alpha = 190
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = strokeW + max(2f, strokeW * 0.9f)
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    if (n <= 1) {
+        c.drawCircle(x0, y0, strokeW * 1.6f, halo)
+        c.drawCircle(x0, y0, strokeW * 1.25f, fill)
+    } else {
+        c.drawPath(path, halo)
+        c.drawPath(path, line)
+        c.drawCircle(ev.pts[(n - 1) * 3] * sx, ev.pts[(n - 1) * 3 + 1] * sy, strokeW * 1.05f, fill)
+    }
     return out
 }
 
@@ -772,10 +832,7 @@ fun ReplayPlayer(
     var oneFingerMove by remember(session) { mutableStateOf(true) }
     var decodeTick by remember(session) { mutableIntStateOf(0) }
     var seekGen by remember(session) { mutableIntStateOf(0) }
-    var trailSeq by remember(session) { mutableIntStateOf(-1) }
-    var trailBase by remember(session) { mutableIntStateOf(-1) }
-    var trailTo by remember(session) { mutableIntStateOf(-1) }
-    var trailDrawn by remember(session) { mutableIntStateOf(0) }
+    var trailFrame by remember(session) { mutableStateOf<Bitmap?>(null) }
 
     // 切回画布时记住当前位置; 暂停/切模式时收起半截轨迹
     DisposableEffect(session) {
@@ -787,10 +844,7 @@ fun ReplayPlayer(
     }
     LaunchedEffect(playing, mode) {
         if (!playing || mode != 1) {
-            trailSeq = -1
-            trailBase = -1
-            trailTo = -1
-            trailDrawn = 0
+            trailFrame = null
         }
     }
 
@@ -824,13 +878,15 @@ fun ReplayPlayer(
         }
     }
 
-    // 轨迹模式: 先等录制间隔, 再把真实帧按已绘制轨迹裁出来逐点显影(不是蓝色占位线)
+    // 轨迹模式: 先等录制间隔; 所有记录了轨迹点的工具(画笔/橡皮/图形/框选/油漆桶等)都按真实输入逐点显影/绘制轨迹
     LaunchedEffect(playing, mode, seekGen, session) {
         if (!playing || mode != 1) return@LaunchedEffect
+        trailFrame = null
         var i = idx
         while (playing && i <= last) {
             if (i > 0) {
-                val gap = session.frameDurationMs(i - 1)
+                // 轨迹模式保留操作间停顿, 但上限 1.2s(录制里长时间发呆不能把回放卡住 30s)
+                val gap = session.frameDurationMs(i - 1).coerceAtMost(1200)
                 var waited = 0
                 while (playing && waited < gap) { delay(16); waited += 16 }
             }
@@ -840,49 +896,47 @@ fun ReplayPlayer(
             while (playing && session.cachedFrame(i) == null) delay(16)
             val ev = session.eventForIndex(i)
             val pts = ev?.pts
-            if (ev != null && pts != null && pts.size >= 3 && (ev.tool == 0 || ev.tool == 2)) {
-                trailSeq = ev.frame
-                trailBase = i - 1
-                trailTo = i
-                trailDrawn = 1
+            if (ev != null && pts != null && pts.size >= 3) {
+                val baseBmp = if (i > 0) session.cachedFrame(i - 1) else null
+                val finalBmp = session.cachedFrame(i)
                 val n = pts.size / 3
-                for (p in 1 until n) {
+                for (p in 1..n) {
                     if (!playing) break
-                    val dt = pts[p * 3 + 2]
-                    if (dt > 0) delay(dt.coerceAtMost(5000).toLong())
-                    trailDrawn = p + 1
+                    if (p > 1) {
+                        val dt = pts[(p - 1) * 3 + 2]
+                        if (dt > 0) delay(dt.coerceAtMost(5000).toLong())
+                    }
+                    val frame = withContext(Dispatchers.Default) {
+                        buildReplayTrailFrame(baseBmp, finalBmp, ev, p, meta.width, meta.height)
+                    }
+                    if (!playing) break
+                    trailFrame = frame
                 }
-                trailSeq = -1
-                trailBase = -1
-                trailTo = -1
-                trailDrawn = 0
+                if (playing) {
+                    // 轨迹画完停留一下再切实际帧(单点/非自由笔工具尤其需要停留才看得到)
+                    val tail = if (ev.tool == 0 || ev.tool == 2) 70L else 180L
+                    delay(if (n <= 1) maxOf(tail, 150L) else tail)
+                }
             }
             if (!playing) break
             idx = i
+            trailFrame = null
             i++
         }
         if (i > last && playing) playing = false
     }
 
-    // decodeTick 让缓存填充后重组; 轨迹动画时用上一帧作底, 当前真实帧作显影源
+    // decodeTick 让缓存填充后重组; 轨迹动画帧由上面的循环在后台合成后推给 native 项目画布
     val tick = decodeTick
-    val baseIdx = if (trailSeq >= 0 && trailBase >= 0) trailBase else idx
-    val bmp = if (tick >= 0) session.cachedFrame(baseIdx) else null
-    val finalBmp = if (trailSeq >= 0 && trailTo >= 0) session.cachedFrame(trailTo) else null
-    val trailEv = if (trailSeq >= 0) meta.events.firstOrNull { it.frame == trailSeq } else null
+    val bmp = if (tick >= 0) session.cachedFrame(idx) else null
     val curEv = session.eventForIndex(idx)
     val curSeq = meta.frameSeqs.getOrNull(idx) ?: 0
     val actLabel = meta.actions.lastOrNull {
         if (mode == 0) it.frame <= curSeq else it.t <= session.elapsedMs(idx)
     }?.label ?: ""
 
-    // 把当前回放帧推给 native 项目画布; 轨迹模式在主线程外合成遮罩图
-    LaunchedEffect(session, bmp, finalBmp, trailDrawn, mode, trailSeq) {
-        val frame = if (mode == 1 && trailSeq >= 0) {
-            withContext(Dispatchers.Default) {
-                buildReplayTrailFrame(bmp, finalBmp, trailEv, trailDrawn, meta.width, meta.height)
-            }
-        } else bmp
+    LaunchedEffect(session, bmp, trailFrame, mode) {
+        val frame = if (mode == 1 && trailFrame != null) trailFrame else bmp
         ReplayViewOps.setFrame?.invoke(frame)
     }
 
@@ -948,32 +1002,31 @@ fun ReplayPlayer(
             RpChip(i18n("轨迹"), mode == 1) { ReplayHub.mode = 1 }
         }
 
-        // 画布内只保留移动/缩放; 横屏放右侧, 竖屏放左侧
-        Column(
-            Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(start = if (landscape) 0.dp else 10.dp,
-                    end = if (landscape) 10.dp else 0.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            RpChip(i18n("移动"), oneFingerMove) { oneFingerMove = !oneFingerMove }
-            RpBtn("", icon = 17) {
+        // 画布内只保留移动/缩放: 统一竖排悬浮工具条(子AI生成 ReplaySideControls); 横屏放右侧, 竖屏放左侧
+        ReplaySideControls(
+            oneFingerMove = oneFingerMove,
+            onToggleMove = { oneFingerMove = !oneFingerMove },
+            onZoomIn = {
                 val z = ReplayViewOps.zoom
                 if (z != null) z(1.5f, zoomCx, zoomCy)
                 else scale = (scale * 1.5f).coerceIn(1f, 12f)
-            }
-            RpBtn("", icon = 18) {
+            },
+            onZoomOut = {
                 val z = ReplayViewOps.zoom
                 if (z != null) z(1f / 1.5f, zoomCx, zoomCy)
                 else {
                     scale = (scale / 1.5f).coerceIn(1f, 12f)
                     if (scale <= 1.001f) { offX = 0f; offY = 0f }
                 }
-            }
-            RpBtn("", icon = 100) {
+            },
+            onFit = {
                 val f = ReplayViewOps.fit
                 if (f != null) f() else { scale = 1f; offX = 0f; offY = 0f }
-            }
-        }
+            },
+            modifier = Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(start = if (landscape) 0.dp else 10.dp,
+                    end = if (landscape) 10.dp else 0.dp)
+        )
 
         // 画布上的播放进度
         Column(

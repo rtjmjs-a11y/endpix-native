@@ -1314,6 +1314,7 @@ private:
     int64_t recPtsPrevMs_ = 0;
     void recPtsBegin(int64_t eventMs);                 // 落笔: 清空并记起点时间
     void recPtsAdd(int x, int y, int64_t eventMs);     // 输入点: 去重连续同像素, 上限 3000 点
+    void recPtsClear();                                // 取消/切工具: 清空未提交轨迹
     std::string recPtsCsvLocked();                     // 已持 recMu_ 时生成 x:y:dt;... 
     std::chrono::steady_clock::time_point playNext_{};
     std::mutex thumbMu_;

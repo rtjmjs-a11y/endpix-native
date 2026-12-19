@@ -5380,6 +5380,12 @@ void Engine::recPtsBegin(int64_t eventMs) {
     recPtsPrevMs_ = eventMs;
 }
 
+void Engine::recPtsClear() {
+    std::lock_guard<std::mutex> lk(recMu_);
+    recPts_.clear();
+    recPtsPrevMs_ = 0;
+}
+
 void Engine::recPtsAdd(int x, int y, int64_t eventMs) {
     std::lock_guard<std::mutex> lk(recMu_);
     if (recPts_.size() >= 120000) return;   // 40000 点上限(长笔/大回放)
@@ -8570,6 +8576,13 @@ void Engine::drainInput() {
         }
         if (sel_.mode() == 1) {
             lastInputT_ = std::chrono::steady_clock::now();   // 选区操作也算输入: 期间暂停后台搬移
+            // 回放轨迹: 选区工具(框选/套索/魔棒/拖动落定)使用期间的输入轨迹也记录
+            {
+                const int64_t evt = e.t > 0 ? e.t : steadyEventMs();
+                if (e.action == 0) { recPtsBegin(evt); recPtsAdd(cx, cy, evt); }
+                else if (e.action == 1 || e.action == 2) recPtsAdd(cx, cy, evt);
+                else if (e.action == 3) recPtsClear();
+            }
             sel_.handle(e.action, cx, cy);
             if (sel_.takeMaskSkipped()) wandSkip_.fetch_add(1);
             continue;
@@ -8651,10 +8664,23 @@ void Engine::drainInput() {
                 }
                 continue;
             }
-            if (st == 0 || st == 1 || st == 2 || st == 3) {
+            // 回放轨迹: 图形工具全部子类型(直线/矩形/椭圆/套索/多边形/柳叶/测距/渐变)都记录使用期间轨迹
+            {
                 const int64_t evt = e.t > 0 ? e.t : steadyEventMs();
-                if (e.action == 0) { recPtsBegin(evt); recPtsAdd(cx, cy, evt); }
-                else if (e.action == 1) recPtsAdd(cx, cy, evt);
+                if (st == 7) {
+                    if (e.action == 0) {
+                        if (!polyActive_) recPtsBegin(evt);   // 多边形多次点击共享同一条轨迹
+                        recPtsAdd(cx, cy, evt);
+                    } else if ((e.action == 1 || e.action == 2) && polyActive_) {
+                        recPtsAdd(cx, cy, evt);
+                    } else if (e.action == 3 && polyActive_) {
+                        recPtsClear();
+                    }
+                } else {
+                    if (e.action == 0) { recPtsBegin(evt); recPtsAdd(cx, cy, evt); }
+                    else if (e.action == 1 || e.action == 2) recPtsAdd(cx, cy, evt);
+                    else if (e.action == 3) recPtsClear();
+                }
             }
             const int rad = std::max(1, (int)std::lround(shapePx_.load()));
             const int brushR = std::max(0, rad / 2);      // 线/矩/椭按圆形笔刷半径加粗, 1px 时 r=0
@@ -9029,9 +9055,11 @@ void Engine::drainInput() {
             cntStamp_.fetch_add(1);
             lastX_ = cx; lastY_ = cy;
         } else if (e.action == 2 || e.action == 3) {
+            const bool wasDown = buttonDown_.load();
             cntUp_.fetch_add(1);
             buttonDown_.store(false);
             lastX_ = lastY_ = -1;
+            if (e.action == 2 && wasDown) recPtsAdd(cx, cy, e.t > 0 ? e.t : steadyEventMs());
             if (ppSmooth) ppFlushSmooth(color, brush);
             ppReset();
             ppPendOk_ = false;
@@ -9515,6 +9543,7 @@ void Engine::shapePrevPaint(const std::vector<int>& xy, uint32_t color, int laye
 }
 
 void Engine::cancelShapePreview() {
+    recPtsClear();
     if (gradActive_ || gradDragging_) gradCancel();
     if (!shPrevIdx_.empty()) shapePrevRestore();
     if (canvas_.recording()) canvas_.endRecord();
@@ -9665,6 +9694,7 @@ void Engine::gradCommit() {
 }
 
 void Engine::gradCancel() {
+    recPtsClear();
     if (gradActive_ && !gradRec_.empty() &&
         canvas_.width() == gradCw_ && canvas_.height() == gradCh_) {
         auto back = canvas_.applyRecord(gradRec_);   // 恢复原图
@@ -10933,11 +10963,15 @@ void Engine::setReplayFrame(int w, int h, const uint32_t* px) {
     im->px.assign(px, px + (size_t)w * h);
     std::atomic_store(&replayImg_, std::shared_ptr<const ReplayImage>(im));
     screenFull_ = true;
+    redrawReq_.store(true);
 }
 
 void Engine::clearReplayFrame() {
     std::atomic_store(&replayImg_, std::shared_ptr<const ReplayImage>());
     screenFull_ = true;
+    // screenFull_ 是渲染线程独占普通字段, UI 线程只置它可能被渲染线程末尾的 false 覆盖;
+    // 置原子 redrawReq_ 让引擎下一轮强制重绘项目画布(修退出回放后残留回放帧/空白)
+    redrawReq_.store(true);
 }
 
 void Engine::renderScreen() {
