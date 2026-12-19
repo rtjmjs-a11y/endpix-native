@@ -6870,6 +6870,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ?.putBoolean("mapTrigShowProps", pr)?.putBoolean("mapTrigShowXY", xy)
                 ?.putBoolean("mapTrigShowPos", ps)?.apply()
         }
+        // 地图对称绘制: 持久化 + 下发原生引擎
+        val symHub = com.endpix.nativeapp.ui.MapSymmetryHub
+        symHub.on = prefs?.getBoolean("mapSymOn", false) ?: false
+        symHub.mode = if ((prefs?.getInt("mapSymMode", 2) ?: 2) == 4) 4 else 2
+        symHub.angle = (prefs?.getFloat("mapSymAngle", 0f) ?: 0f).coerceIn(0f, 180f)
+        symHub.applyToEngine = { on, mode, angle ->
+            try {
+                if (started) nativeMapSetSymmetry(if (on) 1 else 0, mode, angle)
+            } catch (_: Throwable) { }
+        }
+        symHub.persist = { on, mode, angle ->
+            prefs?.edit()?.putBoolean("mapSymOn", on)
+                ?.putInt("mapSymMode", mode)?.putFloat("mapSymAngle", angle)?.apply()
+        }
         // 标签栏显示开关(默认打开): 更多工具「标签栏」直接改全局状态, 这里负责读档+落盘
         com.endpix.nativeapp.ui.TabBarPrefs.visible = prefs?.getBoolean("tabBarVisible", true) ?: true
         com.endpix.nativeapp.ui.TabBarPrefs.persist = { v ->
@@ -9402,6 +9416,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
+            try {
+                val sh = com.endpix.nativeapp.ui.MapSymmetryHub
+                sh.applyToEngine?.invoke(sh.on, sh.mode, sh.angle)
+            } catch (_: Throwable) { }
             uploadTilingMarkerAtlas()
             if (mapModeActive && com.endpix.nativeapp.ui.MapHub.activeId > 0) {
                 val hub = com.endpix.nativeapp.ui.MapHub
@@ -9924,6 +9942,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTilesetInfo(): IntArray?
     private external fun nativeMapAtlasPng(): ByteArray?
     private external fun nativeMapSetTool(tool: Int)
+    private external fun nativeMapSetSymmetry(on: Int, mode: Int, angleDeg: Float)
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapSetStamp(w: Int, h: Int, ids: IntArray)
     private external fun nativeMapSetBrushSize(size: Int)

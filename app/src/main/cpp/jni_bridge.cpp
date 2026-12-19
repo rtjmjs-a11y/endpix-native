@@ -1352,6 +1352,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetTileset(JNIEnv* env, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetSymmetry(JNIEnv*, jobject,
+        jint on, jint mode, jfloat angleDeg) {
+    if (gEngine) gEngine->mapSetSymmetry(on != 0, (int)mode, (float)angleDeg);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTool(JNIEnv*, jobject, jint tool) {
     if (gEngine) gEngine->mapSetTool((int)tool);
 }

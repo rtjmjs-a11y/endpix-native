@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 // 地图编辑器 ⚙ 子菜单: 调整设置 / 导出(导出（保存）/存模板/存缓存) / 调整尺寸(工作区切换已移至右侧专属面板)
 @Composable
@@ -172,6 +173,34 @@ fun MapMoreToolsPanel(
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(i18n("绘制", "Draw", "Gambar"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 对称绘制: 入口按钮; 点击收起更多工具并打开 MapSymmetryDialog
+            SquareBtn(
+                38,
+                i18n("对称绘制", "Symmetry", "Simetri"),
+                {
+                    MapSymmetryHub.showPanel = true
+                    onClose()
+                },
+                selected = MapSymmetryHub.on
+            )
+        }
+        // 已开启时显示一行状态摘要: <2|4>对称 · <角度>°
+        if (MapSymmetryHub.on) {
+            val deg = MapSymmetryHub.angle.roundToInt()
+            Spacer(Modifier.height(3.dp))
+            Text(
+                i18n(
+                    "${MapSymmetryHub.mode}对称 · ${deg}°",
+                    "${MapSymmetryHub.mode}-way · ${deg}°",
+                    "Simetri ${MapSymmetryHub.mode} · ${deg}°",
+                ),
+                color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1, softWrap = false
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(i18n("颜色/尺寸：⚙ → 调整设置"), color = Ep.Sub, fontSize = 8.sp,

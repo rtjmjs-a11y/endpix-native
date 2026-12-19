@@ -299,6 +299,9 @@ fun MapEditorScreen(
         // 图形工具拖动预览(半透明高亮将落笔的地块; 不吃触摸)
         MapShapeOverlay()
 
+        // 对称绘制对称轴提示线(开启时显示; 纯绘制不吃触摸)
+        MapSymmetryOverlay()
+
         // 框选工具选区叠层(仅显示选区; 不吃触摸)
         MapMarqueeOverlay()
 
@@ -512,6 +515,7 @@ fun MapEditorScreen(
             )
         }
         if (MapExportHub.show) MapExportDialog()
+        if (MapSymmetryHub.showPanel) MapSymmetryDialog()
         if (MapHub.showResize) {
         val dk = MapHub.draftKind
         val rtab = MapHub.activeTab()

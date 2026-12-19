@@ -305,6 +305,11 @@ public:
         MapEditReq r; r.op = 13; r.a = layer; r.val = oldOp; r.val2 = newOp;
         queueMapEdit(std::move(r));
     }
+    void mapSetSymmetry(bool on, int mode, float angleDeg) {
+        mapSymOn_.store(on ? 1 : 0);
+        mapSymMode_.store(mode == 4 ? 4 : 2);
+        mapSymAngle_.store(std::max(0.f, std::min(180.f, angleDeg)));
+    }
     void mapSetTool(int t) { mapTool_.store(t); }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
@@ -864,6 +869,10 @@ private:
     std::atomic<int> mapBrushSize_{1};       // 画笔边长(格): 1..16
     std::atomic<int> mapEraseSize_{1};       // 橡皮边长(格): 1..16
     // 图形工具(拖出直线/矩形/椭圆, 松开落笔为当前地块)
+    // 对称绘制: 0=关 1=开; mode 2=2对称(单轴镜面) 4=4对称(双轴/四象限); angle=对称轴相对竖直顺时针角度
+    std::atomic<int> mapSymOn_{0};
+    std::atomic<int> mapSymMode_{2};
+    std::atomic<float> mapSymAngle_{0.f};
     std::atomic<int> mapShapeType_{0};       // 0直线 1矩形 2椭圆
     std::atomic<int> mapShapeFill_{0};
     std::atomic<int> mapShapeActive_{0};
@@ -1017,6 +1026,8 @@ private:
     void mapApplyScene(int on);
     void mapTouch(int action, float sx, float sy);
     void mapPaintTile(int tx, int ty);
+    // 对称绘制展开: 输入落笔格 → 输出最多 4 个对称格(去重/越界过滤), out 需至少 8 个 int; 返回格数
+    int mapSymExpand(int x, int y, int w, int h, int* out) const;
     // 地图真实图层: 用中间地块绘画/擦除时, 在局部 3×3 按平铺对象模板自动拼接 13 块衔接
     bool mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tplOut, bool& innerOut);
     bool mapTilingIsCenterTile(uint32_t id);

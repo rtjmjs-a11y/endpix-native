@@ -2008,6 +2008,56 @@ int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
     return changed;
 }
 
+// 对称绘制展开: 以地图中心为对称中心, angle=0 时第一条轴为竖直轴(左右镜像),
+// 4对称再加一条垂直轴(上下镜像) => 共 4 份; 任意角度按对称轴反射后取最近地块(中心点落入的格).
+int Engine::mapSymExpand(int x, int y, int w, int h, int* out) const {
+    if (!out) return 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    int n = 0;
+    auto add = [&](int px, int py) {
+        if (px < 0 || py < 0 || px >= w || py >= h) return;
+        for (int i = 0; i < n; i++) {
+            if (out[i * 2] == px && out[i * 2 + 1] == py) return;
+        }
+        out[n * 2] = px;
+        out[n * 2 + 1] = py;
+        n++;
+    };
+    add(x, y);
+    if (mapSymOn_.load() == 0) return n;
+    const int mode = mapSymMode_.load();
+    if (mode != 2 && mode != 4) return n;
+    const double ang = (double)mapSymAngle_.load() * 3.14159265358979323846 / 180.0;
+    // 第一条对称轴方向(屏幕 y 向下): 竖直(0,1) 顺时针旋转 ang → (-sin ang, cos ang)
+    const double u1x = -std::sin(ang);
+    const double u1y = std::cos(ang);
+    const double u2x = -u1y;   // 垂直轴
+    const double u2y = u1x;
+    const double cx = (double)w * 0.5;
+    const double cy = (double)h * 0.5;
+    const double px = (double)x + 0.5;
+    const double py = (double)y + 0.5;
+    auto reflect = [&](double qx, double qy, double ux, double uy, double& rx, double& ry) {
+        const double vx = qx - cx, vy = qy - cy;
+        const double d = 2.0 * (vx * ux + vy * uy);
+        rx = cx + d * ux - vx;
+        ry = cy + d * uy - vy;
+    };
+    double rx = 0, ry = 0;
+    reflect(px, py, u1x, u1y, rx, ry);
+    add((int)std::floor(rx), (int)std::floor(ry));
+    if (mode == 4) {
+        reflect(px, py, u2x, u2y, rx, ry);
+        add((int)std::floor(rx), (int)std::floor(ry));
+        // 双反射 = 绕中心 180° 旋转
+        double r1x = 0, r1y = 0;
+        reflect(px, py, u1x, u1y, r1x, r1y);
+        reflect(r1x, r1y, u2x, u2y, rx, ry);
+        add((int)std::floor(rx), (int)std::floor(ry));
+    }
+    return n;
+}
+
 void Engine::mapPaintTile(int tx, int ty) {
     if (mapDoc_.layerCount <= 0) return;
     const bool scratch = mapScratchMode_;
@@ -2020,6 +2070,9 @@ void Engine::mapPaintTile(int tx, int ty) {
         const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
         if (!lay.visible || lay.locked) return;
     }
+    const int mw = scratch ? mapDoc_.scratchW : mapDoc_.wTiles;
+    const int mh = scratch ? mapDoc_.scratchH : mapDoc_.hTiles;
+    if (mw <= 0 || mh <= 0) return;
     const int tool = mapTool_.load();
     uint32_t id = tool == 1 ? 0u : mapTileId_.load();
     if (tool == 7) {
@@ -2031,18 +2084,26 @@ void Engine::mapPaintTile(int tx, int ty) {
     }
     if ((tool == 0 || tool == 7) && id == 0) return;
     if ((tool == 0 || tool == 7) && (mapDoc_.tsCols <= 0 || mapDoc_.tsRows <= 0)) return;
-    // 印章模式: 选过多格印章时, 以落点格为左上角整块盖下(越界格自动裁掉)
+    // 印章模式: 选过多格印章时, 以落点格为左上角整块盖下(越界格自动裁掉; 对称时每个印章格也镜像)
     if (tool == 0) {
         std::unique_lock<std::mutex> lk(stampMu_);
         if (mapStampW_ > 0 && mapStampH_ > 0 &&
             (int)mapStampIds_.size() == mapStampW_ * mapStampH_) {
             const int sw = mapStampW_, sh = mapStampH_;
             bool any = false;
+            int sminX = INT_MAX, sminY = INT_MAX, smaxX = INT_MIN, smaxY = INT_MIN;
+            int sxy[8];
             for (int yy = 0; yy < sh; yy++) {
                 for (int xx = 0; xx < sw; xx++) {
                     const uint32_t sid = mapStampIds_[(size_t)yy * (size_t)sw + (size_t)xx];
                     if (!sid) continue;
-                    if (mapDoc_.set(l, tx + xx, ty + yy, sid)) any = true;
+                    const int sn = mapSymExpand(tx + xx, ty + yy, mw, mh, sxy);
+                    for (int k = 0; k < sn; k++) {
+                        const int px = sxy[k * 2], py = sxy[k * 2 + 1];
+                        if (mapDoc_.set(l, px, py, sid)) any = true;
+                        sminX = std::min(sminX, px); smaxX = std::max(smaxX, px);
+                        sminY = std::min(sminY, py); smaxY = std::max(smaxY, py);
+                    }
                 }
             }
             lk.unlock();
@@ -2054,15 +2115,14 @@ void Engine::mapPaintTile(int tx, int ty) {
                     mapScratchDirty_.store(true);
                 }
                 mapViewDirty_ = true;
-                const int bx0 = tx, by0 = ty, bx1 = tx + sw - 1, by1 = ty + sh - 1;
                 if (mapStrokeMaxX_ < mapStrokeMinX_) {
-                    mapStrokeMinX_ = bx0; mapStrokeMaxX_ = bx1;
-                    mapStrokeMinY_ = by0; mapStrokeMaxY_ = by1;
+                    mapStrokeMinX_ = sminX; mapStrokeMaxX_ = smaxX;
+                    mapStrokeMinY_ = sminY; mapStrokeMaxY_ = smaxY;
                 } else {
-                    mapStrokeMinX_ = std::min(mapStrokeMinX_, bx0);
-                    mapStrokeMaxX_ = std::max(mapStrokeMaxX_, bx1);
-                    mapStrokeMinY_ = std::min(mapStrokeMinY_, by0);
-                    mapStrokeMaxY_ = std::max(mapStrokeMaxY_, by1);
+                    mapStrokeMinX_ = std::min(mapStrokeMinX_, sminX);
+                    mapStrokeMaxX_ = std::max(mapStrokeMaxX_, smaxX);
+                    mapStrokeMinY_ = std::min(mapStrokeMinY_, sminY);
+                    mapStrokeMaxY_ = std::max(mapStrokeMaxY_, smaxY);
                 }
             }
             return;
@@ -2082,28 +2142,34 @@ void Engine::mapPaintTile(int tx, int ty) {
                         mapTilingIsCenterTile(id);
     }
     bool any = false;
+    int sminX = INT_MAX, sminY = INT_MAX, smaxX = INT_MIN, smaxY = INT_MIN;
+    int sxy[8];
     for (int yy = 0; yy < size; yy++) {
         for (int xx = 0; xx < size; xx++) {
-            const int px = tx - off + xx, py = ty - off + yy;
-            // 中心地块笔不覆盖源地块集整块(它只是模板) 
-            if (tool == 7 && scratch && mapTilingPrepared_) {
-                if (px >= 0 && py >= 0 && px < mapDoc_.scratchW && py < mapDoc_.scratchH) {
+            const int px0 = tx - off + xx, py0 = ty - off + yy;
+            const int sn = mapSymExpand(px0, py0, mw, mh, sxy);
+            for (int k = 0; k < sn; k++) {
+                const int px = sxy[k * 2], py = sxy[k * 2 + 1];
+                // 中心地块笔不覆盖源地块集整块(它只是模板)
+                if (tool == 7 && scratch && mapTilingPrepared_) {
                     const size_t pi = (size_t)py * (size_t)mapDoc_.scratchW + (size_t)px;
                     if (pi < mapTilingPalette_.size() && mapTilingPalette_[pi]) continue;
                 }
-            }
-            const uint32_t oldId = mapDoc_.get(l, px, py);
-            const bool changed = mapDoc_.set(l, px, py, id);
-            if (changed) any = true;
-            if (!scratch) {
-                if (tool == 0 && mapAutoCenter) {
-                    // 即使落笔格原本就是中间地块(无像素变化), 也要按邻域重排 13 块衔接
-                    mapTilingAutoLocal(l, px, py);
-                } else if (changed && tool == 1 && oldId) {
-                    int tpl = -1; bool inner = false;
-                    if (mapTilingMapLookup(oldId, l, false, tpl, inner) ||
-                        mapTilingIsCenterTile(oldId)) {
+                const uint32_t oldId = mapDoc_.get(l, px, py);
+                const bool changed = mapDoc_.set(l, px, py, id);
+                if (changed) any = true;
+                sminX = std::min(sminX, px); smaxX = std::max(smaxX, px);
+                sminY = std::min(sminY, py); smaxY = std::max(smaxY, py);
+                if (!scratch) {
+                    if (tool == 0 && mapAutoCenter) {
+                        // 即使落笔格原本就是中间地块(无像素变化), 也要按邻域重排 13 块衔接
                         mapTilingAutoLocal(l, px, py);
+                    } else if (changed && tool == 1 && oldId) {
+                        int tpl = -1; bool inner = false;
+                        if (mapTilingMapLookup(oldId, l, false, tpl, inner) ||
+                            mapTilingIsCenterTile(oldId)) {
+                            mapTilingAutoLocal(l, px, py);
+                        }
                     }
                 }
             }
@@ -2117,17 +2183,17 @@ void Engine::mapPaintTile(int tx, int ty) {
             mapScratchDirty_.store(true);
         }
         mapViewDirty_ = true;
-        // 记录笔画包围盒; 自动平铺在抬笔时统一重算(逐步重算会过早定型)
-        const int bx0 = tx - off, by0 = ty - off;
-        const int bx1 = bx0 + size - 1, by1 = by0 + size - 1;
-        if (mapStrokeMaxX_ < mapStrokeMinX_) {
-            mapStrokeMinX_ = bx0; mapStrokeMaxX_ = bx1;
-            mapStrokeMinY_ = by0; mapStrokeMaxY_ = by1;
-        } else {
-            mapStrokeMinX_ = std::min(mapStrokeMinX_, bx0);
-            mapStrokeMaxX_ = std::max(mapStrokeMaxX_, bx1);
-            mapStrokeMinY_ = std::min(mapStrokeMinY_, by0);
-            mapStrokeMaxY_ = std::max(mapStrokeMaxY_, by1);
+        // 记录笔画包围盒(含对称落点); 自动平铺在抬笔时统一重算(逐步重算会过早定型)
+        if (smaxX >= sminX) {
+            if (mapStrokeMaxX_ < mapStrokeMinX_) {
+                mapStrokeMinX_ = sminX; mapStrokeMaxX_ = smaxX;
+                mapStrokeMinY_ = sminY; mapStrokeMaxY_ = smaxY;
+            } else {
+                mapStrokeMinX_ = std::min(mapStrokeMinX_, sminX);
+                mapStrokeMaxX_ = std::max(mapStrokeMaxX_, smaxX);
+                mapStrokeMinY_ = std::min(mapStrokeMinY_, sminY);
+                mapStrokeMaxY_ = std::max(mapStrokeMaxY_, smaxY);
+            }
         }
     }
 }
@@ -2424,10 +2490,16 @@ void Engine::mapTouch(int action, float sx, float sy) {
                         : (l >= 0 && l < mapDoc_.layerCount &&
                            mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
                     if (okLayer && id > 0) {
+                        const int lw = sc ? mapDoc_.scratchW : mapDoc_.wTiles;
+                        const int lh = sc ? mapDoc_.scratchH : mapDoc_.hTiles;
                         mapDoc_.beginStroke(l);
-                        mapShapeFillPolygon(pts, sc ? mapDoc_.scratchW : mapDoc_.wTiles,
-                            sc ? mapDoc_.scratchH : mapDoc_.hTiles,
-                            [&](int x, int y) { mapDoc_.set(l, x, y, id); });
+                        mapShapeFillPolygon(pts, lw, lh,
+                            [&](int x, int y) {
+                                int sxy[8];
+                                const int sn = mapSymExpand(x, y, lw, lh, sxy);
+                                for (int k = 0; k < sn; k++)
+                                    mapDoc_.set(l, sxy[k * 2], sxy[k * 2 + 1], id);
+                            });
                         mapDoc_.endStroke();
                         if (!sc) {
                             mapDocDirty_ = true;
@@ -2627,6 +2699,13 @@ void Engine::mapTouch(int action, float sx, float sy) {
                     const bool fill = mapShapeFill_.load() != 0;
                     int painted = 0;
                     mapDoc_.beginStroke(l);
+                    auto paintCellSym = [&](int x, int y) {
+                        int sxy[8];
+                        const int sn = mapSymExpand(x, y, lw, lh, sxy);
+                        for (int k = 0; k < sn; k++) {
+                            if (mapDoc_.set(l, sxy[k * 2], sxy[k * 2 + 1], id)) painted++;
+                        }
+                    };
                     if (type == 3) {
                         std::vector<int> pts;
                         {
@@ -2634,14 +2713,12 @@ void Engine::mapTouch(int action, float sx, float sy) {
                             pts = mapShapePts_;
                         }
                         mapShapeFillPolygon(pts, lw, lh,
-                            [&](int x, int y) {
-                                if (mapDoc_.set(l, x, y, id)) painted++;
-                            });
+                            [&](int x, int y) { paintCellSym(x, y); });
                     } else {
                         mapShapeForEachCell(type, mapShapeStartTx_, mapShapeStartTy_, ex, ey, fill,
                             [&](int x, int y) {
                                 if (x < 0 || y < 0 || x >= lw || y >= lh) return;
-                                if (mapDoc_.set(l, x, y, id)) painted++;
+                                paintCellSym(x, y);
                             });
                     }
                     mapDoc_.endStroke();
@@ -2698,14 +2775,30 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 : (l >= 0 && l < mapDoc_.layerCount &&
                    mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
             if (okLayer) {
-                // 油漆桶: 将点按处连通的同种地块区域填充为当前选中地块
+                // 油漆桶: 将点按处连通的同种地块区域填充为当前选中地块(对称开启时各对称种子一起填)
                 const uint32_t fillId = mapTileId_.load();
-                if (fillId > 0 && mapDoc_.floodFill(l, mapBucketX_, mapBucketY_, fillId)) {
-                    if (!sc) {
-                        mapDocDirty_ = true;
-                        mapUnsaved_.store(true);
+                if (fillId > 0) {
+                    const int lw = sc ? mapDoc_.scratchW : mapDoc_.wTiles;
+                    const int lh = sc ? mapDoc_.scratchH : mapDoc_.hTiles;
+                    int sxy[8];
+                    const int sn = mapSymExpand(mapBucketX_, mapBucketY_, lw, lh, sxy);
+                    if (sn > 0) {
+                        mapDoc_.beginStroke(l);
+                        bool anyFill = false;
+                        for (int k = 0; k < sn; k++) {
+                            if (mapDoc_.floodFill(l, sxy[k * 2], sxy[k * 2 + 1], fillId) > 0)
+                                anyFill = true;
+                        }
+                        if (anyFill) mapDoc_.endStroke();
+                        else mapDoc_.cancelStroke();
+                        if (anyFill) {
+                            if (!sc) {
+                                mapDocDirty_ = true;
+                                mapUnsaved_.store(true);
+                            }
+                            mapViewDirty_ = true;
+                        }
                     }
-                    mapViewDirty_ = true;
                 }
             }
             mapUndoN_.store(mapDoc_.undoCount());
