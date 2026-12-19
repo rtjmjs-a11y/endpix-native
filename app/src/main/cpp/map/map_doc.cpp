@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <cctype>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -680,6 +681,149 @@ void MapDoc::thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh
             out[(size_t)oy * (size_t)ow + (size_t)ox] = dst;
         }
     }
+}
+
+void MapDoc::minimapBase(int maxSide, int baseLayer, int itemsLayer,
+                        std::vector<uint32_t>& out, int& ow, int& oh) const {
+    out.clear();
+    ow = oh = 0;
+    if (wTiles <= 0 || hTiles <= 0 || layerCount <= 0) return;
+    auto validTileLayer = [&](int l) {
+        return l >= 0 && l < layerCount && layers[(size_t)l].type == 0;
+    };
+    // 未指定底图层时: 优先可见的 set/Ground, 否则第一个可见瓦片层, 否则第一个瓦片层
+    if (!validTileLayer(baseLayer)) {
+        baseLayer = -1;
+        for (int pass = 0; pass < 3 && baseLayer < 0; pass++) {
+            for (int l = 0; l < layerCount; l++) {
+                if (layers[(size_t)l].type != 0) continue;
+                if (pass < 2 && !layers[(size_t)l].visible) continue;
+                if (pass == 0) {
+                    const std::string& nm = layers[(size_t)l].name;
+                    bool hit = nm.size() == 3 &&
+                               (nm[0] == 's' || nm[0] == 'S') &&
+                               (nm[1] == 'e' || nm[1] == 'E') &&
+                               (nm[2] == 't' || nm[2] == 'T');
+                    if (!hit) {
+                        std::string low;
+                        low.reserve(nm.size());
+                        for (char c : nm) low.push_back((char)std::tolower((unsigned char)c));
+                        hit = low == "ground";
+                    }
+                    if (!hit) continue;
+                }
+                baseLayer = l;
+                break;
+            }
+        }
+    }
+    if (!validTileLayer(itemsLayer) || itemsLayer == baseLayer) itemsLayer = -1;
+    const int ms = std::max(16, std::min(maxSide, 512));
+    const int mx = std::max(wTiles, hTiles);
+    ow = std::max(1, (int)std::lround((double)wTiles * (double)ms / (double)mx));
+    oh = std::max(1, (int)std::lround((double)hTiles * (double)ms / (double)mx));
+    out.assign((size_t)ow * (size_t)oh, 0u);
+    const bool hasAtlas = tsW > 0 && tsH > 0 && tsCols > 0 && tsRows > 0 && !atlas.empty();
+    if (!hasAtlas || baseLayer < 0) return;
+    std::unordered_map<uint32_t, uint32_t> avgCache;
+    auto avgColor = [&](uint32_t id) -> uint32_t {
+        if (id == 0) return 0u;
+        auto it = avgCache.find(id);
+        if (it != avgCache.end()) return it->second;
+        uint32_t res = 0u;
+        const uint32_t base = id & 0x1FFFFFFFu;
+        if (base > 0) {
+            const int li = (int)base - 1;
+            const int row = li / tsCols, col = li % tsCols;
+            if (row >= 0 && row < tsRows && col >= 0 && col < tsCols) {
+                const int sx = tsMargin + col * (tileW + tsSpacing);
+                const int sy = tsMargin + row * (tileH + tsSpacing);
+                if (sx >= 0 && sy >= 0 && sx + tileW <= tsW && sy + tileH <= tsH) {
+                    uint64_t sa = 0, sr = 0, sg = 0, sb = 0;
+                    for (int yy = 0; yy < tileH; yy++) {
+                        const uint32_t* rowp = &atlas[(size_t)(sy + yy) * (size_t)tsW + (size_t)sx];
+                        for (int xx = 0; xx < tileW; xx++) {
+                            const uint32_t p = rowp[xx];
+                            const uint32_t a = (p >> 24) & 255u;
+                            if (a < 8u) continue;
+                            sr += (uint64_t)((p >> 16) & 255u) * a;
+                            sg += (uint64_t)((p >> 8) & 255u) * a;
+                            sb += (uint64_t)(p & 255u) * a;
+                            sa += a;
+                        }
+                    }
+                    if (sa > 0) {
+                        res = 0xFF000000u | ((uint32_t)(sr / sa) << 16) |
+                              ((uint32_t)(sg / sa) << 8) | (uint32_t)(sb / sa);
+                    }
+                }
+            }
+        }
+        avgCache.emplace(id, res);
+        return res;
+    };
+    for (int oy = 0; oy < oh; oy++) {
+        const int ty = std::min(hTiles - 1, (int)(((int64_t)oy * hTiles) / oh));
+        for (int ox = 0; ox < ow; ox++) {
+            const int tx = std::min(wTiles - 1, (int)(((int64_t)ox * wTiles) / ow));
+            uint32_t dst = avgColor(get(baseLayer, tx, ty));
+            if (itemsLayer >= 0) {
+                const uint32_t c2 = avgColor(get(itemsLayer, tx, ty));
+                if ((c2 >> 24) != 0u) {
+                    if ((dst >> 24) == 0u) {
+                        dst = c2;
+                    } else {
+                        const int a = 140;
+                        const int dr = (int)((dst >> 16) & 255u), dg = (int)((dst >> 8) & 255u),
+                                  db = (int)(dst & 255u);
+                        const int sr = (int)((c2 >> 16) & 255u), sg = (int)((c2 >> 8) & 255u),
+                                  sb = (int)(c2 & 255u);
+                        const int rr = (sr * a + dr * (255 - a)) / 255;
+                        const int gg = (sg * a + dg * (255 - a)) / 255;
+                        const int bb = (sb * a + db * (255 - a)) / 255;
+                        dst = 0xFF000000u | ((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb;
+                    }
+                }
+            }
+            out[(size_t)oy * (size_t)ow + (size_t)ox] = dst;
+        }
+    }
+}
+
+bool MapDoc::findTilesInLayer(int layer, const std::vector<uint32_t>& ids,
+                              std::vector<int32_t>& out) const {
+    out.clear();
+    if (layer < 0 || layer >= layerCount) return false;
+    out.push_back(0);
+    if (ids.empty() || wTiles <= 0 || hTiles <= 0) return true;
+    std::unordered_set<uint32_t> want;
+    for (uint32_t id : ids) {
+        if (id) want.insert(id);
+    }
+    if (want.empty()) return true;
+    const Layer& lay = layers[(size_t)layer];
+    int count = 0;
+    for (const auto& kv : lay.chunks) {
+        const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+        const int cy = (int)(uint32_t)(kv.first >> 32);
+        const auto& src = kv.second;
+        for (int ty = 0; ty < CHUNK; ty++) {
+            const int gy = cy * CHUNK + ty;
+            if (gy < 0 || gy >= hTiles) continue;
+            for (int tx = 0; tx < CHUNK; tx++) {
+                const int gx = cx * CHUNK + tx;
+                if (gx < 0 || gx >= wTiles) continue;
+                const uint32_t id = src[(size_t)ty * CHUNK + tx];
+                if (!id || !want.count(id)) continue;
+                out.push_back(gx);
+                out.push_back(gy);
+                out.push_back((int32_t)id);
+                count++;
+            }
+        }
+    }
+    out[0] = count;
+    return true;
 }
 
 void MapDoc::addLayer(int type, const std::string& name) {

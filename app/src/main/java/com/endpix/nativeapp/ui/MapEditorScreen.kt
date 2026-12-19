@@ -106,6 +106,10 @@ object MapInput {
     var shapePoints: ((IntArray) -> Int)? = null
     var appendTiles: (() -> Unit)? = null
     var thumb: ((Int) -> IntArray?)? = null
+    // 导出用: RW 风格小地图底图(maxSide, baseLayer, itemsLayer) -> [w,h,...ARGB]
+    var minimapBase: ((Int, Int, Int) -> IntArray?)? = null
+    // 导出用: 图层里查找指定 tile id 的位置 -> [count, x0,y0,id0, ...]
+    var findTiles: ((Int, IntArray) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
     var centerOn: ((Float, Float, Boolean) -> Unit)? = null
@@ -507,6 +511,7 @@ fun MapEditorScreen(
                 onClose = { MapHub.showLayerTemplate = false }
             )
         }
+        if (MapExportHub.show) MapExportDialog()
         if (MapHub.showResize) {
         val dk = MapHub.draftKind
         val rtab = MapHub.activeTab()

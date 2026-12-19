@@ -113,6 +113,12 @@ public:
     void removeTileProp(uint32_t id);
     // 小地图缩略图: 每 tile 采样图集中心像素, 自下而上合成; ARGB, 透明=空
     void thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) const;
+    // RW 风格 _map.png 底图: 按层每格取瓦片不透明像素均色, Items 层半透明叠加; 透明=空
+    void minimapBase(int maxSide, int baseLayer, int itemsLayer,
+                     std::vector<uint32_t>& out, int& ow, int& oh) const;
+    // 查找某图层里指定 tile id 的格子: out = [count, x0,y0,id0, x1,y1,id1, ...]
+    bool findTilesInLayer(int layer, const std::vector<uint32_t>& ids,
+                          std::vector<int32_t>& out) const;
 
     const std::vector<uint32_t>* chunk(int layer, int cx, int cy) const;
     std::vector<uint32_t>* chunkForWrite(int layer, int cx, int cy, bool createIfMissing);

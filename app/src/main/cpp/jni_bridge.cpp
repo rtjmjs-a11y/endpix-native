@@ -1839,6 +1839,42 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapThumbnail(JNIEnv* env, jobject, 
     return arr;
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapMinimapBase(JNIEnv* env, jobject,
+        jint maxSide, jint baseLayer, jint itemsLayer) {
+    if (!gEngine) return nullptr;
+    std::vector<uint32_t> px;
+    int w = 0, h = 0;
+    if (!gEngine->mapMinimapBaseSync((int)maxSide, (int)baseLayer, (int)itemsLayer, px, w, h) ||
+        w <= 0 || h <= 0) return nullptr;
+    jintArray arr = env->NewIntArray((jsize)px.size() + 2);
+    if (!arr) return nullptr;
+    std::vector<jint> tmp(px.size() + 2);
+    tmp[0] = w;
+    tmp[1] = h;
+    for (size_t i = 0; i < px.size(); i++) tmp[i + 2] = (jint)px[i];
+    env->SetIntArrayRegion(arr, 0, (jsize)tmp.size(), tmp.data());
+    return arr;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFindTilesInLayer(JNIEnv* env, jobject,
+        jint layer, jintArray ids) {
+    if (!gEngine || !ids) return nullptr;
+    const jsize n = env->GetArrayLength(ids);
+    std::vector<jint> tmp((size_t)n);
+    if (n > 0) env->GetIntArrayRegion(ids, 0, n, tmp.data());
+    std::vector<uint32_t> want;
+    want.reserve((size_t)n);
+    for (jint v : tmp) if (v > 0) want.push_back((uint32_t)v);
+    std::vector<int32_t> out;
+    if (!gEngine->mapFindTilesSync((int)layer, want, out) || out.empty()) return nullptr;
+    jintArray arr = env->NewIntArray((jsize)out.size());
+    if (!arr) return nullptr;
+    env->SetIntArrayRegion(arr, 0, (jsize)out.size(), out.data());
+    return arr;
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapView(JNIEnv* env, jobject) {
     if (!gEngine) return nullptr;

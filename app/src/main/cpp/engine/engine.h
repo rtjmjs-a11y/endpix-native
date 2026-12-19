@@ -240,6 +240,11 @@ public:
     std::vector<uint8_t> mapAtlasPngSync();
     // 小地图缩略图(同步): 返回 ARGB 宽高
     bool mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh);
+    // RW 风格小地图底图(同步): 按层取瓦片均色 + Items 叠加, 返回 ARGB 宽高
+    bool mapMinimapBaseSync(int maxSide, int baseLayer, int itemsLayer,
+                            std::vector<uint32_t>& out, int& ow, int& oh);
+    // 图层里查找指定 tile id 的格子(同步): out = [count, x0,y0,id0, ...]
+    bool mapFindTilesSync(int layer, const std::vector<uint32_t>& ids, std::vector<int32_t>& out);
     // 地图视口: zoom,panX,panY,viewW,viewH,insetL,insetT
     void mapViewInfo(float out[7]) const {
         out[0] = mapVZoom_.load(); out[1] = mapVPanX_.load(); out[2] = mapVPanY_.load();
@@ -994,6 +999,12 @@ private:
     bool mapSyncThumb_ = false;
     int mapThumbMax_ = 220, mapThumbW_ = 0, mapThumbH_ = 0;
     std::vector<uint32_t> mapThumbOut_;
+    int mapSyncMiniMax_ = 160, mapSyncMiniBase_ = -1, mapSyncMiniItems_ = -1;
+    int mapSyncMiniW_ = 0, mapSyncMiniH_ = 0;
+    std::vector<uint32_t> mapSyncMiniOut_;
+    int mapSyncFindLayer_ = -1;
+    std::vector<uint32_t> mapSyncFindIds_;
+    std::vector<int32_t> mapSyncFindOut_;
     uint32_t mapSyncTileId_ = 0;
     std::string mapSyncTilePropOut_;
     std::string mapSyncTilePropsOut_;

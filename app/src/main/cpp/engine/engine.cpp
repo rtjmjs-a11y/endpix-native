@@ -804,6 +804,60 @@ bool Engine::mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, 
     return ok;
 }
 
+bool Engine::mapMinimapBaseSync(int maxSide, int baseLayer, int itemsLayer,
+                                std::vector<uint32_t>& out, int& ow, int& oh) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncMiniMax_ = std::max(32, std::min(maxSide, 512));
+    mapSyncMiniBase_ = baseLayer;
+    mapSyncMiniItems_ = itemsLayer;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncMiniOut_.clear();
+    mapSyncMiniW_ = mapSyncMiniH_ = 0;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({127, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        out = std::move(mapSyncMiniOut_);
+        ow = mapSyncMiniW_;
+        oh = mapSyncMiniH_;
+        mapSyncMiniOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
+bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
+                              std::vector<int32_t>& out) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncFindLayer_ = layer;
+    mapSyncFindIds_ = ids;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncFindOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({128, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        out = std::move(mapSyncFindOut_);
+        mapSyncFindOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 MapViewParams Engine::mapViewParams() const {
     MapViewParams v;
     v.zoom = display_.zoom();
@@ -3179,6 +3233,47 @@ void Engine::handleMapAction(const Ev& e) {
             mapThumbW_ = ow;
             mapThumbH_ = oh;
             mapSyncOk_ = ow > 0 && oh > 0;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 127) {   // RW 风格小地图底图: 选层瓦片均色渲染 + Items 叠加
+        int maxSide = 160, baseLayer = -1, itemsLayer = -1;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            maxSide = mapSyncMiniMax_;
+            baseLayer = mapSyncMiniBase_;
+            itemsLayer = mapSyncMiniItems_;
+        }
+        std::vector<uint32_t> out;
+        int ow = 0, oh = 0;
+        mapDoc_.minimapBase(maxSide, baseLayer, itemsLayer, out, ow, oh);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncMiniOut_ = std::move(out);
+            mapSyncMiniW_ = ow;
+            mapSyncMiniH_ = oh;
+            mapSyncOk_ = ow > 0 && oh > 0;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 128) {   // 图层里查找指定 tile id 的位置(队伍基地 commandCenter)
+        int layer = -1;
+        std::vector<uint32_t> ids;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            layer = mapSyncFindLayer_;
+            ids = mapSyncFindIds_;
+        }
+        std::vector<int32_t> out;
+        const bool ok = mapDoc_.findTilesInLayer(layer, ids, out);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncFindOut_ = std::move(out);
+            mapSyncOk_ = ok;
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();

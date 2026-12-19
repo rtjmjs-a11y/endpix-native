@@ -1,0 +1,46 @@
+package com.endpix.nativeapp.ui
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** 地图导出面板状态: 导出项目勾选 + 小地图(_map.png)预览. 面板 UI 在 MapExportDialog.kt. */
+object MapExportHub {
+    var show by mutableStateOf(false)
+    var mapName by mutableStateOf("")
+    var includeEmap by mutableStateOf(true)      // 地图项目 .emap
+    var includeTmx by mutableStateOf(true)       // 自包含 TMX 地图 .tmx
+    var includeMinimap by mutableStateOf(true)   // 小地图 _map.png
+    var showTeamBases by mutableStateOf(true)    // 小地图队伍基地标识
+    var preview by mutableStateOf<Bitmap?>(null)
+    var previewLoading by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    // 待保存的导出临时文件(放进程级 Hub, DocumentsUI 返回时 Activity 重建也不丢)
+    var pendingExportPath by mutableStateOf("")
+    var refreshPreview: (() -> Unit)? = null
+    var onExport: (() -> Unit)? = null
+
+    val selectedCount: Int
+        get() = (if (includeEmap) 1 else 0) + (if (includeTmx) 1 else 0) +
+                (if (includeMinimap) 1 else 0)
+    val anySelected: Boolean get() = selectedCount > 0
+
+    fun open(name: String) {
+        mapName = name
+        includeEmap = true
+        includeTmx = true
+        includeMinimap = true
+        showTeamBases = true
+        preview = null
+        previewLoading = true
+        busy = false
+        show = true
+        refreshPreview?.invoke()
+    }
+
+    fun close() {
+        show = false
+        previewLoading = false
+    }
+}

@@ -2322,6 +2322,113 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { mapExportLauncher?.launch("map_$id.emap") } catch (_: Throwable) { }
     }
 
+    /** 地图导出面板: 后台生成 RW 风格小地图 _map.png 预览. */
+    private fun refreshMapExportPreview() {
+        val eh = com.endpix.nativeapp.ui.MapExportHub
+        val seq = ++mapExportPreviewSeq
+        eh.previewLoading = true
+        val showBases = eh.showTeamBases
+        Thread {
+            val bmp = try {
+                com.endpix.nativeapp.ui.MapMinimapExport.render(160, showBases)
+            } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (seq == mapExportPreviewSeq) {
+                    eh.preview = bmp
+                    eh.previewLoading = false
+                }
+            }
+        }.start()
+    }
+
+    /** 地图导出面板「导出」: 按勾选项目生成 .emap / .tmx / _map.png, 多项打包 ZIP 后走系统保存. */
+    private fun startMapExportPackage() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val eh = com.endpix.nativeapp.ui.MapExportHub
+        val id = hub.activeId
+        val tab = hub.activeTab()
+        if (!started || id <= 0 || tab == null) {
+            android.widget.Toast.makeText(this, i18n("没有活动地图", "No active map", "Tidak ada peta aktif"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!eh.anySelected || eh.busy) return
+        val incEmap = eh.includeEmap
+        val incTmx = eh.includeTmx
+        val incMini = eh.includeMinimap
+        val bases = eh.showTeamBases
+        val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(tab.name.ifBlank { "map" })
+        val blocksJson = hub.currentBlocksJson()
+        val tilePropsJson = hub.currentTilePropsJson()
+        val customTilePropsJson = hub.currentCustomTilePropsJson()
+        eh.busy = true
+        mapSaveActive()
+        Thread {
+            try {
+                val dir = java.io.File(cacheDir, "map_export_pkg")
+                if (dir.exists()) dir.deleteRecursively()
+                if (!dir.mkdirs()) throw IllegalStateException("无法创建临时目录")
+                val outFiles = ArrayList<java.io.File>()
+                if (incEmap) {
+                    val f = java.io.File(dir, "$name.emap")
+                    mapFile(id).inputStream().use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                    outFiles.add(f)
+                }
+                if (incTmx) {
+                    val f = java.io.File(dir, "$name.tmx")
+                    val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
+                    if (!ok) throw IllegalStateException(i18n("TMX 导出失败"))
+                    patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson)
+                    outFiles.add(f)
+                }
+                if (incMini) {
+                    val bmp = com.endpix.nativeapp.ui.MapMinimapExport.render(160, bases)
+                        ?: throw IllegalStateException(i18n("小地图生成失败"))
+                    val f = java.io.File(dir, "${name}_map.png")
+                    val ok = com.endpix.nativeapp.ui.MapMinimapExport.savePng(bmp, f)
+                    bmp.recycle()
+                    if (!ok) throw IllegalStateException(i18n("小地图保存失败"))
+                    outFiles.add(f)
+                }
+                if (outFiles.isEmpty()) throw IllegalStateException(i18n("未选择导出项目"))
+                val outFile: java.io.File
+                if (outFiles.size == 1) {
+                    outFile = outFiles[0]
+                } else {
+                    outFile = java.io.File(dir, "$name.zip")
+                    java.util.zip.ZipOutputStream(
+                        java.io.BufferedOutputStream(outFile.outputStream())
+                    ).use { zos ->
+                        for (f in outFiles) {
+                            zos.putNextEntry(java.util.zip.ZipEntry(f.name))
+                            f.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+                val outName = outFile.name
+                runOnUiThread {
+                    eh.pendingExportPath = outFile.absolutePath
+                    try {
+                        mapExportPkgLauncher?.launch(outName)
+                    } catch (_: Throwable) {
+                        eh.pendingExportPath = ""
+                        eh.busy = false
+                        android.widget.Toast.makeText(this, i18n("导出失败"),
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    eh.busy = false
+                    android.widget.Toast.makeText(this,
+                        i18n("导出失败: ${t.message}", "Export failed: ${t.message}", "Ekspor gagal: ${t.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     /** 地图导出子菜单「存缓存」: 把当前地图复制成独立缓存文件, 出现在缓存列表 (可随时重开). */
     private fun saveActiveMapToCache() {
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -2660,6 +2767,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         com.endpix.nativeapp.ui.MapInput.thumb = { maxSide -> nativeMapThumbnail(maxSide) }
+        com.endpix.nativeapp.ui.MapInput.minimapBase = { maxSide, base, items ->
+            if (started) try { nativeMapMinimapBase(maxSide, base, items) } catch (_: Throwable) { null } else null
+        }
+        com.endpix.nativeapp.ui.MapInput.findTiles = { layer, ids ->
+            if (started) try { nativeMapFindTilesInLayer(layer, ids) } catch (_: Throwable) { null } else null
+        }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
         com.endpix.nativeapp.ui.CanvasInput.getView = { try { nativeCanvasView() } catch (_: Throwable) { null } }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y, animate ->
@@ -2857,8 +2970,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
         com.endpix.nativeapp.ui.MapHub.onExportSave = {
             val id = com.endpix.nativeapp.ui.MapHub.activeId
-            if (id > 0) exportMapFile(id)
+            val tab = com.endpix.nativeapp.ui.MapHub.activeTab()
+            if (id > 0 && tab != null) {
+                mapSaveActive()
+                com.endpix.nativeapp.ui.MapExportHub.open(tab.name.ifBlank { "map" })
+            }
         }
+        com.endpix.nativeapp.ui.MapExportHub.refreshPreview = { refreshMapExportPreview() }
+        com.endpix.nativeapp.ui.MapExportHub.onExport = { startMapExportPackage() }
         com.endpix.nativeapp.ui.MapHub.onSaveAsTemplate = { saveMapAsTemplate() }
         com.endpix.nativeapp.ui.MapHub.onSaveCache = { saveActiveMapToCache() }
         com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
@@ -6537,6 +6656,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var refImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var mapExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var mapExportId = -1
+    private var mapExportPkgLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    private var mapExportPreviewSeq = 0
     private var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var bgPickMap = false
     private var landscapeImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -7486,6 +7607,43 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                     }
                 }.start()
+            }
+        }
+        mapExportPkgLauncher = registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri ->
+            val eh = com.endpix.nativeapp.ui.MapExportHub
+            val path = eh.pendingExportPath
+            eh.pendingExportPath = ""
+            if (uri != null && path.isNotEmpty()) {
+                Thread {
+                    var ok = false
+                    try {
+                        val src = java.io.File(path)
+                        if (src.isFile && src.length() > 0) {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                src.inputStream().use { ins -> ins.copyTo(out) }
+                            }
+                            ok = true
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.i("EndpixLoad", "map export save failed: $t")
+                    }
+                    runOnUiThread {
+                        eh.busy = false
+                        if (ok) {
+                            val nm = eh.mapName.ifBlank { "map" }
+                            eh.close()
+                            android.widget.Toast.makeText(this, i18n("已导出：$nm"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            android.widget.Toast.makeText(this, i18n("导出失败"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.start()
+            } else {
+                eh.busy = false
             }
         }
         bgImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -9814,6 +9972,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapObjRev(): Int
     private external fun nativeMapSelectedObjId(): Int
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
+    private external fun nativeMapMinimapBase(maxSide: Int, baseLayer: Int, itemsLayer: Int): IntArray?
+    private external fun nativeMapFindTilesInLayer(layer: Int, ids: IntArray): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
     private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)
