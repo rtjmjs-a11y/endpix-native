@@ -257,6 +257,8 @@ object MapHub {
     var showToolSub by mutableStateOf(false)
     // 触发器子菜单「显示属性」: 只读属性内容新UI
     var showTriggerProps by mutableStateOf(false)
+    // 图层属性「属性模板」: RW 固定图层属性模板新UI
+    var showLayerTemplate by mutableStateOf(false)
     var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)

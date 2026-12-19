@@ -492,6 +492,21 @@ fun MapEditorScreen(
         if (MapHub.showTriggerProps) {
             MapTriggerPropsDialog(MapHub.selectedObject) { MapHub.showTriggerProps = false }
         }
+        if (MapHub.showLayerTemplate) {
+            MapLayerTemplateDialog(
+                canApply = MapHub.layerCount > 0,
+                onApplyName = { raw ->
+                    val lay = MapHub.activeLayer
+                    if (lay >= 0 && lay < MapHub.layerCount) {
+                        MapInput.layerRename?.invoke(lay, raw)
+                        android.widget.Toast.makeText(
+                            chromeCtx, i18n("已设为图层名：$raw"), android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                onClose = { MapHub.showLayerTemplate = false }
+            )
+        }
         if (MapHub.showResize) {
         val dk = MapHub.draftKind
         val rtab = MapHub.activeTab()

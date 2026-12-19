@@ -143,6 +143,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             LayerActionBtn(i18n("↓ 下移"), icon = null, enabled = count > 1 && active > 0) {
                 MapInput.layerMove?.invoke(active, active - 1)
             }
+            LayerActionBtn(i18n("属性模板"), icon = null, enabled = true) {
+                MapHub.showLayerTemplate = true
+            }
         }
 
         // ---- 图层列表 ----
