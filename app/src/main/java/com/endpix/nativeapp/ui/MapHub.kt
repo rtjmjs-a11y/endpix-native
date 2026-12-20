@@ -138,6 +138,8 @@ data class ExtraTileset(
     val rows: Int = 5,
     // 使用层: 地图图层下标(旧数据兼容字段, 当前不再使用)
     val layerIndex: Int = -1,
+    // 该集包含的地图地块层下标(空=全部地块层, 旧数据兼容)
+    val layerIds: List<Int> = emptyList(),
     val viewMode: Int = 2,
     val createdAt: Long = 0L,
 )
@@ -1612,9 +1614,28 @@ object MapHub {
             ?: i18n("图层${layerIdx + 1}", "Layer ${layerIdx + 1}", "Lapisan ${layerIdx + 1}")
     }
 
-    /** 确保组装块当前层是有效的地图地块层(非触发器); 返回是否发生修正. */
-    fun ensureAssembleLayerValid(notify: Boolean = true): Boolean {
+    /** 指定创建集包含的地图地块层(排序后; 空/全部无效时回退为全部地块层). */
+    fun setLayerIndices(set: ExtraTileset): List<Int> {
         val tiles = tileLayerIndices()
+        if (set.layerIds.isEmpty()) return tiles
+        val valid = set.layerIds.filter { it in tiles }.distinct().sorted()
+        if (valid.isNotEmpty()) return valid
+        return if (tiles.isNotEmpty()) listOf(tiles.first()) else emptyList()
+    }
+
+    /** 指定创建集实际显示的图层列表: 当前集=它包含的地图层; 无集=全部地图地块层. */
+    fun activeAssembleLayerList(): List<Int> {
+        val set = activeAssembleSet()
+        return if (set != null) setLayerIndices(set) else tileLayerIndices()
+    }
+
+    /** 指定创建集有效显示模式: 单图层集固定为单层(2); 多层集用自身 viewMode. */
+    fun setViewModeEffective(set: ExtraTileset): Int =
+        if (setLayerIndices(set).size <= 1) 2 else set.viewMode.coerceIn(0, 2)
+
+    /** 确保组装块当前层在(当前集包含的)地图地块层列表内; 返回是否发生修正. */
+    fun ensureAssembleLayerValid(notify: Boolean = true): Boolean {
+        val tiles = activeAssembleLayerList()
         if (tiles.isEmpty()) return false
         if (assembleActiveLayer in tiles) return false
         assembleActiveLayer = tiles.first()
@@ -1627,7 +1648,7 @@ object MapHub {
 
     /** 组装块切换当前地图地块层(仅组装块使用, 不影响地图编辑器当前层). */
     fun selectAssembleLayer(layerIdx: Int) {
-        if (layerIdx !in tileLayerIndices()) return
+        if (layerIdx !in activeAssembleLayerList()) return
         if (assembleActiveLayer == layerIdx) return
         assembleActiveLayer = layerIdx
         if (draftKind == 2) onExtraTilesetSwitch?.invoke(enabledExtraTilesetId)
@@ -1637,9 +1658,11 @@ object MapHub {
     fun activeAssembleSet(): ExtraTileset? =
         extraTilesets.firstOrNull { it.id == enabledExtraTilesetId }
 
-    /** 当前生效的组装块显示模式: 当前创建集自己的模式, 无集时用草稿兜底. */
-    fun effectiveAssembleViewMode(): Int =
-        activeAssembleSet()?.viewMode?.coerceIn(0, 2) ?: assembleViewMode.coerceIn(0, 2)
+    /** 当前生效的组装块显示模式: 当前创建集自己的模式(单图层集固定单层), 无集时用草稿兜底. */
+    fun effectiveAssembleViewMode(): Int {
+        val set = activeAssembleSet()
+        return if (set != null) setViewModeEffective(set) else assembleViewMode.coerceIn(0, 2)
+    }
 
     /** 右侧图层显示模式按钮当前应显示的数值: 组装块=当前集模式; 其它=地图图层显示模式. */
     fun currentDisplayViewMode(): Int =
@@ -1657,16 +1680,25 @@ object MapHub {
         else -> i18n("全部图层", "All layers", "Semua lapisan")
     }
 
-    /** 右侧显示模式单按钮: 地图=循环地图图层显示模式; 组装块=循环当前集模式(无集循环兜底). */
+    /** 右侧显示模式单按钮: 地图=循环地图图层显示模式; 组装块=循环当前集模式(单图层集固定单层). */
     fun cycleLayerDisplayMode() {
         if (draftKind == 2) {
             val si = extraTilesets.indexOfFirst { it.id == enabledExtraTilesetId }
             if (si >= 0) {
                 val set = extraTilesets[si]
-                val v = (set.viewMode.coerceIn(0, 2) + 1) % 3
-                extraTilesets[si] = set.copy(viewMode = v)
-                persistExtraTilesets()
-                onAssembleOverlaysDirty?.invoke()
+                val ops = setLayerIndices(set)
+                if (ops.size <= 1) {
+                    if (set.viewMode != 2) {
+                        extraTilesets[si] = set.copy(viewMode = 2)
+                        persistExtraTilesets()
+                        onAssembleOverlaysDirty?.invoke()
+                    }
+                } else {
+                    val v = (set.viewMode.coerceIn(0, 2) + 1) % 3
+                    extraTilesets[si] = set.copy(viewMode = v)
+                    persistExtraTilesets()
+                    onAssembleOverlaysDirty?.invoke()
+                }
             } else {
                 val v = (assembleViewMode.coerceIn(0, 2) + 1) % 3
                 assembleViewMode = v
@@ -1686,21 +1718,21 @@ object MapHub {
 
     /**
      * 当前创建集内要叠加显示的其它地图地块层下标:
-     * Pair(当前层下方 bottom→top, 当前层上方 bottom→top); 全部=所有地块层, 堆积=当前层及以下, 单层=无.
+     * Pair(当前层下方 bottom→top, 当前层上方 bottom→top); 全部=集内全部层, 堆积=当前层及以下, 单层=无.
      */
     fun assembleOverlayLayers(): Pair<List<Int>, List<Int>> {
         if (draftKind != 2) return Pair(emptyList(), emptyList())
         val set = activeAssembleSet() ?: return Pair(emptyList(), emptyList())
-        val tiles = tileLayerIndices()
-        if (tiles.isEmpty()) return Pair(emptyList(), emptyList())
-        val active = assembleActiveLayer.takeIf { it in tiles } ?: tiles.first()
-        val hi = when (set.viewMode.coerceIn(0, 2)) {
+        val layers = setLayerIndices(set)
+        if (layers.isEmpty()) return Pair(emptyList(), emptyList())
+        val active = assembleActiveLayer.takeIf { it in layers } ?: layers.first()
+        val hi = when (setViewModeEffective(set)) {
             0 -> Int.MAX_VALUE
             1 -> active
             else -> return Pair(emptyList(), emptyList())
         }
-        val below = tiles.filter { it < active }
-        val above = tiles.filter { it > active && it <= hi }
+        val below = layers.filter { it < active }
+        val above = layers.filter { it > active && it <= hi }
         return Pair(below, above)
     }
 
@@ -1727,13 +1759,20 @@ object MapHub {
         val nm = name.trim().ifBlank {
             i18n("组装块$id", "Assembly $id", "Rakitan $id")
         }
-        val vm = if (viewMode == 0) 0 else if (viewMode == 1) 1 else 2
+        val tiles = tileLayerIndices()
+        val wantAll = viewMode == 0 && tiles.size > 1
+        val chosenLayers = if (wantAll) tiles else {
+            val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.firstOrNull()
+            if (cur != null) listOf(cur) else emptyList()
+        }
+        val vm = if (chosenLayers.size <= 1) 2 else 0
         val o = ExtraTileset(
             id = id,
             name = nm.take(24),
             cols = c,
             rows = r,
             layerIndex = layerIndex.coerceAtLeast(-1),
+            layerIds = chosenLayers,
             viewMode = vm,
             createdAt = System.currentTimeMillis(),
         )
@@ -1819,6 +1858,7 @@ object MapHub {
                 extraTilesets[li].id
             }
             enabledExtraTilesetId = next
+            ensureAssembleLayerValid(false)
         }
         if (extraQuickSelId == id) extraQuickSelId = EXTRA_QUICK_NONE
         persistExtraTilesets()
@@ -1836,6 +1876,7 @@ object MapHub {
         if (target == enabledExtraTilesetId) return
         enabledExtraTilesetId = target
         extraQuickSelId = EXTRA_QUICK_NONE
+        ensureAssembleLayerValid(false)
         syncDraftDims()
         persistExtraTilesets()
         if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
@@ -1879,6 +1920,7 @@ object MapHub {
         extraQuickSelId = target
         if (target != enabledExtraTilesetId) {
             enabledExtraTilesetId = target
+            ensureAssembleLayerValid(false)
             syncDraftDims()
             persistExtraTilesets()
             if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
@@ -1921,6 +1963,7 @@ object MapHub {
                 put("id", o.id); put("name", o.name)
                 put("cols", o.cols); put("rows", o.rows)
                 put("layer", o.layerIndex)
+                put("mapLayers", JSONArray().apply { for (l in o.layerIds) put(l) })
                 put("view", o.viewMode)
                 put("created", o.createdAt)
             })
@@ -1937,12 +1980,22 @@ object MapHub {
                 val j = arr.optJSONObject(i) ?: continue
                 val id = j.optInt("id", 0)
                 if (id <= 0) continue
+                val mapLayers = ArrayList<Int>()
+                val mla = j.optJSONArray("mapLayers")
+                if (mla != null) {
+                    for (k in 0 until mla.length()) {
+                        val li = mla.optInt(k, -1)
+                        if (li >= 0 && li !in mapLayers) mapLayers.add(li)
+                    }
+                    mapLayers.sort()
+                }
                 out.add(ExtraTileset(
                     id = id,
                     name = j.optString("name", ""),
                     cols = j.optInt("cols", 5).coerceIn(1, EXTRA_MAX_DIM),
                     rows = j.optInt("rows", 5).coerceIn(1, EXTRA_MAX_DIM),
                     layerIndex = j.optInt("layer", -1).coerceAtLeast(-1),
+                    layerIds = mapLayers,
                     viewMode = j.optInt("view", 2).coerceIn(0, 2),
                     createdAt = j.optLong("created", 0L),
                 ))

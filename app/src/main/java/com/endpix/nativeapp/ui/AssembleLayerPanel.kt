@@ -38,7 +38,8 @@ import java.util.Locale
  *  - 头部: 标题「组装块图层」+ 集数 + 关闭 ✕(只有 ✕ 调 onClose)
  *  - 醒目按钮「+ 创建组装块」
  *  - 创建集列表: MapHub.extraTilesets 倒序(新集在上), 点击切换当前集, 长按编辑集
- *  - 地图地块层列表(当前集): tileLayerIndices 倒序(顶层在上), 点击切换组装块当前层
+ *  - 集内图层列表(当前集): activeAssembleLayerList 倒序(顶层在上), 点击切换组装块当前层
+ *    (单图层集只显示它那一个图层, 多层集显示它包含的全部地块层)
  *
  * 显示模式按钮在右侧工具栏, 本面板只负责创建时选择显示模式, 不重复放置.
  * 扁平 Ep 风格: 纯色块 + 1dp 描边 + 小圆角, 无 Material Card/阴影/渐变.
@@ -48,7 +49,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val items = MapHub.extraTilesets
     val enabledId = MapHub.enabledExtraTilesetId
     val activeSet = MapHub.activeAssembleSet()
-    val tileLayers = MapHub.tileLayerIndices()
+    val layerList = MapHub.activeAssembleLayerList()
     val assembleActiveLayer = MapHub.assembleActiveLayer
 
     val cfg = LocalConfiguration.current
@@ -124,14 +125,15 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 // 数据顺序为旧→新; 列表从上到下显示为 新→旧
                 for (o in items.reversed()) {
-                    val modeText = MapHub.assembleViewModeLong(o.viewMode)
+                    val modeText = MapHub.assembleViewModeLong(MapHub.setViewModeEffective(o))
+                    val layerCount = MapHub.setLayerIndices(o).size
                     val createdText = if (o.createdAt > 0) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
                     val subtitle = i18n(
-                        "${o.cols}×${o.rows} 格 · $modeText · ${tileLayers.size} 层$createdText",
-                        "${o.cols}×${o.rows} tiles · $modeText · ${tileLayers.size} layers$createdText",
-                        "${o.cols}×${o.rows} ubin · $modeText · ${tileLayers.size} lapisan$createdText"
+                        "${o.cols}×${o.rows} 格 · $modeText · $layerCount 层$createdText",
+                        "${o.cols}×${o.rows} tiles · $modeText · $layerCount layers$createdText",
+                        "${o.cols}×${o.rows} ubin · $modeText · $layerCount lapisan$createdText"
                     )
                     AssembleSetRow(
                         o = o,
@@ -153,7 +155,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 maxLines = 1, softWrap = false
             )
             Spacer(Modifier.height(4.dp))
-            if (tileLayers.isEmpty()) {
+            if (layerList.isEmpty()) {
                 Text(
                     i18n(
                         "当前地图没有地块层（触发器层不参与组装块）",
@@ -165,8 +167,8 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 )
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    // 地图地块层下标升序为底→顶; 列表从上到下显示为 顶层→底层(与地图图层面板一致)
-                    for (idx in tileLayers.reversed()) {
+                    // 层下标升序为底→顶; 列表从上到下显示为 顶层→底层(与地图图层面板一致)
+                    for (idx in layerList.reversed()) {
                         AssembleTileLayerRow(
                             name = MapHub.tileLayerName(idx),
                             subtitle = i18n(
@@ -250,9 +252,9 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(5.dp))
             Text(
                 i18n(
-                    "新集按地图地块层（不含触发器层）存储数据；单层=只显示当前层，全部图层=显示该集全部地块层。",
-                    "Each new set stores data per map tile layer (excluding trigger layers); Single = show only the active layer, All layers = show all tile layers of this set.",
-                    "Set baru menyimpan data per lapisan ubin peta (tanpa lapisan pemicu); Tunggal = tampilkan hanya lapisan aktif, Semua lapisan = tampilkan semua lapisan ubin set ini."
+                    "单层=创建只含当前图层的单图层集；全部图层=创建包含地图全部地块层（不含触发器层）的多层集。",
+                    "Single = create a single-layer set containing only the active layer; All layers = create a multi-layer set containing every map tile layer (excluding trigger layers).",
+                    "Tunggal = buat set satu lapisan yang hanya berisi lapisan aktif; Semua lapisan = buat set multi-lapisan yang berisi semua lapisan ubin peta (tanpa lapisan pemicu)."
                 ),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
@@ -305,18 +307,19 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(7.dp))
             AssembleInfoRow(
                 i18n("显示模式", "Display mode", "Mode tampilan"),
-                MapHub.assembleViewModeLong(editSet.viewMode)
+                MapHub.assembleViewModeLong(MapHub.setViewModeEffective(editSet))
             )
             AssembleInfoRow(
                 i18n("创建时间", "Created", "Dibuat"),
                 if (editSet.createdAt > 0) dateFmt.format(Date(editSet.createdAt)) else "—"
             )
+            val editLayerCount = MapHub.setLayerIndices(editSet).size
             AssembleInfoRow(
                 i18n("图层数", "Layers", "Jumlah lapisan"),
                 i18n(
-                    "${tileLayers.size} 层",
-                    "${tileLayers.size} layers",
-                    "${tileLayers.size} lapisan"
+                    "$editLayerCount 层",
+                    "$editLayerCount layers",
+                    "$editLayerCount lapisan"
                 )
             )
             Spacer(Modifier.height(5.dp))
