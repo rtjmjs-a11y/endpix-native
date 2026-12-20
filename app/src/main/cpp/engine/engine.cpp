@@ -2373,11 +2373,10 @@ void Engine::mapTouch(int action, float sx, float sy) {
     const int tool = mapTool_.load();
     if (tool == 10) {   // 框选工具: 基础框选/套索框选/上次裁剪粘贴放置
         if (mapPasteActive_.load()) {
-            if (action == 3) {
-                mapCancelPaste();
-                mapViewDirty_ = true;
-                return;
-            }
+            // 双指手势开始(手势层发 action 3=cancel)只结束幽灵拖拽, 保留裁剪目标等待确认/取消:
+            // 与画布一致——画布双指取消的是未完成的框选/套索, 已完成选区/浮层/裁剪目标都不丢。
+            // 真正放弃放置态走操控面板的「取消」(nativeMapPasteCancel→mapCancelPaste) 或切换其它工具。
+            if (action == 2 || action == 3) return;
             int pw = 0, ph = 0;
             { std::lock_guard<std::mutex> lk(mapPasteMu_); pw = mapPasteW_; ph = mapPasteH_; }
             auto setGhost = [&](int cx, int cy) {
@@ -2400,7 +2399,6 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 return;
             }
             // 抬手不提交: 幽灵停在落点, 由操控面板「确认」提交 / 「取消」放弃
-            if (action == 2) return;
             return;
         }
         if (mapSelMode_.load() == 1) {
