@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.sp
 /**
  * 地图编辑器 → 工作区子菜单（右侧三个地块快捷片下方的切换按钮打开）：
  * 按子菜单规格：epMenuBackground 斜带背景 + 1dp 边框 + 156dp 宽 + 30dp 行高，
- * 在地图 / 平铺化 / 拼装块 三个独立工作区之间切换。
+ * 在地图 / 拼装块 两个独立工作区之间切换（平铺化已移出工作区菜单）。
  */
-/** 工作区子菜单固定高度: padding 10 + header 22 + 3×row 30 + 3×gap 1 = 125dp. */
-val EpWorkspacePanelHeight: Dp = 125.dp
+/** 工作区子菜单固定高度: padding 10 + header 22 + 2×row 30 + 2×gap 1 = 94dp. */
+val EpWorkspacePanelHeight: Dp = 94.dp
 
 @Composable
 fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -59,9 +59,6 @@ fun MapWorkspacePanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         WorkspaceRow(i18n("地图"), 93, subIcon = false, current = MapHub.draftKind == 0) {
             MapHub.switchDraft(0)
-        }
-        WorkspaceRow(i18n("平铺化"), 95, subIcon = true, current = MapHub.draftKind == 1) {
-            MapHub.switchDraft(1)
         }
         WorkspaceRow(i18n("拼装块"), 48, subIcon = false, current = MapHub.draftKind == 2) {
             MapHub.switchDraft(2)

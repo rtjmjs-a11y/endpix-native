@@ -77,7 +77,7 @@ fun MapEditorChrome(
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
                 .offset(y = MapWorkspaceSwitchOffsetY)
         )
-        // 工作区子菜单(地图 / 平铺化 / 拼装块), 面板与切换按钮中心对齐
+        // 工作区子菜单(地图 / 拼装块, 已去掉平铺化), 面板与切换按钮中心对齐
         if (MapHub.showWorkspaceSwitch) {
             MapWorkspacePanel(
                 onClose = { MapHub.showWorkspaceSwitch = false },
@@ -318,7 +318,7 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
 
 /**
  * 右侧「切换工作区」按钮: 位于触发器按钮下方, 所有工作区都显示.
- * - 短按: 开关工作区子菜单(地图 / 平铺化 / 拼装块);
+ * - 短按: 开关工作区子菜单(地图 / 拼装块; 平铺化已移出工作区菜单);
  * - 长按 240ms: 立即弹出子菜单并上下滑每 10dp 实时切换一个工作区, 松手落定并收起菜单.
  */
 @Composable
@@ -347,7 +347,9 @@ private fun MapWorkspaceSwitchButton(modifier: Modifier = Modifier) {
                         var long = false
                         var lastY = down.position.y
                         var acc = 0f
-                        var curIdx = MapHub.draftKind.coerceIn(0, 2)
+                        // 工作区只剩 地图(0) / 拼装块(2); 平铺化(1)不再出现在切换序列
+                        val wsOrder = intArrayOf(0, 2)
+                        var curIdx = wsOrder.indexOf(MapHub.draftKind).let { if (it < 0) 0 else it }
                         val timer = launch {
                             kotlinx.coroutines.delay(240)
                             long = true
@@ -376,17 +378,17 @@ private fun MapWorkspaceSwitchButton(modifier: Modifier = Modifier) {
                                     val n = (curIdx - 1).coerceAtLeast(0)
                                     if (n != curIdx) {
                                         curIdx = n
-                                        MapHub.switchDraft(curIdx)
+                                        MapHub.switchDraft(wsOrder[curIdx])
                                         // switchDraft 会收起面板, 长按滑动期间保持展开
                                         MapHub.showWorkspaceSwitch = true
                                     }
                                 }
                                 while (acc >= stepPx) {
                                     acc -= stepPx
-                                    val n = (curIdx + 1).coerceAtMost(2)
+                                    val n = (curIdx + 1).coerceAtMost(wsOrder.lastIndex)
                                     if (n != curIdx) {
                                         curIdx = n
-                                        MapHub.switchDraft(curIdx)
+                                        MapHub.switchDraft(wsOrder[curIdx])
                                         MapHub.showWorkspaceSwitch = true
                                     }
                                 }
