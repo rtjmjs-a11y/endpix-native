@@ -1007,7 +1007,7 @@ private:
     std::atomic<uint32_t> mapBorderColor_{0xFFFF8A3Du};
     std::atomic<bool> mapBorderOn_{true};
     std::atomic<bool> mapChkOn_{true};
-    std::atomic<int> mapChkCell_{8};
+    std::atomic<int> mapChkCell_{20};
     std::atomic<uint32_t> mapChkA_{0xFF34383Fu};
     std::atomic<uint32_t> mapChkB_{0xFF272B31u};
     std::atomic<bool> mapGridOn_{true};

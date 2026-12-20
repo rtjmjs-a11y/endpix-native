@@ -6855,7 +6855,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.borderOn = mbo
         mvp.borderColor = mbc
         mvp.chkOn = prefs?.getBoolean("mapChkOn", true) ?: true
-        mvp.chkCell = prefs?.getInt("mapChkCell", 8) ?: 8
+        val savedMapChkCell = prefs?.getInt("mapChkCell", 20) ?: 20
+        mvp.chkCell = if (savedMapChkCell == 8) 20 else savedMapChkCell
         mvp.chkA = prefs?.getInt("mapChkA", 0xFF34383Fu.toInt()) ?: 0xFF34383Fu.toInt()
         mvp.chkB = prefs?.getInt("mapChkB", 0xFF272B31u.toInt()) ?: 0xFF272B31u.toInt()
         mvp.gridOn = prefs?.getBoolean("mapGridOn", true) ?: true

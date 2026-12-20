@@ -16,7 +16,7 @@ object MapViewPrefs {
     var borderColor by mutableIntStateOf(0xFFFF8A3Du.toInt())
 
     var chkOn by mutableStateOf(true)
-    var chkCell by mutableIntStateOf(8)
+    var chkCell by mutableIntStateOf(20)
     var chkA by mutableIntStateOf(0xFF34383Fu.toInt())
     var chkB by mutableIntStateOf(0xFF272B31u.toInt())
 
@@ -87,7 +87,7 @@ object MapViewPrefs {
         borderOn = true
         borderColor = 0xFFFF8A3Du.toInt()
         chkOn = true
-        chkCell = 8
+        chkCell = 20
         chkA = 0xFF34383Fu.toInt()
         chkB = 0xFF272B31u.toInt()
         gridOn = true

@@ -16,7 +16,7 @@ struct MapViewParams {
     bool borderOn = true;
     // 地图专用棋盘格/网格线
     bool chkOn = true;
-    int chkCell = 8;
+    int chkCell = 20;
     unsigned chkA = 0xFF34383Fu;
     unsigned chkB = 0xFF272B31u;
     bool gridOn = true;
