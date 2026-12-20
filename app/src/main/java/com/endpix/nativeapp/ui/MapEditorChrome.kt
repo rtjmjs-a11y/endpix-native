@@ -978,8 +978,10 @@ private fun MapTilingObjectHoldButton(modifier: Modifier = Modifier, active: Boo
 /**
  * 组装块额外地块集按钮(右下):
  * - 短按: 开关「额外地块集」面板;
- * - 长按 240ms: 立即弹出面板, 手指继续上下滑每 10dp 切换选中(上滑=上一个, 下滑=下一个),
- *   选中项自动滚入可见区, 滑动期间立即切换当前组装块层; 松手收起面板.
+ * - 长按 240ms: 立即弹出面板, 手指继续滑动(上下/左右同一手势衔接, 按每帧主方向判定轴):
+ *   上下滑每 10dp 切换创建集(上滑=下一个更新集, 下滑=上一个更旧集);
+ *   左右滑每 10dp 切换当前组装图层(左滑=图层列表下一个, 右滑=上一个; 单层集除外);
+ *   松手收起面板.
  */
 @Composable
 private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boolean) {
@@ -1000,8 +1002,10 @@ private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boo
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         var long = false
+                        var lastX = down.position.x
                         var lastY = down.position.y
-                        var acc = 0f
+                        var accX = 0f
+                        var accY = 0f
                         val timer = launch {
                             kotlinx.coroutines.delay(240)
                             long = true
@@ -1021,18 +1025,37 @@ private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boo
                             val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
                             ch.consume()
                             if (long) {
-                                acc += ch.position.y - lastY
+                                val dx = ch.position.x - lastX
+                                val dy = ch.position.y - lastY
+                                lastX = ch.position.x
                                 lastY = ch.position.y
-                                // 上滑(负 dy) = 更上层; 下滑 = 更下层; 每跨 10dp 切一层
-                                while (acc <= -stepPx) {
-                                    acc += stepPx
-                                    MapHub.quickStepExtra(1)
-                                }
-                                while (acc >= stepPx) {
-                                    acc -= stepPx
-                                    MapHub.quickStepExtra(-1)
+                                // 按当前移动主方向定轴: 竖直 → 切换创建集; 水平 → 切换当前图层.
+                                // 换方向时清零另一轴累计, 避免斜向抖动误触; 同一长按内可上下/左右衔接切换.
+                                if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                    accX += dx
+                                    accY = 0f
+                                    while (accX <= -stepPx) {
+                                        accX += stepPx
+                                        MapHub.quickStepAssembleLayer(1)
+                                    }
+                                    while (accX >= stepPx) {
+                                        accX -= stepPx
+                                        MapHub.quickStepAssembleLayer(-1)
+                                    }
+                                } else {
+                                    accY += dy
+                                    accX = 0f
+                                    while (accY <= -stepPx) {
+                                        accY += stepPx
+                                        MapHub.quickStepExtra(1)
+                                    }
+                                    while (accY >= stepPx) {
+                                        accY -= stepPx
+                                        MapHub.quickStepExtra(-1)
+                                    }
                                 }
                             } else {
+                                lastX = ch.position.x
                                 lastY = ch.position.y
                             }
                         }

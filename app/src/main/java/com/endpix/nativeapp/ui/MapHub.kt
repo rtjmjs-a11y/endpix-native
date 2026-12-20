@@ -2156,6 +2156,21 @@ object MapHub {
         }
     }
 
+    /**
+     * 组装块图层长按左右滑动: 切换当前地图地块层.
+     * 仅在多层集内切换(单层集除外, 直接忽略); 顺序按图层列表显示顺序(顶层→底层)循环.
+     * dir=+1 = 下一个(左滑), -1 = 上一个(右滑).
+     */
+    fun quickStepAssembleLayer(dir: Int) {
+        val ordered = activeAssembleLayerList().reversed()
+        if (ordered.size <= 1) return
+        val cur = ordered.indexOfFirst { it == assembleActiveLayer }.let { if (it < 0) 0 else it }
+        val step = if (dir >= 0) 1 else -1
+        val next = ((cur + step) % ordered.size + ordered.size) % ordered.size
+        val target = ordered[next]
+        if (target != assembleActiveLayer) selectAssembleLayer(target)
+    }
+
     fun commitQuickSelectExtra() {
         val target = extraQuickSelId
         extraQuickSelId = EXTRA_QUICK_NONE

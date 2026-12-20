@@ -410,8 +410,8 @@ fun MapEditorScreen(
                 if (MapHub.scratchMode) {
                     Box(
                         Modifier
-                            .background(Ep.Accent.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Bg.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -419,7 +419,7 @@ fun MapEditorScreen(
                                 i18n("组装块 · 分层", "Assembly blocks · Layers", "Blok rakitan · Lapisan")
                             else
                                 i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)"),
-                            color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
+                            color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
                 }
