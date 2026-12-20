@@ -206,6 +206,8 @@ fun DeclarationCategory(versionName: String) {
                         contentAlignment = Alignment.Center
                     ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
                 }
+                // 数码相机受核辐射屏幕特效: 最上层覆盖, 不拦截点击
+                CreditsRadiationEffect(Modifier.fillMaxSize())
             }
         }
     }
