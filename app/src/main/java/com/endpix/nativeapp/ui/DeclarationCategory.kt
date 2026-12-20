@@ -2,6 +2,8 @@ package com.endpix.nativeapp.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,11 +29,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 
 /**
  * 软件声明页(画布设置 / 地图设置共用, 内容完全一致):
@@ -180,6 +186,24 @@ fun DeclarationCategory(versionName: String) {
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
             )) {
+            // 嵌套 Dialog 的窗口默认被挖孔/状态栏顶下去(顶部性能栏区域盖不到):
+            // 显式让窗口布局进挖孔区并全屏铺满, 遮罩与核辐射特效才能盖住顶部性能栏.
+            val dlgView = LocalView.current
+            SideEffect {
+                (dlgView.parent as? DialogWindowProvider)?.window?.let { w ->
+                    w.setLayout(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT
+                    )
+                    w.attributes = w.attributes.apply {
+                        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        else
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                    WindowCompat.setDecorFitsSystemWindows(w, false)
+                }
+            }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
                 .clickable(interactionSource = null, indication = null) { showThanks = false }) {
                 Column(
