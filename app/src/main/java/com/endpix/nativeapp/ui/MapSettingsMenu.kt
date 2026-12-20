@@ -36,6 +36,9 @@ fun MapSettingsMenu(
     onTemplate: () -> Unit = {},
     onSaveCache: () -> Unit = {},
     onResize: () -> Unit = {},
+    onExtraSets: (() -> Unit)? = null,
+    layerModeOn: Boolean = false,
+    onLayerModeToggle: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出
@@ -51,6 +54,15 @@ fun MapSettingsMenu(
             MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
             // 地图 / 平铺化 / 组装块 三个地方都可独立调整自己的尺寸
             MapSettingsMenuRow(43, i18n("调整尺寸"), onResize)
+            if (onLayerModeToggle != null) {
+                MapSettingsMenuToggleRow(
+                    i18n("层模式", "Layer mode", "Mode lapisan"),
+                    layerModeOn, onLayerModeToggle
+                )
+                if (layerModeOn && onExtraSets != null) {
+                    MapSettingsMenuRow(9, i18n("地块集"), onExtraSets)
+                }
+            }
         }
         if (sub == 1) {
             Column(
@@ -103,6 +115,23 @@ private fun MapSettingsMenuRow(
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )
         if (arrow) EpIcon(96, if (accent) Color.Black else Ep.Sub, size = 11.dp)
+    }
+}
+
+@Composable
+private fun MapSettingsMenuToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(30.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label, color = Ep.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
+        )
+        MapSettingSwitch(on) { onClick() }
     }
 }
 

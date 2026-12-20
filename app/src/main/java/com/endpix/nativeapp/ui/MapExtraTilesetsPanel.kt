@@ -78,9 +78,14 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            i18n("点条目切换当前组装块到对应尺寸的组装地块集（每层独立存档）；长按条目编辑；长按右下按钮上下滑快速切换",
-                "Tap to switch current assembly to that sized tileset (each layer has its own data); long-press to edit; hold bottom-right button to slide-switch",
-                "Ketuk untuk beralih ke tileset rakitan berukuran itu (tiap lapisan data sendiri); tekan lama untuk edit; tahan tombol kanan bawah untuk geser"),
+            if (MapHub.assembleLayerMode)
+                i18n("层模式：每个地图图层绑定一个组装地块集；点条目切换当前集，长按条目编辑；右下角图层按钮可切层",
+                    "Layer mode: each map layer binds one assembled tileset; tap to switch current set, long-press to edit; bottom-right layer button switches layers",
+                    "Mode lapisan: tiap lapisan peta terikat satu tileset rakitan; ketuk untuk beralih set, tekan lama untuk edit; tombol lapisan kanan bawah untuk ganti lapisan")
+            else
+                i18n("点条目切换当前组装块到对应尺寸的组装地块集（每层独立存档）；长按条目编辑；长按右下按钮上下滑快速切换",
+                    "Tap to switch current assembly to that sized tileset (each layer has its own data); long-press to edit; hold bottom-right button to slide-switch",
+                    "Ketuk untuk beralih ke tileset rakitan berukuran itu (tiap lapisan data sendiri); tekan lama untuk edit; tahan tombol kanan bawah untuk geser"),
             color = Ep.Sub, fontSize = 7.5.sp, lineHeight = 10.5.sp
         )
         Spacer(Modifier.height(5.dp))

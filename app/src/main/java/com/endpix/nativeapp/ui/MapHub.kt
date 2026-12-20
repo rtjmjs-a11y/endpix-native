@@ -383,6 +383,11 @@ object MapHub {
     var showTilingObjects by mutableStateOf(false)
     // 组装块视图下右下「图层」按钮改为显示额外地块集(创建后才能使用)
     var showExtraTilesets by mutableStateOf(false)
+    // 组装块「层模式」: 开=按地图图层铺设(每个地图瓦片层绑定一个组装地块集, 可用图层面板操作),
+    // 关=普通单层组装草稿
+    var assembleLayerMode by mutableStateOf(false)
+    var onAssembleLayerModeChanged: ((Boolean) -> Unit)? = null
+    private var layerSyncBusy = false
     // 右侧三个地块快捷片下方的「切换工作区」面板(地图/平铺化/组装块)
     var showWorkspaceSwitch by mutableStateOf(false)
     var showResize by mutableStateOf(false)
@@ -540,6 +545,176 @@ object MapHub {
         }
         showToolSub = false
         onDraftSwitch?.invoke(prev, t)
+        if (t == 2) syncAssembleLayerBinding()
+    }
+
+    // ---- 组装块·层模式(按地图层铺设: 地图瓦片层 <-> 组装地块集 绑定) ----
+    fun changeAssembleLayerMode(on: Boolean) {
+        if (assembleLayerMode == on) return
+        assembleLayerMode = on
+        onAssembleLayerModeChanged?.invoke(on)
+        if (on) syncAssembleLayerBinding() else showLayers = false
+    }
+
+    private fun mapLayerNameOf(i: Int): String {
+        val m = layerMeta.getOrNull(i)
+        return m?.name?.takeIf { it.isNotBlank() }
+            ?: i18n("图层${i + 1}", "Layer ${i + 1}", "Lapisan ${i + 1}")
+    }
+
+    fun currentMapLayerName(): String =
+        if (layerCount > 0) mapLayerNameOf(activeLayer.coerceIn(0, layerCount - 1)) else ""
+
+    private fun isDefaultSetName(n: String): Boolean =
+        n.isBlank() || n.startsWith("组装地块集") || n.startsWith("Assembled tileset") ||
+            n.startsWith("Tileset rakitan") || n.startsWith("图层") || n.startsWith("Layer ") ||
+            n.startsWith("Lapisan ")
+
+    /** 层模式: 当前地图图层对应的组装地块集(无则按当前层新建并选中). */
+    fun syncAssembleLayerBinding() {
+        if (layerSyncBusy) return
+        if (draftKind != 2 || !assembleLayerMode || layerCount <= 0) return
+        val L = activeLayer.coerceIn(0, layerCount - 1)
+        if (layerMeta.getOrNull(L)?.type == 1) return   // 触发器层不铺地块, 不建集
+        val ln = mapLayerNameOf(L)
+        val cur = extraTilesets.firstOrNull { it.id == enabledExtraTilesetId }
+        if (cur != null && cur.layerIndex == L) {
+            if (isDefaultSetName(cur.name) && cur.name != ln) {
+                layerSyncBusy = true
+                try { updateExtraTileset(cur.id, ln, cur.cols, cur.rows, L) }
+                finally { layerSyncBusy = false }
+            }
+            return
+        }
+        layerSyncBusy = true
+        try {
+            val bound = extraTilesets.firstOrNull { it.layerIndex == L }
+            when {
+                bound != null -> selectExtraTileset(bound.id)
+                cur != null && cur.layerIndex < 0 -> {
+                    // 当前集未绑定任何层: 默认视为当前图层的一个集
+                    val nm = if (isDefaultSetName(cur.name)) ln else cur.name
+                    updateExtraTileset(cur.id, nm, cur.cols, cur.rows, L)
+                }
+                else -> {
+                    val t = activeTab()
+                    val cols = (t?.draftAssembleW ?: scratchW).coerceIn(1, EXTRA_MAX_DIM)
+                    val rows = (t?.draftAssembleH ?: scratchH).coerceIn(1, EXTRA_MAX_DIM)
+                    val o = createExtraTileset(cols, rows, ln, L)
+                    selectExtraTileset(o.id)
+                }
+            }
+        } finally { layerSyncBusy = false }
+    }
+
+    /** 层模式: 手动选了某个组装地块集后, 让地图当前层与绑定保持一致(别的层则切层, 未绑定则绑定到当前层). */
+    private fun reconcileSelectedExtraLayer() {
+        if (layerSyncBusy) return
+        if (draftKind != 2 || !assembleLayerMode || layerCount <= 0) return
+        val ts = extraTilesets.firstOrNull { it.id == enabledExtraTilesetId } ?: return
+        val L = activeLayer.coerceIn(0, layerCount - 1)
+        if (ts.layerIndex == L) return
+        if (ts.layerIndex in 0 until layerCount) {
+            chooseLayer(ts.layerIndex)
+            return
+        }
+        if (layerMeta.getOrNull(L)?.type == 1) return
+        layerSyncBusy = true
+        try {
+            for (i in extraTilesets.indices) {
+                val o = extraTilesets[i]
+                if (o.layerIndex == L && o.id != ts.id) extraTilesets[i] = o.copy(layerIndex = -1)
+            }
+            val i = extraTilesets.indexOfFirst { it.id == ts.id }
+            if (i >= 0) {
+                val o = extraTilesets[i]
+                val nm = if (isDefaultSetName(o.name)) mapLayerNameOf(L) else o.name
+                extraTilesets[i] = o.copy(name = nm, layerIndex = L)
+            }
+            persistExtraTilesets()
+        } finally { layerSyncBusy = false }
+    }
+
+    /** 层模式下当前层为触发器层/隐藏/锁定时禁止绘制(移动/框选不受限). */
+    fun assembleLayerPaintBlocked(): Boolean {
+        if (draftKind != 2 || !assembleLayerMode) return false
+        if (tool != 0 && tool != 1 && tool != 2 && tool != 3) return false
+        if (layerCount <= 0) return false
+        val L = activeLayer.coerceIn(0, layerCount - 1)
+        if (layerMeta.getOrNull(L)?.type == 1) return true
+        return !layerVisible(L) || layerLocked(L)
+    }
+
+    /** 地图图层改名后, 层模式下绑定该层的集(默认命名)跟随改名. */
+    fun onLayerRenamed(layer: Int, oldName: String, newName: String) {
+        if (!assembleLayerMode) return
+        val i = extraTilesets.indexOfFirst { it.layerIndex == layer }
+        if (i < 0) return
+        val o = extraTilesets[i]
+        if (o.name == oldName || isDefaultSetName(o.name)) {
+            val nn = newName.trim().ifBlank { o.name }.take(24)
+            if (nn != o.name) {
+                extraTilesets[i] = o.copy(name = nn)
+                persistExtraTilesets()
+            }
+        }
+    }
+
+    private fun rebindLayerRefs(f: (Int) -> Int) {
+        var extraChanged = false
+        for (i in extraTilesets.indices) {
+            val o = extraTilesets[i]
+            val nl = f(o.layerIndex)
+            if (nl != o.layerIndex) {
+                extraTilesets[i] = o.copy(layerIndex = nl)
+                extraChanged = true
+            }
+        }
+        var tilingChanged = false
+        for (i in tilingObjects.indices) {
+            val o = tilingObjects[i]
+            val nl = f(o.layerIndex)
+            if (nl != o.layerIndex) {
+                tilingObjects[i] = o.copy(layerIndex = nl)
+                tilingChanged = true
+            }
+        }
+        if (tilingChanged) persistTilingObjects()
+        if (extraChanged) persistExtraTilesets()
+    }
+
+    /** 地图层结构变化: 增层在旧当前层上方插入, 绑定层号跟着重排. */
+    fun rebindAfterLayerAdd(at: Int) {
+        rebindLayerRefs { li -> if (li >= at && li >= 0) li + 1 else li }
+    }
+
+    fun rebindAfterLayerRemove(l: Int) {
+        val activeWasRemoved = extraTilesets.any { it.layerIndex == l && it.id == enabledExtraTilesetId }
+        rebindLayerRefs { li ->
+            when {
+                li < 0 -> li
+                li == l -> -1
+                li > l -> li - 1
+                else -> li
+            }
+        }
+        if (activeWasRemoved && enabledExtraTilesetId > 0) {
+            enabledExtraTilesetId = -1
+            persistExtraTilesets()
+        }
+    }
+
+    fun rebindAfterLayerMove(from: Int, to: Int) {
+        if (from == to) return
+        rebindLayerRefs { li ->
+            when {
+                li < 0 -> li
+                li == from -> to
+                from < to && li > from && li <= to -> li - 1
+                from > to && li >= to && li < from -> li + 1
+                else -> li
+            }
+        }
     }
 
     /** 同步当前工作区草稿尺寸到 UI 镜像(标尺/调整尺寸对话框使用). */
@@ -1656,6 +1831,7 @@ object MapHub {
         if (wasActive) {
             syncDraftDims()
             if (draftKind == 2) onExtraTilesetSwitch?.invoke(-1)
+            if (draftKind == 2 && assembleLayerMode) syncAssembleLayerBinding()
         }
     }
 
@@ -1668,6 +1844,7 @@ object MapHub {
         syncDraftDims()
         persistExtraTilesets()
         if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
+        reconcileSelectedExtraLayer()
     }
 
     fun toggleExtraTilesetEnabled(id: Int) {
@@ -1699,6 +1876,7 @@ object MapHub {
             syncDraftDims()
             persistExtraTilesets()
             if (draftKind == 2) onExtraTilesetSwitch?.invoke(target)
+            reconcileSelectedExtraLayer()
         }
     }
 
@@ -2267,6 +2445,17 @@ object MapHub {
         if (i < 0 || i >= layerCount) return
         activeLayer = i
         onLayerOp?.invoke(2, i, 0)
+        if (draftKind == 2 && assembleLayerMode) syncAssembleLayerBinding()
+    }
+
+    /** 长按图层按钮上下滑切层: 组装块层模式下跳过触发器层. */
+    fun stepLayer(dir: Int) {
+        if (layerCount <= 0) return
+        var i = activeLayer + dir
+        if (draftKind == 2 && assembleLayerMode) {
+            while (i >= 0 && i < layerCount && layerMeta.getOrNull(i)?.type == 1) i += dir
+        }
+        if (i >= 0 && i < layerCount) chooseLayer(i)
     }
 
     fun toggleLayerVisible(i: Int) {
