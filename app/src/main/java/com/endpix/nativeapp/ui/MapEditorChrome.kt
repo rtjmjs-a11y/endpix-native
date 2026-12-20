@@ -38,9 +38,9 @@ import kotlin.math.roundToInt
  * 地图编辑器「画布同款布局」外框.
  *
  * 布局基准(与画布编辑器的 ToolColumn / ColorColumn / BottomButtons 对齐):
- *  - 左侧: EpLayout.btn 宽工具列, EpLayout.btnGap 间距, 垂直居中, 左缘 EpLayout.edge
- *  - 右侧: EpLayout.swatch 宽色板式快捷列, 垂直居中, 右缘 EpLayout.edge;
- *          只放 3 个固定非空地块快捷片(点当前选中片打开 TilesetOverviewDialog)
+ *  - 左侧: EpLayout.btn 宽工具列(6 项), EpLayout.btnGap 间距, 垂直居中, 左缘 EpLayout.edge
+ *  - 右侧: 6 项与左栏逐行平行(同中心/同间距): 图层按钮 / 3 个地块快捷片 / 触发器按钮(仅地图) / 切换工作区;
+ *          右缘 EpLayout.edge, 图层按钮在两个地块区上方
  *  - 底部: EpLayout.bottomY1/bottomY2 两排, 41dp 方块
  *
  * 顶部不画任何命令条: 留给外部 CanvasTabBar 与性能栏.
@@ -61,17 +61,25 @@ fun MapEditorChrome(
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧 3 个固定非空地块快捷片(同画布 ColorColumn, 垂直居中)
-        MapTileRail(
-            Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
+        // 右侧第 1 行: 图层按钮(地图/组装块/平铺化各自的图层入口), 位于选地块区上方
+        MapRightLayerButton(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .offset(y = MapRightLayerOffsetY)
         )
-        // 右侧快捷地块下方: 触发器按钮(仅地图显示; 组装块/平铺化隐藏)
+        // 右侧第 2~4 行: 3 个固定非空地块快捷片(与左栏第 2~4 行对齐)
+        MapTileRail(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = EpLayout.edge)
+                .offset(y = MapRightTileRailOffsetY)
+        )
+        // 右侧第 5 行: 触发器按钮(仅地图显示; 组装块/平铺化隐藏)
         MapRightTriggerButton(
             Modifier.align(Alignment.CenterEnd)
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
                 .offset(y = MapRightTriggerOffsetY)
         )
-        // 触发器下方: 切换工作区按钮(所有工作区都显示, 用于进入/退出组装块等)
+        // 右侧第 6 行: 切换工作区按钮(所有工作区都显示, 用于进入/退出组装块等)
         MapWorkspaceSwitchButton(
             Modifier.align(Alignment.CenterEnd)
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
@@ -110,13 +118,13 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(6, 14),
 )
 
-// 右侧触发器按钮的垂直偏移: 3 个快捷地块列下方留 12dp,
-// 即 (swatch*3 + 3dp*2)/2 + 12dp + btn/2; 地图编辑器子菜单定位共用.
-internal val MapRightTriggerOffsetY: Dp =
-    EpLayout.swatch * 1.5f + 3.dp + 12.dp + EpLayout.btn / 2f
-
-// 右侧工作区切换按钮的垂直偏移: 位于触发器按钮下方 6dp
-internal val MapWorkspaceSwitchOffsetY: Dp = MapRightTriggerOffsetY + EpLayout.btn + 6.dp
+// 左栏 6 项垂直居中: 行距 = btn + btnGap; 第 i 行中心相对父中心的偏移 = pitch * (i - 2.5).
+internal val MapRightRowPitch: Dp = EpLayout.btn + EpLayout.btnGap
+// 右侧第 1 行(图层按钮) / 第 2~4 行(地块快捷片整组) / 第 5 行(触发器) / 第 6 行(工作区切换)
+internal val MapRightLayerOffsetY: Dp = MapRightRowPitch * -2.5f
+internal val MapRightTileRailOffsetY: Dp = MapRightRowPitch * -0.5f
+internal val MapRightTriggerOffsetY: Dp = MapRightRowPitch * 1.5f
+internal val MapWorkspaceSwitchOffsetY: Dp = MapRightRowPitch * 2.5f
 
 // 平铺化工具栏: 画笔/橡皮 + 外八 + 内四 + 新建平铺对象 + 更多工具
 // (换掉油漆桶/图形/触发器)
@@ -270,7 +278,20 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
 }
 
 /**
- * 右侧触发器按钮: 位于 3 个快捷地块下方, 与右侧 swatch 列同中心对齐.
+ * 右侧第 1 行图层按钮: 地图=图层面板(长按上下滑切层); 组装块=组装块图层面板; 平铺化=平铺衔接对象面板.
+ * 位于右侧选地块区(3 个快捷片)上方, 与左栏工具列第 1 行平行.
+ */
+@Composable
+private fun MapRightLayerButton(modifier: Modifier = Modifier) {
+    when (MapHub.draftKind) {
+        2 -> MapExtraTilesetHoldButton(modifier, active = MapHub.showExtraTilesets)
+        1 -> MapTilingObjectHoldButton(modifier, active = MapHub.showTilingObjects)
+        else -> MapLayerHoldButton(modifier, active = MapHub.showLayers)
+    }
+}
+
+/**
+ * 右侧触发器按钮: 位于右侧第 5 行(快捷地块下方), 与右侧 swatch 列同中心对齐.
  * 仅地图视图(draftKind==0)显示; 组装块/平铺化隐藏.
  * 点击: 未选中触发器 -> 选中并展开子菜单; 已选中且展开 -> 收起; 无触发器层时先 Toast 再继续选中.
  */
@@ -690,29 +711,7 @@ private fun MapChromeBottomBar(
                 }
             }
         )
-        // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
-        // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 组装块视图: 改为「额外地块集」面板
-        if (MapHub.draftKind == 2) {
-            // 组装块: 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
-            MapExtraTilesetHoldButton(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                active = MapHub.showExtraTilesets
-            )
-        } else if (MapHub.scratchMode) {
-            // 平铺化: 短按开关平铺衔接对象面板; 长按 240ms 弹出面板并上下滑快速切换当前平铺对象(松手落定并收起)
-            MapTilingObjectHoldButton(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                active = MapHub.showTilingObjects,
-            )
-        } else {
-            MapLayerHoldButton(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                active = MapHub.showLayers
-            )
-        }
+        // 右下: 撤销 / 重做(图层按钮已移到右侧选地块区上方第 1 行; 保存已移入 ⚙ 子菜单)
         MapBottomIcon(
             7,
             Modifier.align(Alignment.BottomEnd)
