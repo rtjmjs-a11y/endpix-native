@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +46,7 @@ fun BackgroundPlateDialog() {
     val ch = BackgroundPlateHub.contentH.toFloat().coerceAtLeast(1f)
     val bmp = s.bitmap
     val img = bmp?.asImageBitmap()
+    var confirmRemove by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = { BackgroundPlateHub.open = false },
@@ -115,9 +119,7 @@ fun BackgroundPlateDialog() {
                     }
                 }
                 BgBtn(i18n("移除", "Remove", "Hapus"), danger = true, modifier = Modifier.weight(1f)) {
-                    s.bitmap = null
-                    s.on = false
-                    BackgroundPlateHub.push()
+                    confirmRemove = true
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -146,6 +148,24 @@ fun BackgroundPlateDialog() {
                 }
             }
         }
+    }
+    if (confirmRemove) {
+        EpConfirmDialog(
+            title = i18n("确认移除背景板", "Remove background plate?", "Hapus papan latar?"),
+            message = i18n(
+                "确定移除当前背景板图片？",
+                "Remove the current background plate image?",
+                "Hapus gambar papan latar saat ini?"
+            ),
+            confirmLabel = i18n("确认移除", "Remove", "Hapus"),
+            onDismiss = { confirmRemove = false },
+            onConfirm = {
+                confirmRemove = false
+                s.bitmap = null
+                s.on = false
+                BackgroundPlateHub.push()
+            }
+        )
     }
 }
 

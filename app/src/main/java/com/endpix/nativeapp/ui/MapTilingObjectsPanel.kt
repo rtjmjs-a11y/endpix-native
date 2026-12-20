@@ -478,6 +478,7 @@ private fun TilingObjectEditDialog(
     var layerIdx by remember(obj.id) { mutableStateOf(obj.layerIndex) }
     var outerType by remember(obj.id) { mutableIntStateOf(obj.outerType) }
     var innerType by remember(obj.id) { mutableIntStateOf(obj.innerType) }
+    var confirmDelete by remember(obj.id) { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
@@ -547,8 +548,7 @@ private fun TilingObjectEditDialog(
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TilingBtn(i18n("删除"), false, danger = true) {
-                        MapHub.deleteTilingObject(obj.id)
-                        onClose()
+                        confirmDelete = true
                     }
                     Spacer(Modifier.weight(1f))
                     TilingBtn(i18n("取消"), false) { onClose() }
@@ -564,6 +564,22 @@ private fun TilingObjectEditDialog(
                 }
             }
         }
+    }
+    if (confirmDelete) {
+        EpConfirmDialog(
+            title = i18n("确认删除平铺对象", "Delete tiling object?", "Hapus objek penataan?"),
+            message = i18n(
+                "确定删除平铺对象「${obj.name.ifBlank { i18n("未命名") }}」？",
+                "Delete tiling object “${obj.name.ifBlank { i18n("Unnamed") }}”?",
+                "Hapus objek penataan “${obj.name.ifBlank { i18n("Tanpa nama") }}”?"
+            ),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                MapHub.deleteTilingObject(obj.id)
+                onClose()
+            }
+        )
     }
 }
 
@@ -858,6 +874,7 @@ private fun CenterTypeEditDialog(
     onClose: () -> Unit,
 ) {
     var name by remember(ct.id) { mutableStateOf(ct.name) }
+    var confirmDelete by remember(ct.id) { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
             Column(
@@ -909,8 +926,7 @@ private fun CenterTypeEditDialog(
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TilingBtn(i18n("删除"), false, danger = true) {
-                        MapHub.deleteCenterType(ct.id)
-                        onClose()
+                        confirmDelete = true
                     }
                     Spacer(Modifier.weight(1f))
                     TilingBtn(i18n("取消"), false) { onClose() }
@@ -922,6 +938,22 @@ private fun CenterTypeEditDialog(
                 }
             }
         }
+    }
+    if (confirmDelete) {
+        EpConfirmDialog(
+            title = i18n("确认删除中心地块类型", "Delete center tile type?", "Hapus tipe ubin tengah?"),
+            message = i18n(
+                "确定删除中心地块类型「${ct.name.ifBlank { i18n("类型${ct.id}") }}」？",
+                "Delete center tile type “${ct.name.ifBlank { i18n("Type ${ct.id}") }}”?",
+                "Hapus tipe ubin tengah “${ct.name.ifBlank { i18n("Tipe ${ct.id}") }}”?"
+            ),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                MapHub.deleteCenterType(ct.id)
+                onClose()
+            }
+        )
     }
 }
 

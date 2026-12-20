@@ -205,6 +205,7 @@ fun PaletteDialog(
     var saveName by remember { mutableStateOf("") }
     var renaming by remember { mutableIntStateOf(-1) }
     var renameText by remember { mutableStateOf("") }
+    var confirmDelPreset by remember { mutableIntStateOf(-1) }
     val nameFocus = remember { FocusRequester() }
 
     fun applyCount(n: Int) {
@@ -421,7 +422,7 @@ fun PaletteDialog(
                                     saving = false
                                 }
                                 Spacer(Modifier.width(4.dp))
-                                PalBtn(i18n("删除"), true, danger = true) { onPresetDelete(i) }
+                                PalBtn(i18n("删除"), true, danger = true) { confirmDelPreset = i }
                             }
                             if (renaming == i) {
                                 Row(
@@ -449,6 +450,24 @@ fun PaletteDialog(
             }
         }
         }
+    }
+    if (confirmDelPreset >= 0) {
+        val pp = presets.getOrNull(confirmDelPreset)
+        val pname = pp?.name ?: ""
+        EpConfirmDialog(
+            title = i18n("确认删除预设", "Delete preset?", "Hapus preset?"),
+            message = i18n(
+                "确定删除调色板预设「$pname」？",
+                "Delete palette preset “$pname”?",
+                "Hapus preset palet “$pname”?"
+            ),
+            onDismiss = { confirmDelPreset = -1 },
+            onConfirm = {
+                val idx = confirmDelPreset
+                confirmDelPreset = -1
+                if (idx >= 0) onPresetDelete(idx)
+            }
+        )
     }
 }
 

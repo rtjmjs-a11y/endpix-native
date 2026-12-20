@@ -67,6 +67,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         .coerceAtMost(maxPanelH).coerceAtLeast(200.dp)
 
     var renameLayer by remember { mutableStateOf<Int?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // 选中层变化时让列表跟随滚动: 长按图层按钮不放上下滑, 选中到可见区外也继续滚,
     // 不会"卡死在一处"
     val listState = rememberLazyListState()
@@ -130,7 +131,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 MapInput.layerAdd?.invoke(1)
             }
             LayerActionBtn(i18n("删除"), icon = 35, enabled = count > 1, danger = true) {
-                MapInput.layerRemove?.invoke(active)
+                confirmDelete = true
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -212,6 +213,21 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     if (renameLayer != null) {
         RenameLayerDialog(renameLayer!!) { renameLayer = null }
+    }
+    if (confirmDelete) {
+        EpConfirmDialog(
+            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?"),
+            message = i18n(
+                "确定删除图层「$activeName」？该层上的全部地块与触发器对象将一并删除。",
+                "Delete layer “$activeName”? All tiles and trigger objects on it will be removed.",
+                "Hapus lapisan “$activeName”? Semua ubin dan objek pemicu di dalamnya akan dihapus."
+            ),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                if (count > 1) MapInput.layerRemove?.invoke(active)
+            }
+        )
     }
 }
 

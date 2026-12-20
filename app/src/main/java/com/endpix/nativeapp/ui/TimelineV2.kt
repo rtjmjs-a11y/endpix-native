@@ -225,6 +225,8 @@ fun TimelinePanel2(
     var swapMode by remember { mutableStateOf(uiPrefs.getBoolean("uiSwapMode", false)) }
     var settingsLayer by remember { mutableIntStateOf(-1) }
     var settingsLayerOp0 by remember { mutableIntStateOf(1000) }
+    var confirmDelFrame by remember { mutableStateOf(false) }
+    var confirmDelLayer by remember { mutableStateOf(false) }
     // 结构版本直接读引擎的: 引擎处理完重排/交换/增删后才 +1, 避免先刷新读到旧缩略图
     val structRev = TimelineHub.structRev
 
@@ -379,13 +381,13 @@ fun TimelinePanel2(
                 Spacer(Modifier.width(3.dp))
                 TlBtn(i18n("复制"), 40.dp, !playingNow) { onFrameOp(1, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn(i18n("删帧"), 40.dp, !playingNow) { onFrameOp(2, 0) }
+                TlBtn(i18n("删帧"), 40.dp, !playingNow) { confirmDelFrame = true }
                 Spacer(Modifier.width(3.dp))
                 TlBtn(if (onion) i18n("洋葱开") else i18n("洋葱"), 48.dp, true, selected = onion) { onOnion(!onion) }
                 Spacer(Modifier.weight(1f))
                 TlBtn(i18n("+层"), 38.dp, !playingNow) { onLayerOp(0, 0) }
                 Spacer(Modifier.width(3.dp))
-                TlBtn(i18n("−层"), 38.dp, !playingNow && layers > 1) { if (layers > 1) onLayerOp(1, 0) }
+                TlBtn(i18n("−层"), 38.dp, !playingNow && layers > 1) { if (layers > 1) confirmDelLayer = true }
             }
             Spacer(Modifier.height(3.dp))
 
@@ -425,7 +427,7 @@ fun TimelinePanel2(
                         Text(i18n("图层"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
                         TlSmall("+") { onLayerOp(0, 0) }
                         Spacer(Modifier.width(2.dp))
-                        TlSmall("−", enabled = layers > 1) { if (layers > 1) onLayerOp(1, 0) }
+                        TlSmall("−", enabled = layers > 1) { if (layers > 1) confirmDelLayer = true }
                     }
                     Box(
                         Modifier.fillMaxWidth().weight(1f)
@@ -797,6 +799,36 @@ fun TimelinePanel2(
                 onClose = { settingsLayer = -1 }
             )
         }
+    }
+    if (confirmDelFrame) {
+        EpConfirmDialog(
+            title = i18n("确认删除帧", "Delete frame?", "Hapus bingkai?"),
+            message = i18n(
+                "将删除当前帧在所有图层上的像素。",
+                "All pixels on the current frame across every layer will be deleted.",
+                "Semua piksel pada bingkai saat ini di semua lapisan akan dihapus."
+            ),
+            onDismiss = { confirmDelFrame = false },
+            onConfirm = {
+                confirmDelFrame = false
+                onFrameOp(2, 0)
+            }
+        )
+    }
+    if (confirmDelLayer) {
+        EpConfirmDialog(
+            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?"),
+            message = i18n(
+                "将删除当前图层在所有帧上的像素。",
+                "All pixels on the current layer across every frame will be deleted.",
+                "Semua piksel pada lapisan saat ini di semua bingkai akan dihapus."
+            ),
+            onDismiss = { confirmDelLayer = false },
+            onConfirm = {
+                confirmDelLayer = false
+                if (layers > 1) onLayerOp(1, 0)
+            }
+        )
     }
 }
 

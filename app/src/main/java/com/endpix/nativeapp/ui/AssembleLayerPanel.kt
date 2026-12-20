@@ -258,6 +258,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         var name by remember(editObj.id) { mutableStateOf(editObj.name) }
         var cols by remember(editObj.id) { mutableStateOf(editObj.cols.toString()) }
         var rows by remember(editObj.id) { mutableStateOf(editObj.rows.toString()) }
+        var confirmDelete by remember(editObj.id) { mutableStateOf(false) }
         AssembleDialogFrame(onDismiss = { editingId = null }) {
             AssembleDialogHeader(
                 title = i18n("编辑组装块", "Edit assembly", "Edit rakitan"),
@@ -296,8 +297,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     primary = false,
                     danger = true
                 ) {
-                    MapHub.deleteExtraTileset(editObj.id)
-                    editingId = null
+                    confirmDelete = true
                 }
                 Spacer(Modifier.weight(1f))
                 AssembleDialogBtn(i18n("取消", "Cancel", "Batal"), primary = false) {
@@ -311,6 +311,22 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     editingId = null
                 }
             }
+        }
+        if (confirmDelete) {
+            EpConfirmDialog(
+                title = i18n("确认删除组装块图层", "Delete assembly layer?", "Hapus lapisan rakitan?"),
+                message = i18n(
+                    "确定删除组装块图层「${editObj.name}」？该层的全部地块数据将被删除且不可恢复。",
+                    "Delete assembly layer “${editObj.name}”? All tile data on this layer will be permanently removed.",
+                    "Hapus lapisan rakitan “${editObj.name}”? Semua data ubin di lapisan ini akan dihapus permanen."
+                ),
+                onDismiss = { confirmDelete = false },
+                onConfirm = {
+                    confirmDelete = false
+                    MapHub.deleteExtraTileset(editObj.id)
+                    editingId = null
+                }
+            )
         }
     }
 }

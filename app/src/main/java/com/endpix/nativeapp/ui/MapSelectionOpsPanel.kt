@@ -63,6 +63,7 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
     val pbuf3 = remember { IntArray(3) }
     // 当前快照: 只在内容变化时整体替换(默认 null = 不显示面板)
     var frame by remember { mutableStateOf<OpsFrame?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         var last: OpsFrame? = null
@@ -199,11 +200,7 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
                     toast(i18n("已裁剪选区", "Selection cropped", "Seleksi dipangkas"))
                 } else toast(failedMsg)
             },
-            35 to {
-                if (MapHub.deleteSelection()) {
-                    toast(i18n("已删除选区", "Selection deleted", "Seleksi dihapus"))
-                } else toast(failedMsg)
-            },
+            35 to { confirmDelete = true },
             36 to { MapHub.cancelSelection() },
         )
 
@@ -231,5 +228,22 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
                 EpIcon(icon, Ep.Text, size = 24.dp)
             }
         }
+    }
+    if (confirmDelete) {
+        EpConfirmDialog(
+            title = i18n("确认删除选区", "Delete selection?", "Hapus seleksi?"),
+            message = i18n(
+                "将删除选区内的全部地块。",
+                "All tiles inside the selection will be deleted.",
+                "Semua ubin di dalam seleksi akan dihapus."
+            ),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                if (MapHub.deleteSelection()) {
+                    toast(i18n("已删除选区", "Selection deleted", "Seleksi dihapus"))
+                } else toast(failedMsg)
+            }
+        )
     }
 }

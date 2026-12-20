@@ -442,6 +442,7 @@ fun MapEditorScreen(
         // 图层面板: 右侧悬浮(当前层摘要/增删/上下移/显隐/锁定/不透明度)
         // 平铺化视图下该位置改为「平铺衔接对象」面板(中间地块/外八角/内四角)
         var editObj by remember { mutableStateOf(false) }
+        var confirmDelTrigger by remember { mutableStateOf(false) }
         if (MapHub.showLayers && !MapHub.scratchMode) {
             MapLayerPanel(
                 onClose = { MapHub.showLayers = false },
@@ -523,12 +524,28 @@ fun MapEditorScreen(
                         color = Ep.Text, fontSize = 9.sp, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     MapTextBtn(i18n("编辑"), true) { editObj = true }
-                    MapTextBtn(i18n("删除"), true, danger = true) { MapInput.objRemove?.invoke(o.layer, o.id) }
+                    MapTextBtn(i18n("删除"), true, danger = true) { confirmDelTrigger = true }
                 }
             }
         }
         if (editObj && MapHub.selectedObject != null) {
             TriggerEditDialog(MapHub.selectedObject!!) { editObj = false }
+        }
+        if (confirmDelTrigger) {
+            val obj = MapHub.selectedObject
+            EpConfirmDialog(
+                title = i18n("确认删除触发器", "Delete trigger?", "Hapus pemicu?"),
+                message = i18n(
+                    "确定删除触发器「${obj?.name ?: ""}」？",
+                    "Delete trigger “${obj?.name ?: ""}”?",
+                    "Hapus pemicu “${obj?.name ?: ""}”?"
+                ),
+                onDismiss = { confirmDelTrigger = false },
+                onConfirm = {
+                    confirmDelTrigger = false
+                    if (obj != null) MapInput.objRemove?.invoke(obj.layer, obj.id)
+                }
+            )
         }
         if (MapHub.showTriggerProps) {
             MapTriggerPropsDialog(MapHub.selectedObject) { MapHub.showTriggerProps = false }

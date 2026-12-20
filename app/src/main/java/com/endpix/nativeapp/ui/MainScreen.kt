@@ -1519,6 +1519,7 @@ private fun SelectionOpsPanel(
     val floating = (flag and 2) != 0
     val view = LocalView.current
     var lastFloat by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(floating) {
         if (floating && !lastFloat) {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1575,11 +1576,28 @@ private fun SelectionOpsPanel(
                         cb()
                     }
                 }
-            } else Modifier.epClickable(interactionSource = null, indication = null) { cb() }
+            } else Modifier.epClickable(interactionSource = null, indication = null) {
+                if (icon == 35) confirmDelete = true else cb()
+            }
             Box(base.then(tapMod), contentAlignment = Alignment.Center) {
                 EpIcon(icon, Ep.Text, size = 24.dp)
             }
         }
+    }
+    if (confirmDelete) {
+        EpConfirmDialog(
+            title = i18n("确认删除选区", "Delete selection?", "Hapus seleksi?"),
+            message = i18n(
+                "将删除选区内的全部像素。",
+                "All pixels inside the selection will be deleted.",
+                "Semua piksel di dalam seleksi akan dihapus."
+            ),
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            }
+        )
     }
     // 裁剪导出: 默认范围=裁剪目标(宽高/pixels 由 MainActivity 从 lastCut 读取)
     if (com.endpix.nativeapp.ui.CropExportHub.exportOpen) {
