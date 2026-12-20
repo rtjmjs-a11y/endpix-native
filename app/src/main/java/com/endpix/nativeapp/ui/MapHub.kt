@@ -1675,6 +1675,16 @@ object MapHub {
     fun currentDisplayViewMode(): Int =
         if (draftKind == 2) effectiveAssembleViewMode() else mapLayerViewMode.coerceIn(0, 2)
 
+    /** 右侧显示模式按钮文案: 单图层集明确写「仅单层」便于与多层集的单层显示区分. */
+    fun currentDisplayViewModeLabel(): String {
+        if (draftKind == 2) {
+            val set = activeAssembleSet()
+            if (set != null && setLayerIndices(set).size <= 1)
+                return i18n("仅单层", "Single only", "Hanya 1 lapis")
+        }
+        return assembleViewModeShort(currentDisplayViewMode())
+    }
+
     fun assembleViewModeShort(mode: Int): String = when (mode) {
         1 -> i18n("堆积", "Stack", "Tumpuk")
         2 -> i18n("单层", "Single", "Tunggal")

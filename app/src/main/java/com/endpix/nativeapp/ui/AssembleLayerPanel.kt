@@ -125,16 +125,27 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 // 数据顺序为旧→新; 列表从上到下显示为 新→旧
                 for (o in items.reversed()) {
-                    val modeText = MapHub.assembleViewModeLong(MapHub.setViewModeEffective(o))
                     val layerCount = MapHub.setLayerIndices(o).size
+                    val singleOnly = layerCount <= 1
+                    val modeText = if (singleOnly)
+                        i18n("仅单层", "Single only", "Hanya satu lapisan")
+                    else MapHub.assembleViewModeLong(MapHub.setViewModeEffective(o))
                     val createdText = if (o.createdAt > 0) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
-                    val subtitle = i18n(
-                        "${o.cols}×${o.rows} 格 · $modeText · $layerCount 层$createdText",
-                        "${o.cols}×${o.rows} tiles · $modeText · $layerCount layers$createdText",
-                        "${o.cols}×${o.rows} ubin · $modeText · $layerCount lapisan$createdText"
-                    )
+                    val subtitle = if (singleOnly) {
+                        i18n(
+                            "${o.cols}×${o.rows} 格 · $modeText$createdText",
+                            "${o.cols}×${o.rows} tiles · $modeText$createdText",
+                            "${o.cols}×${o.rows} ubin · $modeText$createdText"
+                        )
+                    } else {
+                        i18n(
+                            "${o.cols}×${o.rows} 格 · $modeText · $layerCount 层$createdText",
+                            "${o.cols}×${o.rows} tiles · $modeText · $layerCount layers$createdText",
+                            "${o.cols}×${o.rows} ubin · $modeText · $layerCount lapisan$createdText"
+                        )
+                    }
                     AssembleSetRow(
                         o = o,
                         selected = o.id == enabledId,
@@ -150,7 +161,9 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         if (activeSet != null) {
             Spacer(Modifier.height(10.dp))
             Text(
-                i18n("地图地块层", "Map tile layers", "Lapisan ubin peta"),
+                if (layerList.size <= 1)
+                    i18n("地图地块层 · 仅单层", "Map tile layer · Single only", "Lapisan ubin peta · Hanya satu lapisan")
+                else i18n("地图地块层", "Map tile layers", "Lapisan ubin peta"),
                 color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
             )
@@ -305,15 +318,17 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             Spacer(Modifier.height(7.dp))
+            val editLayerCount = MapHub.setLayerIndices(editSet).size
             AssembleInfoRow(
                 i18n("显示模式", "Display mode", "Mode tampilan"),
-                MapHub.assembleViewModeLong(MapHub.setViewModeEffective(editSet))
+                if (editLayerCount <= 1)
+                    i18n("仅单层", "Single only", "Hanya satu lapisan")
+                else MapHub.assembleViewModeLong(editSet.viewMode)
             )
             AssembleInfoRow(
                 i18n("创建时间", "Created", "Dibuat"),
                 if (editSet.createdAt > 0) dateFmt.format(Date(editSet.createdAt)) else "—"
             )
-            val editLayerCount = MapHub.setLayerIndices(editSet).size
             AssembleInfoRow(
                 i18n("图层数", "Layers", "Jumlah lapisan"),
                 i18n(

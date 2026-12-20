@@ -285,7 +285,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
 @Composable
 private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
     val mode = MapHub.currentDisplayViewMode()
-    val label = MapHub.assembleViewModeShort(mode)
+    val label = MapHub.currentDisplayViewModeLabel()
     Column(
         modifier.size(EpLayout.btn)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
