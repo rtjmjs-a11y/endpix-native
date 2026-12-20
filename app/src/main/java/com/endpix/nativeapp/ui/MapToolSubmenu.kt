@@ -4,11 +4,15 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +26,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 /**
@@ -33,6 +39,7 @@ import kotlin.math.roundToInt
 fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
     if (tool != 0 && tool != 1 && tool != 2 && tool != 3 && tool != 5 &&
         tool != 7 && tool != 8 && tool != 10) return
+    var confirmClearLayer by remember { mutableStateOf(false) }
     Column(
         modifier.width(210.dp).epMenuBackground(RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp)).padding(10.dp)
@@ -69,13 +76,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SquareBtn(1, i18n("清空整层"), {
-                        val tab = MapHub.activeTab()
-                        if (tab != null && tab.wTiles > 0 && tab.hTiles > 0) {
-                            MapInput.fillRect?.invoke(
-                                MapHub.activeLayer, 0, 0, tab.wTiles - 1, tab.hTiles - 1, 0
-                            )
-                        }
-                        MapHub.showToolSub = false
+                        confirmClearLayer = true
                     })
                 }
             }
@@ -158,6 +159,75 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+    if (confirmClearLayer) {
+        Dialog(
+            onDismissRequest = { confirmClearLayer = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
+                Column(
+                    Modifier.align(Alignment.Center).width(290.dp)
+                        .epMenuBackground(RoundedCornerShape(6.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                        .clickable(interactionSource = null, indication = null) { }
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        i18n("确认清空整层", "Clear entire layer?", "Hapus seluruh lapisan?"),
+                        color = Ep.Danger, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        i18n(
+                            "将清空当前图层的全部地块，且不可撤销。",
+                            "This will clear all tiles on the current layer. It cannot be undone.",
+                            "Ini akan menghapus semua ubin pada lapisan saat ini dan tidak dapat dibatalkan."
+                        ),
+                        color = Ep.Text, fontSize = 9.sp, lineHeight = 13.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        MapToolDialogBtn(i18n("取消", "Cancel", "Batal"), danger = false) {
+                            confirmClearLayer = false
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        MapToolDialogBtn(i18n("确认清空", "Clear", "Hapus"), danger = true) {
+                            confirmClearLayer = false
+                            val tab = MapHub.activeTab()
+                            if (tab != null && tab.wTiles > 0 && tab.hTiles > 0) {
+                                MapInput.fillRect?.invoke(
+                                    MapHub.activeLayer, 0, 0, tab.wTiles - 1, tab.hTiles - 1, 0
+                                )
+                            }
+                            MapHub.showToolSub = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapToolDialogBtn(label: String, danger: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(26.dp)
+            .background(
+                if (danger) Ep.Danger.copy(alpha = 0.16f) else Ep.Panel2,
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, if (danger) Ep.Danger else Ep.Line, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (danger) Ep.DangerSoft else Ep.Text,
+            fontSize = 9.5.sp,
+            fontWeight = if (danger) FontWeight.Medium else FontWeight.Normal
+        )
     }
 }
 
