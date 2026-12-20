@@ -474,8 +474,8 @@ fun TilesetOverviewDialog() {
                             val gw = g.getOrNull(0) ?: ft.cols
                             val gh = g.getOrNull(1) ?: ft.rows
                             val gc = g.getOrNull(2) ?: 0
-                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用",
-                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · tap to use",
+                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用 / 长按拖选印章",
+                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · tap to use / long-press to stamp",
                                 "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai")
                         } else {
                             i18n("组装块 · ${boardList.size} 个 · 点块查看/选用",
@@ -554,24 +554,49 @@ fun TilesetOverviewDialog() {
                                 color = Ep.Sub, fontSize = 11.sp)
                         }
                     } else if (focusTs != null) {
-                        // 放大单个组装块: 双指缩放 / 单指拖动平移 / 点瓦片选用并关闭总览
+                        // 放大单个组装块: 双指缩放 / 单指拖动平移 / 点瓦片选用并关闭总览 / 长按拖选印章
                         val grid = asmGrids[focusTs.id] ?: intArrayOf(focusTs.cols, focusTs.rows, 0)
-                        AssembledFocusView(
-                            viewKey = focusTs.id,
-                            grid = grid,
-                            atlas = img,
-                            tsCols = cols,
-                            tileW = tileW, tileH = tileH,
-                            margin = margin, spacing = spacing,
-                            onPick = { id ->
-                                if (id > 0) {
-                                    MapHub.chooseTile(id)
+                        Box(Modifier.fillMaxSize()) {
+                            AssembledFocusView(
+                                viewKey = focusTs.id,
+                                grid = grid,
+                                atlas = img,
+                                tsCols = cols,
+                                tileW = tileW, tileH = tileH,
+                                margin = margin, spacing = spacing,
+                                onPick = { id ->
+                                    if (id > 0) {
+                                        MapHub.chooseTile(id)
+                                        requestClose()
+                                    }
+                                },
+                                onStampPicked = { sw, sh, ids ->
+                                    MapHub.setStamp(sw, sh, ids)
                                     requestClose()
+                                },
+                                onExit = { if (asmFocusId != null) asmFocusId = null else boardMode = false },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            // 左下角: 选取整个(把整个组装块当印章用)
+                            MergeSelectAllButton(
+                                modifier = Modifier.align(Alignment.BottomStart)
+                                    .padding(start = 8.dp, bottom = 10.dp)
+                            ) {
+                                val gw = grid.getOrNull(0) ?: 0
+                                val gh = grid.getOrNull(1) ?: 0
+                                val ids = if (gw > 0 && gh > 0) assembledStampIds(grid, 0, 0, gw - 1, gh - 1) else null
+                                if (ids != null) {
+                                    MapHub.setStamp(gw, gh, ids)
+                                    requestClose()
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        ctx,
+                                        i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                 }
-                            },
-                            onExit = { if (asmFocusId != null) asmFocusId = null else boardMode = false },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                            }
+                        }
                     } else {
                         // 与地块集总览同款块网格: 显示 组装块草稿 + 全部组装地块集
                         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -2623,6 +2648,7 @@ private fun AssembledFocusView(
     spacing: Int,
     onPick: (Int) -> Unit,
     onExit: () -> Unit,
+    onStampPicked: ((Int, Int, IntArray) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val gw = (grid.getOrNull(0) ?: 1).coerceAtLeast(1)
@@ -2660,6 +2686,8 @@ private fun AssembledFocusView(
     }
     val currentOnPick by rememberUpdatedState(onPick)
     val currentOnExit by rememberUpdatedState(onExit)
+    val currentOnStamp by rememberUpdatedState(onStampPicked)
+    var stampRect by remember { mutableStateOf<IntArray?>(null) }
     val tapModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
         fun cellAt(pos: Offset): IntArray? {
             val areaW = size.width.toFloat()
@@ -2696,14 +2724,106 @@ private fun AssembledFocusView(
                 }
             }
         }
+        fun buildStamp(c0: Int, r0: Int, c1: Int, r1: Int) {
+            val sw = c1 - c0 + 1
+            val sh = r1 - r0 + 1
+            if (sw <= 0 || sh <= 0) return
+            val ids = IntArray(sw * sh)
+            var any = false
+            for (k in 0 until count) {
+                val idx = grid[3 + k * 2]
+                val id = grid[4 + k * 2]
+                if (id <= 0 || idx < 0 || idx >= gw * gh) continue
+                val c = idx % gw
+                val r = idx / gw
+                if (c < c0 || c > c1 || r < r0 || r > r1) continue
+                ids[(r - r0) * sw + (c - c0)] = id
+                any = true
+            }
+            if (any) currentOnStamp?.invoke(sw, sh, ids)
+        }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val slop = viewConfiguration.touchSlop
-            var lastCentroid: Offset? = down.position
-            var lastDist = 0f
-            var multi = false
-            var dragged = false
-            var moving = false
+            // 印章长按判定: 320ms 内抬手=点选; 超时=进入印章框选; 期间明显滑动/第二指加入=按普通平移/缩放处理
+            val stampStart = if (currentOnStamp != null) cellAt(down.position) else null
+            var stamping = false
+            var earlyMoved = false
+            var earlyMulti = false
+            var earlyCentroid: Offset? = null
+            var earlyDist = 0f
+            if (stampStart != null) {
+                val early = withTimeoutOrNull(320) {
+                    var res = 0
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) { res = 1; break }
+                        if (pressed.size >= 2) {
+                            earlyMulti = true
+                            val p1 = pressed[0]
+                            val p2 = pressed[1]
+                            earlyCentroid = (p1.position + p2.position) * 0.5f
+                            earlyDist = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                            res = 0
+                            break
+                        }
+                        val ch = pressed[0]
+                        if ((ch.position - down.position).getDistance() > slop) {
+                            earlyMoved = true
+                            earlyCentroid = ch.position
+                            res = 0
+                            break
+                        }
+                    }
+                    res
+                }
+                if (early == 1) {
+                    handleTap(down.position)
+                    return@awaitEachGesture
+                }
+                stamping = early == null
+            }
+            if (stamping && stampStart != null) {
+                val gc0 = stampStart[0] + ox
+                val gr0 = stampStart[1] + oy
+                stampRect = intArrayOf(gc0, gr0, gc0, gr0)
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            val rect = stampRect
+                            stampRect = null
+                            if (rect != null) buildStamp(rect[0], rect[1], rect[2], rect[3])
+                            return@awaitEachGesture
+                        }
+                        if (pressed.size >= 2) {
+                            stampRect = null
+                            waitForUpOrCancellation()
+                            return@awaitEachGesture
+                        }
+                        val ch = pressed[0]
+                        val cur = cellAt(ch.position)
+                        if (cur != null) {
+                            val gc = cur[0] + ox
+                            val gr = cur[1] + oy
+                            stampRect = intArrayOf(
+                                minOf(gc0, gc), minOf(gr0, gr),
+                                maxOf(gc0, gc), maxOf(gr0, gr)
+                            )
+                        }
+                        ch.consume()
+                    }
+                } finally {
+                    stampRect = null
+                }
+            }
+            var lastCentroid: Offset? = earlyCentroid ?: down.position
+            var lastDist = earlyDist
+            var multi = earlyMulti
+            var dragged = earlyMoved || earlyMulti
+            var moving = earlyMoved || earlyMulti
             while (true) {
                 val ev = awaitPointerEvent()
                 val pressed = ev.changes.filter { it.pressed }
@@ -2856,6 +2976,21 @@ private fun AssembledFocusView(
                     break
                 }
             }
+            // 印章框选高亮
+            val sr = stampRect
+            if (sr != null) {
+                val sc0 = (sr[0] - ox).coerceIn(0, vw - 1)
+                val sr0 = (sr[1] - oy).coerceIn(0, vh - 1)
+                val sc1 = (sr[2] - ox).coerceIn(0, vw - 1)
+                val sr1 = (sr[3] - oy).coerceIn(0, vh - 1)
+                val x0 = left + minOf(sc0, sc1) * cw
+                val y0 = top + minOf(sr0, sr1) * ch
+                val w0 = (kotlin.math.abs(sc1 - sc0) + 1) * cw
+                val h0 = (kotlin.math.abs(sr1 - sr0) + 1) * ch
+                drawRect(Ep.Accent.copy(alpha = 0.22f), Offset(x0, y0), Size(w0, h0))
+                drawRect(Color.White.copy(alpha = 0.9f), Offset(x0, y0), Size(w0, h0),
+                    style = Stroke(2.dp.toPx()))
+            }
             // 蓝色外框(同合并集块分界蓝框)
             drawRect(
                 Ep.Accent.copy(alpha = 0.72f),
@@ -2865,6 +3000,33 @@ private fun AssembledFocusView(
             )
         }
     }
+}
+
+/** 组装块网格快照 [w,h,count,idx,id,...] 的指定矩形区域转为印章 ids(行优先, 0=空/无块); 无地块返回 null. */
+private fun assembledStampIds(grid: IntArray, c0: Int, r0: Int, c1: Int, r1: Int): IntArray? {
+    val w = grid.getOrNull(0) ?: 0
+    val h = grid.getOrNull(1) ?: 0
+    if (w <= 0 || h <= 0) return null
+    val cc0 = minOf(c0, c1).coerceIn(0, w - 1)
+    val cc1 = maxOf(c0, c1).coerceIn(0, w - 1)
+    val rr0 = minOf(r0, r1).coerceIn(0, h - 1)
+    val rr1 = maxOf(r0, r1).coerceIn(0, h - 1)
+    val sw = cc1 - cc0 + 1
+    val sh = rr1 - rr0 + 1
+    val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
+    val ids = IntArray(sw * sh)
+    var any = false
+    for (k in 0 until count) {
+        val idx = grid[3 + k * 2]
+        val id = grid[4 + k * 2]
+        if (id <= 0 || idx < 0 || idx >= w * h) continue
+        val c = idx % w
+        val r = idx / w
+        if (c < cc0 || c > cc1 || r < rr0 || r > rr1) continue
+        ids[(r - rr0) * sw + (c - cc0)] = id
+        any = true
+    }
+    return if (any) ids else null
 }
 
 private fun assembledTilesetGeom(areaW: Float, areaH: Float, w: Int, h: Int, tw: Int, th: Int): FloatArray {
