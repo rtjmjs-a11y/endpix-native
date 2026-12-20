@@ -3,7 +3,8 @@ package com.endpix.nativeapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -60,43 +61,84 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     var creating by remember { mutableStateOf(false) }
     var editingSetId by remember { mutableStateOf<Int?>(null) }
-    // 左右划动切换创建集: 左滑=列表下一个(更旧), 右滑=上一个(更新), 到头循环
-    var swipeAccum by remember { mutableFloatStateOf(0f) }
+
+    // 自定义横向划动手势: 水平占优才拦截(容忍轻微上下抖动), 竖直滑动仍交给面板滚动;
+    // 解决 detectHorizontalDragGestures 在 scroll 容器里被竖向 slop 抢走、手指略斜就失效的问题.
+    fun swipeZone(onSwipe: (Float) -> Unit): Modifier = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val slop = viewConfiguration.touchSlop
+            var decided = false
+            var horizontal = false
+            var acc = 0f
+            var fire = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                if (ev.changes.count { it.pressed } >= 2) break
+                val ch = ev.changes.firstOrNull { it.id == down.id }
+                    ?: ev.changes.firstOrNull() ?: break
+                val dx = ch.position.x - down.position.x
+                val dy = ch.position.y - down.position.y
+                if (!decided) {
+                    if (dx * dx + dy * dy > slop * slop) {
+                        decided = true
+                        horizontal = kotlin.math.abs(dx) >= kotlin.math.abs(dy) * 0.65f
+                        if (!horizontal) break
+                        acc = dx
+                        if (ch.pressed) ch.consume()
+                    }
+                } else {
+                    acc = dx
+                    if (ch.pressed) ch.consume()
+                }
+                if (!ch.pressed) {
+                    fire = decided && horizontal
+                    break
+                }
+            }
+            if (fire) {
+                val threshold = 48.dp.toPx()
+                if (kotlin.math.abs(acc) >= threshold) onSwipe(acc)
+            }
+        }
+    }
+    // 左滑=列表下一个, 右滑=上一个, 到头循环
+    val switchSetBySwipe: (Float) -> Unit = { dx ->
+        val ordered = MapHub.extraTilesets.reversed()
+        if (ordered.size > 1) {
+            val cur = ordered.indexOfFirst { it.id == MapHub.enabledExtraTilesetId }
+            if (cur >= 0) {
+                val step = if (dx < 0f) 1 else -1
+                val next = ((cur + step) % ordered.size + ordered.size) % ordered.size
+                MapHub.selectExtraTileset(ordered[next].id)
+            }
+        }
+    }
+    // 图层区划动: 多层集切换当前层; 单层集除外(回退为切换创建集)
+    val switchLayerOrSetBySwipe: (Float) -> Unit = { dx ->
+        val ordered = MapHub.activeAssembleLayerList().reversed()
+        if (ordered.size > 1) {
+            val cur = ordered.indexOfFirst { it == MapHub.assembleActiveLayer }
+            if (cur >= 0) {
+                val step = if (dx < 0f) 1 else -1
+                val next = ((cur + step) % ordered.size + ordered.size) % ordered.size
+                MapHub.selectAssembleLayer(ordered[next])
+            }
+        } else {
+            switchSetBySwipe(dx)
+        }
+    }
 
     Column(
         modifier.width(252.dp).heightIn(min = 240.dp, max = maxPanelH)
             .epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { swipeAccum = 0f },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        swipeAccum += dragAmount
-                    },
-                    onDragEnd = {
-                        val threshold = 48.dp.toPx()
-                        if (swipeAccum <= -threshold || swipeAccum >= threshold) {
-                            val ordered = MapHub.extraTilesets.reversed()
-                            if (ordered.size > 1) {
-                                val cur = ordered.indexOfFirst { it.id == MapHub.enabledExtraTilesetId }
-                                if (cur >= 0) {
-                                    val step = if (swipeAccum < 0f) 1 else -1
-                                    val next = ((cur + step) % ordered.size + ordered.size) % ordered.size
-                                    MapHub.selectExtraTileset(ordered[next].id)
-                                }
-                            }
-                        }
-                        swipeAccum = 0f
-                    },
-                    onDragCancel = { swipeAccum = 0f }
-                )
-            }
             // 面板吃点击: 点空白不会落到下面视口(空 clickable 不震, 沿用 MapLayerPanel)
             .clickable(interactionSource = null, indication = null) { }
             .verticalScroll(rememberScrollState())
             .padding(8.dp)
     ) {
+        Column(Modifier.fillMaxWidth().then(swipeZone(switchSetBySwipe))) {
         // ---- 头部 ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -185,8 +227,10 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
 
+        }
         // ---- 地图地块层 / 未选创建集提示 ----
         if (activeSet != null) {
+            Column(Modifier.fillMaxWidth().then(swipeZone(switchLayerOrSetBySwipe))) {
             Spacer(Modifier.height(10.dp))
             Text(
                 if (layerList.size <= 1)
@@ -222,6 +266,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         )
                     }
                 }
+            }
             }
         }
     }
