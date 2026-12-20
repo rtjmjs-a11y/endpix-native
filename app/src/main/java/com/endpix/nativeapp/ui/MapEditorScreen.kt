@@ -296,6 +296,10 @@ fun MapEditorScreen(
     LaunchedEffect(MapHub.selAllLayers) {
         MapInput.selAllLayersSet?.invoke(MapHub.selAllLayers)
     }
+    // 组装块当前层固定跟随地图地块层(排除触发器层): 地图图层结构变化时校正当前层
+    LaunchedEffect(MapHub.draftKind, MapHub.layerCount, MapHub.layerMeta) {
+        if (MapHub.draftKind == 2) MapHub.ensureAssembleLayerValid()
+    }
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {

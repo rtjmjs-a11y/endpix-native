@@ -31,11 +31,14 @@ import java.util.Locale
 /**
  * 组装块工作区「图层」悬浮面板(仅组装块使用, 右下角图层按钮打开).
  *
+ * 模型: 集是集, 图层是图层. 图层固定按地图地块层(排除触发器层)来,
+ * 每个创建集在这些地图地块层上分别存独立数据.
+ *
  * 结构自上而下(面板整体可滚动, 列表均为普通 Column 循环):
  *  - 头部: 标题「组装块图层」+ 集数 + 关闭 ✕(只有 ✕ 调 onClose)
  *  - 醒目按钮「+ 创建组装块」
  *  - 创建集列表: MapHub.extraTilesets 倒序(新集在上), 点击切换当前集, 长按编辑集
- *  - 集内图层列表(当前集): set.layers 倒序(顶层在上), 点击切换当前层, 长按编辑图层
+ *  - 地图地块层列表(当前集): tileLayerIndices 倒序(顶层在上), 点击切换组装块当前层
  *
  * 显示模式按钮在右侧工具栏, 本面板只负责创建时选择显示模式, 不重复放置.
  * 扁平 Ep 风格: 纯色块 + 1dp 描边 + 小圆角, 无 Material Card/阴影/渐变.
@@ -45,6 +48,8 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val items = MapHub.extraTilesets
     val enabledId = MapHub.enabledExtraTilesetId
     val activeSet = MapHub.activeAssembleSet()
+    val tileLayers = MapHub.tileLayerIndices()
+    val assembleActiveLayer = MapHub.assembleActiveLayer
 
     val cfg = LocalConfiguration.current
     // 顶部 104dp 由调用方留出; 底部为地图底栏(约 150dp)让位; 上限 520dp, 下限 240dp
@@ -53,7 +58,6 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     var creating by remember { mutableStateOf(false) }
     var editingSetId by remember { mutableStateOf<Int?>(null) }
-    var editingLayerId by remember { mutableStateOf<Int?>(null) }
 
     Column(
         modifier.width(252.dp).heightIn(min = 240.dp, max = maxPanelH)
@@ -125,9 +129,9 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
                     val subtitle = i18n(
-                        "${o.cols}×${o.rows} 格 · $modeText · ${o.layers.size} 层$createdText",
-                        "${o.cols}×${o.rows} tiles · $modeText · ${o.layers.size} layers$createdText",
-                        "${o.cols}×${o.rows} ubin · $modeText · ${o.layers.size} lapisan$createdText"
+                        "${o.cols}×${o.rows} 格 · $modeText · ${tileLayers.size} 层$createdText",
+                        "${o.cols}×${o.rows} tiles · $modeText · ${tileLayers.size} layers$createdText",
+                        "${o.cols}×${o.rows} ubin · $modeText · ${tileLayers.size} lapisan$createdText"
                     )
                     AssembleSetRow(
                         o = o,
@@ -140,42 +144,40 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
 
-        // ---- 集内图层 / 未选创建集提示 ----
+        // ---- 地图地块层 / 未选创建集提示 ----
         if (activeSet != null) {
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    i18n("集内图层", "Set layers", "Lapisan set"),
-                    color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 1, softWrap = false
-                )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.height(20.dp)
-                        .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                        .epClickable(interactionSource = null, indication = null) {
-                            MapHub.createAssembleLayer()
-                        }
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        i18n("+ 新建图层", "+ New layer", "+ Lapisan baru"),
-                        color = Ep.Text, fontSize = 7.5.sp, maxLines = 1, softWrap = false
-                    )
-                }
-            }
+            Text(
+                i18n("地图地块层", "Map tile layers", "Lapisan ubin peta"),
+                color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false
+            )
             Spacer(Modifier.height(4.dp))
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                // 数据顺序为底→顶; 列表从上到下显示为 顶层→底层
-                for (l in activeSet.layers.reversed()) {
-                    AssembleLayerRow(
-                        l = l,
-                        selected = l.id == activeSet.activeLayerId,
-                        onTap = { MapHub.selectAssembleLayer(l.id) },
-                        onLongPress = { editingLayerId = l.id }
-                    )
+            if (tileLayers.isEmpty()) {
+                Text(
+                    i18n(
+                        "当前地图没有地块层（触发器层不参与组装块）",
+                        "The current map has no tile layers (trigger layers do not participate in assembly).",
+                        "Peta saat ini tidak memiliki lapisan ubin (lapisan pemicu tidak ikut dalam rakitan)."
+                    ),
+                    color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    // 地图地块层下标升序为底→顶; 列表从上到下显示为 顶层→底层(与地图图层面板一致)
+                    for (idx in tileLayers.reversed()) {
+                        AssembleTileLayerRow(
+                            name = MapHub.tileLayerName(idx),
+                            subtitle = i18n(
+                                "${activeSet.cols}×${activeSet.rows} 格",
+                                "${activeSet.cols}×${activeSet.rows} tiles",
+                                "${activeSet.cols}×${activeSet.rows} ubin"
+                            ),
+                            selected = idx == assembleActiveLayer,
+                            onTap = { MapHub.selectAssembleLayer(idx) }
+                        )
+                    }
                 }
             }
         } else {
@@ -248,9 +250,9 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(5.dp))
             Text(
                 i18n(
-                    "新集会附带一个当前图层；单层=只显示该集当前层，全部图层=显示该集所有层。",
-                    "A new set comes with one active layer; Single = show only this set's active layer, All layers = show every layer in this set.",
-                    "Set baru disertai satu lapisan aktif; Tunggal = tampilkan hanya lapisan aktif set ini, Semua lapisan = tampilkan semua lapisan dalam set ini."
+                    "新集按地图地块层（不含触发器层）存储数据；单层=只显示当前层，全部图层=显示该集全部地块层。",
+                    "Each new set stores data per map tile layer (excluding trigger layers); Single = show only the active layer, All layers = show all tile layers of this set.",
+                    "Set baru menyimpan data per lapisan ubin peta (tanpa lapisan pemicu); Tunggal = tampilkan hanya lapisan aktif, Semua lapisan = tampilkan semua lapisan ubin set ini."
                 ),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
@@ -312,17 +314,17 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             AssembleInfoRow(
                 i18n("图层数", "Layers", "Jumlah lapisan"),
                 i18n(
-                    "${editSet.layers.size} 层",
-                    "${editSet.layers.size} layers",
-                    "${editSet.layers.size} lapisan"
+                    "${tileLayers.size} 层",
+                    "${tileLayers.size} layers",
+                    "${tileLayers.size} lapisan"
                 )
             )
             Spacer(Modifier.height(5.dp))
             Text(
                 i18n(
-                    "修改尺寸按左上角保留已有地块，并同步到该集所有图层。",
-                    "Resizing keeps existing tiles anchored at the top-left and applies to every layer in this set.",
-                    "Ubah ukuran mempertahankan ubin yang ada dari kiri atas dan diterapkan ke semua lapisan dalam set ini."
+                    "修改尺寸按左上角保留已有地块，并同步到该集全部地图地块层。",
+                    "Resizing keeps existing tiles anchored at the top-left and applies to every map tile layer of this set.",
+                    "Ubah ukuran mempertahankan ubin yang ada dari kiri atas dan diterapkan ke semua lapisan ubin peta set ini."
                 ),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
@@ -361,64 +363,6 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     confirmDelete = false
                     editingSetId = null
                     MapHub.deleteExtraTileset(editSet.id)
-                }
-            )
-        }
-    }
-
-    // ---- 集内图层编辑对话框 ----
-    val editLayer = editingLayerId?.let { id ->
-        activeSet?.layers?.firstOrNull { it.id == id }
-    }
-    if (activeSet != null && editLayer != null) {
-        val setId = activeSet.id
-        val canDelete = activeSet.layers.size > 1
-        var name by remember(setId, editLayer.id) { mutableStateOf(editLayer.name) }
-        var confirmDelete by remember(setId, editLayer.id) { mutableStateOf(false) }
-        AssembleDialogFrame(onDismiss = { editingLayerId = null }) {
-            AssembleDialogHeader(
-                title = i18n("编辑图层", "Edit layer", "Edit lapisan"),
-                onClose = { editingLayerId = null }
-            )
-            Spacer(Modifier.height(8.dp))
-            AssembleTextField(i18n("名称", "Name", "Nama"), name) { name = it.take(24) }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AssembleDialogBtn(
-                    i18n("删除", "Delete", "Hapus"),
-                    primary = false,
-                    danger = true,
-                    enabled = canDelete
-                ) {
-                    confirmDelete = true
-                }
-                Spacer(Modifier.weight(1f))
-                AssembleDialogBtn(i18n("取消", "Cancel", "Batal"), primary = false) {
-                    editingLayerId = null
-                }
-                Spacer(Modifier.width(5.dp))
-                AssembleDialogBtn(i18n("保存", "Save", "Simpan"), primary = true) {
-                    MapHub.updateAssembleLayer(setId, editLayer.id, name)
-                    editingLayerId = null
-                }
-            }
-        }
-        if (confirmDelete) {
-            val layerName = editLayer.name.ifBlank {
-                i18n("未命名", "Unnamed", "Tanpa nama")
-            }
-            EpConfirmDialog(
-                title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?"),
-                message = i18n(
-                    "确定删除图层「$layerName」？该层的全部地块数据将被删除且不可恢复。",
-                    "Delete layer “$layerName”? All tile data on this layer will be permanently removed.",
-                    "Hapus lapisan “$layerName”? Semua data ubin di lapisan ini akan dihapus permanen."
-                ),
-                onDismiss = { confirmDelete = false },
-                onConfirm = {
-                    confirmDelete = false
-                    editingLayerId = null
-                    if (canDelete) MapHub.deleteAssembleLayer(editLayer.id)
                 }
             )
         }
@@ -480,13 +424,13 @@ private fun AssembleSetRow(
     }
 }
 
-/** 集内图层行: 图层图标 + 名称/尺寸 + 当前层标记; 当前层整行 HighlightSel 高亮; 点击切换, 长按编辑. */
+/** 地图地块层行: 图层图标 + 名称/尺寸 + 当前层标记; 当前层整行 HighlightSel 高亮; 点击切换. */
 @Composable
-private fun AssembleLayerRow(
-    l: AssembleLayer,
+private fun AssembleTileLayerRow(
+    name: String,
+    subtitle: String,
     selected: Boolean,
     onTap: () -> Unit,
-    onLongPress: () -> Unit,
 ) {
     val mainTint = if (selected) Color.Black else Ep.Text
     val subTint = if (selected) Color.Black.copy(alpha = 0.65f) else Ep.Sub
@@ -494,12 +438,7 @@ private fun AssembleLayerRow(
         Modifier.fillMaxWidth().height(42.dp)
             .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (selected) Color.Black else Ep.Line, RoundedCornerShape(4.dp))
-            .pointerInput(l.id) {
-                detectTapGestures(
-                    onTap = { onTap() },
-                    onLongPress = { onLongPress() }
-                )
-            }
+            .epClickable(interactionSource = null, indication = null) { onTap() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -507,18 +446,14 @@ private fun AssembleLayerRow(
         Spacer(Modifier.width(7.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                l.name.ifBlank { i18n("未命名", "Unnamed", "Tanpa nama") },
+                name,
                 color = mainTint,
                 fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(1.dp))
             Text(
-                i18n(
-                    "${l.cols}×${l.rows} 格",
-                    "${l.cols}×${l.rows} tiles",
-                    "${l.cols}×${l.rows} ubin"
-                ),
+                subtitle,
                 color = subTint,
                 fontSize = 7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
@@ -678,35 +613,34 @@ private fun AssembleDialogBtn(
     label: String,
     primary: Boolean,
     danger: Boolean = false,
-    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val bgTint = when {
-        danger -> Ep.Danger.copy(alpha = if (enabled) 0.16f else 0.06f)
-        primary -> if (enabled) Ep.HighlightSel else Ep.HighlightSel.copy(alpha = 0.4f)
-        else -> Ep.Panel2
-    }
-    val borderTint = when {
-        danger -> if (enabled) Ep.Danger else Ep.Danger.copy(alpha = 0.35f)
-        primary -> if (enabled) Ep.HighlightSel else Ep.HighlightSel.copy(alpha = 0.4f)
-        else -> Ep.Line
-    }
-    val textTint = when {
-        danger -> if (enabled) Ep.DangerSoft else Ep.DangerSoft.copy(alpha = 0.35f)
-        primary -> if (enabled) Color.Black else Color.Black.copy(alpha = 0.45f)
-        else -> if (enabled) Ep.Text else Ep.Sub.copy(alpha = 0.45f)
-    }
     Box(
         Modifier.height(26.dp)
-            .background(bgTint, RoundedCornerShape(4.dp))
-            .border(1.dp, borderTint, RoundedCornerShape(4.dp))
-            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
+            .background(
+                when {
+                    danger -> Ep.Danger.copy(alpha = 0.16f)
+                    primary -> Ep.HighlightSel
+                    else -> Ep.Panel2
+                },
+                RoundedCornerShape(4.dp)
+            )
+            .border(1.dp, when {
+                danger -> Ep.Danger
+                primary -> Ep.HighlightSel
+                else -> Ep.Line
+            }, RoundedCornerShape(4.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = textTint,
+            color = when {
+                danger -> Ep.DangerSoft
+                primary -> Color.Black
+                else -> Ep.Text
+            },
             fontSize = 9.5.sp,
             fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1, softWrap = false
