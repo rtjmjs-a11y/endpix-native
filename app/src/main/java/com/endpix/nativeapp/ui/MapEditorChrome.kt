@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,12 @@ fun MapEditorChrome(
         MapTileRail(
             Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
         )
+        // 右侧快捷地块下方: 触发器按钮(仅地图显示; 组装块/平铺化隐藏)
+        MapRightTriggerButton(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .offset(y = MapRightTriggerOffsetY)
+        )
         // 底部按钮组(同画布 BottomButtons 位置)
         MapChromeBottomBar(
             onZoomIn = onZoomIn,
@@ -73,10 +80,10 @@ fun MapEditorChrome(
     }
 }
 
-// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 切换工具(框选10/触发器5, 图标5/92)
-// 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央。
+// 左列工具: 0 画笔 1 橡皮 2 油漆桶 3 图形(直线/矩形/椭圆) 10 框选(固定, 主图标 5)
+// 第 6 项=更多工具(纯 UI 面板开关, 不是画笔工具); 移动仍在底部中央; 触发器按钮在右侧快捷地块下方。
 private data class MapChromeTool(
-    val id: Int, val icon: Int, val subIcon: Boolean = false, val switchTool: Boolean = false
+    val id: Int, val icon: Int, val subIcon: Boolean = false
 )
 
 private val MAP_CHROME_TOOLS = listOf(
@@ -84,9 +91,14 @@ private val MAP_CHROME_TOOLS = listOf(
     MapChromeTool(1, 1),
     MapChromeTool(2, 2),
     MapChromeTool(3, 50, subIcon = true),
-    MapChromeTool(5, 92, subIcon = true, switchTool = true),
+    MapChromeTool(10, 5),
     MapChromeTool(6, 14),
 )
+
+// 右侧触发器按钮的垂直偏移: 3 个快捷地块列下方留 12dp,
+// 即 (swatch*3 + 3dp*2)/2 + 12dp + btn/2; 地图编辑器子菜单定位共用.
+internal val MapRightTriggerOffsetY: Dp =
+    EpLayout.swatch * 1.5f + 3.dp + 12.dp + EpLayout.btn / 2f
 
 // 平铺化工具栏: 画笔/橡皮 + 外八 + 内四 + 新建平铺对象 + 更多工具
 // (换掉油漆桶/图形/触发器)
@@ -104,7 +116,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val tools = when (MapHub.draftKind) {
         1 -> MAP_SCRATCH_TOOLS     // 平铺化: 专用工具
-        else -> MAP_CHROME_TOOLS   // 地图 / 组装块: 同款工具栏(组装块禁用触发器)
+        else -> MAP_CHROME_TOOLS   // 地图 / 组装块: 同款工具栏(框选固定; 触发器按钮仅地图右侧)
     }
     Column(
         modifier.width(EpLayout.btn),
@@ -112,7 +124,6 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
     ) {
         tools.forEach { t ->
             val active = when {
-                t.switchTool -> MapHub.tool == 5 || MapHub.tool == 10
                 t.id == 6 -> MapHub.showMoreTools
                 t.id == 105 -> MapHub.showTilingObjects
                 t.id == 8 -> MapHub.tool == 8
@@ -128,25 +139,16 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 Modifier.size(EpLayout.btn)
                     .background(bg, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = src, indication = null) {
-                        if (t.switchTool) {
-                            // 切换工具: 框选(10) <-> 触发器(5); 组装块禁用触发器
-                            if (MapHub.tool == 5 || MapHub.tool == 10) {
-                                val switched = MapHub.toggleMapSwitchTool()
-                                // 切到触发器时展开触发器子菜单(图层/显示属性); 切回框选收起
-                                MapHub.showToolSub = switched && MapHub.tool == 5
-                                if (!switched) {
-                                    Toast.makeText(ctx, i18n("组装块已禁用触发器"), Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                MapHub.activateMapSwitchTool()
-                                MapHub.showToolSub = MapHub.tool == 5
-                                MapHub.showMoreTools = false
-                                MapHub.showSettingsMenu = false
-                                MapHub.showLayers = false
-                                MapHub.showAdjust = false
-                                MapHub.showDrawer = false
-                                MapHub.showTilesetOverview = false
-                            }
+                        if (t.id == 10) {
+                            // 框选: 固定工具(无子菜单), 切换后关闭其它浮层; 组装块继续允许
+                            MapHub.chooseTool(10)
+                            MapHub.showToolSub = false
+                            MapHub.showMoreTools = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showLayers = false
+                            MapHub.showAdjust = false
+                            MapHub.showDrawer = false
+                            MapHub.showTilesetOverview = false
                         } else if (t.id == 105) {
                             // 新建平铺对象: 打开平铺衔接对象面板并请求新建
                             MapHub.openNewTilingObject()
@@ -181,8 +183,6 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
                             if (t.id == 0 && MapHub.tileset == null) {
                                 Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
-                            } else if (t.id == 5 && MapHub.layerMeta.none { it.type == 1 }) {
-                                Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
                             } else if ((t.id == 7 || t.id == 8) && MapHub.enabledTilingId <= 0) {
                                 Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
@@ -225,14 +225,57 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     // 图形工具主图标随子类型切换: 50 直线 51 矩形 52 椭圆 53 套索 56 多边形套索
                     val k = when (MapHub.shapeType) { 1 -> 51; 2 -> 52; 3 -> 53; 4 -> 56; else -> 50 }
                     SubIcon(k, tint, size = 24.dp)
-                } else if (t.switchTool) {
-                    // 切换工具图标随模式变化: 框选(虚线方框 5) / 触发器(旗子 92); 组装块强制框选
-                    if (MapHub.draftKind != 2 && MapHub.mapSwitchMode == 1) SubIcon(92, tint, size = 24.dp)
-                    else EpIcon(5, tint, size = 24.dp)
                 } else if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
                 else EpIcon(t.icon, tint, size = 24.dp)
             }
         }
+    }
+}
+
+/**
+ * 右侧触发器按钮: 位于 3 个快捷地块下方, 与右侧 swatch 列同中心对齐.
+ * 仅地图视图(draftKind==0)显示; 组装块/平铺化隐藏.
+ * 点击: 未选中触发器 -> 选中并展开子菜单; 已选中且展开 -> 收起; 无触发器层时先 Toast 再继续选中.
+ */
+@Composable
+private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
+    if (MapHub.draftKind != 0) return
+    val ctx = LocalContext.current
+    val active = MapHub.tool == 5
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (active) Ep.HighlightSel else Ep.Panel2,
+        tween(160), label = "map-right-trigger-bg"
+    )
+    val tint by animateColorAsState(
+        if (active) Color.Black else Color.White,
+        tween(160), label = "map-right-trigger-tint"
+    )
+    Box(
+        modifier.size(EpLayout.btn)
+            .background(bg, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = src, indication = null) {
+                if (MapHub.tool == 5 && MapHub.showToolSub) {
+                    // 再点收起触发器子菜单(图层/显示属性)
+                    MapHub.showToolSub = false
+                } else {
+                    if (MapHub.layerMeta.none { it.type == 1 }) {
+                        Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
+                    }
+                    MapHub.chooseTool(5)
+                    MapHub.showToolSub = true
+                    MapHub.showMoreTools = false
+                    MapHub.showSettingsMenu = false
+                    MapHub.showLayers = false
+                    MapHub.showAdjust = false
+                    MapHub.showDrawer = false
+                    MapHub.showTilesetOverview = false
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) {
+        SubIcon(92, tint, size = 24.dp)
     }
 }
 

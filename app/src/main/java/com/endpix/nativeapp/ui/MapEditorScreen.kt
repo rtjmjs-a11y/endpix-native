@@ -456,23 +456,33 @@ fun MapEditorScreen(
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
             )
         }
-        // 左栏工具子菜单(画笔/橡皮大小、油漆桶清层、图形、触发器提示、平铺化工具): 浮在对应工具右侧
+        // 工具子菜单: 触发器(5)跟随右侧触发器按钮定位; 其余工具(画笔/橡皮/油漆桶/图形/平铺化)浮在左栏对应行右侧
         if (MapHub.visible && MapHub.showToolSub &&
             (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 ||
                 MapHub.tool == 3 || MapHub.tool == 5 || MapHub.tool == 7 ||
                 MapHub.tool == 8)) {
-            val rowIdx = when (MapHub.tool) {
-                0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3; 5 -> 4
-                7 -> 2; 8 -> 3; else -> 0
+            if (MapHub.tool == 5) {
+                MotionPanel(
+                    true,
+                    Modifier.align(Alignment.CenterEnd)
+                        .padding(end = EpLayout.edge + EpLayout.swatch + 6.dp)
+                        .offset(y = MapRightTriggerOffsetY),
+                    side = 1
+                ) { MapToolSubmenu(5) }
+            } else {
+                val rowIdx = when (MapHub.tool) {
+                    0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3
+                    7 -> 2; 8 -> 3; else -> 0
+                }
+                val pitch = EpLayout.btn + EpLayout.btnGap
+                MotionPanel(
+                    true,
+                    Modifier.align(Alignment.CenterStart)
+                        .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
+                        .offset(y = pitch * (rowIdx - 2.5f)),
+                    side = -1
+                ) { MapToolSubmenu(MapHub.tool) }
             }
-            val pitch = EpLayout.btn + EpLayout.btnGap
-            MotionPanel(
-                true,
-                Modifier.align(Alignment.CenterStart)
-                    .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)
-                    .offset(y = pitch * (rowIdx - 2.5f)),
-                side = -1
-            ) { MapToolSubmenu(MapHub.tool) }
         }
         // 触发器选中: 顶部小浮条(编辑/删除)
         if (MapHub.tool == 5) {
