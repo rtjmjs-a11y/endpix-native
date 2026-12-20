@@ -1779,6 +1779,8 @@ object MapHub {
     /** 指定创建集包含的地图地块层(排序后; 空/全部无效时回退为全部地块层). */
     fun setLayerIndices(set: ExtraTileset): List<Int> {
         val tiles = tileLayerIndices()
+        // 多层集: 默认自动分配层——直接映射地图全部地块层(不含触发器层), 不再手工选层
+        if (set.layerIds.size > 1) return tiles
         if (set.layerIds.isEmpty()) {
             // 旧数据没有 layerIds: 单层模式的集按当前单层处理, 其它按全部地块层
             if (set.viewMode == 2 && tiles.isNotEmpty()) {
@@ -1790,6 +1792,26 @@ object MapHub {
         val valid = set.layerIds.filter { it in tiles }.distinct().sorted()
         if (valid.isNotEmpty()) return valid
         return if (tiles.isNotEmpty()) listOf(tiles.first()) else emptyList()
+    }
+
+    /** 组装块层类型: 单层 / 多层(名称显示用). */
+    fun assembleLayerTypeLabel(set: ExtraTileset): String =
+        if (setLayerIndices(set).size <= 1)
+            i18n("单层", "Single-layer", "Satu lapisan")
+        else i18n("多层", "Multi-layer", "Multi-lapisan")
+
+    /** 组装块层分配方式: 单层 / 自动分配层(多层默认映射地图全部地块层). */
+    fun assembleLayerAssignLabel(set: ExtraTileset): String =
+        if (setLayerIndices(set).size <= 1)
+            i18n("单层", "Single-layer", "Satu lapisan")
+        else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
+
+    /** 组装块显示名称: 名称 + 层类型(单层 / 多层). */
+    fun assembleSetTitle(set: ExtraTileset): String {
+        val base = set.name.ifBlank {
+            i18n("组装地块集${set.id}", "Assembled tileset ${set.id}", "Tileset rakitan ${set.id}")
+        }
+        return "$base · ${assembleLayerTypeLabel(set)}"
     }
 
     /** 指定创建集实际显示的图层列表: 当前集=它包含的地图层; 无集=全部地图地块层. */
@@ -1837,12 +1859,12 @@ object MapHub {
     fun currentDisplayViewMode(): Int =
         if (draftKind == 2) effectiveAssembleViewMode() else mapLayerViewMode.coerceIn(0, 2)
 
-    /** 右侧显示模式按钮文案: 单图层集明确写「仅单层」便于与多层集的单层显示区分. */
+    /** 右侧显示模式按钮文案: 单层集写「单层」; 多层集按显示模式 全部/堆积/单层. */
     fun currentDisplayViewModeLabel(): String {
         if (draftKind == 2) {
             val set = activeAssembleSet()
             if (set != null && setLayerIndices(set).size <= 1)
-                return i18n("仅单层", "Single only", "Hanya 1 lapis")
+                return i18n("单层", "Single", "Tunggal")
         }
         return assembleViewModeShort(currentDisplayViewMode())
     }
@@ -1964,7 +1986,7 @@ object MapHub {
         return sel!!
     }
 
-    /** 新建创建集: viewMode 0=全部图层 / 2=单层(创建时可选); 新集默认使用当前地图地块层作为当前层. */
+    /** 新建创建集: viewMode 0=多层(自动分配层: 映射全部地块层) / 2=单层(当前地图地块层). */
     fun createExtraTileset(
         cols: Int,
         rows: Int,

@@ -488,9 +488,10 @@ fun TilesetOverviewDialog() {
                                 3 -> i18n("中心：点选地块后保存类型", "Center: tap tiles then save type", "Tengah: ketuk ubin lalu simpan tipe")
                                 else -> i18n("点地块选用 / 长按拖选印章", "tap to use / long-press to stamp", "ketuk untuk pakai / tekan lama untuk stempel")
                             }
-                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · $toolHint",
-                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · $toolHint",
-                                "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · $toolHint")
+                            val setTitle = MapHub.assembleSetTitle(ft)
+                            i18n("$setTitle · ${gw}×${gh} 格 · ${gc} 块 · $toolHint",
+                                "$setTitle · ${gw}×${gh} tiles · $gc tiles · $toolHint",
+                                "$setTitle · ${gw}×${gh} ubin · $gc ubin · $toolHint")
                         } else {
                             i18n("组装块 · ${boardList.size} 个 · 点块查看/选用",
                                 "Assemblies · ${boardList.size} · tap a block to view/use",
@@ -933,7 +934,7 @@ fun TilesetOverviewDialog() {
                                             val gh = (grid.getOrNull(1) ?: ts.rows).coerceAtLeast(1)
                                             Column(Modifier.weight(1f)) {
                                                 Text(
-                                                    ts.name.ifBlank { i18n("组装地块集${ts.id}") },
+                                                    MapHub.assembleSetTitle(ts),
                                                     color = Ep.Text,
                                                     fontSize = 8.5.sp,
                                                     lineHeight = 8.5.sp,

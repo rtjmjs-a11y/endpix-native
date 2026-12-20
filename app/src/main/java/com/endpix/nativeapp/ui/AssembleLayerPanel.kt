@@ -197,23 +197,23 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 for (o in items.reversed()) {
                     val layerCount = MapHub.setLayerIndices(o).size
                     val singleOnly = layerCount <= 1
-                    val modeText = if (singleOnly)
-                        i18n("仅单层", "Single only", "Hanya satu lapisan")
-                    else MapHub.assembleViewModeLong(MapHub.setViewModeEffective(o))
+                    val assignText = if (singleOnly)
+                        i18n("单层", "Single-layer", "Satu lapisan")
+                    else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
                     val createdText = if (o.createdAt > 0) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
                     val subtitle = if (singleOnly) {
                         i18n(
-                            "${o.cols}×${o.rows} 格 · $modeText$createdText",
-                            "${o.cols}×${o.rows} tiles · $modeText$createdText",
-                            "${o.cols}×${o.rows} ubin · $modeText$createdText"
+                            "${o.cols}×${o.rows} 格 · $assignText$createdText",
+                            "${o.cols}×${o.rows} tiles · $assignText$createdText",
+                            "${o.cols}×${o.rows} ubin · $assignText$createdText"
                         )
                     } else {
                         i18n(
-                            "${o.cols}×${o.rows} 格 · $modeText · $layerCount 层$createdText",
-                            "${o.cols}×${o.rows} tiles · $modeText · $layerCount layers$createdText",
-                            "${o.cols}×${o.rows} ubin · $modeText · $layerCount lapisan$createdText"
+                            "${o.cols}×${o.rows} 格 · $assignText · $layerCount 层$createdText",
+                            "${o.cols}×${o.rows} tiles · $assignText · $layerCount layers$createdText",
+                            "${o.cols}×${o.rows} ubin · $assignText · $layerCount lapisan$createdText"
                         )
                     }
                     AssembleSetRow(
@@ -234,7 +234,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(10.dp))
             Text(
                 if (layerList.size <= 1)
-                    i18n("地图地块层 · 仅单层", "Map tile layer · Single only", "Lapisan ubin peta · Hanya satu lapisan")
+                    i18n("地图地块层 · 单层", "Map tile layer · Single-layer", "Lapisan ubin peta · Satu lapisan")
                 else i18n("地图地块层", "Map tile layers", "Lapisan ubin peta"),
                 color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
@@ -282,7 +282,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         var cols by remember { mutableStateOf(defSize.first.toString()) }
         var rows by remember { mutableStateOf(defSize.second.toString()) }
-        // 默认「单层」=2; 「全部图层」=0 (创建时不使用 1=堆积)
+        // 层类型: 单层=2; 多层=0(自动分配层: 映射地图全部地块层; 创建时不使用 1=堆积)
         var viewMode by remember { mutableStateOf(2) }
         AssembleDialogFrame(onDismiss = { creating = false }) {
             AssembleDialogHeader(
@@ -308,18 +308,18 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(7.dp))
             Text(
-                i18n("显示模式", "Display mode", "Mode tampilan"),
+                i18n("层类型", "Layer type", "Tipe lapisan"),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
             )
             Spacer(Modifier.height(3.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssembleModeOption(
-                    label = i18n("单层", "Single", "Tunggal"),
+                    label = i18n("单层", "Single-layer", "Satu lapisan"),
                     selected = viewMode == 2,
                     modifier = Modifier.weight(1f)
                 ) { viewMode = 2 }
                 AssembleModeOption(
-                    label = i18n("全部图层", "All layers", "Semua lapisan"),
+                    label = i18n("多层", "Multi-layer", "Multi-lapisan"),
                     selected = viewMode == 0,
                     modifier = Modifier.weight(1f)
                 ) { viewMode = 0 }
@@ -327,9 +327,9 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(5.dp))
             Text(
                 i18n(
-                    "单层=创建只含当前图层的单图层集；全部图层=创建包含地图全部地块层（不含触发器层）的多层集。",
-                    "Single = create a single-layer set containing only the active layer; All layers = create a multi-layer set containing every map tile layer (excluding trigger layers).",
-                    "Tunggal = buat set satu lapisan yang hanya berisi lapisan aktif; Semua lapisan = buat set multi-lapisan yang berisi semua lapisan ubin peta (tanpa lapisan pemicu)."
+                    "单层=只创建当前地图地块层；多层=默认自动分配层：按地图全部地块层自动映射（不含触发器层），地块已分层只需映射属性。",
+                    "Single-layer = create with only the active map tile layer; Multi-layer = defaults to auto-assigned layers: automatically mapped to all map tile layers (excluding trigger layers); tiles are already layered, only properties need mapping.",
+                    "Satu lapisan = buat hanya dengan lapisan ubin peta aktif; Multi-lapisan = default lapisan otomatis: dipetakan otomatis ke semua lapisan ubin peta (tanpa lapisan pemicu); ubin sudah berlapis, hanya properti yang perlu dipetakan."
                 ),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
@@ -381,12 +381,25 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(7.dp))
             val editLayerCount = MapHub.setLayerIndices(editSet).size
+            val editSingle = editLayerCount <= 1
+            AssembleInfoRow(
+                i18n("层类型", "Layer type", "Tipe lapisan"),
+                if (editSingle)
+                    i18n("单层", "Single-layer", "Satu lapisan")
+                else i18n("多层", "Multi-layer", "Multi-lapisan")
+            )
             AssembleInfoRow(
                 i18n("显示模式", "Display mode", "Mode tampilan"),
-                if (editLayerCount <= 1)
-                    i18n("仅单层", "Single only", "Hanya satu lapisan")
+                if (editSingle)
+                    i18n("单层", "Single", "Tunggal")
                 else MapHub.assembleViewModeLong(editSet.viewMode)
             )
+            if (!editSingle) {
+                AssembleInfoRow(
+                    i18n("层分配", "Layer assignment", "Penugasan lapisan"),
+                    i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
+                )
+            }
             AssembleInfoRow(
                 i18n("创建时间", "Created", "Dibuat"),
                 if (editSet.createdAt > 0) dateFmt.format(Date(editSet.createdAt)) else "—"
@@ -433,11 +446,14 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         if (confirmDelete) {
             EpConfirmDialog(
                 title = i18n("确认删除创建集", "Delete creation set?", "Hapus set pembuatan?"),
-                message = i18n(
-                    "确定删除创建集「${editSet.name}」？该创建集的全部图层与地块数据将被删除且不可恢复。",
-                    "Delete creation set “${editSet.name}”? All layers and tile data in this set will be permanently removed.",
-                    "Hapus set pembuatan “${editSet.name}”? Semua lapisan dan data ubin dalam set ini akan dihapus permanen."
-                ),
+                message = run {
+                    val delTitle = MapHub.assembleSetTitle(editSet)
+                    i18n(
+                        "确定删除创建集「$delTitle」？该创建集的全部图层与地块数据将被删除且不可恢复。",
+                        "Delete creation set “$delTitle”? All layers and tile data in this set will be permanently removed.",
+                        "Hapus set pembuatan “$delTitle”? Semua lapisan dan data ubin dalam set ini akan dihapus permanen."
+                    )
+                },
                 onDismiss = { confirmDelete = false },
                 onConfirm = {
                     confirmDelete = false
@@ -478,7 +494,7 @@ private fun AssembleSetRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    o.name.ifBlank { i18n("未命名", "Unnamed", "Tanpa nama") },
+                    MapHub.assembleSetTitle(o),
                     color = mainTint,
                     fontSize = 10.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
