@@ -77,6 +77,11 @@ object TilesetOverviewHub {
     var asmFocusId by mutableStateOf<Int?>(null)        // 上次放大的组装地块集 id
     var sourceScroll by mutableIntStateOf(0)            // 源视图滚动位置(px)
     var asmScroll by mutableIntStateOf(0)               // 组装块视图滚动位置(px)
+    // 合并集 / 组装块视图的缩放与位置(关闭重开、切视图后保留; 进程内)
+    var mergeZoom by mutableFloatStateOf(1f)
+    var mergePanX by mutableFloatStateOf(0f)
+    var mergePanY by mutableFloatStateOf(0f)
+    val asmViewById = HashMap<Int, FloatArray>()        // 组装块 id -> [zoom, panX, panY]
 }
 
 @Composable
@@ -558,6 +563,7 @@ fun TilesetOverviewDialog() {
                         // 放大单个组装块: 双指缩放 / 单指拖动平移 / 点瓦片选用并关闭总览
                         val grid = asmGrids[focusTs.id] ?: intArrayOf(focusTs.cols, focusTs.rows, 0)
                         AssembledFocusView(
+                            viewKey = focusTs.id,
                             grid = grid,
                             atlas = img,
                             tsCols = cols,
@@ -1617,8 +1623,13 @@ private fun MergedTilesetView(
     val rows = layout.rows.coerceAtLeast(1)
     val tw = tileW.coerceAtLeast(1)
     val th = tileH.coerceAtLeast(1)
-    val zoomState = remember(layout) { mutableFloatStateOf(1f) }
-    val panState = remember(layout) { mutableStateOf(Offset.Zero) }
+    val zoomState = remember(layout) { mutableFloatStateOf(TilesetOverviewHub.mergeZoom) }
+    val panState = remember(layout) { mutableStateOf(Offset(TilesetOverviewHub.mergePanX, TilesetOverviewHub.mergePanY)) }
+    LaunchedEffect(zoomState.floatValue, panState.value) {
+        TilesetOverviewHub.mergeZoom = zoomState.floatValue
+        TilesetOverviewHub.mergePanX = panState.value.x
+        TilesetOverviewHub.mergePanY = panState.value.y
+    }
     val markerIconImg = remember { TilingMarkerIcons.buildAtlas().asImageBitmap() }
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
@@ -2608,6 +2619,7 @@ private fun AssembledBlockView(
  */
 @Composable
 private fun AssembledFocusView(
+    viewKey: Int,
     grid: IntArray,
     atlas: ImageBitmap?,
     tsCols: Int,
@@ -2642,8 +2654,16 @@ private fun AssembledFocusView(
     val vh = if (hasBox) by1 - by0 + 1 else gh
     val ox = if (hasBox) bx0 else 0
     val oy = if (hasBox) by0 else 0
-    val zoomState = remember(grid) { mutableFloatStateOf(1f) }
-    val panState = remember(grid) { mutableStateOf(Offset.Zero) }
+    val savedView = remember(viewKey) { TilesetOverviewHub.asmViewById[viewKey] }
+    val zoomState = remember(viewKey) { mutableFloatStateOf(savedView?.getOrNull(0) ?: 1f) }
+    val panState = remember(viewKey) {
+        mutableStateOf(Offset(savedView?.getOrNull(1) ?: 0f, savedView?.getOrNull(2) ?: 0f))
+    }
+    LaunchedEffect(zoomState.floatValue, panState.value) {
+        TilesetOverviewHub.asmViewById[viewKey] = floatArrayOf(
+            zoomState.floatValue, panState.value.x, panState.value.y
+        )
+    }
     val currentOnPick by rememberUpdatedState(onPick)
     val currentOnExit by rememberUpdatedState(onExit)
     val tapModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
