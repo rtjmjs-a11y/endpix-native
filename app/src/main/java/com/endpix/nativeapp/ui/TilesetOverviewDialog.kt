@@ -124,6 +124,8 @@ fun TilesetOverviewDialog() {
     )
     // 组装块页首项固定为默认草稿(组装块工作区默认就画在草稿里), 其后是各组装地块集
     val boardList = listOf(draftTs) + assembledList
+    // 只有一个组装块时直接进入与合并集同款的全幅显示, 不再经过缩略块列表
+    val autoFocusId = if (boardMode && boardList.size == 1) boardList[0].id else null
     var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
     var asmLoading by remember { mutableStateOf(false) }
     var asmFocusId by remember { mutableStateOf(TilesetOverviewHub.asmFocusId) }
@@ -465,7 +467,7 @@ fun TilesetOverviewDialog() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (boardMode) {
-                        val ft = asmFocusId?.let { fid -> boardList.firstOrNull { it.id == fid } }
+                        val ft = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                         val text = if (asmLoading) {
                             i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…")
                         } else if (ft != null) {
@@ -541,7 +543,7 @@ fun TilesetOverviewDialog() {
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (boardMode) {
-                    val focusTs = asmFocusId?.let { fid -> boardList.firstOrNull { it.id == fid } }
+                    val focusTs = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                     if (asmLoading) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…"),
@@ -567,7 +569,7 @@ fun TilesetOverviewDialog() {
                                     requestClose()
                                 }
                             },
-                            onExit = { asmFocusId = null },
+                            onExit = { if (asmFocusId != null) asmFocusId = null else boardMode = false },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -2462,15 +2464,33 @@ private fun AssembledBlockView(
     val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
     val tw = tileW.coerceAtLeast(1)
     val th = tileH.coerceAtLeast(1)
+    // 显示用内容包围盒: 只显示放置了地块的区域(与合并集紧凑拼块观感一致), 原始网格尺寸不变
+    var bx0 = w; var by0 = h; var bx1 = -1; var by1 = -1
+    for (k in 0 until count) {
+        val idx = grid[3 + k * 2]
+        val id = grid[4 + k * 2]
+        if (id <= 0 || idx < 0 || idx >= w * h) continue
+        val c = idx % w
+        val r = idx / w
+        if (c < bx0) bx0 = c
+        if (c > bx1) bx1 = c
+        if (r < by0) by0 = r
+        if (r > by1) by1 = r
+    }
+    val hasBox = bx1 >= bx0 && by1 >= by0
+    val vw = if (hasBox) bx1 - bx0 + 1 else w
+    val vh = if (hasBox) by1 - by0 + 1 else h
+    val ox = if (hasBox) bx0 else 0
+    val oy = if (hasBox) by0 else 0
     val tapModifier = if (interactive) {
-        Modifier.pointerInput(grid, w, h, count, atlas, tsCols) {
+        Modifier.pointerInput(grid, w, h, count, atlas, tsCols, vw, vh, ox, oy) {
             detectTapGestures { pos ->
                 if (count <= 0) return@detectTapGestures
-                val g = assembledTilesetGeom(size.width.toFloat(), size.height.toFloat(), w, h, tw, th)
+                val g = assembledTilesetGeom(size.width.toFloat(), size.height.toFloat(), vw, vh, tw, th)
                 val c = ((pos.x - g[0]) / g[2]).toInt()
                 val r = ((pos.y - g[1]) / g[3]).toInt()
-                if (c in 0 until w && r in 0 until h) {
-                    val idx = r * w + c
+                if (c in 0 until vw && r in 0 until vh) {
+                    val idx = (r + oy) * w + (c + ox)
                     for (k in 0 until count) {
                         if (grid[3 + k * 2] == idx) {
                             val id = grid[4 + k * 2]
@@ -2484,7 +2504,7 @@ private fun AssembledBlockView(
     } else Modifier
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().padding(2.dp).then(tapModifier)) {
-            val g = assembledTilesetGeom(size.width, size.height, w, h, tw, th)
+            val g = assembledTilesetGeom(size.width, size.height, vw, vh, tw, th)
             val centerX = size.width * 0.5f
             val centerY = size.height * 0.5f
             val z = zoom.coerceAtLeast(0.01f)
@@ -2492,15 +2512,15 @@ private fun AssembledBlockView(
             val ch = g[3] * z
             val left = centerX + pan.x + z * (g[0] - centerX)
             val top = centerY + pan.y + z * (g[1] - centerY)
-            val bw = cw * w; val bh = ch * h
+            val bw = cw * vw; val bh = ch * vh
             if (bw <= 0f || bh <= 0f) return@Canvas
             // 只画屏内可见的格子, 放大/平移时不浪费绘制
             val areaW = size.width
             val areaH = size.height
-            val visC0 = kotlin.math.floor(((0f - left) / cw).toDouble()).toInt().coerceIn(0, w)
-            val visC1 = kotlin.math.floor(((areaW - left) / cw).toDouble()).toInt().coerceIn(-1, w - 1)
-            val visR0 = kotlin.math.floor(((0f - top) / ch).toDouble()).toInt().coerceIn(0, h)
-            val visR1 = kotlin.math.floor(((areaH - top) / ch).toDouble()).toInt().coerceIn(-1, h - 1)
+            val visC0 = kotlin.math.floor(((0f - left) / cw).toDouble()).toInt().coerceIn(0, vw)
+            val visC1 = kotlin.math.floor(((areaW - left) / cw).toDouble()).toInt().coerceIn(-1, vw - 1)
+            val visR0 = kotlin.math.floor(((0f - top) / ch).toDouble()).toInt().coerceIn(0, vh)
+            val visR1 = kotlin.math.floor(((areaH - top) / ch).toDouble()).toInt().coerceIn(-1, vh - 1)
             if (atlas != null && tsCols > 0 && count > 0) {
                 val stepX = (tw + spacing).coerceAtLeast(1)
                 val stepY = (th + spacing).coerceAtLeast(1)
@@ -2510,8 +2530,9 @@ private fun AssembledBlockView(
                     val idx = grid[3 + k * 2]
                     val id = grid[4 + k * 2]
                     if (idx < 0 || idx >= w * h || id <= 0) continue
-                    val cx = idx % w
-                    val cy = idx / w
+                    val cx = idx % w - ox
+                    val cy = idx / w - oy
+                    if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) continue
                     if (cx < visC0 || cx > visC1 || cy < visR0 || cy > visR1) continue
                     val zero = id - 1
                     val sc = zero % tsCols
@@ -2534,13 +2555,13 @@ private fun AssembledBlockView(
             }
             // 地块格线(白色 0.28 细线, 同地块集总览): 格子足够大才画, 大网格缩略时白线不盖住地块
             val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
-            if (cw >= 10f && ch >= 10f && w + h <= 1024) {
+            if (cw >= 10f && ch >= 10f && vw + vh <= 1024) {
                 val gridColor = Color.White.copy(alpha = 0.28f)
-                for (c in visC0..minOf(visC1 + 1, w)) {
+                for (c in visC0..minOf(visC1 + 1, vw)) {
                     val dx = left + c * cw
                     drawLine(gridColor, Offset(dx, maxOf(top, 0f)), Offset(dx, minOf(top + bh, areaH)), gridStroke)
                 }
-                for (r in visR0..minOf(visR1 + 1, h)) {
+                for (r in visR0..minOf(visR1 + 1, vh)) {
                     val dy = top + r * ch
                     drawLine(gridColor, Offset(maxOf(left, 0f), dy), Offset(minOf(left + bw, areaW), dy), gridStroke)
                 }
@@ -2552,8 +2573,9 @@ private fun AssembledBlockView(
                     val id = grid[4 + k * 2]
                     if (id != MapHub.selectedTile) continue
                     if (idx < 0 || idx >= w * h) continue
-                    val cx = idx % w
-                    val cy = idx / w
+                    val cx = idx % w - ox
+                    val cy = idx / w - oy
+                    if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) continue
                     val sx0 = left + cx * cw
                     val sy0 = top + cy * ch
                     drawRect(
@@ -2581,8 +2603,8 @@ private fun AssembledBlockView(
 }
 
 /**
- * 组装块放大查看: 在 AssembledBlockView 外套一层手势/变换.
- * 单指拖动平移、双指捏合缩放(0.5×..16×, 围绕双指中点)、轻点瓦片选用并关闭总览、点块外空白返回组装块列表.
+ * 组装块放大查看: 与合并集同款全幅 Canvas 显示(3% 边距 fit + 双指缩放/单指平移 + 细格线/蓝框).
+ * 轻点瓦片选用并关闭总览, 点块外空白返回组装块列表.
  */
 @Composable
 private fun AssembledFocusView(
@@ -2602,131 +2624,230 @@ private fun AssembledFocusView(
     val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
     val tw = tileW.coerceAtLeast(1)
     val th = tileH.coerceAtLeast(1)
+    // 显示用内容包围盒: 只显示放置了地块的区域(与合并集紧凑拼块观感一致), 原始网格尺寸不变
+    var bx0 = gw; var by0 = gh; var bx1 = -1; var by1 = -1
+    for (k in 0 until count) {
+        val idx = grid[3 + k * 2]
+        val id = grid[4 + k * 2]
+        if (id <= 0 || idx < 0 || idx >= gw * gh) continue
+        val c = idx % gw
+        val r = idx / gw
+        if (c < bx0) bx0 = c
+        if (c > bx1) bx1 = c
+        if (r < by0) by0 = r
+        if (r > by1) by1 = r
+    }
+    val hasBox = bx1 >= bx0 && by1 >= by0
+    val vw = if (hasBox) bx1 - bx0 + 1 else gw
+    val vh = if (hasBox) by1 - by0 + 1 else gh
+    val ox = if (hasBox) bx0 else 0
+    val oy = if (hasBox) by0 else 0
     val zoomState = remember(grid) { mutableFloatStateOf(1f) }
     val panState = remember(grid) { mutableStateOf(Offset.Zero) }
     val currentOnPick by rememberUpdatedState(onPick)
     val currentOnExit by rememberUpdatedState(onExit)
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val aspect = (gw.toFloat() * tw) / (gh.toFloat() * th).coerceAtLeast(1f)
-        val fitW = minOf(maxWidth * 0.94f, maxHeight * 0.90f * aspect)
-        val fitH = fitW / aspect
-        val density = LocalDensity.current
-        val fitWpx = with(density) { fitW.toPx() }
-        val fitHpx = with(density) { fitH.toPx() }
-        val padPx = with(density) { 2.dp.toPx() }
-        val gestureModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
-            fun blockLocal(pos: Offset): Offset {
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
-                val pan = panState.value
-                val bx = cx + (pos.x - cx - pan.x) / zoom
-                val by = cy + (pos.y - cy - pan.y) / zoom
-                return Offset(bx - (cx - fitWpx * 0.5f), by - (cy - fitHpx * 0.5f))
+    val tapModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
+        fun cellAt(pos: Offset): IntArray? {
+            val areaW = size.width.toFloat()
+            val areaH = size.height.toFloat()
+            if (areaW <= 0f || areaH <= 0f) return null
+            val g = mergeGeomInset(areaW, areaH, vw, vh, tw, th)
+            val cw = g[2]
+            val ch = g[3]
+            if (cw <= 0f || ch <= 0f) return null
+            val cx = areaW * 0.5f
+            val cy = areaH * 0.5f
+            val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+            val pan = panState.value
+            val bx = cx + (pos.x - cx - pan.x) / zoom
+            val by = cy + (pos.y - cy - pan.y) / zoom
+            val c = kotlin.math.floor(((bx - g[0]) / cw).toDouble()).toInt()
+            val r = kotlin.math.floor(((by - g[1]) / ch).toDouble()).toInt()
+            if (c !in 0 until vw || r !in 0 until vh) return null
+            return intArrayOf(c, r)
+        }
+        fun handleTap(pos: Offset) {
+            val cell = cellAt(pos)
+            if (cell == null) {
+                currentOnExit()
+                return
             }
-            fun handleTap(pos: Offset) {
-                val lp = blockLocal(pos)
-                if (lp.x < 0f || lp.y < 0f || lp.x > fitWpx || lp.y > fitHpx) {
-                    currentOnExit()
-                    return
-                }
-                if (count <= 0) return
-                val areaW = (fitWpx - padPx * 2f).coerceAtLeast(1f)
-                val areaH = (fitHpx - padPx * 2f).coerceAtLeast(1f)
-                val g = assembledTilesetGeom(areaW, areaH, gw, gh, tw, th)
-                val c = kotlin.math.floor(((lp.x - padPx - g[0]) / g[2]).toDouble()).toInt()
-                val r = kotlin.math.floor(((lp.y - padPx - g[1]) / g[3]).toDouble()).toInt()
-                if (c in 0 until gw && r in 0 until gh) {
-                    val idx = r * gw + c
-                    for (k in 0 until count) {
-                        if (grid[3 + k * 2] == idx) {
-                            val id = grid[4 + k * 2]
-                            if (id > 0) currentOnPick(id)
-                            break
-                        }
-                    }
+            if (count <= 0) return
+            val idx = (cell[1] + oy) * gw + (cell[0] + ox)
+            for (k in 0 until count) {
+                if (grid[3 + k * 2] == idx) {
+                    val id = grid[4 + k * 2]
+                    if (id > 0) currentOnPick(id)
+                    break
                 }
             }
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val slop = viewConfiguration.touchSlop
-                var lastCentroid: Offset? = down.position
-                var lastDist = 0f
-                var multi = false
-                var dragged = false
-                var moving = false
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val pressed = ev.changes.filter { it.pressed }
-                    if (pressed.isEmpty()) {
-                        if (!multi && !dragged && !moving) handleTap(down.position)
-                        break
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val slop = viewConfiguration.touchSlop
+            var lastCentroid: Offset? = down.position
+            var lastDist = 0f
+            var multi = false
+            var dragged = false
+            var moving = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                val pressed = ev.changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    if (!multi && !dragged && !moving) handleTap(down.position)
+                    break
+                }
+                if (pressed.size >= 2) {
+                    multi = true
+                    dragged = true
+                    moving = true
+                    val p1 = pressed[0]
+                    val p2 = pressed[1]
+                    val c = (p1.position + p2.position) * 0.5f
+                    val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                    val prevC = lastCentroid
+                    if (lastDist > 0f && prevC != null) {
+                        val oldZoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                        val newZoom = (oldZoom * (d / lastDist)).coerceIn(0.5f, 16f)
+                        val realF = newZoom / oldZoom
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val oldPan = panState.value
+                        panState.value = Offset(
+                            oldPan.x + (c.x - prevC.x) - (realF - 1f) * (prevC.x - cx - oldPan.x),
+                            oldPan.y + (c.y - prevC.y) - (realF - 1f) * (prevC.y - cy - oldPan.y)
+                        )
+                        zoomState.floatValue = newZoom
                     }
-                    if (pressed.size >= 2) {
-                        multi = true
-                        dragged = true
-                        moving = true
-                        val p1 = pressed[0]
-                        val p2 = pressed[1]
-                        val c = (p1.position + p2.position) * 0.5f
-                        val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
-                        val prevC = lastCentroid
-                        if (lastDist > 0f && prevC != null) {
-                            val oldZoom = zoomState.floatValue.coerceAtLeast(0.01f)
-                            val newZoom = (oldZoom * (d / lastDist)).coerceIn(0.5f, 16f)
-                            val realF = newZoom / oldZoom
-                            val cx = size.width * 0.5f
-                            val cy = size.height * 0.5f
-                            val oldPan = panState.value
-                            panState.value = Offset(
-                                oldPan.x + (c.x - prevC.x) - (realF - 1f) * (prevC.x - cx - oldPan.x),
-                                oldPan.y + (c.y - prevC.y) - (realF - 1f) * (prevC.y - cy - oldPan.y)
-                            )
-                            zoomState.floatValue = newZoom
-                        }
-                        lastDist = d
-                        lastCentroid = c
-                        ev.changes.forEach { it.consume() }
+                    lastDist = d
+                    lastCentroid = c
+                    ev.changes.forEach { it.consume() }
+                } else {
+                    val ch = pressed[0]
+                    if (multi) {
+                        multi = false
+                        lastCentroid = ch.position
+                        lastDist = 0f
+                        ch.consume()
+                        continue
+                    }
+                    val prev = lastCentroid
+                    if (prev == null) {
+                        lastCentroid = ch.position
                     } else {
-                        val ch = pressed[0]
-                        if (multi) {
-                            multi = false
-                            lastCentroid = ch.position
-                            lastDist = 0f
+                        val dx = ch.position.x - prev.x
+                        val dy = ch.position.y - prev.y
+                        if (!moving && (ch.position - down.position).getDistance() > slop) moving = true
+                        if (moving) {
+                            panState.value = Offset(panState.value.x + dx, panState.value.y + dy)
+                            dragged = true
                             ch.consume()
-                            continue
                         }
-                        val prev = lastCentroid
-                        if (prev == null) {
-                            lastCentroid = ch.position
-                        } else {
-                            val dx = ch.position.x - prev.x
-                            val dy = ch.position.y - prev.y
-                            if (!moving && (ch.position - down.position).getDistance() > slop) moving = true
-                            if (moving) {
-                                panState.value = Offset(panState.value.x + dx, panState.value.y + dy)
-                                dragged = true
-                                ch.consume()
-                            }
-                            lastCentroid = ch.position
-                        }
+                        lastCentroid = ch.position
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxSize().clipToBounds().then(gestureModifier))
-        Box(Modifier.width(fitW).height(fitH).clipToBounds()) {
-            AssembledBlockView(
-                grid = grid,
-                atlas = atlas,
-                tsCols = tsCols,
-                tileW = tileW, tileH = tileH,
-                margin = margin, spacing = spacing,
-                interactive = false,
-                onPick = {},
-                modifier = Modifier.fillMaxSize(),
-                zoom = zoomState.floatValue,
-                pan = panState.value
+    }
+    Box(modifier.clipToBounds()) {
+        Canvas(Modifier.fillMaxSize().then(tapModifier)) {
+            val areaW = size.width
+            val areaH = size.height
+            val g = mergeGeomInset(areaW, areaH, vw, vh, tw, th)
+            val cw0 = g[2]
+            val ch0 = g[3]
+            if (cw0 <= 0f || ch0 <= 0f) return@Canvas
+            val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+            val pan = panState.value
+            val cx0 = areaW * 0.5f
+            val cy0 = areaH * 0.5f
+            val cw = cw0 * zoom
+            val ch = ch0 * zoom
+            val left = cx0 + pan.x + zoom * (g[0] - cx0)
+            val top = cy0 + pan.y + zoom * (g[1] - cy0)
+            val bw = cw * vw
+            val bh = ch * vh
+            if (bw <= 0f || bh <= 0f) return@Canvas
+            val visC0 = kotlin.math.floor(((0f - left) / cw).toDouble()).toInt().coerceIn(0, vw)
+            val visC1 = kotlin.math.floor(((areaW - left) / cw).toDouble()).toInt().coerceIn(-1, vw - 1)
+            val visR0 = kotlin.math.floor(((0f - top) / ch).toDouble()).toInt().coerceIn(0, vh)
+            val visR1 = kotlin.math.floor(((areaH - top) / ch).toDouble()).toInt().coerceIn(-1, vh - 1)
+            if (atlas != null && tsCols > 0 && count > 0) {
+                val stepX = (tw + spacing).coerceAtLeast(1)
+                val stepY = (th + spacing).coerceAtLeast(1)
+                val dw = cw.roundToInt().coerceAtLeast(1)
+                val dh = ch.roundToInt().coerceAtLeast(1)
+                for (k in 0 until count) {
+                    val idx = grid[3 + k * 2]
+                    val id = grid[4 + k * 2]
+                    if (idx < 0 || idx >= gw * gh || id <= 0) continue
+                    val c = idx % gw - ox
+                    val r = idx / gw - oy
+                    if (c < 0 || r < 0 || c >= vw || r >= vh) continue
+                    if (c < visC0 || c > visC1 || r < visR0 || r > visR1) continue
+                    val zero = id - 1
+                    val sc = zero % tsCols
+                    val sr = zero / tsCols
+                    val sx = margin + sc * stepX
+                    val sy = margin + sr * stepY
+                    if (sx < 0 || sy < 0 || sx + tw > atlas.width || sy + th > atlas.height) continue
+                    drawImage(
+                        image = atlas,
+                        srcOffset = IntOffset(sx, sy),
+                        srcSize = IntSize(tw, th),
+                        dstOffset = IntOffset(
+                            (left + c * cw).roundToInt(),
+                            (top + r * ch).roundToInt()
+                        ),
+                        dstSize = IntSize(dw, dh),
+                        filterQuality = FilterQuality.None
+                    )
+                }
+            }
+            // 格线(同合并集: 白色 0.28 细线): 格子够大才画, 只画可见范围
+            val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
+            if (cw >= 10f && ch >= 10f && vw + vh <= 1024) {
+                val gridColor = Color.White.copy(alpha = 0.28f)
+                for (c in visC0..minOf(visC1 + 1, vw)) {
+                    val dx = left + c * cw
+                    drawLine(gridColor, Offset(dx, maxOf(top, 0f)), Offset(dx, minOf(top + bh, areaH)), gridStroke)
+                }
+                for (r in visR0..minOf(visR1 + 1, vh)) {
+                    val dy = top + r * ch
+                    drawLine(gridColor, Offset(maxOf(left, 0f), dy), Offset(minOf(left + bw, areaW), dy), gridStroke)
+                }
+            }
+            // 选中片高亮: 格子够大才画
+            if (count > 0 && cw >= 10f && ch >= 10f) {
+                for (k in 0 until count) {
+                    val idx = grid[3 + k * 2]
+                    val id = grid[4 + k * 2]
+                    if (id != MapHub.selectedTile) continue
+                    if (idx < 0 || idx >= gw * gh) continue
+                    val c = idx % gw - ox
+                    val r = idx / gw - oy
+                    if (c < 0 || r < 0 || c >= vw || r >= vh) continue
+                    val sx0 = left + c * cw
+                    val sy0 = top + r * ch
+                    drawRect(
+                        Color.Black.copy(alpha = 0.85f),
+                        topLeft = Offset(sx0, sy0), size = Size(cw, ch),
+                        style = Stroke(3.5.dp.toPx())
+                    )
+                    drawRect(
+                        Color.White,
+                        topLeft = Offset(sx0, sy0), size = Size(cw, ch),
+                        style = Stroke(2.dp.toPx())
+                    )
+                    break
+                }
+            }
+            // 蓝色外框(同合并集块分界蓝框)
+            drawRect(
+                Ep.Accent.copy(alpha = 0.72f),
+                topLeft = Offset(left, top),
+                size = Size(bw, bh),
+                style = Stroke(1.dp.toPx().coerceAtLeast(1f))
             )
         }
     }
