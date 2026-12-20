@@ -3,6 +3,7 @@ package com.endpix.nativeapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -59,11 +60,38 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     var creating by remember { mutableStateOf(false) }
     var editingSetId by remember { mutableStateOf<Int?>(null) }
+    // 左右划动切换创建集: 左滑=列表下一个(更旧), 右滑=上一个(更新), 到头循环
+    var swipeAccum by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier.width(252.dp).heightIn(min = 240.dp, max = maxPanelH)
             .epMenuBackground(RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { swipeAccum = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        swipeAccum += dragAmount
+                    },
+                    onDragEnd = {
+                        val threshold = 48.dp.toPx()
+                        if (swipeAccum <= -threshold || swipeAccum >= threshold) {
+                            val ordered = MapHub.extraTilesets.reversed()
+                            if (ordered.size > 1) {
+                                val cur = ordered.indexOfFirst { it.id == MapHub.enabledExtraTilesetId }
+                                if (cur >= 0) {
+                                    val step = if (swipeAccum < 0f) 1 else -1
+                                    val next = ((cur + step) % ordered.size + ordered.size) % ordered.size
+                                    MapHub.selectExtraTileset(ordered[next].id)
+                                }
+                            }
+                        }
+                        swipeAccum = 0f
+                    },
+                    onDragCancel = { swipeAccum = 0f }
+                )
+            }
             // 面板吃点击: 点空白不会落到下面视口(空 clickable 不震, 沿用 MapLayerPanel)
             .clickable(interactionSource = null, indication = null) { }
             .verticalScroll(rememberScrollState())

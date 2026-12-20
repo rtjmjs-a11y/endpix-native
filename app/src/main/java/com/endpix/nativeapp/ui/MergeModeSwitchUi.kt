@@ -85,6 +85,50 @@ fun MergeModeSwitch(
     }
 }
 
+/**
+ * 组装块聚焦页模式切换控件: 96×48dp 扁平两段式(合并集 MergeModeSwitch 的组装页变体).
+ *  - 上→下两段: 选取地块(0) / 平铺编辑(1); 无地块属性段.
+ *  - 当前模式: Ep.HighlightSel 纯色高亮 + 黑色图标/文字; 非当前: 透明底 + Ep.Text / Ep.Sub 图标.
+ *  - 面板 Ep.Panel(0.88) + 1dp Ep.Line 边框, 6dp 外圆角 / 4dp 分段圆角; 无阴影/渐变/ripple.
+ */
+@Composable
+fun AssembleModeSwitch(
+    mode: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .width(96.dp)
+            .height(48.dp)
+            .background(Ep.Panel.copy(alpha = 0.88f), ModeSwitchShape)
+            .border(1.dp, Ep.Line, ModeSwitchShape)
+            .clip(ModeSwitchShape)
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            ModeSwitchSegment(
+                label = i18n("选取地块", "Select tiles", "Pilih ubin"),
+                selected = mode == 0,
+                glyph = ModeGlyph.Select,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = { onSelect(0) }
+            )
+            ModeSwitchSegment(
+                label = i18n("平铺编辑", "Tiling edit", "Edit pemataan"),
+                selected = mode == 1,
+                glyph = ModeGlyph.Tiling,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = { onSelect(1) }
+            )
+        }
+    }
+}
+
 private val ModeSwitchShape = RoundedCornerShape(6.dp)
 private val ModeSwitchSegShape = RoundedCornerShape(4.dp)
 

@@ -107,6 +107,10 @@ data class TilingObject(
     val inner2x2: Boolean = false,     // 内四布局: false=九格(3×3)内四, true=四格(2×2)内四
     val innerAnchor: Int = 0,          // 内四点击锚点瓦片 id(切换布局时按此位置重新部署)
     val roleIds: List<Int> = emptyList(), // 13 个角色实际瓦片(自定义块按点击位置部署; 空=按源块标准角色)
+    val gridCols: Int = 0,             // >0=绑定到组装块创建集的自定义网格宽(格)
+    val gridRows: Int = 0,             // 组装块自定义网格高(格)
+    val assembledSetId: Int = 0,       // 绑定的组装块创建集 id(0=源地块集块)
+    val roleCells: List<Int> = emptyList(), // 13 个角色在组装块密集网格里的格子下标(-1=越界)
 ) {
     val previewReady: Boolean get() = outerSet && innerSet
 }
@@ -652,6 +656,7 @@ object MapHub {
         var count = 0
         for (o in tilingObjects) {
             if (!o.outerSet && !o.innerSet) continue
+            if (o.gridCols > 0 && o.gridRows > 0) continue
             val first = o.tileIds.firstOrNull() ?: continue
             val tpl = blocks.indexOfFirst { tilingBlockIds(it).firstOrNull() == first }
             if (tpl < 0) continue
@@ -700,6 +705,7 @@ object MapHub {
      */
     fun tilingRoleTileIds(o: TilingObject): List<Int> {
         if (o.roleIds.size == 13 && o.roleIds.any { it > 0 }) return o.roleIds
+        if (o.gridCols > 0 && o.gridRows > 0) return List(13) { 0 }
         val blk = tilesetBlocks.firstOrNull { tilingBlockIds(it) == o.tileIds }
         if (blk != null && !isStandardTilingBlock(blk)) {
             val ids = tilingBlockIds(blk)
@@ -808,6 +814,49 @@ object MapHub {
         val i = tilingObjects.indexOfFirst { it.id == id }
         if (i < 0) return
         val o = tilingObjects[i]
+        if (o.gridCols > 0 && o.gridRows > 0 && o.tileIds.size == o.gridCols * o.gridRows) {
+            val cols = o.gridCols
+            val rows = o.gridRows
+            val ids = o.tileIds
+            val anchorRaw = if (o.innerAnchor > 0) o.innerAnchor else if (o.innerSet) o.centerId else 0
+            val idx = if (anchorRaw > 0) ids.indexOf(anchorRaw) else -1
+            if (idx < 0) {
+                if (o.inner2x2 != inner2x2) {
+                    tilingObjects[i] = o.copy(inner2x2 = inner2x2)
+                    persistTilingObjects()
+                }
+                return
+            }
+            val c = idx % cols
+            val r = idx / cols
+            fun at(cc: Int, rr: Int): Int =
+                if (cc in 0 until cols && rr in 0 until rows) ids[rr * cols + cc] else 0
+            fun cellOf(cc: Int, rr: Int): Int =
+                if (cc in 0 until cols && rr in 0 until rows) rr * cols + cc else -1
+            val roles = tilingRoleTileIds(o).toMutableList()
+            while (roles.size < 13) roles.add(0)
+            val cells = if (o.roleCells.size == 13) o.roleCells.toMutableList() else MutableList(13) { -1 }
+            while (cells.size < 13) cells.add(-1)
+            if (inner2x2) {
+                roles[9] = at(c, r); cells[9] = cellOf(c, r)
+                roles[10] = at(c + 1, r); cells[10] = cellOf(c + 1, r)
+                roles[11] = at(c, r + 1); cells[11] = cellOf(c, r + 1)
+                roles[12] = at(c + 1, r + 1); cells[12] = cellOf(c + 1, r + 1)
+            } else {
+                roles[9] = at(c - 1, r - 1); cells[9] = cellOf(c - 1, r - 1)
+                roles[10] = at(c + 1, r - 1); cells[10] = cellOf(c + 1, r - 1)
+                roles[11] = at(c - 1, r + 1); cells[11] = cellOf(c - 1, r + 1)
+                roles[12] = at(c + 1, r + 1); cells[12] = cellOf(c + 1, r + 1)
+            }
+            val n = o.copy(
+                roleIds = roles, roleCells = cells,
+                inner2x2 = inner2x2, innerSet = true, innerAnchor = anchorRaw
+            )
+            if (n == o) return
+            tilingObjects[i] = n
+            persistTilingObjects()
+            return
+        }
         val blk = tilesetBlocks.firstOrNull { tilingBlockIds(it) == o.tileIds } ?: run {
             if (o.inner2x2 != inner2x2) {
                 tilingObjects[i] = o.copy(inner2x2 = inner2x2)
@@ -845,6 +894,117 @@ object MapHub {
             roles[12] = at(c + 1, r + 1)
         }
         val n = o.copy(roleIds = roles, inner2x2 = inner2x2, innerSet = true, innerAnchor = anchor)
+        if (n == o) return
+        tilingObjects[i] = n
+        persistTilingObjects()
+    }
+
+    /** 组装块稀疏网格快照 [w,h,count,idx,id,...] → 密集网格 ids(w*h, 空=0). */
+    fun assembledGridDense(grid: IntArray): IntArray {
+        val w = grid.getOrNull(0) ?: 0
+        val h = grid.getOrNull(1) ?: 0
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || w * h > 4_000_000) return IntArray(0)
+        val out = IntArray(w * h)
+        val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
+        for (k in 0 until count) {
+            val idx = grid[3 + k * 2]
+            val id = grid[4 + k * 2]
+            if (id > 0 && idx >= 0 && idx < out.size) out[idx] = id
+        }
+        return out
+    }
+
+    /** 从组装块创建集新建一个平铺对象(绑定该创建集的自定义网格; 之后用外八/内四工具点格子部署角色). */
+    fun createTilingObjectFromAssembled(
+        setId: Int, setName: String, cols: Int, rows: Int, dense: IntArray
+    ): TilingObject? {
+        if (setId <= 0 || cols <= 0 || rows <= 0 || dense.size != cols * rows) return null
+        val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
+        val centerCell = (rows / 2) * cols + (cols / 2)
+        val center = dense.getOrNull(centerCell)?.takeIf { it > 0 }
+            ?: dense.firstOrNull { it > 0 } ?: 0
+        val name = setName.trim().ifBlank { i18n("平铺对象$id") }.take(40)
+        val o = TilingObject(
+            id = id, name = name, props = "", layerIndex = -1,
+            blockName = setName, centerId = center,
+            tileIds = dense.toList(),
+            gridCols = cols, gridRows = rows, assembledSetId = setId,
+        )
+        tilingObjects.add(o)
+        val ordered = tilingObjectsInPanelOrder()
+        if (ordered.none { it.id == enabledTilingId }) {
+            enabledTilingId = o.id
+            activeTab()?.tilingEnabledId = enabledTilingId
+        }
+        persistTilingObjects()
+        return o
+    }
+
+    /**
+     * 把当前平铺对象绑定到组装块创建集网格的点击格并部署外八(mode=0)/内四(mode=1)角色.
+     * 与源地块集自定义块同语义: 外八以点击格为中心 3×3; 内四九格以点击格为中心 3×3 四角 / 四格以点击格为左上 2×2.
+     */
+    fun bindTilingObjectAssembled(
+        id: Int, setId: Int, setName: String, cols: Int, rows: Int, dense: IntArray,
+        clickedTile: Int, clickedCol: Int, clickedRow: Int, mode: Int, inner2x2: Boolean = false
+    ) {
+        if (id <= 0 || cols <= 0 || rows <= 0 || dense.size != cols * rows) return
+        if (clickedTile <= 0 || clickedCol !in 0 until cols || clickedRow !in 0 until rows) return
+        val i = tilingObjects.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val o = tilingObjects[i]
+        val ids = dense.toList()
+        val same = o.gridCols == cols && o.gridRows == rows &&
+            o.assembledSetId == setId && o.tileIds == ids
+        val outer = if (same) (o.outerSet || mode == 0) else (mode == 0)
+        val inner = if (same) (o.innerSet || mode == 1) else (mode == 1)
+        fun cellOf(cc: Int, rr: Int): Int =
+            if (cc in 0 until cols && rr in 0 until rows) rr * cols + cc else -1
+        fun at(cc: Int, rr: Int): Int {
+            val k = cellOf(cc, rr)
+            return if (k >= 0) dense[k] else 0
+        }
+        val roles = if (same) tilingRoleTileIds(o).toMutableList() else MutableList(13) { 0 }
+        while (roles.size < 13) roles.add(0)
+        val cells = if (same && o.roleCells.size == 13) o.roleCells.toMutableList() else MutableList(13) { -1 }
+        while (cells.size < 13) cells.add(-1)
+        var newInnerAnchor = if (same) o.innerAnchor else 0
+        var newInner2x2 = if (same) o.inner2x2 else false
+        if (mode == 0) {
+            roles[0] = clickedTile
+            cells[0] = clickedRow * cols + clickedCol
+            val offs = intArrayOf(0, -1, 1, 0, 0, 1, -1, 0, -1, -1, 1, -1, -1, 1, 1, 1)
+            for (role in 1..8) {
+                val dc = offs[(role - 1) * 2]
+                val dr = offs[(role - 1) * 2 + 1]
+                roles[role] = at(clickedCol + dc, clickedRow + dr)
+                cells[role] = cellOf(clickedCol + dc, clickedRow + dr)
+            }
+        } else {
+            if (inner2x2) {
+                roles[9] = at(clickedCol, clickedRow); cells[9] = cellOf(clickedCol, clickedRow)
+                roles[10] = at(clickedCol + 1, clickedRow); cells[10] = cellOf(clickedCol + 1, clickedRow)
+                roles[11] = at(clickedCol, clickedRow + 1); cells[11] = cellOf(clickedCol, clickedRow + 1)
+                roles[12] = at(clickedCol + 1, clickedRow + 1); cells[12] = cellOf(clickedCol + 1, clickedRow + 1)
+            } else {
+                roles[9] = at(clickedCol - 1, clickedRow - 1); cells[9] = cellOf(clickedCol - 1, clickedRow - 1)
+                roles[10] = at(clickedCol + 1, clickedRow - 1); cells[10] = cellOf(clickedCol + 1, clickedRow - 1)
+                roles[11] = at(clickedCol - 1, clickedRow + 1); cells[11] = cellOf(clickedCol - 1, clickedRow + 1)
+                roles[12] = at(clickedCol + 1, clickedRow + 1); cells[12] = cellOf(clickedCol + 1, clickedRow + 1)
+            }
+            newInnerAnchor = clickedTile
+            newInner2x2 = inner2x2
+        }
+        val center = if (roles[0] > 0) roles[0] else clickedTile
+        val n = o.copy(
+            blockName = setName.ifBlank { o.blockName }, centerId = center, tileIds = ids,
+            roleIds = roles, roleCells = cells,
+            gridCols = cols, gridRows = rows, assembledSetId = setId,
+            outerSet = outer, innerSet = inner,
+            outerType = if (same) o.outerType else -1,
+            innerType = if (same) o.innerType else -1,
+            innerAnchor = newInnerAnchor, inner2x2 = newInner2x2
+        )
         if (n == o) return
         tilingObjects[i] = n
         persistTilingObjects()
@@ -1343,7 +1503,7 @@ object MapHub {
         val existingTemplateObjs = LinkedHashMap<List<Int>, TilingObject>()
         val keptCustom = ArrayList<TilingObject>()
         for (o in tilingObjects) {
-            if (o.tileIds in allTemplateIds) {
+            if (o.gridCols == 0 && o.gridRows == 0 && o.tileIds in allTemplateIds) {
                 if (!existingTemplateObjs.containsKey(o.tileIds)) existingTemplateObjs[o.tileIds] = o
             } else {
                 keptCustom.add(o)
@@ -1458,6 +1618,7 @@ object MapHub {
     /** 启用的平铺对象对应的模板下标(与 buildTilingMeta / tilingTemplateBlocks 顺序一致); -1=未启用/找不到. */
     fun enabledTilingTemplateIndex(): Int {
         val o = tilingObjects.firstOrNull { it.id == enabledTilingId } ?: return -1
+        if (o.gridCols > 0 && o.gridRows > 0) return -1
         val first = o.tileIds.firstOrNull() ?: return -1
         val tw = tsTileW.coerceAtLeast(1)
         return tilingTemplateBlocks().indexOfFirst { b ->
@@ -2146,7 +2307,9 @@ object MapHub {
 
     fun pushTilingAutoIds() {
         val ids = LinkedHashSet<Int>()
-        for (o in tilingObjects) ids.addAll(o.tileIds)
+        for (o in tilingObjects) {
+            for (v in o.tileIds) if (v > 0) ids.add(v)
+        }
         onTilingAutoIds?.invoke(ids.toIntArray())
     }
 
@@ -2309,7 +2472,10 @@ object MapHub {
                 put("outerSet", o.outerSet); put("innerSet", o.innerSet)
                 put("outerType", o.outerType); put("innerType", o.innerType)
                 put("inner2x2", o.inner2x2); put("innerAnchor", o.innerAnchor)
+                put("gridCols", o.gridCols); put("gridRows", o.gridRows)
+                put("assembledSetId", o.assembledSetId)
                 put("roles", JSONArray().apply { for (v in o.roleIds) put(v) })
+                put("roleCells", JSONArray().apply { for (v in o.roleCells) put(v) })
                 put("ids", JSONArray().apply { for (v in o.tileIds) put(v) })
             })
         }
@@ -2331,6 +2497,9 @@ object MapHub {
                 val rolesArr = j.optJSONArray("roles") ?: JSONArray()
                 val roles = ArrayList<Int>(rolesArr.length())
                 for (k in 0 until rolesArr.length()) roles.add(rolesArr.optInt(k, 0))
+                val cellsArr = j.optJSONArray("roleCells") ?: JSONArray()
+                val cells = ArrayList<Int>(cellsArr.length())
+                for (k in 0 until cellsArr.length()) cells.add(cellsArr.optInt(k, -1))
                 out.add(TilingObject(
                     id = id,
                     name = j.optString("name", ""),
@@ -2346,6 +2515,10 @@ object MapHub {
                     inner2x2 = j.optBoolean("inner2x2", false),
                     innerAnchor = j.optInt("innerAnchor", 0),
                     roleIds = roles,
+                    gridCols = j.optInt("gridCols", 0),
+                    gridRows = j.optInt("gridRows", 0),
+                    assembledSetId = j.optInt("assembledSetId", 0),
+                    roleCells = cells,
                 ))
             }
             out

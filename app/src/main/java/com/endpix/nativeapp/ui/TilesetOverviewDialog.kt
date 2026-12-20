@@ -117,6 +117,14 @@ fun TilesetOverviewDialog() {
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var centerLastPick by remember { mutableIntStateOf(0) } // 中心工具最近点选的地块(自动同类参考)
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
+    // 组装块聚焦页: 搬用合并集底部工具(除地块属性). 0=选取地块; 1=外八 2=内四 3=中心(平铺编辑)
+    var asmTool by remember { mutableIntStateOf(0) }
+    var asmLastEditTool by remember { mutableIntStateOf(1) }
+    var asmInnerOnlyView by remember { mutableStateOf(false) }
+    var asmTilingPanel by remember { mutableStateOf(false) }
+    var asmCenterSelected by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var asmCenterLastPick by remember { mutableIntStateOf(0) }
+    var asmEditingCenterId by remember { mutableIntStateOf(0) }
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
     // 组装块·创建集视图: 读取全部创建集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
@@ -474,9 +482,15 @@ fun TilesetOverviewDialog() {
                             val gw = g.getOrNull(0) ?: ft.cols
                             val gh = g.getOrNull(1) ?: ft.rows
                             val gc = g.getOrNull(2) ?: 0
-                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用 / 长按拖选印章",
-                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · tap to use / long-press to stamp",
-                                "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai")
+                            val toolHint = when (asmTool) {
+                                1 -> i18n("外八：点地块绑定当前平铺对象", "Outer: tap a tile to bind current tiling object", "Luar: ketuk ubin untuk mengikat objek pemataan saat ini")
+                                2 -> i18n("内四：点地块绑定当前平铺对象", "Inner: tap a tile to bind current tiling object", "Dalam: ketuk ubin untuk mengikat objek pemataan saat ini")
+                                3 -> i18n("中心：点选地块后保存类型", "Center: tap tiles then save type", "Tengah: ketuk ubin lalu simpan tipe")
+                                else -> i18n("点地块选用 / 长按拖选印章", "tap to use / long-press to stamp", "ketuk untuk pakai / tekan lama untuk stempel")
+                            }
+                            i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · $toolHint",
+                                "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · $toolHint",
+                                "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · $toolHint")
                         } else {
                             i18n("组装块 · ${boardList.size} 个 · 点块查看/选用",
                                 "Assemblies · ${boardList.size} · tap a block to view/use",
@@ -555,7 +569,22 @@ fun TilesetOverviewDialog() {
                         }
                     } else if (focusTs != null) {
                         // 放大单个组装块: 双指缩放 / 单指拖动平移 / 点瓦片选用并关闭总览 / 长按拖选印章
+                        // 底部控制(除地块属性外)与合并集对齐: 选取地块 / 平铺编辑(外八/内四/中心/平铺对象)
                         val grid = asmGrids[focusTs.id] ?: intArrayOf(focusTs.cols, focusTs.rows, 0)
+                        val gw = (grid.getOrNull(0) ?: focusTs.cols).coerceAtLeast(1)
+                        val gh = (grid.getOrNull(1) ?: focusTs.rows).coerceAtLeast(1)
+                        val asmDense = remember(grid) { MapHub.assembledGridDense(grid) }
+                        val asmTileIds = remember(grid) { asmDense.filter { it > 0 }.distinct() }
+                        val asmEnabledObj = MapHub.tilingObjects.firstOrNull { it.id == MapHub.enabledTilingId }
+                        val asmTilingActive = asmTool in 1..3
+                        val asmRoleMask = if (asmEnabledObj == null) 0 else {
+                            val outerBits = if (asmEnabledObj.outerSet) 0x1FF else 0
+                            val innerBits = if (asmEnabledObj.innerSet) 0x1E00 else 0
+                            outerBits or innerBits
+                        }
+                        LaunchedEffect(asmEnabledObj?.id, asmEnabledObj?.inner2x2, asmTool) {
+                            if (asmTool == 2) asmInnerOnlyView = asmEnabledObj?.inner2x2 ?: false
+                        }
                         Box(Modifier.fillMaxSize()) {
                             AssembledFocusView(
                                 viewKey = focusTs.id,
@@ -570,31 +599,307 @@ fun TilesetOverviewDialog() {
                                         requestClose()
                                     }
                                 },
-                                onStampPicked = { sw, sh, ids ->
+                                onCellPick = { id, c, r ->
+                                    if (id > 0) {
+                                        when (asmTool) {
+                                            0 -> {
+                                                MapHub.chooseTile(id)
+                                                requestClose()
+                                            }
+                                            3 -> {
+                                                asmCenterLastPick = id
+                                                asmCenterSelected = if (id in asmCenterSelected)
+                                                    asmCenterSelected - id else asmCenterSelected + id
+                                            }
+                                            else -> {
+                                                val target = MapHub.tilingObjects.firstOrNull {
+                                                    it.id == MapHub.enabledTilingId
+                                                }
+                                                if (target == null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("先在平铺对象里选择或新建一个平铺对象"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
+                                                    val mode = if (asmTool == 2) 1 else 0
+                                                    MapHub.bindTilingObjectAssembled(
+                                                        target.id, focusTs.id, focusTs.name,
+                                                        gw, gh, asmDense, id, c, r,
+                                                        mode, inner2x2 = asmInnerOnlyView
+                                                    )
+                                                    val ct = MapHub.findCenterTypeForTile(id)
+                                                        ?: MapHub.centerTypes.firstOrNull {
+                                                            it.id == MapHub.selectedCenterId
+                                                        }
+                                                    if (ct != null) {
+                                                        MapHub.setTilingObjectCenterType(target.id, mode, ct.id)
+                                                    } else {
+                                                        android.widget.Toast.makeText(
+                                                            ctx,
+                                                            i18n("先用「中心」工具选择并保存该地块类型"),
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                onStampPicked = if (asmTool == 0) { { sw, sh, ids ->
                                     MapHub.setStamp(sw, sh, ids)
                                     requestClose()
-                                },
+                                } } else null,
+                                tilingObj = if (asmTilingActive) asmEnabledObj else null,
+                                tilingRoleMask = if (asmTilingActive) asmRoleMask else 0,
+                                selectedCenterTiles = if (asmTool == 3) asmCenterSelected else emptySet(),
                                 onExit = { if (asmFocusId != null) asmFocusId = null else boardMode = false },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            // 左下角: 选取整个(把整个组装块当印章用)
-                            MergeSelectAllButton(
-                                modifier = Modifier.align(Alignment.BottomStart)
-                                    .padding(start = 8.dp, bottom = 10.dp)
-                            ) {
-                                val gw = grid.getOrNull(0) ?: 0
-                                val gh = grid.getOrNull(1) ?: 0
-                                val ids = if (gw > 0 && gh > 0) assembledStampIds(grid, 0, 0, gw - 1, gh - 1) else null
-                                if (ids != null) {
-                                    MapHub.setStamp(gw, gh, ids)
-                                    requestClose()
-                                } else {
-                                    android.widget.Toast.makeText(
-                                        ctx,
-                                        i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
+                            if (asmTilingPanel && asmTool in 1..3) {
+                                MapTilingObjectsPanel(
+                                    onClose = { asmTilingPanel = false },
+                                    onNewCenter = {
+                                        asmEditingCenterId = 0
+                                        asmCenterSelected = emptySet()
+                                        asmCenterLastPick = 0
+                                        asmTool = 3
+                                        asmLastEditTool = 3
+                                        asmTilingPanel = false
+                                    },
+                                    onReselectCenter = { ct ->
+                                        asmEditingCenterId = ct.id
+                                        asmCenterSelected = ct.tileIds.toSet()
+                                        asmCenterLastPick = ct.tileIds.firstOrNull() ?: 0
+                                        asmTool = 3
+                                        asmLastEditTool = 3
+                                        asmTilingPanel = false
+                                    },
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                        .padding(end = 8.dp)
+                                )
+                            }
+                            // 左下角: 选取地块模式 → 选取整个(把整个组装块当印章用)
+                            if (asmTool == 0) {
+                                MergeSelectAllButton(
+                                    modifier = Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 8.dp, bottom = 10.dp)
+                                ) {
+                                    val gw = grid.getOrNull(0) ?: 0
+                                    val gh = grid.getOrNull(1) ?: 0
+                                    val ids = if (gw > 0 && gh > 0) assembledStampIds(grid, 0, 0, gw - 1, gh - 1) else null
+                                    if (ids != null) {
+                                        MapHub.setStamp(gw, gh, ids)
+                                        requestClose()
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            ctx,
+                                            i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
+                            }
+                            // 左下角竖排: 平铺编辑模式下的 中心 / 外八 / 内四(与合并集对齐)
+                            if (asmTool in 1..3) {
+                                Column(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 8.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalAlignment = Alignment.Start
+                                ) {
+                                    MergeToolBtn(i18n("中心", "Center", "Tengah"), 95, asmTool == 3) {
+                                        asmTool = 3
+                                        asmLastEditTool = 3
+                                        asmEditingCenterId = 0
+                                    }
+                                    MergeToolBtn(i18n("外八", "Outer", "Luar"), 96, asmTool == 1) {
+                                        if (asmTool == 3) {
+                                            asmEditingCenterId = 0
+                                            asmCenterSelected = emptySet()
+                                        }
+                                        asmTool = 1
+                                        asmLastEditTool = 1
+                                    }
+                                    MergeToolBtn(i18n("内四", "Inner", "Dalam"), 97, asmTool == 2) {
+                                        if (asmTool == 3) {
+                                            asmEditingCenterId = 0
+                                            asmCenterSelected = emptySet()
+                                        }
+                                        asmTool = 2
+                                        asmLastEditTool = 2
+                                    }
+                                    if (asmTool == 2) {
+                                        MergeToolBtn(
+                                            if (asmInnerOnlyView)
+                                                i18n("四格内四", "4-cell inner", "Dalam 4 sel")
+                                            else
+                                                i18n("九格内四", "9-cell inner", "Dalam 9 sel"),
+                                            -1, asmInnerOnlyView
+                                        ) {
+                                            asmInnerOnlyView = !asmInnerOnlyView
+                                            MapHub.setTilingInnerLayout(MapHub.enabledTilingId, asmInnerOnlyView)
+                                        }
+                                    }
+                                    if (asmTool == 3) {
+                                        MergeToolBtn(i18n("自动同类", "Auto same", "Otomatis sama"), -1, false) {
+                                            val ref = if (asmCenterLastPick > 0) asmCenterLastPick else MapHub.selectedTile
+                                            if (ref <= 0) {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    i18n("先点选一个参考地块", "Tap a reference tile first", "Ketuk ubin referensi terlebih dahulu"),
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                scope.launch {
+                                                    val same = withContext(Dispatchers.Default) {
+                                                        samePixelTileIds(
+                                                            ref, asmTileIds.toSet(), bmp, cols,
+                                                            tw = tileW, th = tileH,
+                                                            margin = margin, spacing = spacing
+                                                        )
+                                                    }
+                                                    if (same.isNotEmpty()) {
+                                                        asmCenterSelected = asmCenterSelected + same
+                                                        asmCenterLastPick = ref
+                                                        android.widget.Toast.makeText(
+                                                            ctx,
+                                                            i18n("已自动选取 ${same.size} 个同像素类型地块", "Auto-selected ${same.size} same-pixel tiles", "Otomatis memilih ${same.size} ubin bertipe piksel sama"),
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    } else {
+                                                        android.widget.Toast.makeText(
+                                                            ctx,
+                                                            i18n("未找到同像素类型的地块", "No same-pixel tiles found", "Tidak ditemukan ubin bertipe piksel sama"),
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    MergeToolBtn(i18n("自动生成平铺", "Auto tiling", "Buat pemataan otomatis"), -1, false) {
+                                        scope.launch {
+                                            val res = withContext(Dispatchers.Default) {
+                                                try {
+                                                    MapHub.autoGenerateTiling()
+                                                } catch (_: Throwable) {
+                                                    null
+                                                }
+                                            }
+                                            if (res != null) {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    i18n("已根据全部地块集生成平铺：${res.objects} 个对象（新建 ${res.createdObjects}）· ${res.types} 种地块类型（新建 ${res.createdTypes}）",
+                                                        "Generated tiling from all tilesets: ${res.objects} objects (${res.createdObjects} new) · ${res.types} tile types (${res.createdTypes} new)",
+                                                        "Pemataan dibuat dari semua tileset: ${res.objects} objek (${res.createdObjects} baru) · ${res.types} tipe ubin (${res.createdTypes} baru)"),
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                            } else {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    i18n("自动生成平铺失败", "Auto tiling failed", "Gagal membuat pemataan otomatis"),
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // 右下角竖排: 平铺对象 + 模式切换(两段, 无地块属性) + 中心工具保存类型/清空
+                            Column(
+                                Modifier.align(Alignment.BottomEnd)
+                                    .padding(end = 8.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                if (asmTool in 1..3) {
+                                    MergeToolBtn(i18n("平铺对象", "Tiling objects", "Objek pemataan"), 98, asmTilingPanel) {
+                                        asmTilingPanel = !asmTilingPanel
+                                    }
+                                }
+                                AssembleModeSwitch(
+                                    mode = if (asmTool == 0) 0 else 1,
+                                    onSelect = { m ->
+                                        when (m) {
+                                            0 -> {
+                                                asmTool = 0
+                                                asmEditingCenterId = 0
+                                                asmCenterSelected = emptySet()
+                                                asmTilingPanel = false
+                                            }
+                                            else -> {
+                                                asmTool = asmLastEditTool
+                                            }
+                                        }
+                                    }
+                                )
+                                if (asmTool == 3) {
+                                    MergeToolBtn(
+                                        if (asmEditingCenterId > 0)
+                                            i18n("保存修改(${asmCenterSelected.size})", "Save changes (${asmCenterSelected.size})", "Simpan perubahan (${asmCenterSelected.size})")
+                                        else
+                                            i18n("保存类型(${asmCenterSelected.size})", "Save type (${asmCenterSelected.size})", "Simpan tipe (${asmCenterSelected.size})"),
+                                        -1, false
+                                    ) {
+                                        if (asmCenterSelected.isNotEmpty()) {
+                                            if (asmEditingCenterId > 0) {
+                                                val ct = MapHub.updateCenterType(
+                                                    asmEditingCenterId, null, asmCenterSelected.toList()
+                                                )
+                                                asmEditingCenterId = 0
+                                                asmCenterSelected = emptySet()
+                                                if (ct != null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("已更新地块类型：${ct.name}（${ct.tileIds.size} 个地块）",
+                                                            "Updated tile type: ${ct.name} (${ct.tileIds.size} tiles)",
+                                                            "Tipe ubin diperbarui: ${ct.name} (${ct.tileIds.size} ubin)"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            } else {
+                                                val ct = MapHub.addCenterType(asmCenterSelected.toList())
+                                                asmCenterSelected = emptySet()
+                                                if (ct != null) {
+                                                    android.widget.Toast.makeText(
+                                                        ctx,
+                                                        i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）",
+                                                            "Saved tile type: ${ct.name} (${ct.tileIds.size} tiles)",
+                                                            "Tipe ubin disimpan: ${ct.name} (${ct.tileIds.size} ubin)"),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                i18n("先点选至少一个地块", "Select at least one tile first", "Pilih setidaknya satu ubin terlebih dahulu"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                    MergeToolBtn(i18n("清空", "Clear", "Kosongkan"), -1, false) {
+                                        asmCenterSelected = emptySet()
+                                    }
+                                }
+                            }
+                            // 底部居中: 仅在平铺编辑模式显示当前平铺对象名
+                            if (asmTool in 1..3) {
+                                Text(
+                                    if (asmEnabledObj != null)
+                                        i18n("当前：${asmEnabledObj.name}", "Current: ${asmEnabledObj.name}", "Saat ini: ${asmEnabledObj.name}")
+                                    else
+                                        i18n("未选择平铺对象", "No tiling object selected", "Belum ada objek pemataan dipilih"),
+                                    color = if (asmEnabledObj != null) Ep.Text else Ep.Sub,
+                                    fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 12.dp)
+                                        .widthIn(max = 140.dp)
+                                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
                             }
                         }
                     } else {
@@ -2649,6 +2954,10 @@ private fun AssembledFocusView(
     onPick: (Int) -> Unit,
     onExit: () -> Unit,
     onStampPicked: ((Int, Int, IntArray) -> Unit)? = null,
+    onCellPick: ((Int, Int, Int) -> Unit)? = null,
+    tilingObj: TilingObject? = null,
+    tilingRoleMask: Int = 0,
+    selectedCenterTiles: Set<Int> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val gw = (grid.getOrNull(0) ?: 1).coerceAtLeast(1)
@@ -2687,6 +2996,8 @@ private fun AssembledFocusView(
     val currentOnPick by rememberUpdatedState(onPick)
     val currentOnExit by rememberUpdatedState(onExit)
     val currentOnStamp by rememberUpdatedState(onStampPicked)
+    val currentOnCellPick by rememberUpdatedState(onCellPick)
+    val markerIconImg = remember { TilingMarkerIcons.buildAtlas().asImageBitmap() }
     var stampRect by remember { mutableStateOf<IntArray?>(null) }
     val tapModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
         fun cellAt(pos: Offset): IntArray? {
@@ -2719,7 +3030,11 @@ private fun AssembledFocusView(
             for (k in 0 until count) {
                 if (grid[3 + k * 2] == idx) {
                     val id = grid[4 + k * 2]
-                    if (id > 0) currentOnPick(id)
+                    if (id > 0) {
+                        val cb = currentOnCellPick
+                        if (cb != null) cb(id, cell[0] + ox, cell[1] + oy)
+                        else currentOnPick(id)
+                    }
                     break
                 }
             }
@@ -2974,6 +3289,68 @@ private fun AssembledFocusView(
                         style = Stroke(2.dp.toPx())
                     )
                     break
+                }
+            }
+            // 中心工具多选中的地块: 黄色描边高亮
+            if (selectedCenterTiles.isNotEmpty()) {
+                val selStroke = 2.dp.toPx().coerceAtLeast(1f)
+                for (k in 0 until count) {
+                    val idx = grid[3 + k * 2]
+                    val id = grid[4 + k * 2]
+                    if (id <= 0 || id !in selectedCenterTiles) continue
+                    if (idx < 0 || idx >= gw * gh) continue
+                    val c = idx % gw - ox
+                    val r = idx / gw - oy
+                    if (c < 0 || r < 0 || c >= vw || r >= vh) continue
+                    if (c < visC0 || c > visC1 || r < visR0 || r > visR1) continue
+                    drawRect(
+                        Color(0xFFFFC107),
+                        Offset(left + c * cw, top + r * ch),
+                        Size(cw, ch),
+                        style = Stroke(selStroke)
+                    )
+                }
+            }
+            // 平铺编辑角色标记(仅绑定当前组装块创建集的对象)
+            if (tilingObj != null && tilingRoleMask != 0 &&
+                tilingObj.gridCols == gw && tilingObj.gridRows == gh &&
+                tilingObj.assembledSetId == viewKey && tilingObj.roleCells.size == 13
+            ) {
+                val roleColors = longArrayOf(
+                    0xFF43A047L,
+                    0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L, 0xFF2196F3L,
+                    0xFFFF9800L, 0xFFFF9800L, 0xFFFF9800L, 0xFFFF9800L,
+                    0xFFE040FBL, 0xFFE040FBL, 0xFFE040FBL, 0xFFE040FBL
+                )
+                val roles = MapHub.tilingRoleTileIds(tilingObj)
+                for (role in 0..12) {
+                    if ((tilingRoleMask and (1 shl role)) == 0) continue
+                    if (roles.getOrElse(role) { 0 } <= 0) continue
+                    val cellIdx = tilingObj.roleCells[role]
+                    if (cellIdx < 0 || cellIdx >= gw * gh) continue
+                    val c = cellIdx % gw - ox
+                    val r = cellIdx / gw - oy
+                    if (c < 0 || r < 0 || c >= vw || r >= vh) continue
+                    if (c < visC0 || c > visC1 || r < visR0 || r > visR1) continue
+                    val rx = left + c * cw
+                    val ry = top + r * ch
+                    drawRect(Color(roleColors[role]).copy(alpha = 0.40f), Offset(rx, ry), Size(cw, ch))
+                    val cs = minOf(cw, ch)
+                    if (cs >= 11f) {
+                        val ac = role % 4
+                        val ar = role / 4
+                        val side = (cs * 0.78f).roundToInt().coerceAtLeast(1)
+                        val ix = (rx + cw * 0.5f - side * 0.5f).roundToInt()
+                        val iy = (ry + ch * 0.5f - side * 0.5f).roundToInt()
+                        drawImage(
+                            markerIconImg,
+                            srcOffset = IntOffset(ac * TilingMarkerIcons.CELL, ar * TilingMarkerIcons.CELL),
+                            srcSize = IntSize(TilingMarkerIcons.CELL, TilingMarkerIcons.CELL),
+                            dstOffset = IntOffset(ix, iy),
+                            dstSize = IntSize(side, side),
+                            filterQuality = FilterQuality.None
+                        )
+                    }
                 }
             }
             // 印章框选高亮
