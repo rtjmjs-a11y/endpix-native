@@ -31,7 +31,7 @@ import androidx.compose.ui.window.DialogProperties
  * 结构自上而下:
  *  - 头部: 标题「组装块图层」+ 层数 + 关闭 ✕(只有 ✕ 调 onClose)
  *  - 醒目按钮「+ 创建组装块」
- *  - 图层显示模式: 全部 / 堆积 / 单层 三段按钮 + 当前模式说明
+ *  - 图层显示模式: 单个按钮循环切换 全部 → 堆积 → 单层 + 当前模式说明
  *  - 组装块图层列表: 顶层→底层显示(MapHub.extraTilesets 倒序), 点击切换当前层,
  *    长按编辑(名称/宽/高/删除); 列表可垂直滚动
  *
@@ -104,19 +104,29 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
         )
         Spacer(Modifier.height(3.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            AssembleModeSegment(
-                i18n("全部", "All", "Semua"),
-                selected = mode == 0
-            ) { MapHub.changeAssembleViewMode(0) }
-            AssembleModeSegment(
-                i18n("堆积", "Stack", "Tumpuk"),
-                selected = mode == 1
-            ) { MapHub.changeAssembleViewMode(1) }
-            AssembleModeSegment(
-                i18n("单层", "Single", "Tunggal"),
-                selected = mode == 2
-            ) { MapHub.changeAssembleViewMode(2) }
+        // 单个按钮: 点击循环 全部(0) -> 堆积(1) -> 单层(2)
+        Box(
+            Modifier.fillMaxWidth().height(30.dp)
+                .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                .epClickable(interactionSource = null, indication = null) {
+                    MapHub.changeAssembleViewMode((mode + 1) % 3)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (mode) {
+                        1 -> i18n("堆积", "Stack", "Tumpuk")
+                        2 -> i18n("单层", "Single", "Tunggal")
+                        else -> i18n("全部", "All", "Semua")
+                    },
+                    color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, softWrap = false
+                )
+                Spacer(Modifier.width(5.dp))
+                EpIcon(103, Ep.Sub, size = 12.dp)
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -302,30 +312,6 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
         }
-    }
-}
-
-/** 图层显示模式分段按钮: 选中 HighlightSel + 黑字/黑边; 未选中 Panel2 + Line 边 + 常规文字. */
-@Composable
-private fun RowScope.AssembleModeSegment(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier.weight(1f).height(28.dp)
-            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (selected) Color.Black else Ep.Line, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            color = if (selected) Color.Black else Ep.Text,
-            fontSize = 9.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1, softWrap = false
-        )
     }
 }
 
