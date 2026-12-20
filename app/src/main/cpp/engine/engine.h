@@ -310,14 +310,7 @@ public:
         mapSymMode_.store(mode == 4 ? 4 : 2);
         mapSymAngle_.store(std::max(0.f, std::min(180.f, angleDeg)));
     }
-    void mapSetTool(int t) {
-        mapTool_.store(t);
-        if (t != 10) {
-            mapPasteActive_.store(0);
-            mapPasteGX_.store(-1);
-            mapPasteGY_.store(-1);
-        }
-    }
+    void mapSetTool(int t) { mapTool_.store(t); }   // 选区/粘贴放置态独立于当前工具(同画布)
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
     void mapSetStamp(int w, int h, std::vector<uint32_t>&& ids) {

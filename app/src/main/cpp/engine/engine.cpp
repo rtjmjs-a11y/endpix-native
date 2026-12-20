@@ -2473,6 +2473,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
         }
         return;
     }
+    // 非框选工具在地图上落指(绘制/触发器等)时放弃未确认的粘贴放置; 移动工具(4)由 Compose 平移不经过这里
+    if (action == 0 && mapPasteActive_.load()) mapCancelPaste();
     if (action == 0) {
         if (!inside) return;
         // 平铺化: 外八(7) / 内四(8) 工具点按地图执行对应方向处理

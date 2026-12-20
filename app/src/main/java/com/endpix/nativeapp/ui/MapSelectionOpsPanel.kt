@@ -49,8 +49,7 @@ private data class OpsFrame(
 /** 地图框选悬浮操控面板: 选区=复制/裁剪/删除/取消; 粘贴放置=确认/取消. 不吃面板外触摸. */
 @Composable
 fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
-    // 仅框选工具显示; 切走工具时整个组合退出, 轮询协程随之取消
-    if (MapHub.tool != 10) return
+    // 与画布选区操控面板一致: 只要存在选区/粘贴放置态就显示, 不随当前工具(如移动)消失
     val tab = MapHub.activeTab() ?: return
     if (tab.tileW <= 0 || tab.tileH <= 0) return
 

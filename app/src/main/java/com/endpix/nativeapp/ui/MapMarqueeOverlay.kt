@@ -37,11 +37,11 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * 框选工具(工具 id 10)叠层: 矩形/套索选区 + 「上次裁剪」粘贴幽灵预览(不修改地图数据, 不吃触摸).
+ * 框选选区/上次裁剪粘贴幽灵叠层(不修改地图数据, 不吃触摸).
+ * 与画布选区一致: 选区/粘贴放置态独立于当前工具, 切到「移动」等工具后仍保持显示.
  */
 @Composable
 fun MapMarqueeOverlay(modifier: Modifier = Modifier) {
-    if (MapHub.tool != 10) return
     val tab = MapHub.activeTab() ?: return
     if (tab.tileW <= 0 || tab.tileH <= 0) return
     if (tab.wTiles <= 0 || tab.hTiles <= 0) return
