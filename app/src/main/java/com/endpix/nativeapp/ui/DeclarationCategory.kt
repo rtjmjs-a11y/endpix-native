@@ -175,7 +175,11 @@ fun DeclarationCategory(versionName: String) {
         modifier = Modifier.padding(top = 5.dp))
     if (showThanks) {
         Dialog(onDismissRequest = { showThanks = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            // decorFitsSystemWindows=false: 让弹窗遮罩与核辐射特效铺满到状态栏顶部
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            )) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
                 .clickable(interactionSource = null, indication = null) { showThanks = false }) {
                 Column(
