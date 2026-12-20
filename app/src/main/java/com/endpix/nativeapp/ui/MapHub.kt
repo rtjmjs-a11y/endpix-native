@@ -1617,7 +1617,14 @@ object MapHub {
     /** 指定创建集包含的地图地块层(排序后; 空/全部无效时回退为全部地块层). */
     fun setLayerIndices(set: ExtraTileset): List<Int> {
         val tiles = tileLayerIndices()
-        if (set.layerIds.isEmpty()) return tiles
+        if (set.layerIds.isEmpty()) {
+            // 旧数据没有 layerIds: 单层模式的集按当前单层处理, 其它按全部地块层
+            if (set.viewMode == 2 && tiles.isNotEmpty()) {
+                val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.first()
+                return listOf(cur)
+            }
+            return tiles
+        }
         val valid = set.layerIds.filter { it in tiles }.distinct().sorted()
         if (valid.isNotEmpty()) return valid
         return if (tiles.isNotEmpty()) listOf(tiles.first()) else emptyList()
