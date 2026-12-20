@@ -94,7 +94,7 @@ object MapInput {
     var autoCells: (() -> IntArray?)? = null
     // 平铺化草稿地图周期落盘
     var scratchPoll: (() -> Unit)? = null
-    // 拼装块当前草稿/组装地块集网格快照: [w,h,count, idx,id,...] (稀疏非空格)
+    // 组装块当前草稿/组装地块集网格快照: [w,h,count, idx,id,...] (稀疏非空格)
     var scratchGrid: (() -> IntArray?)? = null
     // 全部组装地块集网格快照: Map<tsId, [w,h,count,idx,id,...]> (参数: 列表, 地图id, 激活tsId, draftKind)
     var assembledGrids: ((List<ExtraTileset>, Int, Int, Int) -> Map<Int, IntArray>?)? = null
@@ -412,7 +412,7 @@ fun MapEditorScreen(
                     ) {
                         Text(
                             if (MapHub.draftKind == 2)
-                                i18n("拼装块（独立尺寸·单层·分层独立存档）", "Assembly blocks (separate size · single layer · per-layer saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tiap lapisan tersimpan)")
+                                i18n("组装块（独立尺寸·单层·分层独立存档）", "Assembly blocks (separate size · single layer · per-layer saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tiap lapisan tersimpan)")
                             else
                                 i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)"),
                             color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
@@ -574,7 +574,7 @@ fun MapEditorScreen(
         }
         val resizeTitle = when (dk) {
             1 -> i18n("调整平铺化尺寸", "Resize tiling draft", "Ubah ukuran draf penataan")
-            2 -> i18n("调整拼装块尺寸", "Resize assembly blocks", "Ubah ukuran blok rakitan")
+            2 -> i18n("调整组装块尺寸", "Resize assembly blocks", "Ubah ukuran blok rakitan")
             else -> i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta")
         }
         MapDialogFrame(
@@ -611,7 +611,7 @@ fun MapEditorScreen(
                 Spacer(Modifier.height(8.dp))
                 val wsName = when (dk) {
                     1 -> i18n("平铺化")
-                    2 -> i18n("拼装块")
+                    2 -> i18n("组装块")
                     else -> i18n("地图")
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -641,7 +641,7 @@ fun MapEditorScreen(
                         Spacer(Modifier.height(8.dp))
                         val warn = when (dk) {
                             1 -> i18n("将清空平铺化画布上的全部地块（保留当前尺寸与平铺对象），且不可撤销。")
-                            2 -> i18n("将清空当前拼装块画布上的全部地块（保留当前尺寸与地块集层），且不可撤销。")
+                            2 -> i18n("将清空当前组装块画布上的全部地块（保留当前尺寸与地块集层），且不可撤销。")
                             else -> i18n("将清空当前地图所有图层上的地块与触发器对象（保留地图尺寸、图层结构与地块集），且不可撤销。")
                         }
                         Text(warn, color = Ep.Text, fontSize = 9.sp, lineHeight = 13.sp)

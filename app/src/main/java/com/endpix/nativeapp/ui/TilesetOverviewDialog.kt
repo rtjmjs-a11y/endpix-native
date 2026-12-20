@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -113,8 +114,16 @@ fun TilesetOverviewDialog() {
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
-    // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
+    // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>; key 0=组装块默认草稿
     val assembledList = MapHub.extraTilesets.toList()
+    val draftTs = ExtraTileset(
+        id = 0,
+        name = i18n("组装块草稿", "Assembly draft", "Draf rakitan"),
+        cols = (MapHub.activeTab()?.draftAssembleW ?: MapHub.scratchW).coerceAtLeast(1),
+        rows = (MapHub.activeTab()?.draftAssembleH ?: MapHub.scratchH).coerceAtLeast(1),
+    )
+    // 组装块页首项固定为默认草稿(组装块工作区默认就画在草稿里), 其后是各组装地块集
+    val boardList = listOf(draftTs) + assembledList
     var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
     var asmLoading by remember { mutableStateOf(false) }
     var asmFocusId by remember { mutableStateOf(TilesetOverviewHub.asmFocusId) }
@@ -129,7 +138,7 @@ fun TilesetOverviewDialog() {
     LaunchedEffect(asmScrollState.value) { TilesetOverviewHub.asmScroll = asmScrollState.value }
     LaunchedEffect(assembledList.map { it.id }) {
         val id = asmFocusId
-        if (id != null && assembledList.none { it.id == id }) asmFocusId = null
+        if (id != null && id != 0 && assembledList.none { it.id == id }) asmFocusId = null
     }
     LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId, MapHub.draftKind) {
         if (boardMode) {
@@ -456,7 +465,7 @@ fun TilesetOverviewDialog() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (boardMode) {
-                        val ft = asmFocusId?.let { fid -> assembledList.firstOrNull { it.id == fid } }
+                        val ft = asmFocusId?.let { fid -> boardList.firstOrNull { it.id == fid } }
                         val text = if (asmLoading) {
                             i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…")
                         } else if (ft != null) {
@@ -467,12 +476,10 @@ fun TilesetOverviewDialog() {
                             i18n("${ft.name.ifBlank { i18n("组装地块集${ft.id}") }} · ${gw}×${gh} 格 · ${gc} 块 · 点地块选用",
                                 "${ft.name.ifBlank { i18n("Assembled tileset ${ft.id}") }} · ${gw}×${gh} tiles · $gc tiles · tap to use",
                                 "${ft.name.ifBlank { i18n("Tileset rakitan ${ft.id}") }} · ${gw}×${gh} ubin · $gc ubin · ketuk untuk pakai")
-                        } else if (assembledList.isEmpty()) {
-                            i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan")
                         } else {
-                            i18n("全部组装地块集 · ${assembledList.size} 个 · 点块查看/选用",
-                                "All assembled tilesets · ${assembledList.size} · tap a block to view/use",
-                                "Semua tileset rakitan · ${assembledList.size} · ketuk blok untuk lihat/pakai")
+                            i18n("组装块 · ${boardList.size} 个 · 点块查看/选用",
+                                "Assemblies · ${boardList.size} · tap a block to view/use",
+                                "Rakitan · ${boardList.size} · ketuk blok untuk lihat/pakai")
                         }
                         Text(
                             text,
@@ -534,61 +541,42 @@ fun TilesetOverviewDialog() {
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
                 if (boardMode) {
-                    val focusTs = asmFocusId?.let { fid -> assembledList.firstOrNull { it.id == fid } }
+                    val focusTs = asmFocusId?.let { fid -> boardList.firstOrNull { it.id == fid } }
                     if (asmLoading) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…"),
                                 color = Ep.Sub, fontSize = 11.sp)
                         }
-                    } else if (assembledList.isEmpty()) {
+                    } else if (boardList.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan"),
                                 color = Ep.Sub, fontSize = 11.sp)
                         }
                     } else if (focusTs != null) {
-                        // 放大单个组装地块集: 与地块集总览放大态一致, 点瓦片选用并关闭总览
+                        // 放大单个组装块: 双指缩放 / 单指拖动平移 / 点瓦片选用并关闭总览
                         val grid = asmGrids[focusTs.id] ?: intArrayOf(focusTs.cols, focusTs.rows, 0)
-                        val gw = (grid.getOrNull(0) ?: focusTs.cols).coerceAtLeast(1)
-                        val gh = (grid.getOrNull(1) ?: focusTs.rows).coerceAtLeast(1)
-                        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val aspect = (gw.toFloat() * tileW) /
-                                (gh.toFloat() * tileH).coerceAtLeast(1f)
-                            val maxW = maxWidth * 0.94f
-                            val maxH = maxHeight * 0.90f
-                            val fitW = minOf(maxW, maxH * aspect)
-                            val fitH = fitW / aspect
-                            // 点块四周空白回组装块总览
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .clickable(interactionSource = null, indication = null) {
-                                        asmFocusId = null
-                                    }
-                            )
-                            Box(Modifier.width(fitW).height(fitH)) {
-                                AssembledBlockView(
-                                    grid = grid,
-                                    atlas = img,
-                                    tsCols = cols,
-                                    tileW = tileW, tileH = tileH,
-                                    margin = margin, spacing = spacing,
-                                    interactive = true,
-                                    onPick = { id ->
-                                        if (id > 0) {
-                                            MapHub.chooseTile(id)
-                                            requestClose()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                        AssembledFocusView(
+                            grid = grid,
+                            atlas = img,
+                            tsCols = cols,
+                            tileW = tileW, tileH = tileH,
+                            margin = margin, spacing = spacing,
+                            onPick = { id ->
+                                if (id > 0) {
+                                    MapHub.chooseTile(id)
+                                    requestClose()
+                                }
+                            },
+                            onExit = { asmFocusId = null },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     } else {
-                        // 与地块集总览同款块网格: 显示全部组装地块集
+                        // 与地块集总览同款块网格: 显示 组装块草稿 + 全部组装地块集
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val areaH = maxHeight
-                            val gridCols = if (assembledList.size <= 1) 1 else 2
+                            val gridCols = if (boardList.size <= 1) 1 else 2
                             val gap = 8.dp
-                            val rowsN = assembledList.chunked(gridCols)
+                            val rowsN = boardList.chunked(gridCols)
                             val scrollState = asmScrollState
                             Column(
                                 Modifier.fillMaxWidth()
@@ -2571,6 +2559,163 @@ private fun AssembledBlockView(
                 topLeft = Offset(left, top),
                 size = Size(bw, bh),
                 style = Stroke(1.5.dp.toPx())
+            )
+        }
+    }
+}
+
+/**
+ * 组装块放大查看: 在 AssembledBlockView 外套一层手势/变换.
+ * 单指拖动平移、双指捏合缩放(0.5×..16×, 围绕双指中点)、轻点瓦片选用并关闭总览、点块外空白返回组装块列表.
+ */
+@Composable
+private fun AssembledFocusView(
+    grid: IntArray,
+    atlas: ImageBitmap?,
+    tsCols: Int,
+    tileW: Int,
+    tileH: Int,
+    margin: Int,
+    spacing: Int,
+    onPick: (Int) -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gw = (grid.getOrNull(0) ?: 1).coerceAtLeast(1)
+    val gh = (grid.getOrNull(1) ?: 1).coerceAtLeast(1)
+    val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
+    val tw = tileW.coerceAtLeast(1)
+    val th = tileH.coerceAtLeast(1)
+    val zoomState = remember(grid) { mutableFloatStateOf(1f) }
+    val panState = remember(grid) { mutableStateOf(Offset.Zero) }
+    val currentOnPick by rememberUpdatedState(onPick)
+    val currentOnExit by rememberUpdatedState(onExit)
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val aspect = (gw.toFloat() * tw) / (gh.toFloat() * th).coerceAtLeast(1f)
+        val fitW = minOf(maxWidth * 0.94f, maxHeight * 0.90f * aspect)
+        val fitH = fitW / aspect
+        val density = LocalDensity.current
+        val fitWpx = with(density) { fitW.toPx() }
+        val fitHpx = with(density) { fitH.toPx() }
+        val padPx = with(density) { 2.dp.toPx() }
+        val gestureModifier = Modifier.pointerInput(grid, atlas, tsCols, gw, gh, count) {
+            fun blockLocal(pos: Offset): Offset {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                val pan = panState.value
+                val bx = cx + (pos.x - cx - pan.x) / zoom
+                val by = cy + (pos.y - cy - pan.y) / zoom
+                return Offset(bx - (cx - fitWpx * 0.5f), by - (cy - fitHpx * 0.5f))
+            }
+            fun handleTap(pos: Offset) {
+                val lp = blockLocal(pos)
+                if (lp.x < 0f || lp.y < 0f || lp.x > fitWpx || lp.y > fitHpx) {
+                    currentOnExit()
+                    return
+                }
+                if (count <= 0) return
+                val areaW = (fitWpx - padPx * 2f).coerceAtLeast(1f)
+                val areaH = (fitHpx - padPx * 2f).coerceAtLeast(1f)
+                val g = assembledTilesetGeom(areaW, areaH, gw, gh, tw, th)
+                val c = kotlin.math.floor(((lp.x - padPx - g[0]) / g[2]).toDouble()).toInt()
+                val r = kotlin.math.floor(((lp.y - padPx - g[1]) / g[3]).toDouble()).toInt()
+                if (c in 0 until gw && r in 0 until gh) {
+                    val idx = r * gw + c
+                    for (k in 0 until count) {
+                        if (grid[3 + k * 2] == idx) {
+                            val id = grid[4 + k * 2]
+                            if (id > 0) currentOnPick(id)
+                            break
+                        }
+                    }
+                }
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val slop = viewConfiguration.touchSlop
+                var lastCentroid: Offset? = down.position
+                var lastDist = 0f
+                var multi = false
+                var dragged = false
+                var moving = false
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val pressed = ev.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) {
+                        if (!multi && !dragged && !moving) handleTap(down.position)
+                        break
+                    }
+                    if (pressed.size >= 2) {
+                        multi = true
+                        dragged = true
+                        moving = true
+                        val p1 = pressed[0]
+                        val p2 = pressed[1]
+                        val c = (p1.position + p2.position) * 0.5f
+                        val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                        val prevC = lastCentroid
+                        if (lastDist > 0f && prevC != null) {
+                            val oldZoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                            val newZoom = (oldZoom * (d / lastDist)).coerceIn(0.5f, 16f)
+                            val realF = newZoom / oldZoom
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.5f
+                            val oldPan = panState.value
+                            panState.value = Offset(
+                                oldPan.x + (c.x - prevC.x) - (realF - 1f) * (prevC.x - cx - oldPan.x),
+                                oldPan.y + (c.y - prevC.y) - (realF - 1f) * (prevC.y - cy - oldPan.y)
+                            )
+                            zoomState.floatValue = newZoom
+                        }
+                        lastDist = d
+                        lastCentroid = c
+                        ev.changes.forEach { it.consume() }
+                    } else {
+                        val ch = pressed[0]
+                        if (multi) {
+                            multi = false
+                            lastCentroid = ch.position
+                            lastDist = 0f
+                            ch.consume()
+                            continue
+                        }
+                        val prev = lastCentroid
+                        if (prev == null) {
+                            lastCentroid = ch.position
+                        } else {
+                            val dx = ch.position.x - prev.x
+                            val dy = ch.position.y - prev.y
+                            if (!moving && (ch.position - down.position).getDistance() > slop) moving = true
+                            if (moving) {
+                                panState.value = Offset(panState.value.x + dx, panState.value.y + dy)
+                                dragged = true
+                                ch.consume()
+                            }
+                            lastCentroid = ch.position
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().clipToBounds().then(gestureModifier))
+        Box(
+            Modifier.width(fitW).height(fitH).graphicsLayer {
+                translationX = panState.value.x
+                translationY = panState.value.y
+                scaleX = zoomState.floatValue
+                scaleY = zoomState.floatValue
+            }
+        ) {
+            AssembledBlockView(
+                grid = grid,
+                atlas = atlas,
+                tsCols = tsCols,
+                tileW = tileW, tileH = tileH,
+                margin = margin, spacing = spacing,
+                interactive = false,
+                onPick = {},
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

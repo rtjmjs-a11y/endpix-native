@@ -4009,7 +4009,7 @@ void Engine::handleMapAction(const Ev& e) {
         fullBurst_ = 30;
         return;
     }
-    if (e.action == 157) {   // 调整当前草稿地图尺寸(平铺化/拼装块独立尺寸, 锚点对齐, 不可撤销)
+    if (e.action == 157) {   // 调整当前草稿地图尺寸(平铺化/组装块独立尺寸, 锚点对齐, 不可撤销)
         mapClearSelPaste();
         if (!mapScratchMode_) return;
         const int nw = (int)std::lround(e.x);
@@ -4084,7 +4084,7 @@ void Engine::handleMapAction(const Ev& e) {
         mapTilingPrepared_ = savedPrepared;
         return;
     }
-    if (e.action == 158) {   // 拼装块草稿网格快照: 稀疏 [w,h,count, idx,id,...]
+    if (e.action == 158) {   // 组装块草稿网格快照: 稀疏 [w,h,count, idx,id,...]
         std::vector<int32_t> out;
         const int sw = mapDoc_.scratchW, sh = mapDoc_.scratchH;
         out.push_back(sw);

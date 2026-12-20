@@ -194,7 +194,7 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({159, 0.0f, 0.0f, 0.0f});
     }
-    // 重置草稿为空白 32×32 (拼装块/平铺化独立草稿切换用)
+    // 重置草稿为空白 32×32 (组装块/平铺化独立草稿切换用)
     void requestMapScratchReset() {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({155, 0.0f, 0.0f, 0.0f});
@@ -204,7 +204,7 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({156, (float)w, (float)h, (float)ax, (int64_t)ay});
     }
-    // 调整当前草稿地图尺寸(平铺化/拼装块各自独立, 仅草稿层)
+    // 调整当前草稿地图尺寸(平铺化/组装块各自独立, 仅草稿层)
     void requestMapScratchResize(int w, int h, int ax, int ay) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({157, (float)w, (float)h, (float)ax, (int64_t)ay});
@@ -223,7 +223,7 @@ public:
     bool mapScratchDirty() const { return mapScratchDirty_.load(); }
     bool mapScratchSaveSync(const std::string& path);
     bool mapScratchLoadSync(const std::string& path);
-    // 拼装块草稿网格快照: 返回 [w,h,count, idx,id,...] (稀疏非空格)
+    // 组装块草稿网格快照: 返回 [w,h,count, idx,id,...] (稀疏非空格)
     bool mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out);
     void requestMapLayer(int op, int layer, int value) {
         std::lock_guard<std::mutex> lk(mu_);

@@ -558,7 +558,7 @@ fun MapSymmetryOverlay(modifier: Modifier = Modifier) {
     // 未开启 → 整层不组合, 不轮询也不绘制
     if (!MapSymmetryHub.on) return
     val tab = MapHub.activeTab() ?: return
-    // 当前工作区(地图 / 平铺化草稿 / 拼装块草稿)的列行数
+    // 当前工作区(地图 / 平铺化草稿 / 组装块草稿)的列行数
     val cols: Int
     val rows: Int
     when (MapHub.draftKind) {

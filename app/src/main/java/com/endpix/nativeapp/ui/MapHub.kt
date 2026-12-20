@@ -54,10 +54,10 @@ data class MapTabInfo(
     var centerSelectedId: Int = -1,
     // 草稿板·组装块(JSON: cols/rows/cells 瓦片 id; 仅快捷显示与选片, 不改原图集/分块)
     var assembledJson: String = "",
-    // 拼装块·额外地块集列表(JSON) + 当前启用 id
+    // 组装块·额外地块集列表(JSON) + 当前启用 id
     var extraTilesetsJson: String = "",
     var extraTilesetEnabledId: Int = -1,
-    // 草稿工作区各自独立的尺寸(格): 平铺化 / 拼装块, 与当前地图尺寸完全独立
+    // 草稿工作区各自独立的尺寸(格): 平铺化 / 组装块, 与当前地图尺寸完全独立
     var draftTilingW: Int = 32,
     var draftTilingH: Int = 32,
     var draftAssembleW: Int = 32,
@@ -127,7 +127,7 @@ data class AutoTilingGenResult(
 )
 
 /**
- * 拼装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
+ * 组装块·额外地块集(组装地块集): 用户先创建空地块集并设定自己的尺寸(不同地块集可有不同尺寸),
  * 不要求先从地图图集选来源地块. 每个组装地块集是一个独立「层」:
  * 瓦片数据由原生草稿层按 id 独立存到 assemble_<地图id>_<地块集id>.eps.
  */
@@ -359,7 +359,7 @@ object MapHub {
     var showAdjust by mutableStateOf(false)
     // 地图视口缩放百分比(性能栏显示, MapEditorScreen 轻量轮询)
     var viewZoomPct by mutableIntStateOf(100)
-    // 草稿工作区: draftKind 0=当前地图 1=平铺化 2=拼装块(各自独立草稿地图/独立 EPS 文件)
+    // 草稿工作区: draftKind 0=当前地图 1=平铺化 2=组装块(各自独立草稿地图/独立 EPS 文件)
     // scratchMode 兼容旧 UI 判断: 任一草稿工作区激活时为 true
     var draftKind by mutableIntStateOf(0)
     val scratchMode: Boolean get() = draftKind != 0
@@ -381,9 +381,9 @@ object MapHub {
     var onTilingMeta: ((IntArray) -> Unit)? = null
     // 平铺化视图下右下「图层」按钮改为显示平铺衔接对象(平铺对象列表/可平铺图层)
     var showTilingObjects by mutableStateOf(false)
-    // 拼装块视图下右下「图层」按钮改为显示额外地块集(创建后才能使用)
+    // 组装块视图下右下「图层」按钮改为显示额外地块集(创建后才能使用)
     var showExtraTilesets by mutableStateOf(false)
-    // 右侧三个地块快捷片下方的「切换工作区」面板(地图/平铺化/拼装块)
+    // 右侧三个地块快捷片下方的「切换工作区」面板(地图/平铺化/组装块)
     var showWorkspaceSwitch by mutableStateOf(false)
     var showResize by mutableStateOf(false)
     var onResizeMap: ((Int, Int, Int, Int) -> Unit)? = null
@@ -392,7 +392,7 @@ object MapHub {
     // 长按滑动快速切换中的临时选中 id (未松手前只改高亮, 松手才提交切换)
     val EXTRA_QUICK_NONE: Int = Int.MIN_VALUE
     var extraQuickSelId by mutableIntStateOf(Int.MIN_VALUE)
-    // 按 id 切换当前拼装块到对应尺寸的组装地块集(独立数据文件); 尺寸修改/删除回调
+    // 按 id 切换当前组装块到对应尺寸的组装地块集(独立数据文件); 尺寸修改/删除回调
     var onExtraTilesetSwitch: ((Int) -> Unit)? = null
     var onExtraTilesetResize: ((Int, Int, Int) -> Unit)? = null
     var onExtraTilesetDelete: ((Int) -> Unit)? = null
@@ -507,7 +507,7 @@ object MapHub {
     private fun toolAllowedInScratch(t: Int): Boolean =
         t == 0 || t == 1 || t == 4 || t == 7 || t == 8
 
-    // 组装块(拼装块)工具栏与地图一致, 但禁用触发器(5); 允许框选(10)/油漆桶/图形
+    // 组装块(组装块)工具栏与地图一致, 但禁用触发器(5); 允许框选(10)/油漆桶/图形
     private fun toolAllowedInAssemble(t: Int): Boolean =
         t == 0 || t == 1 || t == 2 || t == 3 || t == 4 || t == 10
 
@@ -1573,7 +1573,7 @@ object MapHub {
         onTilingModeChanged?.invoke(tilingMode)
     }
 
-    // ---- 拼装块·额外地块集(组装地块集: 独立层/独立尺寸/独立数据文件) ----
+    // ---- 组装块·额外地块集(组装地块集: 独立层/独立尺寸/独立数据文件) ----
     /** 新建组装地块集: 不选来源地块, 直接按自定义格数创建空地块集(不同地块集可有不同尺寸). */
     fun createExtraTileset(cols: Int, rows: Int, name: String = "", layerIndex: Int = -1): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
@@ -1626,7 +1626,7 @@ object MapHub {
     fun isLayerTilingPriority(layerIdx: Int): Boolean =
         layerIdx >= 0 && tilingObjects.any { it.layerIndex == layerIdx }
 
-    /** 拼装块「调整尺寸」应用后同步更新当前激活组装地块集的宽高(原生已 resize). */
+    /** 组装块「调整尺寸」应用后同步更新当前激活组装地块集的宽高(原生已 resize). */
     fun resizeExtraTilesetByWorkspace(id: Int, cols: Int, rows: Int) {
         val i = extraTilesets.indexOfFirst { it.id == id }
         if (i < 0) return
@@ -1659,7 +1659,7 @@ object MapHub {
         }
     }
 
-    /** 切换当前拼装块到这个组装地块集(尺寸随之切换, 各层数据独立保存/读取); id<=0 回到未选中的普通拼装草稿. */
+    /** 切换当前组装块到这个组装地块集(尺寸随之切换, 各层数据独立保存/读取); id<=0 回到未选中的普通组装草稿. */
     fun selectExtraTileset(id: Int) {
         val target = if (id > 0 && extraTilesets.any { it.id == id }) id else -1
         if (target == enabledExtraTilesetId) return
@@ -1683,7 +1683,7 @@ object MapHub {
         extraQuickSelId = cur ?: extraTilesets.firstOrNull()?.id ?: EXTRA_QUICK_NONE
     }
 
-    /** 长按滑动一步: dir=-1 向上(上一个), +1 向下(下一个); 滑动过程中立即切换当前拼装块层. */
+    /** 长按滑动一步: dir=-1 向上(上一个), +1 向下(下一个); 滑动过程中立即切换当前组装块层. */
     fun quickStepExtra(dir: Int) {
         val list = extraTilesets
         if (list.isEmpty()) return

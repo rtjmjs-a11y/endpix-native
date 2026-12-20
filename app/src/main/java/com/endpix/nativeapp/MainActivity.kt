@@ -651,11 +651,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapNameFile(id: Int) = java.io.File(mapDir(), "map_$id.name")
     private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
     private fun mapAssembleFile(id: Int) = java.io.File(mapDir(), "assemble_$id.eps")
-    /** 拼装块每个组装地块集层独立数据文件: assemble_<地图id>_<地块集id>.eps */
+    /** 组装块每个组装地块集层独立数据文件: assemble_<地图id>_<地块集id>.eps */
     private fun assembleTsFile(id: Int, tsId: Int) = java.io.File(mapDir(), "assemble_${id}_${tsId}.eps")
-    /** -2=原生草稿未对应拼装块层; 0=未选中的普通拼装草稿; >0=当前装载的组装地块集 id */
+    /** -2=原生草稿未对应组装块层; 0=未选中的普通组装草稿; >0=当前装载的组装地块集 id */
     private var nativeAssembleTsId = -2
-    /** 草稿工作区独立文件: 1=平铺化 scratch_<id>.eps, 2=拼装块(激活组装地块集独立文件/普通 assemble_<id>.eps) */
+    /** 草稿工作区独立文件: 1=平铺化 scratch_<id>.eps, 2=组装块(激活组装地块集独立文件/普通 assemble_<id>.eps) */
     private fun draftFile(kind: Int, id: Int): java.io.File =
         if (kind == 2) {
             val ts = com.endpix.nativeapp.ui.MapHub.enabledExtraTilesetId
@@ -672,7 +672,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
     }
 
-    /** 读取指定拼装块层数据: tsId>0=该组装地块集独立文件(独立尺寸), tsId<=0=普通拼装草稿. */
+    /** 读取指定组装块层数据: tsId>0=该组装地块集独立文件(独立尺寸), tsId<=0=普通组装草稿. */
     private fun loadAssembleScratch(id: Int, tsId: Int) {
         if (!started) return
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -744,7 +744,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out
     }
 
-    /** 当前拼装块工作区/激活组装地块集的网格快照(给地块集总览的「组装块」页显示). */
+    /** 当前组装块工作区/激活组装地块集的网格快照(给地块集总览的「组装块」页显示). */
     private fun mapAssembledGridSnapshot(): IntArray? {
         val hub = com.endpix.nativeapp.ui.MapHub
         if (started && hub.draftKind == 2) {
@@ -770,7 +770,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return intArrayOf(tw, th, 0)
     }
 
-    /** 全部组装地块集网格快照: 当前拼装块激活层用原生实时草稿网格, 其余层读取各自独立 EPS 文件. */
+    /** 全部组装地块集网格快照: 当前组装块激活层用原生实时草稿网格, 其余层读取各自独立 EPS 文件. */
     private fun mapAssembledGridsSnapshot(
         list: List<com.endpix.nativeapp.ui.ExtraTileset>,
         mapId: Int,
@@ -778,9 +778,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         draftKind: Int,
     ): Map<Int, IntArray>? {
         val out = LinkedHashMap<Int, IntArray>()
+        val hub = com.endpix.nativeapp.ui.MapHub
         val live: IntArray? = if (started && draftKind == 2) {
             try { nativeMapScratchGrid() } catch (_: Throwable) { null }
         } else null
+        // key 0 = 组装块默认草稿(未创建组装地块集时放的内容也要在地块集总览「组装块」页可见)
+        val draftG: IntArray = run {
+            if (draftKind == 2 && activeTsId <= 0 && live != null && live.size >= 3) return@run live
+            val f = if (mapId > 0) try { mapAssembleFile(mapId) } catch (_: Throwable) { null } else null
+            val parsed = if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) else null
+            if (parsed != null) return@run parsed
+            val t = hub.activeTab()
+            val dw = (t?.draftAssembleW ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+            val dh = (t?.draftAssembleH ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+            intArrayOf(dw, dh, 0)
+        }
+        out[0] = draftG
         for (ts in list) {
             if (draftKind == 2 && ts.id == activeTsId && live != null && live.size >= 3) {
                 out[ts.id] = live
@@ -824,7 +837,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
     }
 
-    /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/拼装块各自草稿/各组装地块集层). */
+    /** 地图加载完/面包重建后恢复当前草稿工作区(平铺化/组装块各自草稿/各组装地块集层). */
     private fun restoreDraftAfterMapLoad() {
         val hub = com.endpix.nativeapp.ui.MapHub
         val id = hub.activeId
@@ -2485,7 +2498,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!started || id <= 0) return
         val k = hub.draftKind
         if (k != 0) {
-            // 平铺化 / 拼装块各自草稿独立尺寸: 只改当前草稿, 不动当前地图也不动另一个草稿
+            // 平铺化 / 组装块各自草稿独立尺寸: 只改当前草稿, 不动当前地图也不动另一个草稿
             val maxDim = if (k == 2) com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM else 2048
             val nw = w.coerceIn(1, maxDim)
             val nh = h.coerceIn(1, maxDim)
@@ -2496,7 +2509,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val tsId = if (k == 2) hub.enabledExtraTilesetId else -1
                 val msg: String
                 if (k == 2 && tsId > 0) {
-                    // 拼装块当前选中组装地块集: 调整的是该层尺寸并写入它自己的数据文件
+                    // 组装块当前选中组装地块集: 调整的是该层尺寸并写入它自己的数据文件
                     hub.resizeExtraTilesetByWorkspace(tsId, nw, nh)
                     nativeAssembleTsId = tsId
                     nativeMapScratchSave(assembleTsFile(id, tsId).absolutePath)
@@ -2507,7 +2520,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     // 队列 FIFO: resize 完成后再同步保存当前草稿自己的 EPS 文件
                     nativeMapScratchSave(draftFile(k, id).absolutePath)
                     msg = if (k == 2)
-                        i18n("拼装块尺寸已调整为 ${nw}×${nh}", "Assembly size resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
+                        i18n("组装块尺寸已调整为 ${nw}×${nh}", "Assembly size resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
                     else
                         i18n("平铺化尺寸已调整为 ${nw}×${nh}", "Tiling size resized to ${nw}×${nh}", "Ukuran penataan diubah ke ${nw}×${nh}")
                 }
@@ -2841,12 +2854,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.pushAutoMeta = { json ->
             if (started) try { nativeMapSetAutoMeta(flattenAutoMeta(json)) } catch (_: Throwable) { }
         }
-        // 草稿工作区切换(平铺化/拼装块各自独立草稿地图与 EPS 文件; 拼装块各组装地块集层独立数据)
+        // 草稿工作区切换(平铺化/组装块各自独立草稿地图与 EPS 文件; 组装块各组装地块集层独立数据)
         com.endpix.nativeapp.ui.MapHub.onDraftSwitch = { prev, next ->
             if (started) try {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val id = hub.activeId
-                // 离开旧草稿: 有改动先存到旧草稿自己的文件(拼装块按当前激活组装地块集文件)
+                // 离开旧草稿: 有改动先存到旧草稿自己的文件(组装块按当前激活组装地块集文件)
                 if (prev != 0 && id > 0 && nativeMapScratchDirty()) {
                     nativeMapScratchSave(draftFile(prev, id).absolutePath)
                 }
@@ -2875,7 +2888,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 syncTilingMarks()
             } catch (_: Throwable) { }
         }
-        // 拼装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
+        // 组装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
         com.endpix.nativeapp.ui.MapHub.onExtraTilesetSwitch = { newIdRaw ->
             if (started) try {
                 val hub = com.endpix.nativeapp.ui.MapHub

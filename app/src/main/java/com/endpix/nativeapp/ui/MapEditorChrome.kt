@@ -77,7 +77,7 @@ fun MapEditorChrome(
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
                 .offset(y = MapWorkspaceSwitchOffsetY)
         )
-        // 工作区子菜单(地图 / 拼装块, 已去掉平铺化), 面板与切换按钮中心对齐
+        // 工作区子菜单(地图 / 组装块, 已去掉平铺化), 面板与切换按钮中心对齐
         if (MapHub.showWorkspaceSwitch) {
             MapWorkspacePanel(
                 onClose = { MapHub.showWorkspaceSwitch = false },
@@ -318,7 +318,7 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
 
 /**
  * 右侧「切换工作区」按钮: 位于触发器按钮下方, 所有工作区都显示.
- * - 短按: 开关工作区子菜单(地图 / 拼装块; 平铺化已移出工作区菜单);
+ * - 短按: 开关工作区子菜单(地图 / 组装块; 平铺化已移出工作区菜单);
  * - 长按 240ms: 立即弹出子菜单并上下滑每 10dp 实时切换一个工作区, 松手落定并收起菜单.
  */
 @Composable
@@ -347,7 +347,7 @@ private fun MapWorkspaceSwitchButton(modifier: Modifier = Modifier) {
                         var long = false
                         var lastY = down.position.y
                         var acc = 0f
-                        // 工作区只剩 地图(0) / 拼装块(2); 平铺化(1)不再出现在切换序列
+                        // 工作区只剩 地图(0) / 组装块(2); 平铺化(1)不再出现在切换序列
                         val wsOrder = intArrayOf(0, 2)
                         var curIdx = wsOrder.indexOf(MapHub.draftKind).let { if (it < 0) 0 else it }
                         val timer = launch {
@@ -689,9 +689,9 @@ private fun MapChromeBottomBar(
             }
         )
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
-        // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 拼装块视图: 改为「额外地块集」面板
+        // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 组装块视图: 改为「额外地块集」面板
         if (MapHub.draftKind == 2) {
-            // 拼装块: 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
+            // 组装块: 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
             MapExtraTilesetHoldButton(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
@@ -936,10 +936,10 @@ private fun MapTilingObjectHoldButton(modifier: Modifier = Modifier, active: Boo
 }
 
 /**
- * 拼装块额外地块集按钮(右下):
+ * 组装块额外地块集按钮(右下):
  * - 短按: 开关「额外地块集」面板;
  * - 长按 240ms: 立即弹出面板, 手指继续上下滑每 10dp 切换选中(上滑=上一个, 下滑=下一个),
- *   选中项自动滚入可见区, 滑动期间立即切换当前拼装块层; 松手收起面板.
+ *   选中项自动滚入可见区, 滑动期间立即切换当前组装块层; 松手收起面板.
  */
 @Composable
 private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boolean) {

@@ -26,9 +26,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /**
- * 拼装块视图「额外地块集」面板(替代图层面板):
+ * 组装块视图「额外地块集」面板(替代图层面板):
  *  - 先创建组装地块集(自定义名称 + 宽/高格数, 1–2048 格), 每个地块集是独立层、独立尺寸、独立数据文件
- *  - 点条目: 切换当前拼装块到该组装地块集(对应尺寸, 独立存档)
+ *  - 点条目: 切换当前组装块到该组装地块集(对应尺寸, 独立存档)
  *  - 长按条目: 编辑名称/尺寸/删除
  *  - 长按右下按钮上下滑可快速切换(和图层切换一致); 勾选框可切换/取消当前使用
  */
@@ -78,7 +78,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            i18n("点条目切换当前拼装块到对应尺寸的组装地块集（每层独立存档）；长按条目编辑；长按右下按钮上下滑快速切换",
+            i18n("点条目切换当前组装块到对应尺寸的组装地块集（每层独立存档）；长按条目编辑；长按右下按钮上下滑快速切换",
                 "Tap to switch current assembly to that sized tileset (each layer has its own data); long-press to edit; hold bottom-right button to slide-switch",
                 "Ketuk untuk beralih ke tileset rakitan berukuran itu (tiap lapisan data sendiri); tekan lama untuk edit; tahan tombol kanan bawah untuk geser"),
             color = Ep.Sub, fontSize = 7.5.sp, lineHeight = 10.5.sp
@@ -210,7 +210,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        i18n("每个组装地块集可有不同尺寸（1–2048 格）；创建后点条目即可切换当前拼装块。",
+                        i18n("每个组装地块集可有不同尺寸（1–2048 格）；创建后点条目即可切换当前组装块。",
                             "Each assembled tileset can have its own size (1–2048 tiles); tap it to switch the current assembly.",
                             "Setiap tileset rakitan dapat memiliki ukuran berbeda (1–2048 ubin); ketuk untuk beralih."),
                         color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
@@ -311,7 +311,7 @@ fun MapExtraTilesetsPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        i18n("修改尺寸按左上角保留已有地块；每个拼装块层独立存档。",
+                        i18n("修改尺寸按左上角保留已有地块；每个组装块层独立存档。",
                             "Resizing keeps existing tiles anchored at top-left; each assembly layer stores its own data.",
                             "Ubah ukuran mempertahankan ubin dari kiri atas; tiap lapisan rakitan punya data sendiri."),
                         color = Ep.Sub, fontSize = 8.sp
