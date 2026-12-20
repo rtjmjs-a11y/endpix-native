@@ -195,17 +195,6 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 }
             }
-        } else {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                i18n(
-                    "当前：组装块草稿（未选创建集）",
-                    "Current: assembly draft (no creation set selected)",
-                    "Saat ini: draf rakitan (tanpa set pembuatan terpilih)"
-                ),
-                color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
         }
     }
 

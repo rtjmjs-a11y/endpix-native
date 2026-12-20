@@ -546,6 +546,7 @@ object MapHub {
             if (!toolAllowedInAssemble(tool)) chooseTool(if (tool == 5) 10 else 0)
             if (!toolAllowedInAssemble(lastDrawTool)) lastDrawTool = if (lastDrawTool == 5) 10 else 0
             showLayers = false
+            ensureDefaultAssembleSet()
             ensureAssembleLayerValid(false)
         } else {
             if (tool == 7 || tool == 8 || tool == 9) chooseTool(0)
@@ -1762,6 +1763,46 @@ object MapHub {
         return Pair(c, r)
     }
 
+    /** 追加一个默认的单层创建集(当前地图地块层)并设为当前集. */
+    private fun addDefaultAssembleSet(): ExtraTileset {
+        val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
+        val t = activeTab()
+        val c = (t?.draftAssembleW ?: scratchW).coerceIn(1, EXTRA_MAX_DIM)
+        val r = (t?.draftAssembleH ?: scratchH).coerceIn(1, EXTRA_MAX_DIM)
+        val tiles = tileLayerIndices()
+        val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.firstOrNull()
+        val o = ExtraTileset(
+            id = id,
+            name = i18n("组装块$id", "Assembly $id", "Rakitan $id"),
+            cols = c,
+            rows = r,
+            layerIndex = -1,
+            layerIds = if (cur != null) listOf(cur) else emptyList(),
+            viewMode = 2,
+            createdAt = System.currentTimeMillis(),
+        )
+        extraTilesets.add(o)
+        enabledExtraTilesetId = o.id
+        return o
+    }
+
+    /** 保证至少存在一个创建集且当前集有效(默认自动存在一个单层集, 不使用草稿). */
+    fun ensureDefaultAssembleSet(): ExtraTileset {
+        var changed = false
+        var sel = activeAssembleSet()
+        if (extraTilesets.isEmpty()) {
+            sel = addDefaultAssembleSet()
+            changed = true
+        } else if (sel == null) {
+            sel = extraTilesets.last()
+            enabledExtraTilesetId = sel.id
+            changed = true
+        }
+        ensureAssembleLayerValid(false)
+        if (changed) persistExtraTilesets()
+        return sel!!
+    }
+
     /** 新建创建集: viewMode 0=全部图层 / 2=单层(创建时可选); 新集默认使用当前地图地块层作为当前层. */
     fun createExtraTileset(
         cols: Int,
@@ -1869,12 +1910,21 @@ object MapHub {
         if (i < 0) return
         val wasActive = enabledExtraTilesetId == id
         extraTilesets.removeAt(i)
+        if (extraTilesets.isEmpty()) {
+            // 没有草稿: 删掉最后一个集后自动保留一个默认单层集
+            val o = addDefaultAssembleSet()
+            if (extraQuickSelId == id) extraQuickSelId = EXTRA_QUICK_NONE
+            ensureAssembleLayerValid(false)
+            persistExtraTilesets()
+            onExtraTilesetDelete?.invoke(id)
+            syncDraftDims()
+            if (draftKind == 2) onExtraTilesetSwitch?.invoke(o.id)
+            else onAssembleOverlaysDirty?.invoke()
+            return
+        }
         if (wasActive) {
-            val next = if (extraTilesets.isEmpty()) -1 else {
-                val li = (i - 1).coerceIn(0, extraTilesets.size - 1)
-                extraTilesets[li].id
-            }
-            enabledExtraTilesetId = next
+            val li = (i - 1).coerceIn(0, extraTilesets.size - 1)
+            enabledExtraTilesetId = extraTilesets[li].id
             ensureAssembleLayerValid(false)
         }
         if (extraQuickSelId == id) extraQuickSelId = EXTRA_QUICK_NONE
@@ -1887,9 +1937,9 @@ object MapHub {
         } else onAssembleOverlaysDirty?.invoke()
     }
 
-    /** 切换当前组装块创建集(读取该集当前地图层数据/尺寸); id<=0 回到未选中的普通组装草稿. */
+    /** 切换当前组装块创建集(读取该集当前地图层数据/尺寸); 不存在则保持不变(不使用草稿). */
     fun selectExtraTileset(id: Int) {
-        val target = if (id > 0 && extraTilesets.any { it.id == id }) id else -1
+        val target = if (id > 0 && extraTilesets.any { it.id == id }) id else return
         if (target == enabledExtraTilesetId) return
         enabledExtraTilesetId = target
         extraQuickSelId = EXTRA_QUICK_NONE
@@ -1913,7 +1963,7 @@ object MapHub {
     }
 
     fun toggleExtraTilesetEnabled(id: Int) {
-        if (enabledExtraTilesetId == id) selectExtraTileset(-1) else selectExtraTileset(id)
+        selectExtraTileset(id)
     }
 
     /** 长按滑动切换: 当前高亮项(拖动中为临时项). */
@@ -1961,6 +2011,7 @@ object MapHub {
         val en = tab?.extraTilesetEnabledId ?: -1
         enabledExtraTilesetId = if (extraTilesets.any { it.id == en }) en else -1
         extraQuickSelId = EXTRA_QUICK_NONE
+        ensureDefaultAssembleSet()
     }
 
     private fun persistExtraTilesets() {

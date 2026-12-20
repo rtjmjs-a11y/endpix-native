@@ -119,16 +119,10 @@ fun TilesetOverviewDialog() {
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
     var boardSel by remember { mutableIntStateOf(-1) }
     var boardPicking by remember { mutableStateOf(false) }
-    // 组装块·地块集视图: 读取全部组装地块集的网格快照 Map<tsId,[w,h,count,idx,id,...]>; key 0=组装块默认草稿
+    // 组装块·创建集视图: 读取全部创建集的网格快照 Map<tsId,[w,h,count,idx,id,...]>
+    // 组装块不需要草稿, 默认自动存在一个单层创建集
     val assembledList = MapHub.extraTilesets.toList()
-    val draftTs = ExtraTileset(
-        id = 0,
-        name = i18n("组装块草稿", "Assembly draft", "Draf rakitan"),
-        cols = (MapHub.activeTab()?.draftAssembleW ?: MapHub.scratchW).coerceAtLeast(1),
-        rows = (MapHub.activeTab()?.draftAssembleH ?: MapHub.scratchH).coerceAtLeast(1),
-    )
-    // 组装块页首项固定为默认草稿(组装块工作区默认就画在草稿里), 其后是各组装地块集
-    val boardList = listOf(draftTs) + assembledList
+    val boardList = assembledList
     // 只有一个组装块时直接进入与合并集同款的全幅显示, 不再经过缩略块列表
     val autoFocusId = if (boardMode && boardList.size == 1) boardList[0].id else null
     var asmGrids by remember { mutableStateOf<Map<Int, IntArray>>(emptyMap()) }
