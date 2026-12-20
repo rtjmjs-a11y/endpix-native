@@ -71,6 +71,21 @@ fun MapEditorChrome(
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
                 .offset(y = MapRightTriggerOffsetY)
         )
+        // 触发器下方: 切换工作区按钮(所有工作区都显示, 用于进入/退出组装块等)
+        MapWorkspaceSwitchButton(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .offset(y = MapWorkspaceSwitchOffsetY)
+        )
+        // 工作区子菜单(地图 / 平铺化 / 拼装块), 面板与切换按钮中心对齐
+        if (MapHub.showWorkspaceSwitch) {
+            MapWorkspacePanel(
+                onClose = { MapHub.showWorkspaceSwitch = false },
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .padding(end = EpLayout.edge + EpLayout.swatch + 6.dp)
+                    .offset(y = MapWorkspaceSwitchOffsetY)
+            )
+        }
         // 底部按钮组(同画布 BottomButtons 位置)
         MapChromeBottomBar(
             onZoomIn = onZoomIn,
@@ -99,6 +114,9 @@ private val MAP_CHROME_TOOLS = listOf(
 // 即 (swatch*3 + 3dp*2)/2 + 12dp + btn/2; 地图编辑器子菜单定位共用.
 internal val MapRightTriggerOffsetY: Dp =
     EpLayout.swatch * 1.5f + 3.dp + 12.dp + EpLayout.btn / 2f
+
+// 右侧工作区切换按钮的垂直偏移: 位于触发器按钮下方 6dp
+internal val MapWorkspaceSwitchOffsetY: Dp = MapRightTriggerOffsetY + EpLayout.btn + 6.dp
 
 // 平铺化工具栏: 画笔/橡皮 + 外八 + 内四 + 新建平铺对象 + 更多工具
 // (换掉油漆桶/图形/触发器)
@@ -280,6 +298,112 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         SubIcon(92, tint, size = 24.dp)
+    }
+}
+
+/**
+ * 右侧「切换工作区」按钮: 位于触发器按钮下方, 所有工作区都显示.
+ * - 短按: 开关工作区子菜单(地图 / 平铺化 / 拼装块);
+ * - 长按 240ms: 立即弹出子菜单并上下滑每 10dp 实时切换一个工作区, 松手落定并收起菜单.
+ */
+@Composable
+private fun MapWorkspaceSwitchButton(modifier: Modifier = Modifier) {
+    val active = MapHub.showWorkspaceSwitch
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (active) Ep.HighlightSel else Ep.Panel2,
+        tween(160), label = "map-workspace-switch-bg"
+    )
+    val tint by animateColorAsState(
+        if (active) Color.Black else Color.White,
+        tween(160), label = "map-workspace-switch-tint"
+    )
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.size(EpLayout.btn)
+            .background(bg, RoundedCornerShape(3.dp))
+            .pointerInput(Unit) {
+                // 切换灵敏度: 每 10dp 位移切一个工作区(上滑=上一个, 下滑=下一个)
+                val stepPx = 10.dp.toPx()
+                kotlinx.coroutines.coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var long = false
+                        var lastY = down.position.y
+                        var acc = 0f
+                        var curIdx = MapHub.draftKind.coerceIn(0, 2)
+                        val timer = launch {
+                            kotlinx.coroutines.delay(240)
+                            long = true
+                            MapHub.showWorkspaceSwitch = true
+                            MapHub.showTilingObjects = false
+                            MapHub.showExtraTilesets = false
+                            MapHub.showLayers = false
+                            MapHub.showMoreTools = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showDrawer = false
+                            MapHub.showAdjust = false
+                            MapHub.showToolSub = false
+                            MapHub.showMinimap = false
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        }
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                            ch.consume()
+                            if (long) {
+                                acc += ch.position.y - lastY
+                                lastY = ch.position.y
+                                // 上滑(负 dy)=上一个; 下滑=下一个; 每跨 10dp 切一个工作区
+                                while (acc <= -stepPx) {
+                                    acc += stepPx
+                                    val n = (curIdx - 1).coerceAtLeast(0)
+                                    if (n != curIdx) {
+                                        curIdx = n
+                                        MapHub.switchDraft(curIdx)
+                                        // switchDraft 会收起面板, 长按滑动期间保持展开
+                                        MapHub.showWorkspaceSwitch = true
+                                    }
+                                }
+                                while (acc >= stepPx) {
+                                    acc -= stepPx
+                                    val n = (curIdx + 1).coerceAtMost(2)
+                                    if (n != curIdx) {
+                                        curIdx = n
+                                        MapHub.switchDraft(curIdx)
+                                        MapHub.showWorkspaceSwitch = true
+                                    }
+                                }
+                            } else {
+                                lastY = ch.position.y
+                            }
+                        }
+                        timer.cancel()
+                        if (long) {
+                            // 长按=快速切换工作区: 松手落定并收起菜单
+                            MapHub.showWorkspaceSwitch = false
+                        } else {
+                            MapHub.showWorkspaceSwitch = !MapHub.showWorkspaceSwitch
+                            if (MapHub.showWorkspaceSwitch) {
+                                MapHub.showTilingObjects = false
+                                MapHub.showExtraTilesets = false
+                                MapHub.showLayers = false
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showDrawer = false
+                                MapHub.showAdjust = false
+                                MapHub.showToolSub = false
+                                MapHub.showMinimap = false
+                            }
+                        }
+                    }
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) {
+        EpIcon(99, tint, size = 22.dp)
     }
 }
 

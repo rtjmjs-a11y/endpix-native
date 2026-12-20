@@ -94,9 +94,10 @@ fun TilesetOverviewDialog() {
     }
     // 当前放大的块(null=总览态); 与 TilesetOverviewHub 同步, 关闭/重开/切视图都保留上次选择
     var focused by remember { mutableStateOf(TilesetOverviewHub.sourceFocus) }
-    // 地块集 / 合并集 视图(保留上次选择; 组装块视图已移除)
-    var boardMode by remember { mutableStateOf(false) }
+    // 地块集 / 组装块 / 合并集 视图(保留上次选择)
+    var boardMode by remember { mutableStateOf(TilesetOverviewHub.boardMode) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
+    if (boardMode && mergeMode) mergeMode = false
     var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块; 1=外八 2=内四 3=中心(平铺编辑); 4=地块属性
     var lastEditTool by remember { mutableIntStateOf(1) }     // 平铺编辑模式上次使用的工具(1=外八 2=内四 3=中心)
     var innerOnlyView by remember { mutableStateOf(TilesetOverviewHub.innerOnlyView) } // 内四: 八格内四/四格内四切换
@@ -129,7 +130,7 @@ fun TilesetOverviewDialog() {
         val id = asmFocusId
         if (id != null && assembledList.none { it.id == id }) asmFocusId = null
     }
-    LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId) {
+    LaunchedEffect(boardMode, assembledList.size, MapHub.enabledExtraTilesetId, MapHub.draftKind) {
         if (boardMode) {
             asmLoading = true
             val list = MapHub.extraTilesets.toList()
@@ -417,7 +418,7 @@ fun TilesetOverviewDialog() {
                         Text(i18n("地块集总览"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
                     }
-                    // 地块集 / 组装块 切换按钮: 始终显示, 切换时保留两边当前显示(放大块/滚动位置)
+                    // 地块集 / 组装块 / 合并集 切换按钮: 始终显示, 切换时保留各方当前显示(放大块/滚动位置)
                     Row(
                         Modifier.height(26.dp)
                             .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
@@ -426,10 +427,16 @@ fun TilesetOverviewDialog() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !mergeMode) {
+                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !boardMode && !mergeMode) {
+                            boardMode = false
+                            mergeMode = false
+                        }
+                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan"), boardMode) {
+                            boardMode = true
                             mergeMode = false
                         }
                         ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan"), mergeMode) {
+                            boardMode = false
                             mergeMode = true
                         }
                     }
