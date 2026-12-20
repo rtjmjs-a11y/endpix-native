@@ -694,6 +694,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.scratchH = th
     }
 
+    /** 组装块分层叠加: 按当前显示模式/层序把活动层下方、上方的其它层 EPS 文件下发给原生渲染. */
+    private fun refreshAssembleOverlays() {
+        if (!started) return
+        try {
+            val hub = com.endpix.nativeapp.ui.MapHub
+            val id = hub.activeId
+            if (hub.draftKind != 2 || id <= 0 || !hub.visible) {
+                nativeMapSetAssembleOverlays(emptyArray<String>(), emptyArray<String>())
+                return
+            }
+            fun paths(ids: List<Int>): Array<String> =
+                ids.mapNotNull { tsId ->
+                    val f = assembleTsFile(id, tsId)
+                    if (f.exists() && f.length() >= 12) f.absolutePath else null
+                }.toTypedArray()
+            val pair = hub.assembleOverlayLayers()
+            nativeMapSetAssembleOverlays(paths(pair.first), paths(pair.second))
+        } catch (_: Throwable) { }
+    }
+
     /** 解析 EPS 草稿文件(兼容 EPS1 未压缩 / EPS2 zlib), 返回稀疏网格快照 [w,h,count,idx,id,...]. */
     private fun parseEpsGridSnapshot(f: java.io.File): IntArray? {
         val bytes = try { f.readBytes() } catch (_: Throwable) { return null }
@@ -846,6 +866,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (hub.draftKind == 2) {
                 nativeMapSetScratchMode(1)
                 loadAssembleScratch(id, hub.enabledExtraTilesetId)
+                refreshAssembleOverlays()
             } else if (hub.draftKind == 1) {
                 nativeMapSetScratchMode(1)
                 try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
@@ -2171,6 +2192,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             if (started) try { nativeMapSetScratchMode(0) } catch (_: Throwable) { }
             syncTilingMarks()
+            refreshAssembleOverlays()
         }
         val f = mapFile(id)
         // 同一张地图已在引擎里: 不重载文件, 保留内存里的撤销/重做历史
@@ -2232,6 +2254,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         saveMapPrefs()
         if (!started) return
         try { nativeMapSetScene(0) } catch (_: Throwable) { }
+        refreshAssembleOverlays()
         if (!canvasLoadedInEngine) loadCanvasIntoEngine()
         refitTimelineViewSoon()
     }
@@ -2673,6 +2696,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onUndo = { if (started) nativeMapUndo() }
         hub.onRedo = { if (started) nativeMapRedo() }
         hub.onLayerOp = { op, l, v -> if (started) nativeMapLayerOp(op, l, v) }
+        hub.onAssembleOverlaysDirty = { refreshAssembleOverlays() }
         hub.onPickTileset = { mapTilesetLauncher?.launch(arrayOf("image/*")) }
         hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
             importMapTileset(bmp, tw, th, margin, spacing, cols)
@@ -2736,13 +2760,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onRefresh = { refreshMapInfo() }
         com.endpix.nativeapp.ui.MapInput.down = { x, y ->
-            if (started && !com.endpix.nativeapp.ui.MapHub.assembleLayerPaintBlocked())
-                nativeTouch(0, x, y, android.os.SystemClock.uptimeMillis())
+            if (started) nativeTouch(0, x, y, android.os.SystemClock.uptimeMillis())
         }
-        com.endpix.nativeapp.ui.MapInput.move = { x, y ->
-            if (started && !com.endpix.nativeapp.ui.MapHub.assembleLayerPaintBlocked())
-                nativeTouch(1, x, y, android.os.SystemClock.uptimeMillis())
-        }
+        com.endpix.nativeapp.ui.MapInput.move = { x, y -> if (started) nativeTouch(1, x, y, android.os.SystemClock.uptimeMillis()) }
         com.endpix.nativeapp.ui.MapInput.up = { x, y ->
             // 平铺化: 用外八/内四工具点击地图地块时, 直接设置并显示当前平铺对象对应的外八/内四
             val hub = com.endpix.nativeapp.ui.MapHub
@@ -2770,13 +2790,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 } catch (_: Throwable) { }
             }
-            if (started && !com.endpix.nativeapp.ui.MapHub.assembleLayerPaintBlocked())
-                nativeTouch(2, x, y, android.os.SystemClock.uptimeMillis())
+            if (started) nativeTouch(2, x, y, android.os.SystemClock.uptimeMillis())
         }
-        com.endpix.nativeapp.ui.MapInput.cancel = { x, y ->
-            if (started && !com.endpix.nativeapp.ui.MapHub.assembleLayerPaintBlocked())
-                nativeTouch(3, x, y, android.os.SystemClock.uptimeMillis())
-        }
+        com.endpix.nativeapp.ui.MapInput.cancel = { x, y -> if (started) nativeTouch(3, x, y, android.os.SystemClock.uptimeMillis()) }
         com.endpix.nativeapp.ui.MapInput.pan = { dx, dy -> if (started) nativePan(dx, dy) }
         com.endpix.nativeapp.ui.MapInput.zoomBegin = { x, y -> if (started) nativeBeginZoom(x, y) }
         com.endpix.nativeapp.ui.MapInput.zoomTo = { f, x, y -> if (started) nativeZoomGesture(f, x, y) }
@@ -2802,38 +2818,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.thumbRev = {
             try { if (started) nativeMapThumbRev() else 0 } catch (_: Throwable) { 0 }
         }
-        com.endpix.nativeapp.ui.MapInput.layerAdd = { t ->
-            if (started) {
-                val hub = com.endpix.nativeapp.ui.MapHub
-                val at = (hub.activeLayer + 1).coerceIn(0, hub.layerCount.coerceAtLeast(0))
-                nativeMapLayerAdd(t)
-                hub.rebindAfterLayerAdd(at)
-            }
-        }
-        com.endpix.nativeapp.ui.MapInput.layerRemove = { l ->
-            if (started) {
-                val hub = com.endpix.nativeapp.ui.MapHub
-                val cnt = hub.layerCount
-                nativeMapLayerRemove(l)
-                if (cnt > 1) hub.rebindAfterLayerRemove(l)
-            }
-        }
-        com.endpix.nativeapp.ui.MapInput.layerMove = { a, b ->
-            if (started) {
-                val hub = com.endpix.nativeapp.ui.MapHub
-                val cnt = hub.layerCount
-                nativeMapLayerMove(a, b)
-                if (a != b && a in 0 until cnt && b in 0 until cnt) hub.rebindAfterLayerMove(a, b)
-            }
-        }
-        com.endpix.nativeapp.ui.MapInput.layerRename = { l, n ->
-            if (started) {
-                val hub = com.endpix.nativeapp.ui.MapHub
-                val old = hub.layerMeta.getOrNull(l)?.name ?: ""
-                nativeMapLayerName(l, n)
-                hub.onLayerRenamed(l, old, n)
-            }
-        }
+        com.endpix.nativeapp.ui.MapInput.layerAdd = { t -> if (started) nativeMapLayerAdd(t) }
+        com.endpix.nativeapp.ui.MapInput.layerRemove = { l -> if (started) nativeMapLayerRemove(l) }
+        com.endpix.nativeapp.ui.MapInput.layerMove = { a, b -> if (started) nativeMapLayerMove(a, b) }
+        com.endpix.nativeapp.ui.MapInput.layerRename = { l, n -> if (started) nativeMapLayerName(l, n) }
         com.endpix.nativeapp.ui.MapInput.layerOpacity = { l, o -> if (started) nativeMapLayerOpacity(l, o) }
         com.endpix.nativeapp.ui.MapInput.layerOpacityCommit = { l, old, new ->
             if (started) nativeMapLayerOpacityCommit(l, old, new)
@@ -2922,6 +2910,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 }
                 syncTilingMarks()
+                refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
         // 组装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
@@ -2938,17 +2927,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             val oldFile = if (old > 0) assembleTsFile(id, old) else mapAssembleFile(id)
                             nativeMapScratchSave(oldFile.absolutePath)
                         }
-                        // 首次启用层模式: 把原单层组装草稿数据接手到当前层的组装地块集
-                        if (newId > 0 && old == 0) {
-                            val nf = assembleTsFile(id, newId)
-                            val df = mapAssembleFile(id)
-                            if (!nf.exists() && df.exists() && df.length() >= 12) {
-                                try { df.copyTo(nf, overwrite = true) } catch (_: Throwable) { }
-                            }
-                        }
                         loadAssembleScratch(id, newId)
                     }
                 }
+                refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
         // 编辑弹窗修改了当前激活组装地块集的尺寸: 同步 resize 原生草稿并写回该层独立文件
@@ -2974,6 +2956,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try {
                 val id = com.endpix.nativeapp.ui.MapHub.activeId
                 if (id > 0) assembleTsFile(id, tsId).delete()
+                refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onScratchApply = {
@@ -6941,10 +6924,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
-        com.endpix.nativeapp.ui.MapHub.assembleLayerMode =
-            prefs?.getBoolean("mapAssembleLayerMode", false) ?: false
-        com.endpix.nativeapp.ui.MapHub.onAssembleLayerModeChanged = { on ->
-            prefs?.edit()?.putBoolean("mapAssembleLayerMode", on)?.apply()
+        com.endpix.nativeapp.ui.MapHub.assembleViewMode =
+            (prefs?.getInt("mapAssembleViewMode", 0) ?: 0).coerceIn(0, 2)
+        com.endpix.nativeapp.ui.MapHub.onAssembleViewModeChanged = { v ->
+            prefs?.edit()?.putInt("mapAssembleViewMode", v)?.apply()
         }
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
             try { if (started) applyMapStyleNative() } catch (_: Throwable) { }
@@ -10079,6 +10062,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapScratchDirty(): Boolean
     private external fun nativeMapScratchSave(path: String): Boolean
     private external fun nativeMapScratchLoad(path: String): Boolean
+    private external fun nativeMapSetAssembleOverlays(below: Array<String>, above: Array<String>): Boolean
     private external fun nativeMapResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapScratchResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapScratchGrid(): IntArray?

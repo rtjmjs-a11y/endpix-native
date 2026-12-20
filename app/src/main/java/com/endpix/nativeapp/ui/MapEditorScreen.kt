@@ -296,10 +296,6 @@ fun MapEditorScreen(
     LaunchedEffect(MapHub.selAllLayers) {
         MapInput.selAllLayersSet?.invoke(MapHub.selAllLayers)
     }
-    // 组装块·层模式: 当前地图层/层结构变化时, 同步对应的组装地块集绑定
-    LaunchedEffect(MapHub.draftKind, MapHub.assembleLayerMode, MapHub.activeLayer, MapHub.layerCount, MapHub.layerMeta) {
-        if (MapHub.draftKind == 2 && MapHub.assembleLayerMode) MapHub.syncAssembleLayerBinding()
-    }
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
@@ -393,17 +389,6 @@ fun MapEditorScreen(
                     MapHub.showSettingsMenu = false
                     MapHub.showResize = true
                 },
-                onExtraSets = if (MapHub.draftKind == 2 && MapHub.assembleLayerMode) {
-                    {
-                        MapHub.showSettingsMenu = false
-                        MapHub.showLayers = false
-                        MapHub.showExtraTilesets = true
-                    }
-                } else null,
-                layerModeOn = MapHub.assembleLayerMode,
-                onLayerModeToggle = if (MapHub.draftKind == 2) {
-                    { MapHub.changeAssembleLayerMode(!MapHub.assembleLayerMode) }
-                } else null,
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,
                     bottom = EpLayout.bottomY2
@@ -427,14 +412,7 @@ fun MapEditorScreen(
                     ) {
                         Text(
                             if (MapHub.draftKind == 2)
-                                if (MapHub.assembleLayerMode)
-                                    i18n(
-                                        "组装块 · 层模式 · ${MapHub.currentMapLayerName()}",
-                                        "Assembly blocks · Layer mode · ${MapHub.currentMapLayerName()}",
-                                        "Blok rakitan · Mode lapisan · ${MapHub.currentMapLayerName()}"
-                                    )
-                                else
-                                    i18n("组装块（独立尺寸·单层·分层独立存档）", "Assembly blocks (separate size · single layer · per-layer saved)", "Blok rakitan (ukuran terpisah · satu lapisan · tiap lapisan tersimpan)")
+                                i18n("组装块 · 分层", "Assembly blocks · Layers", "Blok rakitan · Lapisan")
                             else
                                 i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)"),
                             color = Ep.Bg, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
@@ -464,7 +442,7 @@ fun MapEditorScreen(
         // 图层面板: 右侧悬浮(当前层摘要/增删/上下移/显隐/锁定/不透明度)
         // 平铺化视图下该位置改为「平铺衔接对象」面板(中间地块/外八角/内四角)
         var editObj by remember { mutableStateOf(false) }
-        if (MapHub.showLayers && (!MapHub.scratchMode || (MapHub.draftKind == 2 && MapHub.assembleLayerMode))) {
+        if (MapHub.showLayers && !MapHub.scratchMode) {
             MapLayerPanel(
                 onClose = { MapHub.showLayers = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
@@ -477,7 +455,7 @@ fun MapEditorScreen(
             )
         }
         if (MapHub.showExtraTilesets && MapHub.draftKind == 2) {
-            MapExtraTilesetsPanel(
+            AssembleLayerPanel(
                 onClose = { MapHub.showExtraTilesets = false },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 8.dp)
             )

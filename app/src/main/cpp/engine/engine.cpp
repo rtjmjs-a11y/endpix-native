@@ -671,6 +671,69 @@ void Engine::mapSetMarkerAtlas(int w, int h, const uint32_t* p, size_t n) {
     redrawReq_.store(true);
 }
 
+// 读取 EPS 草稿文件为整张稀疏前网格(兼容 EPS1 未压缩 / EPS2 zlib); 失败返回 false.
+static bool loadEpsGridFile(const std::string& path, int& ow, int& oh, std::vector<uint32_t>& grid) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    uint32_t magic = 0;
+    int32_t hdr[2] = {0, 0};
+    bool ok = false;
+    if (fread(&magic, 4, 1, f) == 1 && fread(hdr, 4, 2, f) == 2) {
+        const int w = hdr[0], h = hdr[1];
+        if (w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+            const size_t n = (size_t)w * (size_t)h;
+            if (magic == 0x32535045u) {   // EPS2: zlib 压缩
+                const long cur = ftell(f);
+                fseek(f, 0, SEEK_END);
+                const long end = ftell(f);
+                fseek(f, cur, SEEK_SET);
+                const size_t compSize = (end > cur) ? (size_t)(end - cur) : 0;
+                if (compSize > 0 && compSize <= (size_t)32u * 1024u * 1024u) {
+                    std::vector<uint8_t> comp(compSize);
+                    if (fread(comp.data(), 1, compSize, f) == compSize) {
+                        grid.assign(n, 0u);
+                        uLongf outLen = (uLongf)(n * 4u);
+                        if (uncompress((Bytef*)grid.data(), &outLen, comp.data(),
+                                       (uLong)compSize) == Z_OK && outLen == (uLongf)(n * 4u)) {
+                            ow = w; oh = h;
+                            ok = true;
+                        } else grid.clear();
+                    }
+                }
+            } else if (magic == 0x31535045u) {   // EPS1: 旧版未压缩
+                grid.assign(n, 0u);
+                bool readOk = true;
+                for (size_t i = 0; i < n; i++) {
+                    if (fread(&grid[i], 4, 1, f) != 1) { readOk = false; break; }
+                }
+                if (readOk) { ow = w; oh = h; ok = true; }
+                else grid.clear();
+            }
+        }
+    }
+    fclose(f);
+    return ok;
+}
+
+bool Engine::mapSetAssembleOverlaysSync(std::vector<std::string> below, std::vector<std::string> above) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapOverlayBelowReq_ = std::move(below);
+    mapOverlayAboveReq_ = std::move(above);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({160, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
@@ -4193,6 +4256,58 @@ void Engine::handleMapAction(const Ev& e) {
             }
         }
         { std::lock_guard<std::mutex> lk(mapSyncMu_); mapSyncOk_ = ok; mapSyncDone_ = true; }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 160) {   // 组装块分层叠加显示: 读取活动层下方/上方只读 EPS 层
+        std::vector<std::string> below, above;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            below.swap(mapOverlayBelowReq_);
+            above.swap(mapOverlayAboveReq_);
+        }
+        auto build = [&](const std::vector<std::string>& paths,
+                         std::vector<MapDoc::ScratchOverlay>& dst, int baseLayer) {
+            dst.clear();
+            dst.reserve(std::min<size_t>(paths.size(), 24));
+            for (size_t pi = 0; pi < paths.size() && dst.size() < 24; pi++) {
+                int w = 0, h = 0;
+                std::vector<uint32_t> grid;
+                if (!loadEpsGridFile(paths[pi], w, h, grid)) continue;
+                MapDoc::ScratchOverlay ov;
+                ov.w = w; ov.h = h;
+                for (int y = 0; y < h; y++) {
+                    for (int x = 0; x < w; x++) {
+                        const uint32_t id = grid[(size_t)y * (size_t)w + (size_t)x];
+                        if (!id) continue;
+                        const int cx = x / MapDoc::CHUNK, cy = y / MapDoc::CHUNK;
+                        const uint64_t ck = MapDoc::chunkKey(cx, cy);
+                        auto it = ov.chunks.find(ck);
+                        if (it == ov.chunks.end()) {
+                            it = ov.chunks.emplace(ck,
+                                std::vector<uint32_t>(MapDoc::CHUNK * MapDoc::CHUNK, 0u)).first;
+                        }
+                        it->second[(size_t)(y - cy * MapDoc::CHUNK) * MapDoc::CHUNK +
+                                   (size_t)(x - cx * MapDoc::CHUNK)] = id;
+                    }
+                }
+                const int layerKey = baseLayer + (int)dst.size();
+                for (const auto& kv : ov.chunks) {
+                    const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+                    const int cy = (int)(uint32_t)(kv.first >> 32);
+                    mapDoc_.dirtyChunks.insert(MapDoc::layerChunkKey(layerKey, cx, cy));
+                }
+                dst.push_back(std::move(ov));
+            }
+        };
+        build(below, mapDoc_.scratchBelow, 120);
+        build(above, mapDoc_.scratchAbove, 160);
+        mapViewDirty_ = true;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
         mapSyncCv_.notify_all();
         return;
     }
@@ -8035,7 +8150,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 159 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 160 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

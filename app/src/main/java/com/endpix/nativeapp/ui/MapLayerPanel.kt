@@ -87,12 +87,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         // ---- 头部 ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (MapHub.draftKind == 2 && MapHub.assembleLayerMode)
-                    i18n("组装块图层", "Assembly layers", "Lapisan rakitan")
-                else i18n("图层"),
-                color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold
-            )
+            Text(i18n("图层"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(i18n("$count 层", "$count layers", "$count lapisan"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)

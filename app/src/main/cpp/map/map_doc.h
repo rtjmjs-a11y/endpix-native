@@ -48,6 +48,13 @@ public:
     Layer scratch;
     bool scratchVisible = false;
     bool scratchView = false;   // 当前视图是否切到了草稿地图(独立尺寸, 单层)
+    // 组装块分层叠加显示: 当前活动层(scratch)之下/之上的其它组装块层只读快照, 不参与撤销/存档.
+    struct ScratchOverlay {
+        int w = 0, h = 0;
+        std::unordered_map<uint64_t, std::vector<uint32_t>> chunks;
+    };
+    std::vector<ScratchOverlay> scratchBelow;
+    std::vector<ScratchOverlay> scratchAbove;
     std::unordered_map<uint32_t, TileProp> tileProps;
     int nextObjectId = 1;
 

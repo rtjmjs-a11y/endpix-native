@@ -527,18 +527,23 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
             }
         }
     }
-    // ---- 草稿地图视图(独立尺寸单层): 只画草稿层自己的地块 ----
+    // ---- 草稿地图视图(独立尺寸): 当前层 + 组装块分层叠加(只读 EPS 层) ----
     if (sv) {
-        glUniform1f(uAlpha_, 1.f);
-        const int stx0 = std::max(0, vtx0), stx1 = std::min(doc.scratchW - 1, vtx1);
-        const int sty0 = std::max(0, vty0), sty1 = std::min(doc.scratchH - 1, vty1);
-        if (stx0 <= stx1 && sty0 <= sty1) {
+        auto drawScratchLayer = [&](const std::unordered_map<uint64_t, std::vector<uint32_t>>& chunks,
+                                    int lw, int lh, int layerKey) {
+            if (lw <= 0 || lh <= 0) return;
+            glUniform1f(uAlpha_, 1.f);
+            const int stx0 = std::max(0, vtx0);
+            const int stx1 = std::min(std::min(lw - 1, doc.scratchW - 1), vtx1);
+            const int sty0 = std::max(0, vty0);
+            const int sty1 = std::min(std::min(lh - 1, doc.scratchH - 1), vty1);
+            if (stx0 > stx1 || sty0 > sty1) return;
             for (int cy = sty0 / MapDoc::CHUNK; cy <= sty1 / MapDoc::CHUNK; cy++) {
                 for (int cx = stx0 / MapDoc::CHUNK; cx <= stx1 / MapDoc::CHUNK; cx++) {
                     const uint64_t ck = MapDoc::chunkKey(cx, cy);
-                    auto itc = doc.scratch.chunks.find(ck);
-                    if (itc == doc.scratch.chunks.end()) continue;
-                    const uint64_t lk = MapDoc::layerChunkKey(MapDoc::SCRATCH_LAYER, cx, cy);
+                    auto itc = chunks.find(ck);
+                    if (itc == chunks.end()) continue;
+                    const uint64_t lk = MapDoc::layerChunkKey(layerKey, cx, cy);
                     ChunkBuf& cb = chunkBufs_[lk];
                     const bool dirty = doc.dirtyChunks.find(lk) != doc.dirtyChunks.end();
                     if (dirty) {
@@ -552,10 +557,10 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
                             const std::vector<uint32_t>& tiles = itc->second;
                             for (int ty = 0; ty < MapDoc::CHUNK; ty++) {
                                 const int gy = cy * MapDoc::CHUNK + ty;
-                                if (gy >= doc.scratchH) break;
+                                if (gy >= lh) break;
                                 for (int tx = 0; tx < MapDoc::CHUNK; tx++) {
                                     const int gx = cx * MapDoc::CHUNK + tx;
-                                    if (gx >= doc.scratchW) break;
+                                    if (gx >= lw) break;
                                     const uint32_t id = tiles[(size_t)ty * MapDoc::CHUNK + tx];
                                     if (!id || !hasAtlas) continue;
                                     const uint32_t li = id - 1u;
@@ -591,7 +596,15 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
                     }
                 }
             }
-        }
+        };
+        // 下方叠加层(bottom→top) -> 当前活动层 -> 上方叠加层(bottom→top)
+        for (size_t i = 0; i < doc.scratchBelow.size(); i++)
+            drawScratchLayer(doc.scratchBelow[i].chunks, doc.scratchBelow[i].w,
+                             doc.scratchBelow[i].h, 120 + (int)i);
+        drawScratchLayer(doc.scratch.chunks, doc.scratchW, doc.scratchH, MapDoc::SCRATCH_LAYER);
+        for (size_t i = 0; i < doc.scratchAbove.size(); i++)
+            drawScratchLayer(doc.scratchAbove[i].chunks, doc.scratchAbove[i].w,
+                             doc.scratchAbove[i].h, 160 + (int)i);
         glDisableVertexAttribArray((GLuint)aXY_);
         glDisableVertexAttribArray((GLuint)aId_);
         glVertexAttribDivisor((GLuint)aXY_, 0);

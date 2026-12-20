@@ -1739,6 +1739,35 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapScratchLoad(JNIEnv* env, jobject
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// 组装块分层叠加显示: 活动层下方/上方的只读 EPS 层路径数组(按 bottom->top 顺序)
+static std::vector<std::string> jniStringArrayToVec(JNIEnv* env, jobjectArray arr) {
+    std::vector<std::string> out;
+    if (!arr) return out;
+    const jsize n = env->GetArrayLength(arr);
+    out.reserve((size_t)std::max(0, (int)n));
+    for (jsize i = 0; i < n; i++) {
+        jstring s = (jstring)env->GetObjectArrayElement(arr, i);
+        if (!s) continue;
+        const char* p = env->GetStringUTFChars(s, nullptr);
+        if (p) {
+            out.emplace_back(p);
+            env->ReleaseStringUTFChars(s, p);
+        }
+        env->DeleteLocalRef(s);
+    }
+    return out;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetAssembleOverlays(
+        JNIEnv* env, jobject, jobjectArray below, jobjectArray above) {
+    if (!gEngine) return JNI_FALSE;
+    auto vb = jniStringArrayToVec(env, below);
+    auto va = jniStringArrayToVec(env, above);
+    const bool ok = gEngine->mapSetAssembleOverlaysSync(std::move(vb), std::move(va));
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMode(JNIEnv*, jobject, jint mode) {
     if (gEngine) gEngine->mapSetTilingMode((int)mode);

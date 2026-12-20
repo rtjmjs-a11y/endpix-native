@@ -693,21 +693,12 @@ private fun MapChromeBottomBar(
         // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
         // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 组装块视图: 改为「额外地块集」面板
         if (MapHub.draftKind == 2) {
-            if (MapHub.assembleLayerMode) {
-                // 组装块层模式: 右下角为图层切换(短按开关图层面板; 长按上下滑快速切层并联动对应组装地块集)
-                MapLayerHoldButton(
-                    Modifier.align(Alignment.BottomEnd)
-                        .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                    active = MapHub.showLayers
-                )
-            } else {
-                // 组装块(单层): 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
-                MapExtraTilesetHoldButton(
-                    Modifier.align(Alignment.BottomEnd)
-                        .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
-                    active = MapHub.showExtraTilesets
-                )
-            }
+            // 组装块: 短按开关额外地块集面板; 长按立刻开面板+上下滑切换组装地块集(松手落定并收起)
+            MapExtraTilesetHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showExtraTilesets
+            )
         } else if (MapHub.scratchMode) {
             // 平铺化: 短按开关平铺衔接对象面板; 长按 240ms 弹出面板并上下滑快速切换当前平铺对象(松手落定并收起)
             MapTilingObjectHoldButton(
@@ -796,8 +787,6 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                             kotlinx.coroutines.delay(240)
                             long = true
                             MapHub.showLayers = true
-                            MapHub.showExtraTilesets = false
-                            MapHub.showTilingObjects = false
                             MapHub.showMinimap = false
                             MapHub.showMoreTools = false
                             MapHub.showAdjust = false
@@ -815,11 +804,11 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                                 // 上滑(负 dy) = 选更上层; 下滑 = 更下层; 每跨 40dp 切一层
                                 while (acc <= -stepPx) {
                                     acc += stepPx
-                                    MapHub.stepLayer(1)
+                                    MapHub.chooseLayer(MapHub.activeLayer + 1)
                                 }
                                 while (acc >= stepPx) {
                                     acc -= stepPx
-                                    MapHub.stepLayer(-1)
+                                    MapHub.chooseLayer(MapHub.activeLayer - 1)
                                 }
                             } else {
                                 lastY = ch.position.y
@@ -834,8 +823,6 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
                             MapHub.showLayers = !MapHub.showLayers
                             MapHub.showToolSub = false
                             if (MapHub.showLayers) {
-                                MapHub.showExtraTilesets = false
-                                MapHub.showTilingObjects = false
                                 MapHub.showMinimap = false
                                 MapHub.showMoreTools = false
                                 MapHub.showAdjust = false
@@ -998,14 +985,14 @@ private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boo
                             if (long) {
                                 acc += ch.position.y - lastY
                                 lastY = ch.position.y
-                                // 上滑(负 dy) = 上一个; 下滑 = 下一个; 每跨 10dp 切一个
+                                // 上滑(负 dy) = 更上层; 下滑 = 更下层; 每跨 10dp 切一层
                                 while (acc <= -stepPx) {
                                     acc += stepPx
-                                    MapHub.quickStepExtra(-1)
+                                    MapHub.quickStepExtra(1)
                                 }
                                 while (acc >= stepPx) {
                                     acc -= stepPx
-                                    MapHub.quickStepExtra(1)
+                                    MapHub.quickStepExtra(-1)
                                 }
                             } else {
                                 lastY = ch.position.y
