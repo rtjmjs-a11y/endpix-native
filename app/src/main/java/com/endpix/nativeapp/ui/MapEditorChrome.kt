@@ -39,8 +39,8 @@ import kotlin.math.roundToInt
  *
  * 布局基准(与画布编辑器的 ToolColumn / ColorColumn / BottomButtons 对齐):
  *  - 左侧: EpLayout.btn 宽工具列(6 项), EpLayout.btnGap 间距, 垂直居中, 左缘 EpLayout.edge
- *  - 右侧: 6 项与左栏逐行平行(同中心/同间距): 图层按钮 / 3 个地块快捷片 / 触发器按钮(仅地图) / 切换工作区;
- *          右缘 EpLayout.edge, 图层按钮在两个地块区上方
+ *  - 右侧: 6 项与左栏逐行平行(同中心/同间距): 图层显示模式按钮 / 3 个地块快捷片 / 触发器按钮(仅地图) / 切换工作区;
+ *          右缘 EpLayout.edge, 图层显示模式按钮在选地块区上方; 图层按钮仍在右下角
  *  - 底部: EpLayout.bottomY1/bottomY2 两排, 41dp 方块
  *
  * 顶部不画任何命令条: 留给外部 CanvasTabBar 与性能栏.
@@ -61,11 +61,11 @@ fun MapEditorChrome(
         MapToolRail(
             Modifier.align(Alignment.CenterStart).padding(start = EpLayout.edge)
         )
-        // 右侧第 1 行: 图层按钮(地图/组装块/平铺化各自的图层入口), 位于选地块区上方
-        MapRightLayerButton(
+        // 右侧第 1 行: 图层显示模式按钮(全部/堆积/单层 单按钮循环), 位于选地块区上方
+        MapRightLayerDisplayModeButton(
             Modifier.align(Alignment.CenterEnd)
                 .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
-                .offset(y = MapRightLayerOffsetY)
+                .offset(y = MapRightDisplayModeOffsetY)
         )
         // 右侧第 2~4 行: 3 个固定非空地块快捷片(与左栏第 2~4 行对齐)
         MapTileRail(
@@ -120,8 +120,8 @@ private val MAP_CHROME_TOOLS = listOf(
 
 // 左栏 6 项垂直居中: 行距 = btn + btnGap; 第 i 行中心相对父中心的偏移 = pitch * (i - 2.5).
 internal val MapRightRowPitch: Dp = EpLayout.btn + EpLayout.btnGap
-// 右侧第 1 行(图层按钮) / 第 2~4 行(地块快捷片整组) / 第 5 行(触发器) / 第 6 行(工作区切换)
-internal val MapRightLayerOffsetY: Dp = MapRightRowPitch * -2.5f
+// 右侧第 1 行(图层显示模式按钮) / 第 2~4 行(地块快捷片整组) / 第 5 行(触发器) / 第 6 行(工作区切换)
+internal val MapRightDisplayModeOffsetY: Dp = MapRightRowPitch * -2.5f
 internal val MapRightTileRailOffsetY: Dp = MapRightRowPitch * -0.5f
 internal val MapRightTriggerOffsetY: Dp = MapRightRowPitch * 1.5f
 internal val MapWorkspaceSwitchOffsetY: Dp = MapRightRowPitch * 2.5f
@@ -278,15 +278,38 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
 }
 
 /**
- * 右侧第 1 行图层按钮: 地图=图层面板(长按上下滑切层); 组装块=组装块图层面板; 平铺化=平铺衔接对象面板.
+ * 右侧第 1 行图层显示模式按钮: 单按钮循环 全部 → 堆积 → 单层.
  * 位于右侧选地块区(3 个快捷片)上方, 与左栏工具列第 1 行平行.
+ * 地图视图控制地图图层显示(全部/当前层及以下/仅当前层); 组装块视图控制组装块分层显示.
  */
 @Composable
-private fun MapRightLayerButton(modifier: Modifier = Modifier) {
-    when (MapHub.draftKind) {
-        2 -> MapExtraTilesetHoldButton(modifier, active = MapHub.showExtraTilesets)
-        1 -> MapTilingObjectHoldButton(modifier, active = MapHub.showTilingObjects)
-        else -> MapLayerHoldButton(modifier, active = MapHub.showLayers)
+private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
+    val mode = MapHub.assembleViewMode.coerceIn(0, 2)
+    val label = when (mode) {
+        1 -> i18n("堆积", "Stack", "Tumpuk")
+        2 -> i18n("单层", "Single", "Tunggal")
+        else -> i18n("全部", "All", "Semua")
+    }
+    Column(
+        modifier.size(EpLayout.btn)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) {
+                MapHub.changeAssembleViewMode((mode + 1) % 3)
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        EpIcon(9, Ep.Text, size = 15.dp)
+        Spacer(Modifier.height(1.dp))
+        Text(
+            label,
+            color = Ep.Text,
+            fontSize = 7.5.sp,
+            lineHeight = 8.sp,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -711,7 +734,27 @@ private fun MapChromeBottomBar(
                 }
             }
         )
-        // 右下: 撤销 / 重做(图层按钮已移到右侧选地块区上方第 1 行; 保存已移入 ⚙ 子菜单)
+        // 右下: 图层(长按=立刻开面板+上下滑切层, 松手落定) / 撤销 / 重做(保存已移入 ⚙ 子菜单)
+        // 平铺化视图: 此按钮改为「平铺衔接对象」面板; 组装块视图: 改为「组装块图层」面板
+        if (MapHub.draftKind == 2) {
+            MapExtraTilesetHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showExtraTilesets
+            )
+        } else if (MapHub.scratchMode) {
+            MapTilingObjectHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showTilingObjects,
+            )
+        } else {
+            MapLayerHoldButton(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2),
+                active = MapHub.showLayers
+            )
+        }
         MapBottomIcon(
             7,
             Modifier.align(Alignment.BottomEnd)

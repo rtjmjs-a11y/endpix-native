@@ -694,6 +694,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.scratchH = th
     }
 
+    /** 图层显示模式下发原生(地图图层渲染过滤: 全部/堆积/单层). */
+    private fun applyMapLayerViewMode() {
+        if (!started) return
+        try {
+            nativeMapSetLayerViewMode(com.endpix.nativeapp.ui.MapHub.assembleViewMode)
+        } catch (_: Throwable) { }
+    }
+
     /** 组装块分层叠加: 按当前显示模式/层序把活动层下方、上方的其它层 EPS 文件下发给原生渲染. */
     private fun refreshAssembleOverlays() {
         if (!started) return
@@ -876,6 +884,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         } catch (_: Throwable) { }
         syncTilingMarks()
+        applyMapLayerViewMode()
     }
 
     /** 地图标签缩略图 sidecar: 缓存列表/标签栏共用; 只在活动地图保存后生成. */
@@ -2209,6 +2218,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             mapEngineId = id
         }
         try { nativeMapSetScene(1) } catch (_: Throwable) { }
+        applyMapLayerViewMode()
         restoreMapView(id)
         refreshMapInfo()
         reloadMapAtlas()
@@ -6928,6 +6938,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             (prefs?.getInt("mapAssembleViewMode", 0) ?: 0).coerceIn(0, 2)
         com.endpix.nativeapp.ui.MapHub.onAssembleViewModeChanged = { v ->
             prefs?.edit()?.putInt("mapAssembleViewMode", v)?.apply()
+            applyMapLayerViewMode()
         }
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
             try { if (started) applyMapStyleNative() } catch (_: Throwable) { }
@@ -10063,6 +10074,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapScratchSave(path: String): Boolean
     private external fun nativeMapScratchLoad(path: String): Boolean
     private external fun nativeMapSetAssembleOverlays(below: Array<String>, above: Array<String>): Boolean
+    private external fun nativeMapSetLayerViewMode(mode: Int)
     private external fun nativeMapResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapScratchResize(w: Int, h: Int, ax: Int, ay: Int)
     private external fun nativeMapScratchGrid(): IntArray?

@@ -313,6 +313,12 @@ public:
         mapSymAngle_.store(std::max(0.f, std::min(180.f, angleDeg)));
     }
     void mapSetTool(int t) { mapTool_.store(t); }   // 选区/粘贴放置态独立于当前工具(同画布)
+    // 地图图层显示模式: 0=全部 1=堆积(当前层及以下) 2=单层(仅当前层)
+    void mapSetLayerViewMode(int m) {
+        mapLayerViewMode_.store(std::max(0, std::min(2, m)));
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
+    }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
     void mapSetStamp(int w, int h, std::vector<uint32_t>&& ids) {
@@ -1010,6 +1016,7 @@ private:
     std::atomic<bool> mapBorderOn_{true};
     std::atomic<bool> mapChkOn_{true};
     std::atomic<int> mapChkCell_{20};
+    std::atomic<int> mapLayerViewMode_{0};
     std::atomic<uint32_t> mapChkA_{0xFF34383Fu};
     std::atomic<uint32_t> mapChkB_{0xFF272B31u};
     std::atomic<bool> mapGridOn_{true};

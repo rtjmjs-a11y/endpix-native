@@ -1584,7 +1584,7 @@ object MapHub {
         if (assembleViewMode == v) return
         assembleViewMode = v
         onAssembleViewModeChanged?.invoke(v)
-        onAssembleOverlaysDirty?.invoke()
+        if (draftKind == 2) onAssembleOverlaysDirty?.invoke()
     }
 
     /** 当前组装块层在列表中的下标(0=最底层, 末位=最顶层); 非集合层(-1)返回 -1. */

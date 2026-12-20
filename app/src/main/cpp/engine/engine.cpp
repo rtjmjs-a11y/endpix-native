@@ -1022,6 +1022,7 @@ MapViewParams Engine::mapViewParams() const {
     v.borderOn = mapBorderOn_.load();
     v.chkOn = mapChkOn_.load();
     v.chkCell = mapChkCell_.load();
+    v.layerViewMode = mapLayerViewMode_.load();
     v.chkA = mapChkA_.load();
     v.chkB = mapChkB_.load();
     v.gridOn = mapGridOn_.load();

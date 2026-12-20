@@ -27,6 +27,8 @@ struct MapViewParams {
     int selLayer = -1;
     int selId = 0;
     float selPulse = 0.f;
+    // 图层显示模式: 0=全部 1=堆积(当前层及以下) 2=单层(仅当前层)
+    int layerViewMode = 0;
     // 平铺化: 给铺在地图上的当前平铺对象地块格显示颜色+方向标记
     bool tilingMarksOn = false;
     uint32_t tilingRoleIds[13] = {0};

@@ -465,6 +465,8 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     const int cw = doc.tsCols, ch = doc.tsRows;
     const bool hasAtlas = cw > 0 && ch > 0;
     if (!sv) for (int l = 0; l < doc.layerCount; l++) {
+        if (v.layerViewMode == 1 && l > doc.activeLayer) continue;
+        if (v.layerViewMode == 2 && l != doc.activeLayer) continue;
         MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (!lay.visible || lay.opacity <= 0.001f) continue;
         glUniform1f(uAlpha_, std::max(0.f, std::min(1.f, lay.opacity)));

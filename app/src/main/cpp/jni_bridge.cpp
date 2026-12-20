@@ -1769,6 +1769,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetAssembleOverlays(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetLayerViewMode(JNIEnv*, jobject, jint mode) {
+    if (gEngine) gEngine->mapSetLayerViewMode((int)mode);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetTilingMode(JNIEnv*, jobject, jint mode) {
     if (gEngine) gEngine->mapSetTilingMode((int)mode);
 }
