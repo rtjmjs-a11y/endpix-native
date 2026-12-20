@@ -484,10 +484,6 @@ fun TilesetOverviewDialog() {
                         val lay = mergeLayout
                         Text(
                             if (lay == null) i18n("无地块集")
-                            else if (mergeTool == 0) i18n(
-                                "合并集 · ${lay.cols}×${lay.rows} 格 · ${blocks.size} 块 · 点选选用 / 长按拖选印章",
-                                "Merged · ${lay.cols}×${lay.rows} tiles · ${blocks.size} blocks · tap to use / hold-drag to stamp",
-                                "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk pakai / tahan-seret stempel")
                             else i18n("合并集 · ${lay.cols}×${lay.rows} 格 · ${blocks.size} 块 · 点选地块选用",
                                 "Merged · ${lay.cols}×${lay.rows} tiles · ${blocks.size} blocks · tap to use",
                                 "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk untuk pakai"),
@@ -2309,11 +2305,11 @@ private fun propCellLabel(
     return TilePropCatalog.shortLabel(preferred.name, preferred.value).take(12)
 }
 
-/** 合并集「选取地块」左下角新 UI 按钮: 选取整个(把整个合并集当印章用). */
+/** 合并集「选取地块」左下角按钮: 选取整个(把整个合并集当印章用). */
 @Composable
 private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(42.dp)
+        modifier.height(36.dp)
             .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
@@ -2322,10 +2318,9 @@ private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> U
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // 四角选框 + 3×3 实心地块点阵(选取整个)
-            Canvas(Modifier.size(18.dp)) {
+            Canvas(Modifier.size(17.dp)) {
                 val u = size.minDimension / 24f
                 val sw = 1.9f * u
                 val tint = Ep.Text
@@ -2351,17 +2346,11 @@ private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> U
                     }
                 }
             }
-            Column {
-                Text(
-                    i18n("选取整个", "Select all", "Pilih semua"),
-                    color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 1, softWrap = false
-                )
-                Text(
-                    i18n("全部当印章", "All as stamp", "Semua jadi stempel"),
-                    color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1, softWrap = false
-                )
-            }
+            Text(
+                i18n("选取整个", "Select all", "Pilih semua"),
+                color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false
+            )
         }
     }
 }

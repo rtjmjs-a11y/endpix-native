@@ -427,7 +427,7 @@ fun MapEditorScreen(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            i18n("印章 ${MapHub.stampW}×${MapHub.stampH}（点选单个瓦片取消）"),
+                            i18n("印章 ${MapHub.stampW}×${MapHub.stampH}"),
                             color = Ep.Accent, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
