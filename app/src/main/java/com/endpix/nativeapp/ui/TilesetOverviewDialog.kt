@@ -483,6 +483,10 @@ fun TilesetOverviewDialog() {
                         val lay = mergeLayout
                         Text(
                             if (lay == null) i18n("无地块集")
+                            else if (mergeTool == 0) i18n(
+                                "合并集 · ${lay.cols}×${lay.rows} 格 · ${blocks.size} 块 · 点选选用 / 长按拖选印章",
+                                "Merged · ${lay.cols}×${lay.rows} tiles · ${blocks.size} blocks · tap to use / hold-drag to stamp",
+                                "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk pakai / tahan-seret stempel")
                             else i18n("合并集 · ${lay.cols}×${lay.rows} 格 · ${blocks.size} 块 · 点选地块选用",
                                 "Merged · ${lay.cols}×${lay.rows} tiles · ${blocks.size} blocks · tap to use",
                                 "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk untuk pakai"),
@@ -749,6 +753,11 @@ fun TilesetOverviewDialog() {
                                     }
                                 },
                                 onOutsideTap = { requestClose() },
+                                onStampPicked = if (mergeTool == 0) { { sw, sh, ids ->
+                                    // 合并集长按拖选印章: 与地块集放大态一致, 松手生成印章并回地图
+                                    MapHub.setStamp(sw, sh, ids)
+                                    requestClose()
+                                } } else null,
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (mergeTilingPanel && (mergeTool == 1 || mergeTool == 2 || mergeTool == 3)) {
@@ -1592,6 +1601,7 @@ private fun MergedTilesetView(
     propSelectedPair: TsTileProp? = null,
     onPick: (Int, Int) -> Unit,
     onOutsideTap: () -> Unit,
+    onStampPicked: ((Int, Int, IntArray) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val cols = layout.cols.coerceAtLeast(1)
@@ -1622,27 +1632,48 @@ private fun MergedTilesetView(
     }
     val currentOnPick by rememberUpdatedState(onPick)
     val currentOnOutside by rememberUpdatedState(onOutsideTap)
+    val currentOnStamp by rememberUpdatedState(onStampPicked)
+    // 长按拖选印章的合并格矩形 [c0,r0,c1,r1] (合并集格坐标); null=不在框选
+    var stampRect by remember { mutableStateOf<IntArray?>(null) }
     val tapModifier = Modifier.pointerInput(layout, blocks, atlas, tw, th) {
-        fun handleTap(pos: Offset) {
+        fun cellAt(pos: Offset, requireBlock: Boolean = false): IntArray? {
             val areaW = size.width.toFloat()
             val areaH = size.height.toFloat()
-            if (areaW <= 0f || areaH <= 0f) return
+            if (areaW <= 0f || areaH <= 0f) return null
             val g = mergeGeomInset(areaW, areaH, cols, rows, tw, th)
             val cw = g[2]
             val ch = g[3]
-            if (cw <= 0f || ch <= 0f) return
+            if (cw <= 0f || ch <= 0f) return null
             val cx = areaW * 0.5f
             val cy = areaH * 0.5f
             val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
             val pan = panState.value
             val bx = cx + (pos.x - cx - pan.x) / zoom
             val by = cy + (pos.y - cy - pan.y) / zoom
-            val bc = ((bx - g[0]) / cw).toInt()
-            val br = ((by - g[1]) / ch).toInt()
-            if (bc !in 0 until cols || br !in 0 until rows) {
+            val bc = kotlin.math.floor(((bx - g[0]) / cw).toDouble()).toInt()
+            val br = kotlin.math.floor(((by - g[1]) / ch).toDouble()).toInt()
+            if (bc !in 0 until cols || br !in 0 until rows) return null
+            if (requireBlock) {
+                var inBlock = false
+                for (p in layout.placements) {
+                    val b = blocks.getOrNull(p.index) ?: continue
+                    if (bc >= p.x && bc < p.x + b.cols && br >= p.y && br < p.y + b.rows) {
+                        inBlock = true
+                        break
+                    }
+                }
+                if (!inBlock) return null
+            }
+            return intArrayOf(bc, br)
+        }
+        fun handleTap(pos: Offset) {
+            val cell = cellAt(pos)
+            if (cell == null) {
                 currentOnOutside()
                 return
             }
+            val bc = cell[0]
+            val br = cell[1]
             for (p in layout.placements) {
                 val b = blocks.getOrNull(p.index) ?: continue
                 if (bc >= p.x && bc < p.x + b.cols && br >= p.y && br < p.y + b.rows) {
@@ -1654,14 +1685,118 @@ private fun MergedTilesetView(
                 }
             }
         }
+        fun buildStamp(rect: IntArray) {
+            val bc0 = rect[0]
+            val br0 = rect[1]
+            val bc1 = rect[2]
+            val br1 = rect[3]
+            val sw = bc1 - bc0 + 1
+            val sh = br1 - br0 + 1
+            if (sw <= 0 || sh <= 0) return
+            val ids = IntArray(sw * sh)
+            var any = false
+            for (p in layout.placements) {
+                val b = blocks.getOrNull(p.index) ?: continue
+                if (b.cols <= 0 || b.rows <= 0) continue
+                for (r in 0 until b.rows) {
+                    val mbr = p.y + r
+                    if (mbr < br0 || mbr > br1) continue
+                    for (c in 0 until b.cols) {
+                        val mbc = p.x + c
+                        if (mbc < bc0 || mbc > bc1) continue
+                        val id = (b.atlasRow + r) * b.atlasCols + c + 1
+                        if (id <= 0) continue
+                        ids[(mbr - br0) * sw + (mbc - bc0)] = id
+                        any = true
+                    }
+                }
+            }
+            if (!any) return
+            currentOnStamp?.invoke(sw, sh, ids)
+        }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val slop = viewConfiguration.touchSlop
-            var lastCentroid: Offset? = down.position
-            var lastDist = 0f
-            var multi = false
-            var dragged = false
-            var moving = false
+            // 印章长按判定(仅合并集选取地块模式): 320ms 内抬手=点选; 超时=进入印章框选;
+            // 期间明显滑动/第二指加入=按普通平移/缩放处理
+            val stampStart = if (currentOnStamp != null) cellAt(down.position, requireBlock = true) else null
+            var stamping = false
+            var earlyMoved = false
+            var earlyMulti = false
+            var earlyCentroid: Offset? = null
+            var earlyDist = 0f
+            if (stampStart != null) {
+                val early = withTimeoutOrNull(320) {
+                    var res = 0
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) { res = 1; break }
+                        if (pressed.size >= 2) {
+                            earlyMulti = true
+                            val p1 = pressed[0]
+                            val p2 = pressed[1]
+                            earlyCentroid = (p1.position + p2.position) * 0.5f
+                            earlyDist = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                            res = 0
+                            break
+                        }
+                        val ch = pressed[0]
+                        if ((ch.position - down.position).getDistance() > slop) {
+                            earlyMoved = true
+                            earlyCentroid = ch.position
+                            res = 0
+                            break
+                        }
+                    }
+                    res
+                }
+                if (early == 1) {
+                    handleTap(down.position)
+                    return@awaitEachGesture
+                }
+                stamping = early == null
+            }
+            if (stamping && stampStart != null) {
+                // 长按成立: 在合并集内拖选印章矩形(松手生效, 跨块/空隙位置留 0)
+                val c0 = stampStart[0]
+                val r0 = stampStart[1]
+                stampRect = intArrayOf(c0, r0, c0, r0)
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            val rect = stampRect
+                            stampRect = null
+                            if (rect != null) buildStamp(rect)
+                            return@awaitEachGesture
+                        }
+                        if (pressed.size >= 2) {
+                            // 双指加入: 放弃本次印章框选
+                            stampRect = null
+                            waitForUpOrCancellation()
+                            return@awaitEachGesture
+                        }
+                        val ch = pressed[0]
+                        val cur = cellAt(ch.position)
+                        if (cur != null) {
+                            stampRect = intArrayOf(
+                                minOf(c0, cur[0]), minOf(r0, cur[1]),
+                                maxOf(c0, cur[0]), maxOf(r0, cur[1])
+                            )
+                        }
+                        ch.consume()
+                    }
+                } finally {
+                    stampRect = null
+                }
+            }
+            var lastCentroid: Offset? = earlyCentroid ?: down.position
+            var lastDist = earlyDist
+            var multi = earlyMulti
+            var dragged = earlyMoved || earlyMulti
+            var moving = earlyMoved || earlyMulti
             while (true) {
                 val ev = awaitPointerEvent()
                 val pressed = ev.changes.filter { it.pressed }
@@ -1779,6 +1914,18 @@ private fun MergedTilesetView(
                     Offset(dx, dy), Size(b.cols * cw * zoom, b.rows * ch * zoom),
                     style = Stroke(blockStroke)
                 )
+            }
+            // 印章框选: 长按拖选的合并格矩形高亮
+            stampRect?.let { sr ->
+                val rx0 = sx(left + sr[0] * cw)
+                val ry0 = sy(top + sr[1] * ch)
+                val rx1 = sx(left + (sr[2] + 1) * cw)
+                val ry1 = sy(top + (sr[3] + 1) * ch)
+                if (rx1 > rx0 && ry1 > ry0) {
+                    drawRect(Ep.Accent.copy(alpha = 0.22f), Offset(rx0, ry0), Size(rx1 - rx0, ry1 - ry0))
+                    drawRect(Ep.Accent, Offset(rx0, ry0), Size(rx1 - rx0, ry1 - ry0),
+                        style = Stroke(2.dp.toPx()))
+                }
             }
             // 当前平铺对象的 13 块角色标记(外八/内四)叠加在合并集对应源地块上
             // 按角色实际瓦片 id 定位到源块内对应格子(自定义块按点击位置部署也能跟随)
