@@ -2453,6 +2453,8 @@ private fun AssembledBlockView(
     interactive: Boolean,
     onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    zoom: Float = 1f,
+    pan: Offset = Offset.Zero,
 ) {
     val w = grid.getOrNull(0) ?: 1
     val h = grid.getOrNull(1) ?: 1
@@ -2483,9 +2485,22 @@ private fun AssembledBlockView(
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().padding(2.dp).then(tapModifier)) {
             val g = assembledTilesetGeom(size.width, size.height, w, h, tw, th)
-            val left = g[0]; val top = g[1]; val cw = g[2]; val ch = g[3]
+            val centerX = size.width * 0.5f
+            val centerY = size.height * 0.5f
+            val z = zoom.coerceAtLeast(0.01f)
+            val cw = g[2] * z
+            val ch = g[3] * z
+            val left = centerX + pan.x + z * (g[0] - centerX)
+            val top = centerY + pan.y + z * (g[1] - centerY)
             val bw = cw * w; val bh = ch * h
             if (bw <= 0f || bh <= 0f) return@Canvas
+            // 只画屏内可见的格子, 放大/平移时不浪费绘制
+            val areaW = size.width
+            val areaH = size.height
+            val visC0 = kotlin.math.floor(((0f - left) / cw).toDouble()).toInt().coerceIn(0, w)
+            val visC1 = kotlin.math.floor(((areaW - left) / cw).toDouble()).toInt().coerceIn(-1, w - 1)
+            val visR0 = kotlin.math.floor(((0f - top) / ch).toDouble()).toInt().coerceIn(0, h)
+            val visR1 = kotlin.math.floor(((areaH - top) / ch).toDouble()).toInt().coerceIn(-1, h - 1)
             if (atlas != null && tsCols > 0 && count > 0) {
                 val stepX = (tw + spacing).coerceAtLeast(1)
                 val stepY = (th + spacing).coerceAtLeast(1)
@@ -2495,14 +2510,15 @@ private fun AssembledBlockView(
                     val idx = grid[3 + k * 2]
                     val id = grid[4 + k * 2]
                     if (idx < 0 || idx >= w * h || id <= 0) continue
+                    val cx = idx % w
+                    val cy = idx / w
+                    if (cx < visC0 || cx > visC1 || cy < visR0 || cy > visR1) continue
                     val zero = id - 1
                     val sc = zero % tsCols
                     val sr = zero / tsCols
                     val sx = margin + sc * stepX
                     val sy = margin + sr * stepY
                     if (sx < 0 || sy < 0 || sx + tw > atlas.width || sy + th > atlas.height) continue
-                    val cx = idx % w
-                    val cy = idx / w
                     drawImage(
                         image = atlas,
                         srcOffset = IntOffset(sx, sy),
@@ -2516,21 +2532,21 @@ private fun AssembledBlockView(
                     )
                 }
             }
-            // 地块格线(同地块集总览: 白色 0.28 细线, 包含最后一行/列)
-            if (cw >= 2f && ch >= 2f && w + h <= 1024) {
+            // 地块格线(白色 0.28 细线, 同地块集总览): 格子足够大才画, 大网格缩略时白线不盖住地块
+            val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
+            if (cw >= 10f && ch >= 10f && w + h <= 1024) {
                 val gridColor = Color.White.copy(alpha = 0.28f)
-                val gridStroke = 0.7.dp.toPx().coerceAtLeast(1f)
-                for (c in 0..w) {
+                for (c in visC0..minOf(visC1 + 1, w)) {
                     val dx = left + c * cw
-                    drawLine(gridColor, Offset(dx, top), Offset(dx, top + bh), gridStroke)
+                    drawLine(gridColor, Offset(dx, maxOf(top, 0f)), Offset(dx, minOf(top + bh, areaH)), gridStroke)
                 }
-                for (r in 0..h) {
+                for (r in visR0..minOf(visR1 + 1, h)) {
                     val dy = top + r * ch
-                    drawLine(gridColor, Offset(left, dy), Offset(left + bw, dy), gridStroke)
+                    drawLine(gridColor, Offset(maxOf(left, 0f), dy), Offset(minOf(left + bw, areaW), dy), gridStroke)
                 }
             }
-            // 选中片高亮(黑底粗框 + 2dp 白框)
-            if (count > 0) {
+            // 选中片高亮(黑底粗框 + 2dp 白框): 格子够大才画
+            if (count > 0 && cw >= 10f && ch >= 10f) {
                 for (k in 0 until count) {
                     val idx = grid[3 + k * 2]
                     val id = grid[4 + k * 2]
@@ -2699,14 +2715,7 @@ private fun AssembledFocusView(
             }
         }
         Box(Modifier.fillMaxSize().clipToBounds().then(gestureModifier))
-        Box(
-            Modifier.width(fitW).height(fitH).graphicsLayer {
-                translationX = panState.value.x
-                translationY = panState.value.y
-                scaleX = zoomState.floatValue
-                scaleY = zoomState.floatValue
-            }
-        ) {
+        Box(Modifier.width(fitW).height(fitH).clipToBounds()) {
             AssembledBlockView(
                 grid = grid,
                 atlas = atlas,
@@ -2715,7 +2724,9 @@ private fun AssembledFocusView(
                 margin = margin, spacing = spacing,
                 interactive = false,
                 onPick = {},
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                zoom = zoomState.floatValue,
+                pan = panState.value
             )
         }
     }
