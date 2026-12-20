@@ -249,6 +249,21 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     SubIcon(k, tint, size = 24.dp)
                 } else if (t.subIcon) SubIcon(t.icon, tint, size = 24.dp)
                 else EpIcon(t.icon, tint, size = 24.dp)
+                // 角落大小数字(同画布工具角标): 画笔/橡皮右下角显示当前大小
+                if (t.id == 0 || t.id == 1) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd)
+                            .size(16.dp)
+                            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(3.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            (if (t.id == 1) MapHub.eraseSize else MapHub.brushSize).toString(),
+                            color = Color.White, fontSize = 8.sp, lineHeight = 8.sp,
+                            maxLines = 1, softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
