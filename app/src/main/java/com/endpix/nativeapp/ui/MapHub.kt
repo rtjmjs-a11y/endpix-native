@@ -11,6 +11,9 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 地图框选剪贴板(上次裁剪/复制的地块区域; 每张地图各自保存, 不跨地图). */
+data class MapClip(val w: Int, val h: Int, val ids: IntArray)
+
 /** 最近加载过的安装包/文件夹快捷路径. */
 data class RecentLoad(val name: String, val uri: String, val folder: Boolean, val pinned: Boolean = false)
 
@@ -173,6 +176,43 @@ object MapHub {
     var shapeFill by mutableStateOf(false)
     // 自动平铺(Wang 衔接): 画笔/橡皮落笔后按 8 邻域自动换块; 仅当前地图有 Wang 元数据时可用
     var autoTile by mutableStateOf(false)
+    // 框选模式: 0=基础框选(矩形) 1=套索框选
+    var selMode by mutableIntStateOf(0)
+    // 上次裁剪/复制剪贴板: 按地图标签(+草稿工作区)各自独立保存, 不跨地图; clipRev 触发 UI 刷新
+    private val lastCrops = HashMap<String, MapClip>()
+    var clipRev by mutableIntStateOf(0)
+        private set
+
+    fun clipKey(): String = "$activeId:$draftKind"
+    fun currentClip(): MapClip? = lastCrops[clipKey()]
+
+    fun changeSelMode(m: Int) {
+        val v = if (m == 1) 1 else 0
+        if (selMode == v) return
+        selMode = v
+        MapInput.selModeSet?.invoke(v)
+    }
+
+    /** 裁剪(cut=true 清空选区, 一步撤销)或复制当前框选区域到本图剪贴板. */
+    fun captureSelection(cut: Boolean): Boolean {
+        val res = MapInput.selCapture?.invoke(cut) ?: return false
+        if (res.size < 2) return false
+        val w = res[0]; val h = res[1]
+        if (w <= 0 || h <= 0 || res.size < 2 + w * h) return false
+        val ids = res.copyOfRange(2, 2 + w * h)
+        if (ids.none { it != 0 }) return false
+        lastCrops[clipKey()] = MapClip(w, h, ids)
+        clipRev++
+        return true
+    }
+
+    /** 进入「上次裁剪」粘贴放置态(原生侧 ghost 跟手; 点按地图落点, 二指取消). */
+    fun pasteLastClip(): Boolean {
+        val c = currentClip() ?: return false
+        MapInput.pasteBegin?.invoke(c.w, c.h, c.ids)
+        return true
+    }
+
 
     // 地块集(UI 显示用; 原生另有图集像素)
     var tileset by mutableStateOf<Bitmap?>(null)

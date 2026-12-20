@@ -2803,6 +2803,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.shapePoints = { out ->
             try { nativeMapShapePoints(out) } catch (_: Throwable) { 0 }
         }
+        // 框选: 模式(基础/套索)/套索顶点/裁剪复制(同步)/上次裁剪粘贴放置
+        com.endpix.nativeapp.ui.MapInput.selModeSet = { m ->
+            if (started) try { nativeMapSetSelMode(m) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.selPoints = { out ->
+            try { nativeMapSelPoints(out) } catch (_: Throwable) { 0 }
+        }
+        com.endpix.nativeapp.ui.MapInput.selCapture = { cut ->
+            if (started) try { nativeMapSelCapture(cut) } catch (_: Throwable) { null } else null
+        }
+        com.endpix.nativeapp.ui.MapInput.pasteBegin = { w, h, ids ->
+            if (started) try { nativeMapPasteBegin(w, h, ids) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.pasteCancel = {
+            if (started) try { nativeMapPasteCancel() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.pasteState = { out ->
+            try { nativeMapPasteState(out) } catch (_: Throwable) { }
+        }
         // 自动平铺: 开关 + Wang 元数据下发
         com.endpix.nativeapp.ui.MapHub.onAutoTileChanged = { v ->
             if (started) try { nativeMapSetAutoTile(if (v) 1 else 0) } catch (_: Throwable) { }
@@ -9951,6 +9970,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapShapeState(out: IntArray)
     private external fun nativeMapMarqueeState(out: IntArray)
     private external fun nativeMapShapePoints(out: IntArray): Int
+    private external fun nativeMapSetSelMode(mode: Int)
+    private external fun nativeMapSelPoints(out: IntArray): Int
+    private external fun nativeMapSelCapture(cut: Boolean): IntArray?
+    private external fun nativeMapPasteBegin(w: Int, h: Int, ids: IntArray)
+    private external fun nativeMapPasteCancel()
+    private external fun nativeMapPasteState(out: IntArray)
     private external fun nativeMapExportTmx(path: String): Boolean
     private external fun nativeMapSetAutoTile(on: Int)
     private external fun nativeMapSetAutoMeta(flat: IntArray)

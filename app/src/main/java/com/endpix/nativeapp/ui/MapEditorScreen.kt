@@ -100,8 +100,17 @@ object MapInput {
     var assembledGrids: ((List<ExtraTileset>, Int, Int, Int) -> Map<Int, IntArray>?)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
-    // 框选工具选区: [has, x0, y0, x1, y1] (地块坐标)
+    // 框选工具选区: [has, x0, y0, x1, y1, mode] (地块坐标; mode 0=矩形 1=套索)
     var marqueeState: ((IntArray) -> Unit)? = null
+    // 套索选区顶点: out[0]=n, 之后成对坐标; 返回 n
+    var selPoints: ((IntArray) -> Int)? = null
+    // 框选模式下发(0=基础 1=套索) / 裁剪复制(同步返回 [w,h,ids...]) / 上次裁剪粘贴放置
+    var selModeSet: ((Int) -> Unit)? = null
+    var selCapture: ((Boolean) -> IntArray?)? = null
+    var pasteBegin: ((Int, Int, IntArray) -> Unit)? = null
+    var pasteCancel: (() -> Unit)? = null
+    // 粘贴放置态: [active, gx, gy] (gx/gy=剪贴板左上角地块坐标; -1=尚未落指)
+    var pasteState: ((IntArray) -> Unit)? = null
     // 套索/多边形顶点: out[0]=n, 之后成对坐标; 返回 n
     var shapePoints: ((IntArray) -> Int)? = null
     var appendTiles: (() -> Unit)? = null
@@ -274,6 +283,10 @@ fun MapEditorScreen(
             MapHub.showDrawer = false
             MapHub.showWorkspaceSwitch = false
         }
+    }
+    // 当前框选模式同步给原生(切图/重进地图后恢复)
+    LaunchedEffect(MapHub.selMode) {
+        MapInput.selModeSet?.invoke(MapHub.selMode)
     }
     LaunchedEffect(Unit) {
         var tick = 0
@@ -460,7 +473,7 @@ fun MapEditorScreen(
         if (MapHub.visible && MapHub.showToolSub &&
             (MapHub.tool == 0 || MapHub.tool == 1 || MapHub.tool == 2 ||
                 MapHub.tool == 3 || MapHub.tool == 5 || MapHub.tool == 7 ||
-                MapHub.tool == 8)) {
+                MapHub.tool == 8 || MapHub.tool == 10)) {
             if (MapHub.tool == 5) {
                 MotionPanel(
                     true,
@@ -471,7 +484,7 @@ fun MapEditorScreen(
                 ) { MapToolSubmenu(5) }
             } else {
                 val rowIdx = when (MapHub.tool) {
-                    0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3
+                    0 -> 0; 1 -> 1; 2 -> 2; 3 -> 3; 10 -> 4
                     7 -> 2; 8 -> 3; else -> 0
                 }
                 val pitch = EpLayout.btn + EpLayout.btnGap

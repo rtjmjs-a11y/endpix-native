@@ -310,7 +310,14 @@ public:
         mapSymMode_.store(mode == 4 ? 4 : 2);
         mapSymAngle_.store(std::max(0.f, std::min(180.f, angleDeg)));
     }
-    void mapSetTool(int t) { mapTool_.store(t); }
+    void mapSetTool(int t) {
+        mapTool_.store(t);
+        if (t != 10) {
+            mapPasteActive_.store(0);
+            mapPasteGX_.store(-1);
+            mapPasteGY_.store(-1);
+        }
+    }
     void mapSetTileId(uint32_t id) { mapTileId_.store(id); }
     // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
     void mapSetStamp(int w, int h, std::vector<uint32_t>&& ids) {
@@ -342,6 +349,45 @@ public:
         out[2] = mapMarqueeY0_.load();
         out[3] = mapMarqueeX1_.load();
         out[4] = mapMarqueeY1_.load();
+        out[5] = mapSelMode_.load();
+    }
+    // 框选模式: 0=基础框选(矩形) 1=套索框选; 切模式清掉旧选区
+    void mapSetSelMode(int m) {
+        const int v = m == 1 ? 1 : 0;
+        if (mapSelMode_.load() == v) return;
+        mapSelMode_.store(v);
+        mapMarqueeHas_.store(0);
+        mapMarqueeDrag_ = false;
+        { std::lock_guard<std::mutex> lk(selPtsMu_); mapSelPts_.clear(); }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
+    }
+    int mapSelMode() const { return mapSelMode_.load(); }
+    // 套索选区顶点(地块坐标): out[0]=n, 之后 x0,y0,...; 返回 n
+    int mapSelPoints(int* out, int cap) const {
+        std::lock_guard<std::mutex> lk(selPtsMu_);
+        const int n = (int)(mapSelPts_.size() / 2);
+        const int m = std::min(n, (cap - 1) / 2);
+        out[0] = m;
+        for (int i = 0; i < m; i++) {
+            out[1 + i * 2] = mapSelPts_[(size_t)i * 2];
+            out[2 + i * 2] = mapSelPts_[(size_t)i * 2 + 1];
+        }
+        return m;
+    }
+    // 框选裁剪/复制(同步): out = [w, h, ids...]; cut=true 时清空选区内非空地块(一步撤销)
+    bool mapSelCaptureSync(bool cut, std::vector<int32_t>& out);
+    // 上次裁剪粘贴: UI 线程传入剪贴板(每张地图由 Kotlin 各自保存), 进入放置态; 之后点按/拖动地图落点
+    void mapSetPasteClip(int w, int h, const std::vector<uint32_t>& ids);
+    void mapCancelPaste() {
+        mapPasteActive_.store(0);
+        mapPasteGX_.store(-1);
+        mapPasteGY_.store(-1);
+    }
+    void mapPasteState(int* out) const {
+        out[0] = mapPasteActive_.load();
+        out[1] = mapPasteGX_.load();
+        out[2] = mapPasteGY_.load();
     }
     // ---- 自动平铺(宏瓷砖衔接): UI 下发 Wang 组元数据, 渲染线程在绘制时按 8 邻域自动换块 ----
     struct WangTileRef { uint32_t id; int w[8]; };
@@ -879,10 +925,19 @@ private:
     std::atomic<int> mapShapeX0_{-1}, mapShapeY0_{-1}, mapShapeX1_{-1}, mapShapeY1_{-1};
     bool mapShapeDrag_ = false;
     int mapShapeStartTx_ = -1, mapShapeStartTy_ = -1;
-    // 框选工具(工具 10): 地块矩形选区(仅选择显示, 不改地图数据)
+    // 框选工具(工具 10): 地块选区(矩形/套索; 选中后裁剪/复制/上次裁剪粘贴)
     std::atomic<int> mapMarqueeHas_{0};
     std::atomic<int> mapMarqueeX0_{0}, mapMarqueeY0_{0}, mapMarqueeX1_{0}, mapMarqueeY1_{0};
     bool mapMarqueeDrag_ = false;
+    std::atomic<int> mapSelMode_{0};          // 0=基础框选 1=套索框选
+    mutable std::mutex selPtsMu_;
+    std::vector<int> mapSelPts_;
+    // 上次裁剪剪贴板(运行时; 每张地图在 Kotlin 侧各自保存一份, 不跨地图)
+    mutable std::mutex mapPasteMu_;
+    int mapPasteW_ = 0, mapPasteH_ = 0;
+    std::vector<uint32_t> mapPasteIds_;
+    std::atomic<int> mapPasteActive_{0};
+    std::atomic<int> mapPasteGX_{-1}, mapPasteGY_{-1};
     // 套索/多边形顶点(地块坐标, 成对存放); UI 线程读, 渲染线程写 → 加锁
     mutable std::mutex shapePtsMu_;
     std::vector<int> mapShapePts_;
@@ -1014,6 +1069,8 @@ private:
     int mapSyncFindLayer_ = -1;
     std::vector<uint32_t> mapSyncFindIds_;
     std::vector<int32_t> mapSyncFindOut_;
+    bool mapSyncSelCut_ = false;
+    std::vector<int32_t> mapSyncSelOut_;
     uint32_t mapSyncTileId_ = 0;
     std::string mapSyncTilePropOut_;
     std::string mapSyncTilePropsOut_;
@@ -1026,6 +1083,18 @@ private:
     void mapApplyScene(int on);
     void mapTouch(int action, float sx, float sy);
     void mapPaintTile(int tx, int ty);
+    // 当前选区掩码: 返回选区外接框与逐格掩码(行优先); 套索按多边形填充, 矩形整块
+    bool mapSelectionMask(int& x0, int& y0, int& x1, int& y1,
+                          std::vector<uint8_t>& mask) const;
+    void mapPasteCommit();
+    void mapClearSelPaste() {
+        mapMarqueeHas_.store(0);
+        mapMarqueeDrag_ = false;
+        { std::lock_guard<std::mutex> lk(selPtsMu_); mapSelPts_.clear(); }
+        mapPasteActive_.store(0);
+        mapPasteGX_.store(-1);
+        mapPasteGY_.store(-1);
+    }
     // 对称绘制展开: 输入落笔格 → 输出最多 4 个对称格(去重/越界过滤), out 需至少 8 个 int; 返回格数
     int mapSymExpand(int x, int y, int w, int h, int* out) const;
     // 地图真实图层: 用中间地块绘画/擦除时, 在局部 3×3 按平铺对象模板自动拼接 13 块衔接

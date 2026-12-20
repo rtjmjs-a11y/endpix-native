@@ -140,15 +140,19 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                     .background(bg, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = src, indication = null) {
                         if (t.id == 10) {
-                            // 框选: 固定工具(无子菜单), 切换后关闭其它浮层; 组装块继续允许
-                            MapHub.chooseTool(10)
-                            MapHub.showToolSub = false
-                            MapHub.showMoreTools = false
-                            MapHub.showSettingsMenu = false
-                            MapHub.showLayers = false
-                            MapHub.showAdjust = false
-                            MapHub.showDrawer = false
-                            MapHub.showTilesetOverview = false
+                            // 框选: 与普通工具一致的开合子菜单(基础/套索 + 裁剪/复制/上次裁剪)
+                            if (MapHub.tool == 10 && MapHub.showToolSub) {
+                                MapHub.showToolSub = false
+                            } else {
+                                MapHub.chooseTool(10)
+                                MapHub.showToolSub = true
+                                MapHub.showMoreTools = false
+                                MapHub.showSettingsMenu = false
+                                MapHub.showLayers = false
+                                MapHub.showAdjust = false
+                                MapHub.showDrawer = false
+                                MapHub.showTilesetOverview = false
+                            }
                         } else if (t.id == 105) {
                             // 新建平铺对象: 打开平铺衔接对象面板并请求新建
                             MapHub.openNewTilingObject()
