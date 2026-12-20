@@ -2813,8 +2813,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.selCapture = { cut ->
             if (started) try { nativeMapSelCapture(cut) } catch (_: Throwable) { null } else null
         }
-        com.endpix.nativeapp.ui.MapInput.pasteBegin = { w, h, ids ->
-            if (started) try { nativeMapPasteBegin(w, h, ids) } catch (_: Throwable) { }
+        com.endpix.nativeapp.ui.MapInput.selDelete = {
+            if (started) try { nativeMapSelDelete() } catch (_: Throwable) { false } else false
+        }
+        com.endpix.nativeapp.ui.MapInput.selCancel = {
+            if (started) try { nativeMapCancelSelection() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.pasteBegin = { w, h, ox, oy, ids ->
+            if (started) try { nativeMapPasteBegin(w, h, ox, oy, ids) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.pasteConfirm = {
+            if (started) try { nativeMapPasteConfirm() } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapInput.pasteCancel = {
             if (started) try { nativeMapPasteCancel() } catch (_: Throwable) { }
@@ -9973,7 +9982,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetSelMode(mode: Int)
     private external fun nativeMapSelPoints(out: IntArray): Int
     private external fun nativeMapSelCapture(cut: Boolean): IntArray?
-    private external fun nativeMapPasteBegin(w: Int, h: Int, ids: IntArray)
+    private external fun nativeMapSelDelete(): Boolean
+    private external fun nativeMapCancelSelection()
+    private external fun nativeMapPasteBegin(w: Int, h: Int, ox: Int, oy: Int, ids: IntArray)
+    private external fun nativeMapPasteConfirm()
     private external fun nativeMapPasteCancel()
     private external fun nativeMapPasteState(out: IntArray)
     private external fun nativeMapExportTmx(path: String): Boolean

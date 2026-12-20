@@ -1463,9 +1463,20 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSelCapture(JNIEnv* env, jobject,
     return arr;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSelDelete(JNIEnv*, jobject) {
+    if (!gEngine) return JNI_FALSE;
+    return gEngine->mapSelDeleteSync() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapCancelSelection(JNIEnv*, jobject) {
+    if (gEngine) gEngine->mapClearSelection();
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapPasteBegin(JNIEnv* env, jobject,
-        jint w, jint h, jintArray ids) {
+        jint w, jint h, jint ox, jint oy, jintArray ids) {
     if (!gEngine || !ids || w <= 0 || h <= 0) return;
     const jsize n = env->GetArrayLength(ids);
     if (n != (jsize)w * (jsize)h) return;
@@ -1473,7 +1484,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapPasteBegin(JNIEnv* env, jobject,
     env->GetIntArrayRegion(ids, 0, n, tmp.data());
     std::vector<uint32_t> v((size_t)n);
     for (jsize i = 0; i < n; i++) v[(size_t)i] = (uint32_t)tmp[(size_t)i];
-    gEngine->mapSetPasteClip((int)w, (int)h, v);
+    gEngine->mapSetPasteClip((int)w, (int)h, (int)ox, (int)oy, v);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapPasteConfirm(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapPasteConfirm();
 }
 
 extern "C" JNIEXPORT void JNICALL

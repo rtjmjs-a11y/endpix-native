@@ -104,10 +104,14 @@ object MapInput {
     var marqueeState: ((IntArray) -> Unit)? = null
     // 套索选区顶点: out[0]=n, 之后成对坐标; 返回 n
     var selPoints: ((IntArray) -> Int)? = null
-    // 框选模式下发(0=基础 1=套索) / 裁剪复制(同步返回 [w,h,ids...]) / 上次裁剪粘贴放置
+    // 框选模式下发(0=基础 1=套索) / 裁剪复制(同步返回 [w,h,x0,y0,ids...]) / 删除 / 取消选区
     var selModeSet: ((Int) -> Unit)? = null
     var selCapture: ((Boolean) -> IntArray?)? = null
-    var pasteBegin: ((Int, Int, IntArray) -> Unit)? = null
+    var selDelete: (() -> Boolean)? = null
+    var selCancel: (() -> Unit)? = null
+    // 上次裁剪/复制粘贴放置: begin(w,h,ox,oy,ids) / 确认 / 取消
+    var pasteBegin: ((Int, Int, Int, Int, IntArray) -> Unit)? = null
+    var pasteConfirm: (() -> Unit)? = null
     var pasteCancel: (() -> Unit)? = null
     // 粘贴放置态: [active, gx, gy] (gx/gy=剪贴板左上角地块坐标; -1=尚未落指)
     var pasteState: ((IntArray) -> Unit)? = null
@@ -345,6 +349,9 @@ fun MapEditorScreen(
             onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
             onZoomOut = { MapInput.zoomBy?.invoke(0.8f) }
         )
+
+        // 框选操控面板(与画布 SelectionOpsPanel 同款): 贴选区/粘贴落点右下角, 仅按钮吃点击
+        MapSelectionOpsPanel()
 
         // 参考图: 和画布同一个浮动面板(地图场景也显示)
         MotionPanel(refOn, side = 0) {

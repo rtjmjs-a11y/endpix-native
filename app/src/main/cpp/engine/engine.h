@@ -375,10 +375,26 @@ public:
         }
         return m;
     }
-    // 框选裁剪/复制(同步): out = [w, h, ids...]; cut=true 时清空选区内非空地块(一步撤销)
+    // 框选裁剪/复制(同步): out = [w, h, x0, y0, ids...]; cut=true 时清空选区内非空地块(一步撤销)
     bool mapSelCaptureSync(bool cut, std::vector<int32_t>& out);
-    // 上次裁剪粘贴: UI 线程传入剪贴板(每张地图由 Kotlin 各自保存), 进入放置态; 之后点按/拖动地图落点
-    void mapSetPasteClip(int w, int h, const std::vector<uint32_t>& ids);
+    // 框选删除(同步): 清空选区内非空地块(一步撤销)并清选区; 返回是否有有效选区/图层
+    bool mapSelDeleteSync();
+    // 清空选区(不删内容)
+    void mapClearSelection() {
+        mapMarqueeHas_.store(0);
+        mapMarqueeDrag_ = false;
+        { std::lock_guard<std::mutex> lk(selPtsMu_); mapSelPts_.clear(); }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
+    }
+    // 上次裁剪/复制粘贴: UI 线程传入剪贴板(每张地图由 Kotlin 各自保存)与初始左上角(ox,oy);
+    // 进入放置态(幽灵立即出现在初始位置, 可拖动), 由确认/取消结束
+    void mapSetPasteClip(int w, int h, int ox, int oy, const std::vector<uint32_t>& ids);
+    // 确认粘贴: 排队到渲染线程把幽灵当前落点写入当前图层(一步撤销)
+    void requestMapPasteConfirm() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({131, 0.0f, 0.0f, 0.0f});
+    }
     void mapCancelPaste() {
         mapPasteActive_.store(0);
         mapPasteGX_.store(-1);

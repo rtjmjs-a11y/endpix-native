@@ -100,75 +100,37 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 val ctx = LocalContext.current
                 Text(i18n("框选"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(8.dp))
-                // 选区模式: 切换后保持子菜单打开, 方便继续裁剪/复制
+                // 选区模式: 切换后保持子菜单打开, 方便继续框选
                 SquareGrid(listOf(
                     MenuBtn(5, i18n("基础框选", "Basic marquee", "Seleksi kotak dasar"), 0, selected = MapHub.selMode == 0),
                     MenuBtn(4, i18n("套索框选", "Lasso marquee", "Seleksi laso"), 1, selected = MapHub.selMode == 1),
                 )) { id -> MapHub.changeSelMode(id) }
                 Spacer(Modifier.height(6.dp))
-                // 选区操作: 裁剪/复制写入本图剪贴板; 上次裁剪进入粘贴放置态
-                SquareGrid(listOf(
-                    MenuBtn(32, i18n("裁剪", "Crop", "Pangkas"), 10),
-                    MenuBtn(34, i18n("复制"), 11),
-                    MenuBtn(33, i18n("上次裁剪"), 12),
-                )) { id ->
-                    when (id) {
-                        10 -> {
-                            if (MapHub.captureSelection(true)) {
-                                Toast.makeText(
-                                    ctx, i18n("已裁剪选区", "Selection cropped", "Seleksi dipangkas"),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                MapHub.showToolSub = false
-                            } else {
-                                Toast.makeText(
-                                    ctx,
-                                    i18n(
-                                        "先框选区域（选区内没有地块或图层不可编辑）",
-                                        "Select an area first (no tiles in the selection or the layer is not editable)",
-                                        "Pilih area dulu (tidak ada ubin di seleksi atau lapisan tidak dapat diedit)"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        11 -> {
-                            if (MapHub.captureSelection(false)) {
-                                Toast.makeText(
-                                    ctx, i18n("已复制选区", "Selection copied", "Seleksi disalin"),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                MapHub.showToolSub = false
-                            } else {
-                                Toast.makeText(
-                                    ctx,
-                                    i18n(
-                                        "先框选区域（选区内没有地块或图层不可编辑）",
-                                        "Select an area first (no tiles in the selection or the layer is not editable)",
-                                        "Pilih area dulu (tidak ada ubin di seleksi atau lapisan tidak dapat diedit)"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        12 -> {
-                            if (MapHub.pasteLastClip()) {
-                                MapHub.showToolSub = false
-                                Toast.makeText(
-                                    ctx, i18n("点地图位置粘贴", "Tap the map to paste", "Ketuk peta untuk menempel"),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else {
-                                Toast.makeText(
-                                    ctx,
-                                    i18n(
-                                        "裁剪目标为空（先裁剪或复制一次）",
-                                        "Crop target is empty (crop or copy once first)",
-                                        "Target pangkas kosong (pangkas atau salin sekali dulu)"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                // 裁剪/复制/确认/取消/删除已移到选区右下角的悬浮操控面板(与画布同款);
+                // 这里只保留「上次裁剪」进入粘贴放置态
+                SquareGrid(listOf(MenuBtn(33, i18n("上次裁剪"), 12))) { id ->
+                    if (id == 12) {
+                        if (MapHub.pasteLastClip()) {
+                            MapHub.showToolSub = false
+                            Toast.makeText(
+                                ctx,
+                                i18n(
+                                    "拖动后点确认粘贴",
+                                    "Drag then tap confirm to paste",
+                                    "Seret lalu ketuk konfirmasi untuk menempel"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                ctx,
+                                i18n(
+                                    "裁剪目标为空（先裁剪或复制一次）",
+                                    "Crop target is empty (crop or copy once first)",
+                                    "Target pangkas kosong (pangkas atau salin sekali dulu)"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 }

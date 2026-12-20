@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 地图框选剪贴板(上次裁剪/复制的地块区域; 每张地图各自保存, 不跨地图). */
-data class MapClip(val w: Int, val h: Int, val ids: IntArray)
+data class MapClip(val w: Int, val h: Int, val ids: IntArray, val ox: Int = 0, val oy: Int = 0)
 
 /** 最近加载过的安装包/文件夹快捷路径. */
 data class RecentLoad(val name: String, val uri: String, val folder: Boolean, val pinned: Boolean = false)
@@ -193,25 +193,42 @@ object MapHub {
         MapInput.selModeSet?.invoke(v)
     }
 
-    /** 裁剪(cut=true 清空选区, 一步撤销)或复制当前框选区域到本图剪贴板. */
+    /** 裁剪(cut=true 清空选区, 一步撤销)或复制当前框选区域到本图剪贴板; res=[w,h,x0,y0,ids...]. */
     fun captureSelection(cut: Boolean): Boolean {
         val res = MapInput.selCapture?.invoke(cut) ?: return false
-        if (res.size < 2) return false
+        if (res.size < 4) return false
         val w = res[0]; val h = res[1]
-        if (w <= 0 || h <= 0 || res.size < 2 + w * h) return false
-        val ids = res.copyOfRange(2, 2 + w * h)
+        if (w <= 0 || h <= 0 || res.size < 4 + w * h) return false
+        val ox = res[2]; val oy = res[3]
+        val ids = res.copyOfRange(4, 4 + w * h)
         if (ids.none { it != 0 }) return false
-        lastCrops[clipKey()] = MapClip(w, h, ids)
+        lastCrops[clipKey()] = MapClip(w, h, ids, ox, oy)
         clipRev++
         return true
     }
 
-    /** 进入「上次裁剪」粘贴放置态(原生侧 ghost 跟手; 点按地图落点, 二指取消). */
+    /** 进入「上次裁剪/复制」粘贴放置态: 幽灵立即出现在剪贴板原位置, 可拖动, 由 确认/取消 结束. */
     fun pasteLastClip(): Boolean {
         val c = currentClip() ?: return false
-        MapInput.pasteBegin?.invoke(c.w, c.h, c.ids)
+        val lw = if (scratchMode) scratchW else (activeTab()?.wTiles ?: 0)
+        val lh = if (scratchMode) scratchH else (activeTab()?.hTiles ?: 0)
+        val ax = if (lw > 0) c.ox.coerceIn(0, maxOf(0, lw - c.w)) else c.ox
+        val ay = if (lh > 0) c.oy.coerceIn(0, maxOf(0, lh - c.h)) else c.oy
+        MapInput.pasteBegin?.invoke(c.w, c.h, ax, ay, c.ids)
         return true
     }
+
+    /** 删除当前框选区域内的地块(一步撤销, 清选区). */
+    fun deleteSelection(): Boolean = MapInput.selDelete?.invoke() ?: false
+
+    /** 取消选区(不改地图内容). */
+    fun cancelSelection() { MapInput.selCancel?.invoke() }
+
+    /** 确认粘贴幽灵当前落点(一步撤销). */
+    fun confirmPaste() { MapInput.pasteConfirm?.invoke() }
+
+    /** 取消粘贴放置(放弃本次粘贴). */
+    fun cancelPaste() { MapInput.pasteCancel?.invoke() }
 
 
     // 地块集(UI 显示用; 原生另有图集像素)

@@ -881,7 +881,7 @@ bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
     return ok;
 }
 
-void Engine::mapSetPasteClip(int w, int h, const std::vector<uint32_t>& ids) {
+void Engine::mapSetPasteClip(int w, int h, int ox, int oy, const std::vector<uint32_t>& ids) {
     if (w <= 0 || h <= 0 || (int)ids.size() != w * h) {
         mapCancelPaste();
         return;
@@ -892,17 +892,34 @@ void Engine::mapSetPasteClip(int w, int h, const std::vector<uint32_t>& ids) {
         mapPasteH_ = h;
         mapPasteIds_ = ids;
     }
-    // 进入放置态: 清掉旧选区/套索
+    // 进入放置态(幽灵立即出现在上次裁剪/复制的位置): 清掉旧选区/套索
     mapMarqueeHas_.store(0);
     mapMarqueeDrag_ = false;
     { std::lock_guard<std::mutex> lk(selPtsMu_); mapSelPts_.clear(); }
-    mapPasteGX_.store(-1);
-    mapPasteGY_.store(-1);
+    mapPasteGX_.store(ox < 0 ? -1 : ox);
+    mapPasteGY_.store(oy < 0 ? -1 : oy);
     mapPasteActive_.store(1);
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
     }
+}
+
+bool Engine::mapSelDeleteSync() {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({130, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
 }
 
 MapViewParams Engine::mapViewParams() const {
@@ -2382,11 +2399,8 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 mapViewDirty_ = true;
                 return;
             }
-            if (action == 2) {
-                if (mapPasteGX_.load() < 0) return;
-                mapPasteCommit();
-                return;
-            }
+            // 抬手不提交: 幽灵停在落点, 由操控面板「确认」提交 / 「取消」放弃
+            if (action == 2) return;
             return;
         }
         if (mapSelMode_.load() == 1) {
@@ -3604,9 +3618,11 @@ void Engine::handleMapAction(const Ev& e) {
             if (okLayer) {
                 const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
                 if (cw > 0 && ch > 0) {
-                    out.reserve((size_t)(2 + cw * ch));
+                    out.reserve((size_t)(4 + cw * ch));
                     out.push_back(cw);
                     out.push_back(ch);
+                    out.push_back(x0);
+                    out.push_back(y0);
                     for (int y = y0; y <= y1; y++) {
                         for (int x = x0; x <= x1; x++) {
                             const bool on = mask[(size_t)(y - y0) * (size_t)cw +
@@ -3655,6 +3671,60 @@ void Engine::handleMapAction(const Ev& e) {
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 130) {   // 框选删除: 清空选区内非空地块(一步撤销)并清选区
+        bool ok = false;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        std::vector<uint8_t> mask;
+        if (mapSelectionMask(x0, y0, x1, y1, mask)) {
+            const bool sc = mapScratchMode_;
+            const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
+            const bool okLayer = sc
+                ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
+                : (l >= 0 && l < mapDoc_.layerCount &&
+                   mapDoc_.layers[(size_t)l].type == 0 &&
+                   mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
+            if (okLayer) {
+                const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+                mapDoc_.beginStroke(l);
+                bool any = false;
+                for (int y = y0; y <= y1; y++) {
+                    for (int x = x0; x <= x1; x++) {
+                        if (mask[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] == 0) continue;
+                        if (mapDoc_.set(l, x, y, 0)) any = true;
+                    }
+                }
+                if (any) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
+                if (any) {
+                    if (sc) mapScratchDirty_.store(true);
+                    else {
+                        mapDocDirty_ = true;
+                        mapUnsaved_.store(true);
+                    }
+                    mapUndoN_.store(mapDoc_.undoCount());
+                    mapRedoN_.store(mapDoc_.redoCount());
+                }
+                mapMarqueeHas_.store(0);
+                mapMarqueeDrag_ = false;
+                {
+                    std::lock_guard<std::mutex> lk(selPtsMu_);
+                    mapSelPts_.clear();
+                }
+                mapViewDirty_ = true;
+                ok = true;
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 131) {   // 确认上次裁剪/复制粘贴
+        mapPasteCommit();
         return;
     }
     if (e.action == 124) {
