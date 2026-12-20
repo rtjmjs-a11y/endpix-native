@@ -15,6 +15,32 @@ data class MergeLayout(
     val placements: List<MergePlacement>,
 )
 
+/** 合并集整版印章: 返回 layout.cols×layout.rows 的 tileId 网格(行优先, 0=空隙/无块); 没有任何地块返回 null. */
+fun mergedStampIds(layout: MergeLayout, blocks: List<MapTilesetBlock>): IntArray? {
+    val cols = layout.cols.coerceAtLeast(0)
+    val rows = layout.rows.coerceAtLeast(0)
+    if (cols <= 0 || rows <= 0) return null
+    val ids = IntArray(cols * rows)
+    var any = false
+    for (p in layout.placements) {
+        val b = blocks.getOrNull(p.index) ?: continue
+        if (b.cols <= 0 || b.rows <= 0 || b.atlasCols <= 0) continue
+        for (r in 0 until b.rows) {
+            val mbr = p.y + r
+            if (mbr < 0 || mbr >= rows) continue
+            for (c in 0 until b.cols) {
+                val mbc = p.x + c
+                if (mbc < 0 || mbc >= cols) continue
+                val id = (b.atlasRow + r) * b.atlasCols + c + 1
+                if (id <= 0) continue
+                ids[mbr * cols + mbc] = id
+                any = true
+            }
+        }
+    }
+    return if (any) ids else null
+}
+
 private data class MergeRect(val index: Int, val w: Int, val h: Int)
 private data class FreeRect(val x: Int, val y: Int, val w: Int, val h: Int)
 

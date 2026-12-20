@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -799,6 +800,28 @@ fun TilesetOverviewDialog() {
                                     modifier = Modifier.align(Alignment.CenterEnd)
                                         .padding(end = 8.dp)
                                 )
+                            }
+                            // 左下角: 选取地块模式 → 选取整个(把整个合并集当印章用)
+                            if (mergeTool == 0) {
+                                MergeSelectAllButton(
+                                    modifier = Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 8.dp, bottom = 10.dp)
+                                ) {
+                                    val lay = mergeLayout
+                                    if (lay != null) {
+                                        val ids = mergedStampIds(lay, blocks)
+                                        if (ids != null) {
+                                            MapHub.setStamp(lay.cols, lay.rows, ids)
+                                            requestClose()
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
                             }
                             // 左下角竖排: 平铺编辑模式下的 中心 / 外八 / 内四
                             if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
@@ -2284,6 +2307,63 @@ private fun propCellLabel(
         it.name.equals("unit", ignoreCase = true) || it.name.equals("customUnit", ignoreCase = true)
     } ?: props.firstOrNull { it.value.isNotBlank() } ?: props.first()
     return TilePropCatalog.shortLabel(preferred.name, preferred.value).take(12)
+}
+
+/** 合并集「选取地块」左下角新 UI 按钮: 选取整个(把整个合并集当印章用). */
+@Composable
+private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(42.dp)
+            .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // 四角选框 + 3×3 实心地块点阵(选取整个)
+            Canvas(Modifier.size(18.dp)) {
+                val u = size.minDimension / 24f
+                val sw = 1.9f * u
+                val tint = Ep.Text
+                fun o(x: Float, y: Float) = Offset(x * u, y * u)
+                fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+                    drawLine(tint, o(x1, y1), o(x2, y2), strokeWidth = sw, cap = StrokeCap.Round)
+                }
+                line(4f, 9.6f, 4f, 4f)
+                line(4f, 4f, 9.6f, 4f)
+                line(14.4f, 4f, 20f, 4f)
+                line(20f, 4f, 20f, 9.6f)
+                line(4f, 14.4f, 4f, 20f)
+                line(4f, 20f, 9.6f, 20f)
+                line(14.4f, 20f, 20f, 20f)
+                line(20f, 20f, 20f, 14.4f)
+                for (gy in 0..2) {
+                    for (gx in 0..2) {
+                        drawRect(
+                            tint,
+                            topLeft = o(8.4f + gx * 2.7f, 8.4f + gy * 2.7f),
+                            size = Size(2.1f * u, 2.1f * u)
+                        )
+                    }
+                }
+            }
+            Column {
+                Text(
+                    i18n("选取整个", "Select all", "Pilih semua"),
+                    color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, softWrap = false
+                )
+                Text(
+                    i18n("全部当印章", "All as stamp", "Semua jadi stempel"),
+                    color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1, softWrap = false
+                )
+            }
+        }
+    }
 }
 
 /** 合并集页的平铺工具按钮(外八/内四/平铺对象): 扁平胶囊 + 图标 + 选中高亮, 放在屏幕底部导航栏上方. */
