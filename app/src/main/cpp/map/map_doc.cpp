@@ -17,7 +17,8 @@ static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
 static constexpr uint32_t EPM_EXT_MAGIC = 0x31584545u;   // 图层名/触发器/瓦片属性扩展块
 static constexpr uint32_t EPM_REV_MAGIC = 0x31564552u;   // 'REV1': 尾部 rev, 供撤销历史对齐
 static constexpr uint32_t HIST_MAGIC = 0x31545348u;      // 'HST1'
-static constexpr uint32_t HIST_VERSION = 2u;             // v2: 每条变更带层号(多层单步撤销); 仍可读 v1
+static constexpr uint32_t HIST_VERSION = 3u;             // v3: 全步骤类型 + zlib 压缩; 仍可读 v1/v2
+static constexpr uint32_t SCRATCH_HIST_MAGIC = 0x54534853u; // 'SHST' 草稿层撤销历史
 static constexpr size_t HIST_MAX_BYTES = 8u * 1024u * 1024u;
 
 enum : int {
@@ -1465,47 +1466,48 @@ bool MapDoc::load(const std::string& path) {
 }
 
 // ── 撤销/重做历史落盘 ─────────────────────────────────────────────
-// 只持久化瓦片笔画步(kind 0); 含图层结构/对象/属性的历史无法安全重建, 直接不落盘。
-// 文件头带 rev: 只有与当前 .emap 的 rev 完全一致才恢复, 避免把过期历史套到新画布。
-bool MapDoc::saveHistory(const std::string& path) const {
-    if (path.empty() || undo_.empty()) return false;
-    const size_t stepHead = 9;   // kind + layer + count
-    const size_t recSize = 16;   // index + oldId + newId + layer(v2)
-    size_t budget = HIST_MAX_BYTES;
-    std::vector<const UndoStep*> redoKeep, undoKeep;
-    size_t redoBytes = 0;
-    for (int i = (int)redo_.size() - 1; i >= 0; i--) {
-        if (redo_[(size_t)i].kind != UK_TILES || redo_[(size_t)i].changes.empty()) break;
-        if (redo_[(size_t)i].layer == SCRATCH_LAYER) continue;
-        const size_t sz = stepHead + redo_[(size_t)i].changes.size() * recSize;
-        if (redoBytes + sz > budget / 2) break;
-        redoBytes += sz;
-        redoKeep.push_back(&redo_[(size_t)i]);
+// v3: 持久化全部撤销步骤类型(瓦片/图层结构/图层属性/触发器对象/瓦片属性) + zlib 压缩;
+//     只跳过草稿层(SCRATCH_LAYER)步骤(草稿历史另存 .eps.hist). 文件头带 rev, 与 .emap 对齐.
+// 草稿历史(.eps.hist): 只保存 SCRATCH_LAYER 的瓦片步, 用 scratchContentHash 与 EPS 网格对齐.
+static inline uint32_t f32bits(float f) {
+    uint32_t u = 0; memcpy(&u, &f, 4); return u;
+}
+static inline float bitsF32(uint32_t u) {
+    float f = 0.f; memcpy(&f, &u, 4); return f;
+}
+static inline bool histNeed(size_t len, size_t p, size_t n) {
+    return p <= len && n <= len - p;
+}
+static void putObjSnap(std::vector<uint8_t>& b, const MapDoc::MapObject& o) {
+    putI32(b, o.id); putI32(b, o.x); putI32(b, o.y); putI32(b, o.w); putI32(b, o.h);
+    putStr(b, o.name); putStr(b, o.type); putStr(b, o.props);
+}
+static void putPropSnap(std::vector<uint8_t>& b, const MapDoc::TileProp& p) {
+    putI32(b, p.flags); putStr(b, p.name); putStr(b, p.tags);
+}
+static void putLayerSnap(std::vector<uint8_t>& b, const MapDoc::Layer& l) {
+    putI32(b, l.type);
+    putStr(b, l.name);
+    b.push_back(l.visible ? 1 : 0);
+    b.push_back(l.locked ? 1 : 0);
+    putU32(b, f32bits(l.opacity));
+    putU32(b, (uint32_t)l.objects.size());
+    for (const auto& o : l.objects) putObjSnap(b, o);
+    putU32(b, (uint32_t)l.chunks.size());
+    for (const auto& kv : l.chunks) {
+        putI32(b, (int32_t)(uint32_t)(kv.first & 0xFFFFFFFFu));
+        putI32(b, (int32_t)(uint32_t)((kv.first >> 32) & 0xFFFFFFFFu));
+        const auto& tiles = kv.second;
+        for (int k = 0; k < MapDoc::CHUNK_TILES; k++)
+            putU32(b, k < (int)tiles.size() ? tiles[(size_t)k] : 0u);
     }
-    std::reverse(redoKeep.begin(), redoKeep.end());
-    budget -= redoBytes;
-    for (int i = (int)undo_.size() - 1; i >= 0; i--) {
-        if (undo_[(size_t)i].kind != UK_TILES || undo_[(size_t)i].changes.empty()) break;
-        if (undo_[(size_t)i].layer == SCRATCH_LAYER) continue;
-        const size_t sz = stepHead + undo_[(size_t)i].changes.size() * recSize;
-        if (sz > budget) break;
-        budget -= sz;
-        undoKeep.push_back(&undo_[(size_t)i]);
-    }
-    std::reverse(undoKeep.begin(), undoKeep.end());
-    if (undoKeep.empty() && redoKeep.empty()) return false;
+}
 
-    std::vector<uint8_t> b;
-    b.reserve(HIST_MAX_BYTES / 4);
-    putU32(b, HIST_MAGIC);
-    putU32(b, HIST_VERSION);
-    putU32(b, (uint32_t)(rev & 0xFFFFFFFFu));
-    putU32(b, (uint32_t)((rev >> 32) & 0xFFFFFFFFu));
-    putU32(b, (uint32_t)undoKeep.size());
-    putU32(b, (uint32_t)redoKeep.size());
-    auto putStep = [&](const UndoStep& st) {
-        b.push_back((uint8_t)UK_TILES);
-        putU32(b, (uint32_t)st.layer);
+void MapDoc::encodeStepV3(const UndoStep& st, std::vector<uint8_t>& b) {
+    b.push_back((uint8_t)st.kind);
+    switch (st.kind) {
+    case UK_TILES: {
+        putI32(b, st.layer);
         putU32(b, (uint32_t)st.changes.size());
         const bool multi = st.changeLayers.size() == st.changes.size();
         for (size_t k = 0; k < st.changes.size(); k++) {
@@ -1513,16 +1515,368 @@ bool MapDoc::saveHistory(const std::string& path) const {
             putU32(b, ch.index);
             putU32(b, ch.oldId);
             putU32(b, ch.newId);
-            putU32(b, (uint32_t)(multi ? st.changeLayers[k] : st.layer));
+            putI32(b, multi ? st.changeLayers[k] : st.layer);
         }
+        break;
+    }
+    case UK_LAYER_ADD:
+    case UK_LAYER_REMOVE:
+        putI32(b, st.layer);
+        putI32(b, st.activeOld);
+        putI32(b, st.activeNew);
+        b.push_back(st.layerSnap ? 1 : 0);
+        if (st.layerSnap) putLayerSnap(b, *st.layerSnap);
+        break;
+    case UK_LAYER_MOVE:
+        putI32(b, st.layer);
+        putI32(b, st.a);
+        putI32(b, st.b);
+        putI32(b, st.activeOld);
+        putI32(b, st.activeNew);
+        break;
+    case UK_LAYER_NAME:
+        putI32(b, st.layer);
+        putStr(b, st.sOld);
+        putStr(b, st.sNew);
+        break;
+    case UK_LAYER_OPACITY:
+        putI32(b, st.layer);
+        putU32(b, f32bits(st.fOld));
+        putU32(b, f32bits(st.fNew));
+        break;
+    case UK_LAYER_VISIBLE:
+    case UK_LAYER_LOCKED:
+        putI32(b, st.layer);
+        b.push_back(st.oldFlag ? 1 : 0);
+        b.push_back(st.newFlag ? 1 : 0);
+        break;
+    case UK_OBJ_ADD:
+        putI32(b, st.layer);
+        putI32(b, st.a);
+        b.push_back(st.hasNewObj ? 1 : 0);
+        if (st.hasNewObj) putObjSnap(b, st.objNew);
+        break;
+    case UK_OBJ_UPDATE:
+        putI32(b, st.layer);
+        putI32(b, st.a);
+        b.push_back(st.hasOldObj ? 1 : 0);
+        if (st.hasOldObj) putObjSnap(b, st.objOld);
+        b.push_back(st.hasNewObj ? 1 : 0);
+        if (st.hasNewObj) putObjSnap(b, st.objNew);
+        break;
+    case UK_OBJ_REMOVE:
+        putI32(b, st.layer);
+        putI32(b, st.a);
+        b.push_back(st.hasOldObj ? 1 : 0);
+        if (st.hasOldObj) putObjSnap(b, st.objOld);
+        break;
+    case UK_PROP_SET:
+        putU32(b, (uint32_t)st.a);
+        b.push_back(st.hasOldProp ? 1 : 0);
+        if (st.hasOldProp) putPropSnap(b, st.propOld);
+        b.push_back(st.hasNewProp ? 1 : 0);
+        if (st.hasNewProp) putPropSnap(b, st.propNew);
+        break;
+    case UK_PROP_REMOVE:
+        putU32(b, (uint32_t)st.a);
+        b.push_back(st.hasOldProp ? 1 : 0);
+        if (st.hasOldProp) putPropSnap(b, st.propOld);
+        break;
+    default:
+        break;
+    }
+}
+
+bool MapDoc::decodeStepV3(const uint8_t* d, size_t len, size_t& p, UndoStep& st,
+                          int maxLayer, size_t maxCells, int& nextObjId) {
+    const size_t startP = p;
+    auto rdU8 = [&](int& v) -> bool {
+        if (!histNeed(len, p, 1)) return false;
+        v = d[p++];
+        return true;
     };
-    for (const UndoStep* st : undoKeep) putStep(*st);
-    for (const UndoStep* st : redoKeep) putStep(*st);
+    auto rdU32 = [&](uint32_t& v) -> bool {
+        if (!histNeed(len, p, 4)) return false;
+        v = getU32(d + p); p += 4;
+        return true;
+    };
+    auto rdI32 = [&](int& v) -> bool {
+        uint32_t u = 0;
+        if (!rdU32(u)) return false;
+        v = (int32_t)u;
+        return true;
+    };
+    auto rdStr = [&](std::string& out) -> bool {
+        uint32_t n = 0;
+        if (!rdU32(n)) return false;
+        if (n > 65536u || !histNeed(len, p, n)) return false;
+        out.assign((const char*)d + p, n);
+        p += n;
+        return true;
+    };
+    auto rdObj = [&](MapDoc::MapObject& o) -> bool {
+        int id = 0, x = 0, y = 0, w = 0, h = 0;
+        if (!rdI32(id) || !rdI32(x) || !rdI32(y) || !rdI32(w) || !rdI32(h)) return false;
+        if (!rdStr(o.name) || !rdStr(o.type) || !rdStr(o.props)) return false;
+        o.id = id; o.x = x; o.y = y; o.w = w; o.h = h;
+        if (o.id > 0 && o.id + 1 > nextObjId) nextObjId = o.id + 1;
+        return true;
+    };
+    auto rdProp = [&](MapDoc::TileProp& pr) -> bool {
+        int fl = 0;
+        if (!rdI32(fl) || !rdStr(pr.name) || !rdStr(pr.tags)) return false;
+        pr.flags = fl;
+        return true;
+    };
+    auto rdLayer = [&](std::shared_ptr<Layer>& out) -> bool {
+        auto l = std::make_shared<Layer>();
+        int type = 0, vis = 0, lock = 0;
+        uint32_t opBits = 0, objN = 0;
+        if (!rdI32(type) || !rdStr(l->name)) return false;
+        if (!rdU8(vis) || !rdU8(lock) || !rdU32(opBits) || !rdU32(objN)) return false;
+        if (objN > 100000u) return false;
+        l->type = type;
+        l->visible = vis != 0;
+        l->locked = lock != 0;
+        l->opacity = bitsF32(opBits);
+        if (!std::isfinite(l->opacity)) l->opacity = 1.f;
+        l->objects.reserve(objN);
+        for (uint32_t k = 0; k < objN; k++) {
+            MapObject o;
+            if (!rdObj(o)) return false;
+            l->objects.push_back(std::move(o));
+        }
+        uint32_t cn = 0;
+        if (!rdU32(cn)) return false;
+        if (cn > 1000000u) return false;
+        for (uint32_t k = 0; k < cn; k++) {
+            int cx = 0, cy = 0;
+            if (!rdI32(cx) || !rdI32(cy)) return false;
+            if (cx < -100000 || cx > 100000 || cy < -100000 || cy > 100000) return false;
+            if (!histNeed(len, p, (size_t)CHUNK_TILES * 4u)) return false;
+            std::vector<uint32_t> tiles((size_t)CHUNK_TILES, 0u);
+            for (int q = 0; q < CHUNK_TILES; q++) {
+                tiles[(size_t)q] = getU32(d + p); p += 4;
+            }
+            l->chunks[chunkKey(cx, cy)] = std::move(tiles);
+        }
+        out = std::move(l);
+        return true;
+    };
+
+    int kind = 0;
+    if (!rdU8(kind)) return false;
+    st.kind = kind;
+    const int kLayerLimit = 31;
+    switch (kind) {
+    case UK_TILES: {
+        int layer = 0;
+        uint32_t cn = 0;
+        if (!rdI32(layer) || !rdU32(cn)) return false;
+        if (layer < 0 || layer > maxLayer) return false;
+        if (cn == 0 || (uint64_t)cn > (uint64_t)maxCells * 32ull) return false;
+        st.layer = layer;
+        st.changes.resize(cn);
+        std::vector<int> cls((size_t)cn, layer);
+        bool anyOther = false;
+        for (uint32_t k = 0; k < cn; k++) {
+            uint32_t idx = 0, oid = 0, nid = 0;
+            int cl = 0;
+            if (!rdU32(idx) || !rdU32(oid) || !rdU32(nid) || !rdI32(cl)) return false;
+            if ((size_t)idx >= maxCells) return false;
+            if (cl < 0 || cl > maxLayer) return false;
+            st.changes[(size_t)k] = {idx, oid, nid};
+            cls[(size_t)k] = cl;
+            if (cl != layer) anyOther = true;
+        }
+        if (anyOther) st.changeLayers = std::move(cls);
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_LAYER_ADD:
+    case UK_LAYER_REMOVE: {
+        int layer = 0, ao = 0, an = 0, has = 0;
+        if (!rdI32(layer) || !rdI32(ao) || !rdI32(an) || !rdU8(has)) return false;
+        if (layer < 0 || layer > kLayerLimit) return false;
+        st.layer = layer; st.activeOld = ao; st.activeNew = an;
+        if (has) {
+            if (!rdLayer(st.layerSnap)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_LAYER_MOVE: {
+        int l = 0, a = 0, b = 0, ao = 0, an = 0;
+        if (!rdI32(l) || !rdI32(a) || !rdI32(b) || !rdI32(ao) || !rdI32(an)) return false;
+        if (l < 0 || l > kLayerLimit || a < 0 || a > kLayerLimit || b < 0 || b > kLayerLimit)
+            return false;
+        st.layer = l; st.a = a; st.b = b; st.activeOld = ao; st.activeNew = an;
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_LAYER_NAME: {
+        int l = 0;
+        if (!rdI32(l) || !rdStr(st.sOld) || !rdStr(st.sNew)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l;
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_LAYER_OPACITY: {
+        int l = 0;
+        uint32_t fo = 0, fn = 0;
+        if (!rdI32(l) || !rdU32(fo) || !rdU32(fn)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l; st.fOld = bitsF32(fo); st.fNew = bitsF32(fn);
+        if (!std::isfinite(st.fOld) || !std::isfinite(st.fNew)) return false;
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_LAYER_VISIBLE:
+    case UK_LAYER_LOCKED: {
+        int l = 0, of = 0, nf = 0;
+        if (!rdI32(l) || !rdU8(of) || !rdU8(nf)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l; st.oldFlag = of != 0; st.newFlag = nf != 0;
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_OBJ_ADD: {
+        int l = 0, a = 0, has = 0;
+        if (!rdI32(l) || !rdI32(a) || !rdU8(has)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l; st.a = a;
+        if (has) {
+            st.hasNewObj = true;
+            if (!rdObj(st.objNew)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_OBJ_UPDATE: {
+        int l = 0, a = 0, ho = 0, hn = 0;
+        if (!rdI32(l) || !rdI32(a) || !rdU8(ho)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l; st.a = a;
+        if (ho) {
+            st.hasOldObj = true;
+            if (!rdObj(st.objOld)) return false;
+        }
+        if (!rdU8(hn)) return false;
+        if (hn) {
+            st.hasNewObj = true;
+            if (!rdObj(st.objNew)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_OBJ_REMOVE: {
+        int l = 0, a = 0, ho = 0;
+        if (!rdI32(l) || !rdI32(a) || !rdU8(ho)) return false;
+        if (l < 0 || l > kLayerLimit) return false;
+        st.layer = l; st.a = a;
+        if (ho) {
+            st.hasOldObj = true;
+            if (!rdObj(st.objOld)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_PROP_SET: {
+        uint32_t a = 0;
+        int ho = 0, hn = 0;
+        if (!rdU32(a) || !rdU8(ho)) return false;
+        st.a = (int)a;
+        if (ho) {
+            st.hasOldProp = true;
+            if (!rdProp(st.propOld)) return false;
+        }
+        if (!rdU8(hn)) return false;
+        if (hn) {
+            st.hasNewProp = true;
+            if (!rdProp(st.propNew)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    case UK_PROP_REMOVE: {
+        uint32_t a = 0;
+        int ho = 0;
+        if (!rdU32(a) || !rdU8(ho)) return false;
+        st.a = (int)a;
+        if (ho) {
+            st.hasOldProp = true;
+            if (!rdProp(st.propOld)) return false;
+        }
+        st.bytes = (p - startP) + 24;
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+bool MapDoc::saveHistory(const std::string& path) const {
+    if (path.empty()) return false;
+    auto isScratchTile = [](const UndoStep& st) {
+        return st.kind == UK_TILES && st.layer == SCRATCH_LAYER;
+    };
+    std::vector<std::vector<uint8_t>> redoBlobs, undoBlobs;
+    size_t redoBytes = 0;
+    const size_t redoBudget = HIST_MAX_BYTES / 2;
+    for (int i = (int)redo_.size() - 1; i >= 0; i--) {
+        const UndoStep& st = redo_[(size_t)i];
+        if (isScratchTile(st)) continue;
+        if (st.kind == UK_TILES && st.changes.empty()) continue;
+        std::vector<uint8_t> blob;
+        encodeStepV3(st, blob);
+        if (blob.empty()) continue;
+        if (redoBytes + blob.size() > redoBudget) break;
+        redoBytes += blob.size();
+        redoBlobs.push_back(std::move(blob));
+    }
+    std::reverse(redoBlobs.begin(), redoBlobs.end());
+    size_t undoBytes = 0;
+    const size_t undoBudget = HIST_MAX_BYTES - redoBytes;
+    for (int i = (int)undo_.size() - 1; i >= 0; i--) {
+        const UndoStep& st = undo_[(size_t)i];
+        if (isScratchTile(st)) continue;
+        if (st.kind == UK_TILES && st.changes.empty()) continue;
+        std::vector<uint8_t> blob;
+        encodeStepV3(st, blob);
+        if (blob.empty()) continue;
+        if (undoBytes + blob.size() > undoBudget) break;
+        undoBytes += blob.size();
+        undoBlobs.push_back(std::move(blob));
+    }
+    std::reverse(undoBlobs.begin(), undoBlobs.end());
+    if (undoBlobs.empty() && redoBlobs.empty()) return false;
+
+    std::vector<uint8_t> raw;
+    raw.reserve(undoBytes + redoBytes);
+    for (const auto& blob : undoBlobs) raw.insert(raw.end(), blob.begin(), blob.end());
+    for (const auto& blob : redoBlobs) raw.insert(raw.end(), blob.begin(), blob.end());
+
+    uLongf csz = compressBound((uLong)raw.size());
+    std::vector<uint8_t> comp((size_t)csz);
+    if (compress2(comp.data(), &csz, raw.data(), (uLong)raw.size(), 1) != Z_OK) return false;
+    comp.resize((size_t)csz);
+
+    std::vector<uint8_t> file;
+    file.reserve(28 + comp.size());
+    putU32(file, HIST_MAGIC);
+    putU32(file, HIST_VERSION);
+    putU32(file, (uint32_t)(rev & 0xFFFFFFFFu));
+    putU32(file, (uint32_t)((rev >> 32) & 0xFFFFFFFFu));
+    putU32(file, (uint32_t)undoBlobs.size());
+    putU32(file, (uint32_t)redoBlobs.size());
+    putU32(file, (uint32_t)raw.size());
+    file.insert(file.end(), comp.begin(), comp.end());
 
     const std::string tmp = path + ".tmp";
     int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
-    bool ok = writeAll(fd, b.data(), b.size());
+    bool ok = writeAll(fd, file.data(), file.size());
     if (ok) ok = ::fsync(fd) == 0;
     ::close(fd);
     if (!ok) {
@@ -1542,7 +1896,7 @@ int MapDoc::loadHistory(const std::string& path) {
     if (!readWhole(path, f)) return 0;
     if (f.size() < 24) return 0;
     const uint32_t ver = getU32(f.data() + 4);
-    if (getU32(f.data()) != HIST_MAGIC || (ver != 1u && ver != HIST_VERSION)) return 0;
+    if (getU32(f.data()) != HIST_MAGIC || ver < 1u || ver > HIST_VERSION) return 0;
     const uint64_t hrev = (uint64_t)getU32(f.data() + 8) |
                           ((uint64_t)getU32(f.data() + 12) << 32);
     if (hrev != rev) return 0;   // 过期/不对应同一地图状态
@@ -1550,52 +1904,229 @@ int MapDoc::loadHistory(const std::string& path) {
     const uint32_t redoN = getU32(f.data() + 20);
     if (undoN > 200000u || redoN > 200000u) return 0;
     const size_t cellN = (size_t)wTiles * (size_t)hTiles;
-    const size_t recSize = ver >= 2u ? 16 : 12;
-    size_t p = 24;
+    std::vector<uint8_t> inflated;
+    const uint8_t* data = nullptr;
+    size_t dataLen = 0;
+    size_t p = 0;
+    if (ver >= 3u) {
+        if (f.size() < 28) return 0;
+        const uint32_t rawSize = getU32(f.data() + 24);
+        if (rawSize == 0 || rawSize > 64u * 1024u * 1024u) return 0;
+        inflated.resize((size_t)rawSize);
+        uLongf outLen = (uLongf)rawSize;
+        if (uncompress(inflated.data(), &outLen, f.data() + 28,
+                       (uLong)(f.size() - 28)) != Z_OK || outLen != rawSize) return 0;
+        data = inflated.data();
+        dataLen = inflated.size();
+    } else {
+        data = f.data() + 24;
+        dataLen = f.size() - 24;
+    }
     std::vector<UndoStep> undoNew, redoNew;
     undoNew.reserve(undoN);
     redoNew.reserve(redoN);
-    auto readSteps = [&](std::vector<UndoStep>& out, uint32_t count) -> bool {
-        for (uint32_t i = 0; i < count; i++) {
-            if (p + 9 > f.size()) return false;
-            const int kind = f[p]; p++;
-            const int layer = (int)getU32(f.data() + p); p += 4;
-            const uint32_t cn = getU32(f.data() + p); p += 4;
-            if (kind != UK_TILES || cn == 0 || cn > cellN) return false;
-            if (layer < 0 || layer >= layerCount) return false;
-            if (p + (size_t)cn * recSize > f.size()) return false;
-            UndoStep st;
-            st.kind = UK_TILES;
-            st.layer = layer;
-            st.changes.resize(cn);
-            bool anyOtherLayer = false;
-            if (recSize == 16) st.changeLayers.resize(cn);
-            for (uint32_t k = 0; k < cn; k++) {
-                st.changes[k].index = getU32(f.data() + p); p += 4;
-                st.changes[k].oldId = getU32(f.data() + p); p += 4;
-                st.changes[k].newId = getU32(f.data() + p); p += 4;
-                if (st.changes[k].index >= cellN) return false;
-                if (recSize == 16) {
-                    const int cl = (int)getU32(f.data() + p); p += 4;
-                    if (cl < 0 || cl >= layerCount) return false;
-                    st.changeLayers[k] = cl;
-                    if (cl != layer) anyOtherLayer = true;
-                }
+    int nextObj = nextObjectId;
+    if (ver >= 3u) {
+        auto readSteps = [&](std::vector<UndoStep>& out, uint32_t count) -> bool {
+            for (uint32_t i = 0; i < count; i++) {
+                UndoStep st;
+                if (!decodeStepV3(data, dataLen, p, st, 31, cellN, nextObj)) return false;
+                out.push_back(std::move(st));
             }
-            if (!anyOtherLayer) st.changeLayers.clear();
-            st.bytes = st.changes.size() * sizeof(Change) + st.changeLayers.size() * sizeof(int) + 24;
-            out.push_back(std::move(st));
-        }
-        return true;
-    };
-    if (!readSteps(undoNew, undoN) || !readSteps(redoNew, redoN)) return 0;
+            return true;
+        };
+        if (!readSteps(undoNew, undoN) || !readSteps(redoNew, redoN)) return 0;
+    } else {
+        const size_t recSize = ver >= 2u ? 16 : 12;
+        auto readSteps = [&](std::vector<UndoStep>& out, uint32_t count) -> bool {
+            for (uint32_t i = 0; i < count; i++) {
+                if (p + 9 > dataLen) return false;
+                const int kind = data[p]; p++;
+                const int layer = (int)getU32(data + p); p += 4;
+                const uint32_t cn = getU32(data + p); p += 4;
+                if (kind != UK_TILES || cn == 0) return false;
+                if ((uint64_t)cn > (uint64_t)cellN * 32ull) return false;
+                if (layer < 0 || layer > 31) return false;
+                if (p + (size_t)cn * recSize > dataLen) return false;
+                UndoStep st;
+                st.kind = UK_TILES;
+                st.layer = layer;
+                st.changes.resize(cn);
+                bool anyOther = false;
+                if (recSize == 16) st.changeLayers.assign(cn, layer);
+                for (uint32_t k = 0; k < cn; k++) {
+                    st.changes[k].index = getU32(data + p); p += 4;
+                    st.changes[k].oldId = getU32(data + p); p += 4;
+                    st.changes[k].newId = getU32(data + p); p += 4;
+                    if ((size_t)st.changes[k].index >= cellN) return false;
+                    if (recSize == 16) {
+                        const int cl = (int)getU32(data + p); p += 4;
+                        if (cl < 0 || cl > 31) return false;
+                        st.changeLayers[k] = cl;
+                        if (cl != layer) anyOther = true;
+                    }
+                }
+                if (!anyOther) st.changeLayers.clear();
+                st.bytes = cn * sizeof(Change) + st.changeLayers.size() * sizeof(int) + 24;
+                out.push_back(std::move(st));
+            }
+            return true;
+        };
+        if (!readSteps(undoNew, undoN) || !readSteps(redoNew, redoN)) return 0;
+    }
     undo_ = std::move(undoNew);
     redo_ = std::move(redoNew);
+    nextObjectId = nextObj;
     undoBytes_ = 0;
     for (const auto& st : undo_) undoBytes_ += st.bytes;
     return (int)(undo_.size() + redo_.size());
 }
 
+uint64_t MapDoc::scratchContentHash() const {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) {
+        for (int i = 0; i < 8; i++) {
+            h ^= (uint64_t)((v >> (8 * i)) & 0xFFu);
+            h *= 1099511628211ull;
+        }
+    };
+    mix((uint64_t)(uint32_t)scratchW);
+    mix((uint64_t)(uint32_t)scratchH);
+    std::vector<uint64_t> keys;
+    keys.reserve(scratch.chunks.size());
+    for (const auto& kv : scratch.chunks) keys.push_back(kv.first);
+    std::sort(keys.begin(), keys.end());
+    for (uint64_t k : keys) {
+        auto it = scratch.chunks.find(k);
+        if (it == scratch.chunks.end()) continue;
+        mix(k);
+        const auto& v = it->second;
+        mix((uint64_t)v.size());
+        for (size_t i = 0; i < v.size(); i++) mix((uint64_t)v[i]);
+    }
+    return h;
+}
+
+bool MapDoc::saveScratchHistory(const std::string& path) const {
+    if (path.empty()) return false;
+    auto keep = [](const UndoStep& st) {
+        return st.kind == UK_TILES && st.layer == SCRATCH_LAYER && !st.changes.empty();
+    };
+    std::vector<std::vector<uint8_t>> redoBlobs, undoBlobs;
+    size_t redoBytes = 0;
+    const size_t redoBudget = HIST_MAX_BYTES / 2;
+    for (int i = (int)redo_.size() - 1; i >= 0; i--) {
+        const UndoStep& st = redo_[(size_t)i];
+        if (!keep(st)) continue;
+        std::vector<uint8_t> blob;
+        encodeStepV3(st, blob);
+        if (redoBytes + blob.size() > redoBudget) break;
+        redoBytes += blob.size();
+        redoBlobs.push_back(std::move(blob));
+    }
+    std::reverse(redoBlobs.begin(), redoBlobs.end());
+    size_t undoBytes = 0;
+    const size_t undoBudget = HIST_MAX_BYTES - redoBytes;
+    for (int i = (int)undo_.size() - 1; i >= 0; i--) {
+        const UndoStep& st = undo_[(size_t)i];
+        if (!keep(st)) continue;
+        std::vector<uint8_t> blob;
+        encodeStepV3(st, blob);
+        if (undoBytes + blob.size() > undoBudget) break;
+        undoBytes += blob.size();
+        undoBlobs.push_back(std::move(blob));
+    }
+    std::reverse(undoBlobs.begin(), undoBlobs.end());
+    if (undoBlobs.empty() && redoBlobs.empty()) return false;
+
+    std::vector<uint8_t> raw;
+    raw.reserve(undoBytes + redoBytes);
+    for (const auto& blob : undoBlobs) raw.insert(raw.end(), blob.begin(), blob.end());
+    for (const auto& blob : redoBlobs) raw.insert(raw.end(), blob.begin(), blob.end());
+    uLongf csz = compressBound((uLong)raw.size());
+    std::vector<uint8_t> comp((size_t)csz);
+    if (compress2(comp.data(), &csz, raw.data(), (uLong)raw.size(), 1) != Z_OK) return false;
+    comp.resize((size_t)csz);
+
+    const uint64_t h = scratchContentHash();
+    std::vector<uint8_t> file;
+    file.reserve(36 + comp.size());
+    putU32(file, SCRATCH_HIST_MAGIC);
+    putU32(file, 1u);
+    putI32(file, scratchW);
+    putI32(file, scratchH);
+    putU32(file, (uint32_t)(h & 0xFFFFFFFFu));
+    putU32(file, (uint32_t)((h >> 32) & 0xFFFFFFFFu));
+    putU32(file, (uint32_t)undoBlobs.size());
+    putU32(file, (uint32_t)redoBlobs.size());
+    putU32(file, (uint32_t)raw.size());
+    file.insert(file.end(), comp.begin(), comp.end());
+
+    const std::string tmp = path + ".tmp";
+    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    bool ok = writeAll(fd, file.data(), file.size());
+    if (ok) ok = ::fsync(fd) == 0;
+    ::close(fd);
+    if (!ok) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    if (::rename(tmp.c_str(), path.c_str()) != 0) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    fsyncPath(path);
+    return true;
+}
+
+int MapDoc::loadScratchHistory(const std::string& path) {
+    std::vector<uint8_t> f;
+    if (!readWhole(path, f)) return 0;
+    if (f.size() < 36) return 0;
+    if (getU32(f.data()) != SCRATCH_HIST_MAGIC) return 0;
+    if (getU32(f.data() + 4) != 1u) return 0;
+    const int sw = getI32(f.data() + 8);
+    const int sh = getI32(f.data() + 12);
+    if (sw != scratchW || sh != scratchH || sw <= 0 || sh <= 0) return 0;
+    const uint64_t h = (uint64_t)getU32(f.data() + 16) |
+                       ((uint64_t)getU32(f.data() + 20) << 32);
+    if (h != scratchContentHash()) return 0;
+    const uint32_t undoN = getU32(f.data() + 24);
+    const uint32_t redoN = getU32(f.data() + 28);
+    const uint32_t rawSize = getU32(f.data() + 32);
+    if (undoN > 200000u || redoN > 200000u) return 0;
+    if (rawSize == 0 || rawSize > 64u * 1024u * 1024u) return 0;
+    std::vector<uint8_t> raw(rawSize);
+    uLongf outLen = (uLongf)rawSize;
+    if (uncompress(raw.data(), &outLen, f.data() + 36, (uLong)(f.size() - 36)) != Z_OK ||
+        outLen != rawSize) return 0;
+    const size_t cellN = (size_t)sw * (size_t)sh;
+    size_t p = 0;
+    std::vector<UndoStep> undoNew, redoNew;
+    undoNew.reserve(undoN);
+    redoNew.reserve(redoN);
+    int nextObj = nextObjectId;
+    auto readSteps = [&](std::vector<UndoStep>& out, uint32_t count) -> bool {
+        for (uint32_t i = 0; i < count; i++) {
+            UndoStep st;
+            if (!decodeStepV3(raw.data(), raw.size(), p, st, SCRATCH_LAYER, cellN, nextObj))
+                return false;
+            if (st.kind != UK_TILES || st.layer != SCRATCH_LAYER) return false;
+            if (!st.changeLayers.empty()) return false;
+            out.push_back(std::move(st));
+        }
+        return true;
+    };
+    if (!readSteps(undoNew, undoN) || !readSteps(redoNew, redoN)) return 0;
+    scratchDropHistory();
+    for (auto& st : undoNew) {
+        undoBytes_ += st.bytes;
+        undo_.push_back(std::move(st));
+    }
+    for (auto& st : redoNew) redo_.push_back(std::move(st));
+    return (int)(undoNew.size() + redoNew.size());
+}
 
 // ---- 导出为自包含 TMX(模板/分享用) ----
 static void tmxB64Append(std::string& out, const uint8_t* data, size_t n) {

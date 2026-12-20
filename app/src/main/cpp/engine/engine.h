@@ -234,6 +234,8 @@ public:
     void requestMapUndo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({117, 0, 0, 0}); }
     void requestMapRedo() { std::lock_guard<std::mutex> lk(mu_); if (queue_.size() < 4096) queue_.push_back({118, 0, 0, 0}); }
     bool mapSaveSync(const std::string& path);
+    // 地图本体 + 撤销/重做历史同步原子落盘(同一 rev, 避免 .emap/.hist 错位)
+    bool mapSaveWithHistorySync(const std::string& path);
     bool mapExportTmxSync(const std::string& path);
     bool mapLoadSync(const std::string& path);
     bool mapSaveHistorySync(const std::string& path);

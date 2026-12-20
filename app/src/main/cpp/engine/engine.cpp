@@ -822,6 +822,24 @@ bool Engine::mapSaveHistorySync(const std::string& path) {
     return ok;
 }
 
+bool Engine::mapSaveWithHistorySync(const std::string& path) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncPath_ = path;
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({161, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    mapSyncWait_ = false;
+    return ok;
+}
+
 std::vector<uint8_t> Engine::mapAtlasPngSync() {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
@@ -3563,6 +3581,7 @@ void Engine::handleMapAction(const Ev& e) {
         mapRedoN_.store(mapDoc_.redoCount());
         mapUnsaved_.store(true);
         mapDocDirty_ = true;
+        if (mapScratchMode_) mapScratchDirty_.store(true);   // 草稿区撤销/重做后也要落盘 EPS
         mapViewDirty_ = true;
         // 撤销/重做可能删掉当前选中的触发器: 对象不存在就清掉选择, 避免一直闪/一直重绘
         if (mapSelObjId_.load() > 0 &&
@@ -3581,6 +3600,33 @@ void Engine::handleMapAction(const Ev& e) {
             path = mapSyncPath_;
         }
         if (!path.empty()) ok = mapDoc_.save(path);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        if (ok) mapUnsaved_.store(false);
+        return;
+    }
+    if (e.action == 161) {   // 地图本体 + 撤销/重做历史同一 rev 同步落盘
+        bool ok = false;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            path = mapSyncPath_;
+        }
+        if (!path.empty()) {
+            ok = mapDoc_.save(path);
+            if (ok) {
+                const std::string hp = path + ".hist";
+                if (mapDoc_.undoCount() == 0 && mapDoc_.redoCount() == 0) {
+                    ::unlink(hp.c_str());
+                } else {
+                    mapDoc_.saveHistory(hp);
+                }
+            }
+        }
         {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
             mapSyncOk_ = ok;
@@ -4249,7 +4295,11 @@ void Engine::handleMapAction(const Ev& e) {
                     if (fd >= 0) fsync(fd);
                     fclose(f);
                     ok = (rename(tmp.c_str(), path.c_str()) == 0);
-                    if (ok) mapScratchDirty_.store(false);
+                    if (ok) {
+                        mapScratchDirty_.store(false);
+                        const std::string hp = path + ".hist";
+                        if (!mapDoc_.saveScratchHistory(hp)) ::unlink(hp.c_str());
+                    }
                 } else {
                     fclose(f);
                     remove(tmp.c_str());
@@ -4384,6 +4434,10 @@ void Engine::handleMapAction(const Ev& e) {
             mapTilingPrepared_ = false;
             mapTilingPalette_.clear();
             mapTilingTap_ = false;
+            mapDoc_.scratchDropHistory();
+            mapDoc_.loadScratchHistory(path + ".hist");
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
             if (mapScratchMode_) {
                 const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
                 const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
@@ -8151,7 +8205,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 160 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 161 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

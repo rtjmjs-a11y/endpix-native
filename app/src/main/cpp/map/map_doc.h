@@ -146,9 +146,13 @@ public:
     int redoCount() const { return (int)redo_.size(); }
     void clearHistory();
 
-    // 撤销/重做历史落盘(仅瓦片笔画步; 与 .emap 的 rev 对齐, 过期的自动丢弃)
+    // 撤销/重做历史落盘(全步骤类型; 与 .emap 的 rev 对齐, 过期的自动丢弃)
     bool saveHistory(const std::string& path) const;
     int loadHistory(const std::string& path);
+    // 草稿层(组装块/平铺化)撤销/重做历史落盘(仅 SCRATCH_LAYER 瓦片步; 与 .eps 网格校验)
+    bool saveScratchHistory(const std::string& path) const;
+    int loadScratchHistory(const std::string& path);
+    uint64_t scratchContentHash() const;
 
     // EPM1 原子存读; 失败自动回退 .bak
     bool save(const std::string& path) const;
@@ -195,6 +199,9 @@ private:
     void applyChange(const UndoStep& step, bool useOld);
     void applyMetaUndo(UndoStep& step, bool useOld);
     void pushUndo(UndoStep&& step);
+    static void encodeStepV3(const UndoStep& st, std::vector<uint8_t>& out);
+    static bool decodeStepV3(const uint8_t* d, size_t len, size_t& p, UndoStep& st,
+                             int maxLayer, size_t maxCells, int& nextObjId);
 };
 
 } // namespace endpix

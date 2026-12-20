@@ -19,6 +19,107 @@ extern "C" {
 
 namespace endpix { std::string runCanvasBench(); }
 
+// 调试: MapDoc 撤销/重做历史全类型持久化自测(独立内存 MapDoc + 临时文件, 不碰用户数据)
+static std::string runHistSelfTest(const std::string& base) {
+    using namespace endpix;
+    std::string log;
+    int fails = 0;
+    auto chk = [&](bool ok, const char* name) {
+        if (!ok) { fails++; log += " FAIL:"; log += name; log += ";"; }
+    };
+    const std::string f = base + "_map.emap";
+    const std::string f2 = base + "_map2.emap";
+    {
+        MapDoc d;
+        d.create(16, 16, 16, 16, 2);
+        // 13 步覆盖全部步骤类型
+        d.beginStroke(0); chk(d.set(0, 1, 1, 5), "set0a"); chk(d.set(0, 2, 2, 6), "set0b"); d.endStroke();
+        d.setLayerVisible(1, false);
+        d.setLayerOpacity(1, 0.25f, true);
+        d.setLayerName(0, "L0x");
+        d.addLayer(1, "Trig"); // 插到 active+1=1 -> [L1,Trig,L2]
+        int oid = d.addObject(1, 100, 200, 300, 400, "Obj1", "typeA", "p=1");
+        chk(oid > 0, "addObject");
+        d.recordObjectAdd(1, oid);
+        if (const auto* oo = d.findObject(1, oid)) {
+            MapDoc::MapObject no = *oo;
+            no.x = 555; no.name = "Obj1b";
+            chk(d.updateObject(1, no), "updateObject");
+        } else chk(false, "findObjectForUpdate");
+        chk(d.removeObject(1, oid), "removeObject");
+        MapDoc::TileProp tp; tp.name = "tp"; tp.tags = "a,b"; tp.flags = 1;
+        d.setTileProp(7, tp);
+        d.removeTileProp(7);
+        chk(d.moveLayer(0, 2), "moveLayer"); // [Trig,L2,L1]
+        d.beginStroke(2); chk(d.set(2, 3, 3, 9), "set2"); d.endStroke();
+        chk(d.removeLayer(1), "removeLayer"); // 移除 L2 -> [Trig,L1]
+        chk(d.undoCount() == 13, "pre_undo_count");
+        chk(d.save(f), "save_map");
+        chk(d.saveHistory(f + ".hist"), "save_hist");
+        MapDoc d2;
+        chk(d2.load(f), "load_map");
+        int hn = d2.loadHistory(f + ".hist");
+        log += " loaded=" + std::to_string(hn);
+        chk(hn == 13, "load_count");
+        chk(d2.undoCount() == 13 && d2.redoCount() == 0, "load_stacks");
+        // 撤销全部 -> 初始状态
+        for (int i = 0; i < 13; i++) d2.undo();
+        chk(d2.undoCount() == 0 && d2.redoCount() == 13, "undo_all_counts");
+        chk(d2.layerCount == 2, "undo_layerCount");
+        chk(d2.layers[0].name == "图层 1", "undo_name0");
+        chk(d2.layers[1].name == "图层 2", "undo_name1");
+        chk(d2.layers[1].visible && d2.layers[1].locked == false, "undo_vis");
+        chk(std::abs(d2.layers[1].opacity - 1.f) < 0.001f, "undo_opacity");
+        chk(d2.layers[1].objects.empty(), "undo_objects");
+        chk(d2.tileProps.empty(), "undo_props");
+        chk(d2.get(0, 1, 1) == 0 && d2.get(0, 2, 2) == 0, "undo_tiles");
+        chk(d2.activeLayer == 0, "undo_active");
+        // 重做全部 -> 保存前最终状态
+        for (int i = 0; i < 13; i++) d2.redo();
+        chk(d2.undoCount() == 13 && d2.redoCount() == 0, "redo_all_counts");
+        chk(d2.layerCount == 2, "redo_layerCount");
+        chk(d2.layers[0].type == 1 && d2.layers[0].name == "Trig", "redo_trig");
+        chk(d2.layers[0].objects.empty(), "redo_objects");
+        chk(d2.layers[1].name == "L0x" && d2.layers[1].visible, "redo_l0");
+        chk(d2.get(1, 3, 3) == 9, "redo_tile");
+        chk(d2.tileProp(7) == nullptr, "redo_props");
+        // 只带 redo 的历史也能落盘恢复(撤销5步后保存)
+        for (int i = 0; i < 5; i++) d2.undo();
+        chk(d2.undoCount() == 8 && d2.redoCount() == 5, "redo_only_pre");
+        chk(d2.save(f2), "save2_map");
+        chk(d2.saveHistory(f2 + ".hist"), "save2_hist");
+        MapDoc d3;
+        chk(d3.load(f2), "load2_map");
+        int hn3 = d3.loadHistory(f2 + ".hist");
+        log += " redo_only=" + std::to_string(hn3);
+        chk(hn3 == 13 && d3.undoCount() == 8 && d3.redoCount() == 5, "redo_only_load");
+        d3.redo();
+        chk(d3.undoCount() == 9 && d3.redoCount() == 4, "redo_only_step");
+    }
+    {
+        MapDoc s1;
+        s1.scratchW = 4; s1.scratchH = 4;
+        s1.beginStroke(MapDoc::SCRATCH_LAYER);
+        chk(s1.set(MapDoc::SCRATCH_LAYER, 1, 2, 11), "scratch_set");
+        s1.endStroke();
+        chk(s1.undoCount() == 1, "scratch_count_pre");
+        const std::string sf = base + "_scratch.eps.hist";
+        chk(s1.saveScratchHistory(sf), "scratch_save_hist");
+        MapDoc s2;
+        s2.scratchW = 4; s2.scratchH = 4;
+        s2.set(MapDoc::SCRATCH_LAYER, 1, 2, 11);
+        chk(s2.undoCount() == 0, "scratch_s2_pre");
+        int sn = s2.loadScratchHistory(sf);
+        log += " scratch=" + std::to_string(sn);
+        chk(sn == 1 && s2.undoCount() == 1, "scratch_load_count");
+        s2.undo();
+        chk(s2.get(MapDoc::SCRATCH_LAYER, 1, 2) == 0, "scratch_undo");
+        s2.redo();
+        chk(s2.get(MapDoc::SCRATCH_LAYER, 1, 2) == 11, "scratch_redo");
+    }
+    return (fails == 0 ? std::string("OK") : std::string("FAILS=") + std::to_string(fails)) + log;
+}
+
 static endpix::Engine* gEngine = nullptr;
 static ANativeWindow* gWindow = nullptr;
 // Surface 销毁(如打开 SAF 选文件)后引擎短暂为 null, 返回时 ActivityResult 回调
@@ -2067,6 +2168,25 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSaveHistory(JNIEnv* env, jobject
     std::string path = p ? p : "";
     if (p) env->ReleaseStringUTFChars(jpath, p);
     return gEngine->mapSaveHistorySync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSaveWithHistory(JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine || !jpath) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    return gEngine->mapSaveWithHistorySync(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapHistSelfTest(JNIEnv* env, jobject, jstring jbase) {
+    if (!jbase) return env->NewStringUTF("err no path");
+    const char* p = env->GetStringUTFChars(jbase, nullptr);
+    std::string base = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jbase, p);
+    std::string res = runHistSelfTest(base);
+    return env->NewStringUTF(res.c_str());
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL

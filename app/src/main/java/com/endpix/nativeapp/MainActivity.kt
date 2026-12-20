@@ -674,7 +674,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun deleteAssembleTsFiles(id: Int) {
         try {
             mapDir().listFiles()?.forEach { f ->
-                if (f.name.startsWith("assemble_${id}_") && f.name.endsWith(".eps")) {
+                if (f.name.startsWith("assemble_${id}_") &&
+                    (f.name.endsWith(".eps") || f.name.endsWith(".eps.hist"))) {
                     try { f.delete() } catch (_: Throwable) { }
                 }
             }
@@ -992,10 +993,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
         val f = mapActiveFile() ?: return
         try {
-            nativeMapSave(f.absolutePath)
-            // 撤销/重做历史异步落盘: 8MB 历史 + fsync 同步等待会阻塞 UI 5s 以上,
-            // 打开/关闭设置、切标签等触摸回调里直接 ANR。地图本体已同步存好。
-            try { nativeMapSaveHistoryAsync(f.absolutePath + ".hist") } catch (_: Throwable) { }
+            // 地图本体 + 撤销/重做历史在同一引擎动作里按同一 rev 落盘(v3 压缩历史)
+            nativeMapSaveWithHistory(f.absolutePath)
             com.endpix.nativeapp.ui.MapHub.dirty = false
             writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId)
         } catch (_: Throwable) { }
@@ -1007,7 +1006,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mapSaveBusy = true
         Thread {
             var ok = false
-            try { ok = nativeMapSave(f.absolutePath) } catch (_: Throwable) { }
+            try { ok = nativeMapSaveWithHistory(f.absolutePath) } catch (_: Throwable) { }
             if (ok) try { writeMapThumb(com.endpix.nativeapp.ui.MapHub.activeId) } catch (_: Throwable) { }
             runOnUiThread {
                 mapSaveBusy = false
@@ -2239,6 +2238,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         refreshMapInfo()
         reloadMapAtlas()
         try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
+        refreshMapInfo()
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }
@@ -2366,11 +2366,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (deleteFiles) {
             // 「关闭」= 删除文件; 「保留缓存」走 deleteFiles=false, 文件留在缓存列表
             try { mapFile(id).delete() } catch (_: Throwable) { }
+            try { java.io.File(mapFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
             try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
             try { mapThumbFile(id).delete() } catch (_: Throwable) { }
             try { mapNameFile(id).delete() } catch (_: Throwable) { }
             try { mapScratchFile(id).delete() } catch (_: Throwable) { }
+            try { java.io.File(mapScratchFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
             try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
+            try { java.io.File(mapAssembleFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
             deleteAssembleTsFiles(id)
         }
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
@@ -3003,7 +3006,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val base = "assemble_${id}_${tsId}"
                     mapDir().listFiles()?.forEach { f ->
                         val n = f.name
-                        if (n == "$base.eps" || (n.startsWith("${base}_") && n.endsWith(".eps"))) {
+                        if (n == "$base.eps" || n == "$base.eps.hist" ||
+                            (n.startsWith("${base}_") &&
+                                (n.endsWith(".eps") || n.endsWith(".eps.hist")))) {
                             try { f.delete() } catch (_: Throwable) { }
                         }
                     }
@@ -3850,11 +3855,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             mapCloseTab(id)
         }
         try { mapFile(id).delete() } catch (_: Throwable) { }
+        try { java.io.File(mapFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
         try { java.io.File(mapFile(id).absolutePath + ".bak").delete() } catch (_: Throwable) { }
         try { mapThumbFile(id).delete() } catch (_: Throwable) { }
         try { mapNameFile(id).delete() } catch (_: Throwable) { }
         try { mapScratchFile(id).delete() } catch (_: Throwable) { }
+        try { java.io.File(mapScratchFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
         try { mapAssembleFile(id).delete() } catch (_: Throwable) { }
+        try { java.io.File(mapAssembleFile(id).absolutePath + ".hist").delete() } catch (_: Throwable) { }
         deleteAssembleTsFiles(id)
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
@@ -7338,6 +7346,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             f.writeText("")
                             return
                         }
+                        if (txt.trim() == "histtest") {
+                            try {
+                                val base = java.io.File(getExternalFilesDir(null), "hist_selftest").absolutePath
+                                val res = nativeMapHistSelfTest(base)
+                                logFile.appendText("histtest " + res + "\n")
+                            } catch (e: Throwable) {
+                                logFile.appendText("histtest err " + e + "\n")
+                            }
+                            f.writeText("")
+                            return
+                        }
                         if (txt.trim() == "mapdump") {
                             try {
                                 val src = mapActiveFile()
@@ -10162,6 +10181,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapUndo()
     private external fun nativeMapRedo()
     private external fun nativeMapSave(path: String): Boolean
+    private external fun nativeMapSaveWithHistory(path: String): Boolean
+    private external fun nativeMapHistSelfTest(base: String): String
     private external fun nativeMapLoad(path: String): Boolean
     private external fun nativeMapSaveHistory(path: String): Boolean
     private external fun nativeMapSaveHistoryAsync(path: String)
