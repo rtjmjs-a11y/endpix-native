@@ -881,8 +881,24 @@ bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
     return ok;
 }
 
-void Engine::mapSetPasteClip(int w, int h, int ox, int oy, const std::vector<uint32_t>& ids) {
-    if (w <= 0 || h <= 0 || (int)ids.size() != w * h) {
+void Engine::mapSetPasteClip(int w, int h, int ox, int oy, bool allLayers, const std::vector<int32_t>& data) {
+    const size_t cellN = (w > 0 && h > 0) ? (size_t)w * (size_t)h : 0;
+    bool ok = w > 0 && h > 0 && !data.empty() && cellN > 0;
+    std::vector<std::pair<int, std::vector<uint32_t>>> decoded;
+    if (ok) {
+        const int entryN = data[0];
+        size_t p = 1;
+        if (entryN <= 0 || entryN > 4096) ok = false;
+        for (int e = 0; ok && e < entryN; e++) {
+            if (p + 1 + cellN > data.size()) { ok = false; break; }
+            const int layer = data[p++];
+            std::vector<uint32_t> ids(cellN);
+            for (size_t i = 0; i < cellN; i++) ids[i] = (uint32_t)data[p++];
+            decoded.emplace_back(layer, std::move(ids));
+        }
+        if (ok && p != data.size()) ok = false;
+    }
+    if (!ok) {
         mapCancelPaste();
         return;
     }
@@ -890,7 +906,14 @@ void Engine::mapSetPasteClip(int w, int h, int ox, int oy, const std::vector<uin
         std::lock_guard<std::mutex> lk(mapPasteMu_);
         mapPasteW_ = w;
         mapPasteH_ = h;
-        mapPasteIds_ = ids;
+        mapPasteAllLayers_ = allLayers;
+        if (allLayers) {
+            mapPasteLayerIds_ = std::move(decoded);
+            mapPasteIds_.clear();
+        } else {
+            mapPasteIds_ = std::move(decoded[0].second);
+            mapPasteLayerIds_.clear();
+        }
     }
     // 进入放置态(幽灵立即出现在上次裁剪/复制的位置): 清掉旧选区/套索
     mapMarqueeHas_.store(0);
@@ -1240,28 +1263,76 @@ bool Engine::mapSelectionMask(int& x0, int& y0, int& x1, int& y1,
 
 void Engine::mapPasteCommit() {
     int w = 0, h = 0;
+    bool allLayers = false;
     std::vector<uint32_t> ids;
+    std::vector<std::pair<int, std::vector<uint32_t>>> layerIds;
     {
         std::lock_guard<std::mutex> lk(mapPasteMu_);
-        w = mapPasteW_; h = mapPasteH_; ids = mapPasteIds_;
+        w = mapPasteW_; h = mapPasteH_;
+        allLayers = mapPasteAllLayers_;
+        ids = mapPasteIds_;
+        layerIds = mapPasteLayerIds_;
     }
     const int gx = mapPasteGX_.load(), gy = mapPasteGY_.load();
     mapPasteActive_.store(0);
     mapPasteGX_.store(-1);
     mapPasteGY_.store(-1);
     const bool sc = mapScratchMode_;
-    const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
-    const bool okLayer = sc
-        ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
-        : (l >= 0 && l < mapDoc_.layerCount &&
-           mapDoc_.layers[(size_t)l].type == 0 &&
-           mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
-    if (!okLayer || gx < 0 || gy < 0 || w <= 0 || h <= 0 || (int)ids.size() != w * h) {
+    const int lw = sc ? mapDoc_.scratchW : mapDoc_.wTiles;
+    const int lh = sc ? mapDoc_.scratchH : mapDoc_.hTiles;
+    if (gx < 0 || gy < 0 || w <= 0 || h <= 0 || lw <= 0 || lh <= 0) {
         mapViewDirty_ = true;
         return;
     }
-    const int lw = sc ? mapDoc_.scratchW : mapDoc_.wTiles;
-    const int lh = sc ? mapDoc_.scratchH : mapDoc_.hTiles;
+    auto editableTile = [&](int l) {
+        return l >= 0 && l < mapDoc_.layerCount &&
+               mapDoc_.layers[(size_t)l].type == 0 &&
+               mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked;
+    };
+    if (allLayers && !sc) {
+        // 全部地块层剪贴板: 每条按原层号回写(只写仍存在、可见且未锁定的地块层), 一次撤销
+        std::vector<int> targets;
+        for (const auto& e : layerIds) {
+            if ((int)e.second.size() != w * h || !editableTile(e.first)) continue;
+            if (std::find(targets.begin(), targets.end(), e.first) == targets.end())
+                targets.push_back(e.first);
+        }
+        if (targets.empty()) {
+            mapViewDirty_ = true;
+            return;
+        }
+        mapDoc_.beginMultiStroke(targets);
+        bool any = false;
+        for (const auto& e : layerIds) {
+            if ((int)e.second.size() != w * h || !editableTile(e.first)) continue;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    const uint32_t id = e.second[(size_t)y * (size_t)w + (size_t)x];
+                    if (id == 0) continue;
+                    const int dx = gx + x, dy = gy + y;
+                    if (dx < 0 || dy < 0 || dx >= lw || dy >= lh) continue;
+                    if (mapDoc_.set(e.first, dx, dy, id)) any = true;
+                }
+            }
+        }
+        if (any) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
+        if (any) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+        }
+        mapViewDirty_ = true;
+        return;
+    }
+    const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
+    const bool okLayer = sc
+        ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
+        : editableTile(l);
+    if (!okLayer || (int)ids.size() != w * h) {
+        mapViewDirty_ = true;
+        return;
+    }
     mapDoc_.beginStroke(l);
     bool any = false;
     for (int y = 0; y < h; y++) {
@@ -3609,37 +3680,66 @@ void Engine::handleMapAction(const Ev& e) {
         std::vector<uint8_t> mask;
         if (mapSelectionMask(x0, y0, x1, y1, mask)) {
             const bool sc = mapScratchMode_;
-            const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
-            const bool okLayer = sc
-                ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
-                : (l >= 0 && l < mapDoc_.layerCount &&
-                   mapDoc_.layers[(size_t)l].type == 0 &&
-                   mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
-            if (okLayer) {
-                const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-                if (cw > 0 && ch > 0) {
-                    out.reserve((size_t)(4 + cw * ch));
+            const bool allL = !sc && mapSelAllLayers_.load() != 0;
+            auto editableTile = [&](int l) {
+                return l >= 0 && l < mapDoc_.layerCount &&
+                       mapDoc_.layers[(size_t)l].type == 0 &&
+                       mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked;
+            };
+            // 候选层: 草稿=草稿层; 全部层=所有可见未锁定的地块层(不含触发器层); 当前层=活动层
+            std::vector<int> cand;
+            if (sc) {
+                if (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0) cand.push_back(MapDoc::SCRATCH_LAYER);
+            } else if (allL) {
+                for (int l = 0; l < mapDoc_.layerCount; l++) if (editableTile(l)) cand.push_back(l);
+            } else if (editableTile(mapDoc_.activeLayer)) {
+                cand.push_back(mapDoc_.activeLayer);
+            }
+            const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+            if (!cand.empty() && cw > 0 && ch > 0) {
+                // 逐层采集选区网格(掩码外=0); 全部层模式只保留选区内有非空地块的层
+                std::vector<std::pair<int, std::vector<uint32_t>>> grids;
+                for (int l : cand) {
+                    std::vector<uint32_t> g((size_t)cw * (size_t)ch, 0u);
+                    bool any = false;
+                    for (int y = y0; y <= y1; y++) {
+                        for (int x = x0; x <= x1; x++) {
+                            if (mask[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] == 0) continue;
+                            const uint32_t v = mapDoc_.get(l, x, y);
+                            if (v != 0) {
+                                g[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] = v;
+                                any = true;
+                            }
+                        }
+                    }
+                    if (sc || !allL || any) grids.emplace_back(l, std::move(g));
+                }
+                if (!grids.empty()) {
+                    // out = [w, h, x0, y0, allLayers, entryCount, (layer, ids...)...]
                     out.push_back(cw);
                     out.push_back(ch);
                     out.push_back(x0);
                     out.push_back(y0);
-                    for (int y = y0; y <= y1; y++) {
-                        for (int x = x0; x <= x1; x++) {
-                            const bool on = mask[(size_t)(y - y0) * (size_t)cw +
-                                                 (size_t)(x - x0)] != 0;
-                            out.push_back(on ? (int32_t)mapDoc_.get(l, x, y) : 0);
-                        }
+                    out.push_back(allL ? 1 : 0);
+                    out.push_back((int32_t)grids.size());
+                    for (const auto& gl : grids) {
+                        out.push_back(gl.first);
+                        for (uint32_t v : gl.second) out.push_back((int32_t)v);
                     }
                     ok = true;
                     if (cut) {
-                        mapDoc_.beginStroke(l);
+                        std::vector<int> clearLayers;
+                        for (const auto& gl : grids) clearLayers.push_back(gl.first);
+                        if (allL) mapDoc_.beginMultiStroke(clearLayers);
+                        else mapDoc_.beginStroke(clearLayers[0]);
                         bool any = false;
-                        for (int y = y0; y <= y1; y++) {
-                            for (int x = x0; x <= x1; x++) {
-                                const bool on = mask[(size_t)(y - y0) * (size_t)cw +
-                                                     (size_t)(x - x0)] != 0;
-                                if (!on) continue;
-                                if (mapDoc_.set(l, x, y, 0)) any = true;
+                        for (const auto& gl : grids) {
+                            const int l = gl.first;
+                            for (int y = y0; y <= y1; y++) {
+                                for (int x = x0; x <= x1; x++) {
+                                    if (mask[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] == 0) continue;
+                                    if (mapDoc_.set(l, x, y, 0)) any = true;
+                                }
                             }
                         }
                         if (any) mapDoc_.endStroke(); else mapDoc_.cancelStroke();
@@ -3679,20 +3779,31 @@ void Engine::handleMapAction(const Ev& e) {
         std::vector<uint8_t> mask;
         if (mapSelectionMask(x0, y0, x1, y1, mask)) {
             const bool sc = mapScratchMode_;
-            const int l = sc ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
-            const bool okLayer = sc
-                ? (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0)
-                : (l >= 0 && l < mapDoc_.layerCount &&
-                   mapDoc_.layers[(size_t)l].type == 0 &&
-                   mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked);
-            if (okLayer) {
-                const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-                mapDoc_.beginStroke(l);
+            const bool allL = !sc && mapSelAllLayers_.load() != 0;
+            auto editableTile = [&](int l) {
+                return l >= 0 && l < mapDoc_.layerCount &&
+                       mapDoc_.layers[(size_t)l].type == 0 &&
+                       mapDoc_.layers[(size_t)l].visible && !mapDoc_.layers[(size_t)l].locked;
+            };
+            std::vector<int> cand;
+            if (sc) {
+                if (mapDoc_.scratchW > 0 && mapDoc_.scratchH > 0) cand.push_back(MapDoc::SCRATCH_LAYER);
+            } else if (allL) {
+                for (int l = 0; l < mapDoc_.layerCount; l++) if (editableTile(l)) cand.push_back(l);
+            } else if (editableTile(mapDoc_.activeLayer)) {
+                cand.push_back(mapDoc_.activeLayer);
+            }
+            const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+            if (!cand.empty() && cw > 0 && ch > 0) {
+                if (allL) mapDoc_.beginMultiStroke(cand);
+                else mapDoc_.beginStroke(cand[0]);
                 bool any = false;
-                for (int y = y0; y <= y1; y++) {
-                    for (int x = x0; x <= x1; x++) {
-                        if (mask[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] == 0) continue;
-                        if (mapDoc_.set(l, x, y, 0)) any = true;
+                for (int l : cand) {
+                    for (int y = y0; y <= y1; y++) {
+                        for (int x = x0; x <= x1; x++) {
+                            if (mask[(size_t)(y - y0) * (size_t)cw + (size_t)(x - x0)] == 0) continue;
+                            if (mapDoc_.set(l, x, y, 0)) any = true;
+                        }
                     }
                 }
                 if (any) mapDoc_.endStroke(); else mapDoc_.cancelStroke();

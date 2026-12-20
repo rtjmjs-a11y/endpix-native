@@ -11,8 +11,18 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 地图框选剪贴板(上次裁剪/复制的地块区域; 每张地图各自保存, 不跨地图). */
-data class MapClip(val w: Int, val h: Int, val ids: IntArray, val ox: Int = 0, val oy: Int = 0)
+/** 地图框选剪贴板的一段: layer=来源地块层号, ids 行优先(0=空). */
+data class MapClipLayer(val layer: Int, val ids: IntArray)
+
+/** 地图框选剪贴板(上次裁剪/复制的地块区域; 每张地图各自保存, 不跨地图).
+ *  allLayers=false: 单层剪贴板(layers 只有当前层一段, 粘贴时写到当时的活动层);
+ *  allLayers=true: 全部地块层剪贴板(layers 每段记录来源层号, 粘贴时按层号回写). */
+data class MapClip(
+    val w: Int, val h: Int,
+    val ox: Int = 0, val oy: Int = 0,
+    val allLayers: Boolean = false,
+    val layers: List<MapClipLayer>,
+)
 
 /** 最近加载过的安装包/文件夹快捷路径. */
 data class RecentLoad(val name: String, val uri: String, val folder: Boolean, val pinned: Boolean = false)
@@ -178,6 +188,8 @@ object MapHub {
     var autoTile by mutableStateOf(false)
     // 框选模式: 0=基础框选(矩形) 1=套索框选
     var selMode by mutableIntStateOf(0)
+    // 框选作用层: false=当前地块层 true=全部地块层(只含可见且未锁定的地块层, 跳过触发器层)
+    var selAllLayers by mutableStateOf(false)
     // 上次裁剪/复制剪贴板: 按地图标签(+草稿工作区)各自独立保存, 不跨地图; clipRev 触发 UI 刷新
     private val lastCrops = HashMap<String, MapClip>()
     var clipRev by mutableIntStateOf(0)
@@ -193,16 +205,35 @@ object MapHub {
         MapInput.selModeSet?.invoke(v)
     }
 
-    /** 裁剪(cut=true 清空选区, 一步撤销)或复制当前框选区域到本图剪贴板; res=[w,h,x0,y0,ids...]. */
+    fun changeSelAllLayers(all: Boolean) {
+        if (selAllLayers == all) return
+        selAllLayers = all
+        MapInput.selAllLayersSet?.invoke(all)
+    }
+
+    /** 裁剪(cut=true 清空选区, 一步撤销)或复制当前框选区域到本图剪贴板;
+     *  res=[w,h,x0,y0,allLayers,entryCount,(layer,ids[w*h])...]. */
     fun captureSelection(cut: Boolean): Boolean {
         val res = MapInput.selCapture?.invoke(cut) ?: return false
-        if (res.size < 4) return false
+        if (res.size < 6) return false
         val w = res[0]; val h = res[1]
-        if (w <= 0 || h <= 0 || res.size < 4 + w * h) return false
         val ox = res[2]; val oy = res[3]
-        val ids = res.copyOfRange(4, 4 + w * h)
-        if (ids.none { it != 0 }) return false
-        lastCrops[clipKey()] = MapClip(w, h, ids, ox, oy)
+        val allL = res[4] != 0
+        val entryN = res[5]
+        if (w <= 0 || h <= 0 || entryN <= 0) return false
+        val cellN = w * h
+        var p = 6
+        val layers = ArrayList<MapClipLayer>(entryN)
+        var any = false
+        for (i in 0 until entryN) {
+            if (p + 1 + cellN > res.size) return false
+            val layer = res[p]; p++
+            val ids = res.copyOfRange(p, p + cellN); p += cellN
+            if (ids.any { it != 0 }) any = true
+            layers.add(MapClipLayer(layer, ids))
+        }
+        if (!any) return false
+        lastCrops[clipKey()] = MapClip(w, h, ox, oy, allL, layers)
         clipRev++
         return true
     }
@@ -214,7 +245,16 @@ object MapHub {
         val lh = if (scratchMode) scratchH else (activeTab()?.hTiles ?: 0)
         val ax = if (lw > 0) c.ox.coerceIn(0, maxOf(0, lw - c.w)) else c.ox
         val ay = if (lh > 0) c.oy.coerceIn(0, maxOf(0, lh - c.h)) else c.oy
-        MapInput.pasteBegin?.invoke(c.w, c.h, ax, ay, c.ids)
+        // data = [entryCount, (layer, ids[w*h])...]
+        val cellN = c.w * c.h
+        val data = IntArray(1 + c.layers.size * (1 + cellN))
+        data[0] = c.layers.size
+        var p = 1
+        for (ly in c.layers) {
+            data[p++] = ly.layer
+            for (v in ly.ids) data[p++] = v
+        }
+        MapInput.pasteBegin?.invoke(c.w, c.h, ax, ay, c.allLayers, data)
         return true
     }
 

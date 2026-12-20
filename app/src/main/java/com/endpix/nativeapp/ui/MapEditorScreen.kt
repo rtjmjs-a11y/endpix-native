@@ -104,13 +104,14 @@ object MapInput {
     var marqueeState: ((IntArray) -> Unit)? = null
     // 套索选区顶点: out[0]=n, 之后成对坐标; 返回 n
     var selPoints: ((IntArray) -> Int)? = null
-    // 框选模式下发(0=基础 1=套索) / 裁剪复制(同步返回 [w,h,x0,y0,ids...]) / 删除 / 取消选区
+    // 框选模式下发(0=基础 1=套索) / 作用层(当前层/全部层) / 裁剪复制(同步) / 删除 / 取消选区
     var selModeSet: ((Int) -> Unit)? = null
+    var selAllLayersSet: ((Boolean) -> Unit)? = null
     var selCapture: ((Boolean) -> IntArray?)? = null
     var selDelete: (() -> Boolean)? = null
     var selCancel: (() -> Unit)? = null
-    // 上次裁剪/复制粘贴放置: begin(w,h,ox,oy,ids) / 确认 / 取消
-    var pasteBegin: ((Int, Int, Int, Int, IntArray) -> Unit)? = null
+    // 上次裁剪/复制粘贴放置: begin(w,h,ox,oy,allLayers,data=[entryCount,(layer,ids...)...]) / 确认 / 取消
+    var pasteBegin: ((Int, Int, Int, Int, Boolean, IntArray) -> Unit)? = null
     var pasteConfirm: (() -> Unit)? = null
     var pasteCancel: (() -> Unit)? = null
     // 粘贴放置态: [active, gx, gy] (gx/gy=剪贴板左上角地块坐标; -1=尚未落指)
@@ -288,9 +289,12 @@ fun MapEditorScreen(
             MapHub.showWorkspaceSwitch = false
         }
     }
-    // 当前框选模式同步给原生(切图/重进地图后恢复)
+    // 当前框选模式/作用层同步给原生(切图/重进地图后恢复)
     LaunchedEffect(MapHub.selMode) {
         MapInput.selModeSet?.invoke(MapHub.selMode)
+    }
+    LaunchedEffect(MapHub.selAllLayers) {
+        MapInput.selAllLayersSet?.invoke(MapHub.selAllLayers)
     }
     LaunchedEffect(Unit) {
         var tick = 0

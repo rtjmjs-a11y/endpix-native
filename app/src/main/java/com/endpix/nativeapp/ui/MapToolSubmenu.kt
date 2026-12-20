@@ -106,6 +106,12 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                     MenuBtn(4, i18n("套索框选", "Lasso marquee", "Seleksi laso"), 1, selected = MapHub.selMode == 1),
                 )) { id -> MapHub.changeSelMode(id) }
                 Spacer(Modifier.height(6.dp))
+                // 作用层: 当前地块层 / 全部地块层(只作用于地块层, 跳过触发器层)
+                SquareGrid(listOf(
+                    MenuBtn(101, i18n("当前层", "Current layer", "Lapisan saat ini"), 0, selected = !MapHub.selAllLayers),
+                    MenuBtn(58, i18n("全部层", "All layers", "Semua lapisan"), 1, selected = MapHub.selAllLayers),
+                )) { id -> MapHub.changeSelAllLayers(id == 1) }
+                Spacer(Modifier.height(6.dp))
                 // 裁剪/复制/确认/取消/删除已移到选区右下角的悬浮操控面板(与画布同款);
                 // 这里只保留「上次裁剪」进入粘贴放置态
                 SquareGrid(listOf(MenuBtn(33, i18n("上次裁剪"), 12))) { id ->

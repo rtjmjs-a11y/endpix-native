@@ -129,6 +129,8 @@ public:
 
     // undo (按笔); layer 默认 -1 = activeLayer, 传 SCRATCH_LAYER 记录草稿层笔画
     void beginStroke(int layer = -1);
+    // 多层同一笔: 一次撤销/重做同时恢复 layers 里的所有层(框选全部层 裁剪/删除/粘贴 用)
+    void beginMultiStroke(const std::vector<int>& layers);
     void endStroke();
     void cancelStroke();
     bool undo();
@@ -159,6 +161,8 @@ private:
         int kind = 0;                 // 0=瓦片, 1..=图层/对象/瓦片属性
         int layer = 0;
         std::vector<Change> changes;
+        // 多层笔画: 与 changes 一一对应的层号; 空=全部用 layer(兼容单层步骤)
+        std::vector<int> changeLayers;
         size_t bytes = 0;
         int a = 0, b = 0;             // 索引/对象 id
         float fOld = 0.f, fNew = 0.f;
@@ -173,7 +177,10 @@ private:
     };
 
     bool recording_ = false;
+    bool multiRecord_ = false;       // 多层笔画录制中
     int recordLayer_ = 0;
+    std::vector<int> recordLayers_;  // 多层笔画允许写入的层
+    std::vector<int> strokeLayers_;  // 多层笔画: 与 stroke_ 平行的层号
     std::vector<Change> stroke_;
     std::vector<UndoStep> undo_, redo_;
     size_t undoBytes_ = 0;

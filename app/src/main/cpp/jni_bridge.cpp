@@ -1441,6 +1441,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetSelMode(JNIEnv*, jobject, jin
     if (gEngine) gEngine->mapSetSelMode((int)mode);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetSelAllLayers(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->mapSetSelAllLayers(on != 0);
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSelPoints(JNIEnv* env, jobject, jintArray out) {
     if (!gEngine || !out) return 0;
@@ -1476,15 +1481,14 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapCancelSelection(JNIEnv*, jobject
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapPasteBegin(JNIEnv* env, jobject,
-        jint w, jint h, jint ox, jint oy, jintArray ids) {
-    if (!gEngine || !ids || w <= 0 || h <= 0) return;
-    const jsize n = env->GetArrayLength(ids);
-    if (n != (jsize)w * (jsize)h) return;
-    std::vector<jint> tmp((size_t)n);
-    env->GetIntArrayRegion(ids, 0, n, tmp.data());
-    std::vector<uint32_t> v((size_t)n);
-    for (jsize i = 0; i < n; i++) v[(size_t)i] = (uint32_t)tmp[(size_t)i];
-    gEngine->mapSetPasteClip((int)w, (int)h, (int)ox, (int)oy, v);
+        jint w, jint h, jint ox, jint oy, jboolean allLayers, jintArray data) {
+    if (!gEngine || !data || w <= 0 || h <= 0) return;
+    const jsize n = env->GetArrayLength(data);
+    if (n < 1) return;
+    std::vector<int32_t> v((size_t)n);
+    env->GetIntArrayRegion(data, 0, n, v.data());
+    gEngine->mapSetPasteClip((int)w, (int)h, (int)ox, (int)oy,
+                             allLayers == JNI_TRUE, v);
 }
 
 extern "C" JNIEXPORT void JNICALL

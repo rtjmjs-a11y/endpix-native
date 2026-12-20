@@ -263,7 +263,7 @@ fun MapMarqueeOverlay(modifier: Modifier = Modifier) {
         val pf = pasteFrame
         val c = clip
         if (pf != null && pf.gx >= 0 && pf.gy >= 0 && c != null &&
-            c.w > 0 && c.h > 0 && c.ids.size >= c.w * c.h
+            c.w > 0 && c.h > 0 && c.layers.isNotEmpty()
         ) {
             val v = pf.view
             val zoom = v[0]
@@ -306,42 +306,48 @@ fun MapMarqueeOverlay(modifier: Modifier = Modifier) {
 
                     val im = img
                     val bm = bmp
-                    for (y in yStart..yEnd) {
-                        val rowOff = y * c.w
-                        for (x in xStart..xEnd) {
-                            val id = c.ids[rowOff + x]
-                            if (id == 0) continue
-                            val left = sx(gx + x)
-                            val top = sy(gy + y)
-                            var drawn = false
-                            if (im != null && bm != null && tsCols > 0 && tsRows > 0 &&
-                                tsTileW > 0 && tsTileH > 0
-                            ) {
-                                val zero = id - 1
-                                if (zero >= 0) {
-                                    val col = zero % tsCols
-                                    val row = zero / tsCols
-                                    val srcX = tsMargin + col * (tsTileW + tsSpacing)
-                                    val srcY = tsMargin + row * (tsTileH + tsSpacing)
-                                    if (row < tsRows && srcX >= 0 && srcY >= 0 &&
-                                        srcX + tsTileW <= bm.width && srcY + tsTileH <= bm.height
-                                    ) {
-                                        drawImage(
-                                            image = im,
-                                            srcOffset = IntOffset(srcX, srcY),
-                                            srcSize = IntSize(tsTileW, tsTileH),
-                                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                                            dstSize = IntSize(dstW, dstH),
-                                            alpha = 0.72f,
-                                            filterQuality = FilterQuality.None
-                                        )
-                                        drawn = true
+                    // 全部层剪贴板: 按层号从小到大(底→顶)依次叠画, 与地图图层绘制顺序一致
+                    val entries = if (c.layers.size > 1) c.layers.sortedBy { it.layer } else c.layers
+                    for (ly in entries) {
+                        val ids = ly.ids
+                        if (ids.size < c.w * c.h) continue
+                        for (y in yStart..yEnd) {
+                            val rowOff = y * c.w
+                            for (x in xStart..xEnd) {
+                                val id = ids[rowOff + x]
+                                if (id == 0) continue
+                                val left = sx(gx + x)
+                                val top = sy(gy + y)
+                                var drawn = false
+                                if (im != null && bm != null && tsCols > 0 && tsRows > 0 &&
+                                    tsTileW > 0 && tsTileH > 0
+                                ) {
+                                    val zero = id - 1
+                                    if (zero >= 0) {
+                                        val col = zero % tsCols
+                                        val row = zero / tsCols
+                                        val srcX = tsMargin + col * (tsTileW + tsSpacing)
+                                        val srcY = tsMargin + row * (tsTileH + tsSpacing)
+                                        if (row < tsRows && srcX >= 0 && srcY >= 0 &&
+                                            srcX + tsTileW <= bm.width && srcY + tsTileH <= bm.height
+                                        ) {
+                                            drawImage(
+                                                image = im,
+                                                srcOffset = IntOffset(srcX, srcY),
+                                                srcSize = IntSize(tsTileW, tsTileH),
+                                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                                                dstSize = IntSize(dstW, dstH),
+                                                alpha = 0.72f,
+                                                filterQuality = FilterQuality.None
+                                            )
+                                            drawn = true
+                                        }
                                     }
                                 }
-                            }
-                            if (!drawn) {
-                                // 无图集/图集越界: 退回半透明小方框
-                                drawRect(Ep.Accent.copy(alpha = 0.35f), Offset(left, top), Size(cellW, cellH))
+                                if (!drawn) {
+                                    // 无图集/图集越界: 退回半透明小方框
+                                    drawRect(Ep.Accent.copy(alpha = 0.35f), Offset(left, top), Size(cellW, cellH))
+                                }
                             }
                         }
                     }

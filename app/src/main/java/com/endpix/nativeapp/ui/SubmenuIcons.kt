@@ -101,6 +101,12 @@ fun SubIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22
                 box(7.5f, 7.5f, 9f, 9f)
                 box(3f, 12f, 9f, 9f)
             }
+            101 -> { // 当前层: 单个方块 + 层内横纹
+                box(4.5f, 4.5f, 15f, 15f)
+                line(8f, 9.5f, 16f, 9.5f)
+                line(8f, 12f, 16f, 12f)
+                line(8f, 14.5f, 13f, 14.5f)
+            }
             59 -> { // 全部帧: 两张错开的相框
                 box(4f, 5.5f, 13f, 10.5f)
                 box(7f, 9.5f, 13f, 10.5f)

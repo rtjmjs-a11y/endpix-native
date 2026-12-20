@@ -17,7 +17,7 @@ static constexpr size_t UNDO_MAX_BYTES = 64u * 1024u * 1024u;
 static constexpr uint32_t EPM_EXT_MAGIC = 0x31584545u;   // 图层名/触发器/瓦片属性扩展块
 static constexpr uint32_t EPM_REV_MAGIC = 0x31564552u;   // 'REV1': 尾部 rev, 供撤销历史对齐
 static constexpr uint32_t HIST_MAGIC = 0x31545348u;      // 'HST1'
-static constexpr uint32_t HIST_VERSION = 1u;
+static constexpr uint32_t HIST_VERSION = 2u;             // v2: 每条变更带层号(多层单步撤销); 仍可读 v1
 static constexpr size_t HIST_MAX_BYTES = 8u * 1024u * 1024u;
 
 enum : int {
@@ -296,9 +296,12 @@ bool MapDoc::set(int layer, int x, int y, uint32_t id) {
     const size_t idx = (size_t)(y % CHUNK) * CHUNK + (x % CHUNK);
     const uint32_t old = (*c)[idx];
     if (old == id) return false;
-    if (recording_ && layer == recordLayer_) {
+    if (recording_ && (multiRecord_
+            ? std::find(recordLayers_.begin(), recordLayers_.end(), layer) != recordLayers_.end()
+            : layer == recordLayer_)) {
         const int rowStride = isScratch ? scratchW : wTiles;
         stroke_.push_back({(uint32_t)((uint32_t)y * (uint32_t)rowStride + (uint32_t)x), old, id});
+        if (multiRecord_) strokeLayers_.push_back(layer);
     }
     (*c)[idx] = id;
     dirtyChunks.insert(layerChunkKey(layer, cx, cy));
@@ -368,28 +371,57 @@ int MapDoc::floodFill(int layer, int x, int y, uint32_t id) {
 void MapDoc::beginStroke(int layer) {
     if (recording_) return;
     recording_ = true;
+    multiRecord_ = false;
+    recordLayers_.clear();
+    strokeLayers_.clear();
     recordLayer_ = layer >= 0 ? layer : activeLayer;
+    stroke_.clear();
+}
+
+void MapDoc::beginMultiStroke(const std::vector<int>& layers) {
+    if (recording_) return;
+    recording_ = true;
+    multiRecord_ = true;
+    recordLayers_ = layers;
+    strokeLayers_.clear();
+    recordLayer_ = layers.empty() ? activeLayer : layers[0];
     stroke_.clear();
 }
 
 void MapDoc::endStroke() {
     if (!recording_) return;
     recording_ = false;
-    if (stroke_.empty()) return;
+    const bool multi = multiRecord_;
+    multiRecord_ = false;
+    recordLayers_.clear();
+    if (stroke_.empty()) {
+        strokeLayers_.clear();
+        return;
+    }
     UndoStep st;
     st.layer = recordLayer_;
     st.changes.swap(stroke_);
-    st.bytes = st.changes.size() * sizeof(Change) + 24;
+    if (multi) st.changeLayers.swap(strokeLayers_);
+    else strokeLayers_.clear();
+    st.bytes = st.changes.size() * sizeof(Change) + st.changeLayers.size() * sizeof(int) + 24;
     pushUndo(std::move(st));
 }
 
 void MapDoc::cancelStroke() {
     if (!recording_) return;
     recording_ = false;
-    if (stroke_.empty()) return;
+    const bool multi = multiRecord_;
+    multiRecord_ = false;
+    recordLayers_.clear();
+    if (stroke_.empty()) {
+        strokeLayers_.clear();
+        return;
+    }
     UndoStep st;
     st.layer = recordLayer_;
     st.changes.swap(stroke_);
+    if (multi) st.changeLayers.swap(strokeLayers_);
+    else strokeLayers_.clear();
     applyChange(st, true);
 }
 
@@ -404,23 +436,30 @@ void MapDoc::pushUndo(UndoStep&& st) {
 }
 
 void MapDoc::applyChange(const UndoStep& st, bool useOld) {
-    const bool isScratch = st.layer == SCRATCH_LAYER;
-    if (!isScratch && (st.layer < 0 || st.layer >= layerCount)) return;
-    const int lw = isScratch ? scratchW : wTiles;
-    const int lh = isScratch ? scratchH : hTiles;
+    const int n = (int)st.changes.size();
+    const bool multi = !st.changeLayers.empty() && st.changeLayers.size() == st.changes.size();
+    if (!multi) {
+        const bool isScratch = st.layer == SCRATCH_LAYER;
+        if (!isScratch && (st.layer < 0 || st.layer >= layerCount)) return;
+    }
     // 撤销(useOld)按逆序回放: 同一格在一笔里改过多次(如先画中心再自动重排成边)时,
     // 正序会把旧值覆盖成中间值, 逆序才能回到落笔前的原值; 重做仍按正序到最终值.
-    const int n = (int)st.changes.size();
     for (int ci = 0; ci < n; ci++) {
-        const Change& ch = st.changes[(size_t)(useOld ? (n - 1 - ci) : ci)];
+        const int idx = useOld ? (n - 1 - ci) : ci;
+        const Change& ch = st.changes[(size_t)idx];
+        const int layer = multi ? st.changeLayers[(size_t)idx] : st.layer;
+        const bool isScratch = layer == SCRATCH_LAYER;
+        if (!isScratch && (layer < 0 || layer >= layerCount)) continue;
+        const int lw = isScratch ? scratchW : wTiles;
+        const int lh = isScratch ? scratchH : hTiles;
         const int x = (int)(ch.index % (uint32_t)lw);
         const int y = (int)(ch.index / (uint32_t)lw);
         if (x < 0 || y < 0 || x >= lw || y >= lh) continue;
         const int cx = x / CHUNK, cy = y / CHUNK;
-        std::vector<uint32_t>* c = chunkForWrite(st.layer, cx, cy, true);
+        std::vector<uint32_t>* c = chunkForWrite(layer, cx, cy, true);
         if (!c) continue;
         (*c)[(size_t)(y % CHUNK) * CHUNK + (x % CHUNK)] = useOld ? ch.oldId : ch.newId;
-        dirtyChunks.insert(layerChunkKey(st.layer, cx, cy));
+        dirtyChunks.insert(layerChunkKey(layer, cx, cy));
     }
     rev++;
 }
@@ -582,6 +621,9 @@ void MapDoc::applyMetaUndo(UndoStep& st, bool useOld) {
 
 void MapDoc::clearHistory() {
     recording_ = false;
+    multiRecord_ = false;
+    recordLayers_.clear();
+    strokeLayers_.clear();
     stroke_.clear();
     undo_.clear();
     redo_.clear();
@@ -1428,13 +1470,14 @@ bool MapDoc::load(const std::string& path) {
 bool MapDoc::saveHistory(const std::string& path) const {
     if (path.empty() || undo_.empty()) return false;
     const size_t stepHead = 9;   // kind + layer + count
+    const size_t recSize = 16;   // index + oldId + newId + layer(v2)
     size_t budget = HIST_MAX_BYTES;
     std::vector<const UndoStep*> redoKeep, undoKeep;
     size_t redoBytes = 0;
     for (int i = (int)redo_.size() - 1; i >= 0; i--) {
         if (redo_[(size_t)i].kind != UK_TILES || redo_[(size_t)i].changes.empty()) break;
         if (redo_[(size_t)i].layer == SCRATCH_LAYER) continue;
-        const size_t sz = stepHead + redo_[(size_t)i].changes.size() * 12;
+        const size_t sz = stepHead + redo_[(size_t)i].changes.size() * recSize;
         if (redoBytes + sz > budget / 2) break;
         redoBytes += sz;
         redoKeep.push_back(&redo_[(size_t)i]);
@@ -1444,7 +1487,7 @@ bool MapDoc::saveHistory(const std::string& path) const {
     for (int i = (int)undo_.size() - 1; i >= 0; i--) {
         if (undo_[(size_t)i].kind != UK_TILES || undo_[(size_t)i].changes.empty()) break;
         if (undo_[(size_t)i].layer == SCRATCH_LAYER) continue;
-        const size_t sz = stepHead + undo_[(size_t)i].changes.size() * 12;
+        const size_t sz = stepHead + undo_[(size_t)i].changes.size() * recSize;
         if (sz > budget) break;
         budget -= sz;
         undoKeep.push_back(&undo_[(size_t)i]);
@@ -1464,10 +1507,13 @@ bool MapDoc::saveHistory(const std::string& path) const {
         b.push_back((uint8_t)UK_TILES);
         putU32(b, (uint32_t)st.layer);
         putU32(b, (uint32_t)st.changes.size());
-        for (const auto& ch : st.changes) {
+        const bool multi = st.changeLayers.size() == st.changes.size();
+        for (size_t k = 0; k < st.changes.size(); k++) {
+            const auto& ch = st.changes[k];
             putU32(b, ch.index);
             putU32(b, ch.oldId);
             putU32(b, ch.newId);
+            putU32(b, (uint32_t)(multi ? st.changeLayers[k] : st.layer));
         }
     };
     for (const UndoStep* st : undoKeep) putStep(*st);
@@ -1495,7 +1541,8 @@ int MapDoc::loadHistory(const std::string& path) {
     std::vector<uint8_t> f;
     if (!readWhole(path, f)) return 0;
     if (f.size() < 24) return 0;
-    if (getU32(f.data()) != HIST_MAGIC || getU32(f.data() + 4) != HIST_VERSION) return 0;
+    const uint32_t ver = getU32(f.data() + 4);
+    if (getU32(f.data()) != HIST_MAGIC || (ver != 1u && ver != HIST_VERSION)) return 0;
     const uint64_t hrev = (uint64_t)getU32(f.data() + 8) |
                           ((uint64_t)getU32(f.data() + 12) << 32);
     if (hrev != rev) return 0;   // 过期/不对应同一地图状态
@@ -1503,6 +1550,7 @@ int MapDoc::loadHistory(const std::string& path) {
     const uint32_t redoN = getU32(f.data() + 20);
     if (undoN > 200000u || redoN > 200000u) return 0;
     const size_t cellN = (size_t)wTiles * (size_t)hTiles;
+    const size_t recSize = ver >= 2u ? 16 : 12;
     size_t p = 24;
     std::vector<UndoStep> undoNew, redoNew;
     undoNew.reserve(undoN);
@@ -1515,18 +1563,27 @@ int MapDoc::loadHistory(const std::string& path) {
             const uint32_t cn = getU32(f.data() + p); p += 4;
             if (kind != UK_TILES || cn == 0 || cn > cellN) return false;
             if (layer < 0 || layer >= layerCount) return false;
-            if (p + (size_t)cn * 12 > f.size()) return false;
+            if (p + (size_t)cn * recSize > f.size()) return false;
             UndoStep st;
             st.kind = UK_TILES;
             st.layer = layer;
             st.changes.resize(cn);
+            bool anyOtherLayer = false;
+            if (recSize == 16) st.changeLayers.resize(cn);
             for (uint32_t k = 0; k < cn; k++) {
                 st.changes[k].index = getU32(f.data() + p); p += 4;
                 st.changes[k].oldId = getU32(f.data() + p); p += 4;
                 st.changes[k].newId = getU32(f.data() + p); p += 4;
                 if (st.changes[k].index >= cellN) return false;
+                if (recSize == 16) {
+                    const int cl = (int)getU32(f.data() + p); p += 4;
+                    if (cl < 0 || cl >= layerCount) return false;
+                    st.changeLayers[k] = cl;
+                    if (cl != layer) anyOtherLayer = true;
+                }
             }
-            st.bytes = st.changes.size() * sizeof(Change) + 24;
+            if (!anyOtherLayer) st.changeLayers.clear();
+            st.bytes = st.changes.size() * sizeof(Change) + st.changeLayers.size() * sizeof(int) + 24;
             out.push_back(std::move(st));
         }
         return true;

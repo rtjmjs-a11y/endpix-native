@@ -2807,6 +2807,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.selModeSet = { m ->
             if (started) try { nativeMapSetSelMode(m) } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapInput.selAllLayersSet = { on ->
+            if (started) try { nativeMapSetSelAllLayers(if (on) 1 else 0) } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapInput.selPoints = { out ->
             try { nativeMapSelPoints(out) } catch (_: Throwable) { 0 }
         }
@@ -2819,8 +2822,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.selCancel = {
             if (started) try { nativeMapCancelSelection() } catch (_: Throwable) { }
         }
-        com.endpix.nativeapp.ui.MapInput.pasteBegin = { w, h, ox, oy, ids ->
-            if (started) try { nativeMapPasteBegin(w, h, ox, oy, ids) } catch (_: Throwable) { }
+        com.endpix.nativeapp.ui.MapInput.pasteBegin = { w, h, ox, oy, allLayers, data ->
+            if (started) try { nativeMapPasteBegin(w, h, ox, oy, allLayers, data) } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapInput.pasteConfirm = {
             if (started) try { nativeMapPasteConfirm() } catch (_: Throwable) { }
@@ -9980,11 +9983,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapMarqueeState(out: IntArray)
     private external fun nativeMapShapePoints(out: IntArray): Int
     private external fun nativeMapSetSelMode(mode: Int)
+    private external fun nativeMapSetSelAllLayers(on: Int)
     private external fun nativeMapSelPoints(out: IntArray): Int
     private external fun nativeMapSelCapture(cut: Boolean): IntArray?
     private external fun nativeMapSelDelete(): Boolean
     private external fun nativeMapCancelSelection()
-    private external fun nativeMapPasteBegin(w: Int, h: Int, ox: Int, oy: Int, ids: IntArray)
+    private external fun nativeMapPasteBegin(w: Int, h: Int, ox: Int, oy: Int, allLayers: Boolean, data: IntArray)
     private external fun nativeMapPasteConfirm()
     private external fun nativeMapPasteCancel()
     private external fun nativeMapPasteState(out: IntArray)

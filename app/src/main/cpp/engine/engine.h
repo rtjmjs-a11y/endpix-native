@@ -356,6 +356,9 @@ public:
         if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
     }
     int mapSelMode() const { return mapSelMode_.load(); }
+    // 框选作用层: false=当前地块层(默认) true=全部地块层(只含可见且未锁定的地块层, 不含触发器层)
+    void mapSetSelAllLayers(bool on) { mapSelAllLayers_.store(on ? 1 : 0); }
+    int mapSelAllLayers() const { return mapSelAllLayers_.load(); }
     // 套索选区顶点(地块坐标): out[0]=n, 之后 x0,y0,...; 返回 n
     int mapSelPoints(int* out, int cap) const {
         std::lock_guard<std::mutex> lk(selPtsMu_);
@@ -368,7 +371,8 @@ public:
         }
         return m;
     }
-    // 框选裁剪/复制(同步): out = [w, h, x0, y0, ids...]; cut=true 时清空选区内非空地块(一步撤销)
+    // 框选裁剪/复制(同步): out = [w, h, x0, y0, allLayers, entryCount, (layer, ids[w*h])...]
+    // 当前层: entryCount=1; 全部层: 每个在选区内有非空地块的可见未锁地块层一条。cut=true 时清空选区内非空地块(一步撤销)
     bool mapSelCaptureSync(bool cut, std::vector<int32_t>& out);
     // 框选删除(同步): 清空选区内非空地块(一步撤销)并清选区; 返回是否有有效选区/图层
     bool mapSelDeleteSync();
@@ -381,8 +385,9 @@ public:
         if (queue_.size() < 4096) queue_.push_back({136, 0.0f, 0.0f, 0.0f});
     }
     // 上次裁剪/复制粘贴: UI 线程传入剪贴板(每张地图由 Kotlin 各自保存)与初始左上角(ox,oy);
-    // 进入放置态(幽灵立即出现在初始位置, 可拖动), 由确认/取消结束
-    void mapSetPasteClip(int w, int h, int ox, int oy, const std::vector<uint32_t>& ids);
+    // data = [entryCount, (layer, ids[w*h])...]; allLayers=false 时取第一条并在确认时写入当前层,
+    // allLayers=true 时按各条记录的层号回写(全部地块层剪贴板)。进入放置态由确认/取消结束
+    void mapSetPasteClip(int w, int h, int ox, int oy, bool allLayers, const std::vector<int32_t>& data);
     // 确认粘贴: 排队到渲染线程把幽灵当前落点写入当前图层(一步撤销)
     void requestMapPasteConfirm() {
         std::lock_guard<std::mutex> lk(mu_);
@@ -939,12 +944,15 @@ private:
     std::atomic<int> mapMarqueeX0_{0}, mapMarqueeY0_{0}, mapMarqueeX1_{0}, mapMarqueeY1_{0};
     bool mapMarqueeDrag_ = false;
     std::atomic<int> mapSelMode_{0};          // 0=基础框选 1=套索框选
+    std::atomic<int> mapSelAllLayers_{0};     // 框选作用层: 0=当前地块层 1=全部地块层
     mutable std::mutex selPtsMu_;
     std::vector<int> mapSelPts_;
     // 上次裁剪剪贴板(运行时; 每张地图在 Kotlin 侧各自保存一份, 不跨地图)
     mutable std::mutex mapPasteMu_;
     int mapPasteW_ = 0, mapPasteH_ = 0;
-    std::vector<uint32_t> mapPasteIds_;
+    bool mapPasteAllLayers_ = false;
+    std::vector<uint32_t> mapPasteIds_;                                    // 当前层剪贴板
+    std::vector<std::pair<int, std::vector<uint32_t>>> mapPasteLayerIds_;  // 全部层剪贴板: (层号,网格)
     std::atomic<int> mapPasteActive_{0};
     std::atomic<int> mapPasteGX_{-1}, mapPasteGY_{-1};
     // 套索/多边形顶点(地块坐标, 成对存放); UI 线程读, 渲染线程写 → 加锁
