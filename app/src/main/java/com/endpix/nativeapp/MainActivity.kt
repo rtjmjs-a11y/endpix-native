@@ -651,15 +651,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun mapNameFile(id: Int) = java.io.File(mapDir(), "map_$id.name")
     private fun mapScratchFile(id: Int) = java.io.File(mapDir(), "scratch_$id.eps")
     private fun mapAssembleFile(id: Int) = java.io.File(mapDir(), "assemble_$id.eps")
-    /** 组装块每个组装地块集层独立数据文件: assemble_<地图id>_<地块集id>.eps */
+    /** 组装块创建集底层文件(层 0 沿用旧文件名): assemble_<地图id>_<集id>.eps */
     private fun assembleTsFile(id: Int, tsId: Int) = java.io.File(mapDir(), "assemble_${id}_${tsId}.eps")
-    /** -2=原生草稿未对应组装块层; 0=未选中的普通组装草稿; >0=当前装载的组装地块集 id */
+    /** 组装块创建集内某层数据文件: 层 0 = 旧文件, 其它层 = assemble_<地图id>_<集id>_<层id>.eps */
+    private fun assembleLayerFile(id: Int, setId: Int, layerId: Int): java.io.File =
+        if (layerId == 0) assembleTsFile(id, setId)
+        else java.io.File(mapDir(), "assemble_${id}_${setId}_${layerId}.eps")
+    /** -2=原生草稿未对应组装块层; 0=未选中的普通组装草稿; >0=当前装载的组装创建集 id */
     private var nativeAssembleTsId = -2
-    /** 草稿工作区独立文件: 1=平铺化 scratch_<id>.eps, 2=组装块(激活组装地块集独立文件/普通 assemble_<id>.eps) */
+    /** 当前装载的创建集内图层 id (<= -1 表示无创建集) */
+    private var nativeAssembleLayerId = -1
+    /** 草稿工作区独立文件: 1=平铺化 scratch_<id>.eps, 2=组装块(当前集当前层独立文件/普通 assemble_<id>.eps) */
     private fun draftFile(kind: Int, id: Int): java.io.File =
         if (kind == 2) {
-            val ts = com.endpix.nativeapp.ui.MapHub.enabledExtraTilesetId
-            if (ts > 0) assembleTsFile(id, ts) else mapAssembleFile(id)
+            val hub = com.endpix.nativeapp.ui.MapHub
+            val set = hub.activeAssembleSet()
+            if (set != null) {
+                val lid = set.currentLayer?.id ?: 0
+                assembleLayerFile(id, set.id, lid)
+            } else mapAssembleFile(id)
         } else mapScratchFile(id)
 
     private fun deleteAssembleTsFiles(id: Int) {
@@ -672,24 +682,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { }
     }
 
-    /** 读取指定组装块层数据: tsId>0=该组装地块集独立文件(独立尺寸), tsId<=0=普通组装草稿. */
+    /** 读取指定组装块创建集当前图层数据: tsId>0=该集当前层文件(独立尺寸), tsId<=0=普通组装草稿. */
     private fun loadAssembleScratch(id: Int, tsId: Int) {
         if (!started) return
         val hub = com.endpix.nativeapp.ui.MapHub
-        val ts = if (tsId > 0) hub.extraTilesets.firstOrNull { it.id == tsId } else null
-        val target = if (ts != null) ts.id else 0
-        val f = if (id > 0) (if (target > 0) assembleTsFile(id, target) else mapAssembleFile(id)) else null
+        val set = if (tsId > 0) hub.extraTilesets.firstOrNull { it.id == tsId } else null
+        val layer = set?.currentLayer
+        val target = if (set != null) set.id else 0
+        val layerId = if (set != null) (layer?.id ?: 0) else -1
+        val f = if (id > 0) {
+            if (set != null) assembleLayerFile(id, set.id, layerId.coerceAtLeast(0))
+            else mapAssembleFile(id)
+        } else null
         val loaded = if (f != null && f.exists() && f.length() >= 12) {
             try { nativeMapScratchLoad(f.absolutePath) } catch (_: Throwable) { false }
         } else false
         if (!loaded) nativeMapScratchReset()
         val t = hub.activeTab()
         val maxDim = com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM
-        val tw = (if (ts != null) ts.cols else t?.draftAssembleW ?: 32).coerceIn(1, maxDim)
-        val th = (if (ts != null) ts.rows else t?.draftAssembleH ?: 32).coerceIn(1, maxDim)
+        val tw = (layer?.cols ?: set?.cols ?: t?.draftAssembleW ?: 32).coerceIn(1, maxDim)
+        val th = (layer?.rows ?: set?.rows ?: t?.draftAssembleH ?: 32).coerceIn(1, maxDim)
         // 读取/重置后按元数据尺寸对齐(尺寸相同为 no-op; 离线改过尺寸时裁/扩保留左上)
         try { nativeMapScratchResize(tw, th, 1, 1) } catch (_: Throwable) { }
         nativeAssembleTsId = target
+        nativeAssembleLayerId = layerId
         hub.scratchW = tw
         hub.scratchH = th
     }
@@ -698,23 +714,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyMapLayerViewMode() {
         if (!started) return
         try {
-            nativeMapSetLayerViewMode(com.endpix.nativeapp.ui.MapHub.assembleViewMode)
+            nativeMapSetLayerViewMode(com.endpix.nativeapp.ui.MapHub.mapLayerViewMode)
         } catch (_: Throwable) { }
     }
 
-    /** 组装块分层叠加: 按当前显示模式/层序把活动层下方、上方的其它层 EPS 文件下发给原生渲染. */
+    /** 组装块分层叠加: 按当前创建集模式/层序把当前层下方、上方的其它层 EPS 文件下发给原生渲染. */
     private fun refreshAssembleOverlays() {
         if (!started) return
         try {
             val hub = com.endpix.nativeapp.ui.MapHub
             val id = hub.activeId
-            if (hub.draftKind != 2 || id <= 0 || !hub.visible) {
+            val set = hub.activeAssembleSet()
+            if (hub.draftKind != 2 || id <= 0 || !hub.visible || set == null) {
                 nativeMapSetAssembleOverlays(emptyArray<String>(), emptyArray<String>())
                 return
             }
             fun paths(ids: List<Int>): Array<String> =
-                ids.mapNotNull { tsId ->
-                    val f = assembleTsFile(id, tsId)
+                ids.mapNotNull { lid ->
+                    val f = assembleLayerFile(id, set.id, lid)
                     if (f.exists() && f.length() >= 12) f.absolutePath else null
                 }.toTypedArray()
             val pair = hub.assembleOverlayLayers()
@@ -782,14 +799,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } catch (_: Throwable) { }
         }
         val id = hub.activeId
-        val tsId = hub.enabledExtraTilesetId
-        val ts = if (tsId > 0) hub.extraTilesets.firstOrNull { it.id == tsId } else null
+        val set = hub.activeAssembleSet()
+        val layer = set?.currentLayer
         val t = hub.activeTab()
-        val tw = (ts?.cols ?: t?.draftAssembleW ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
-        val th = (ts?.rows ?: t?.draftAssembleH ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+        val tw = (layer?.cols ?: set?.cols ?: t?.draftAssembleW ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
+        val th = (layer?.rows ?: set?.rows ?: t?.draftAssembleH ?: 32).coerceIn(1, com.endpix.nativeapp.ui.MapHub.EXTRA_MAX_DIM)
         if (id > 0) {
             val f = try {
-                if (tsId > 0) assembleTsFile(id, tsId) else mapAssembleFile(id)
+                if (set != null) assembleLayerFile(id, set.id, layer?.id ?: 0) else mapAssembleFile(id)
             } catch (_: Throwable) { null }
             if (f != null && f.exists() && f.length() >= 12) {
                 parseEpsGridSnapshot(f)?.let { return it }
@@ -827,9 +844,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 out[ts.id] = live
                 continue
             }
-            val f = if (mapId > 0) assembleTsFile(mapId, ts.id) else null
+            val layer = ts.currentLayer
+            val f = if (mapId > 0) assembleLayerFile(mapId, ts.id, layer?.id ?: 0) else null
             val g = if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) else null
-            out[ts.id] = g ?: intArrayOf(ts.cols, ts.rows, 0)
+            out[ts.id] = g ?: intArrayOf(layer?.cols ?: ts.cols, layer?.rows ?: ts.rows, 0)
         }
         return out
     }
@@ -2193,6 +2211,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (hub.draftKind != 0) {
             hub.draftKind = 0
             nativeAssembleTsId = -2
+            nativeAssembleLayerId = -1
             hub.showTilingObjects = false
             hub.showExtraTilesets = false
             if (hub.tool == 7 || hub.tool == 8 || hub.tool == 9) hub.chooseTool(0)
@@ -2542,11 +2561,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val tsId = if (k == 2) hub.enabledExtraTilesetId else -1
                 val msg: String
                 if (k == 2 && tsId > 0) {
-                    // 组装块当前选中组装地块集: 调整的是该层尺寸并写入它自己的数据文件
+                    // 组装块当前创建集: 调整集尺寸(所有层元数据同步)并写入当前层数据文件
                     hub.resizeExtraTilesetByWorkspace(tsId, nw, nh)
+                    val layerId = hub.activeAssembleLayer()?.id ?: 0
                     nativeAssembleTsId = tsId
-                    nativeMapScratchSave(assembleTsFile(id, tsId).absolutePath)
-                    msg = i18n("组装地块集尺寸已调整为 ${nw}×${nh}", "Assembled tileset resized to ${nw}×${nh}", "Ukuran tileset rakitan diubah ke ${nw}×${nh}")
+                    nativeAssembleLayerId = layerId
+                    nativeMapScratchSave(assembleLayerFile(id, tsId, layerId).absolutePath)
+                    msg = i18n("组装块尺寸已调整为 ${nw}×${nh}", "Assembly resized to ${nw}×${nh}", "Ukuran blok rakitan diubah ke ${nw}×${nh}")
                 } else {
                     if (k == 2) { t.draftAssembleW = nw; t.draftAssembleH = nh }
                     else { t.draftTilingW = nw; t.draftTilingH = nh }
@@ -2897,7 +2918,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (prev != 0 && id > 0 && nativeMapScratchDirty()) {
                     nativeMapScratchSave(draftFile(prev, id).absolutePath)
                 }
-                if (prev == 2) nativeAssembleTsId = -2
+                if (prev == 2) {
+                    nativeAssembleTsId = -2
+                    nativeAssembleLayerId = -1
+                }
                 if (next == 0) {
                     nativeMapSetScratchMode(0)
                 } else {
@@ -2923,19 +2947,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
-        // 组装块切换当前组装地块集: 先保存旧层独立文件, 再读取新层独立文件/尺寸(层数据互不影响)
+        // 组装块切换创建集或集内当前图层: 先保存旧层文件, 再读取新当前层文件/尺寸
         com.endpix.nativeapp.ui.MapHub.onExtraTilesetSwitch = { newIdRaw ->
             if (started) try {
                 val hub = com.endpix.nativeapp.ui.MapHub
                 val id = hub.activeId
                 if (hub.draftKind == 2 && id > 0) {
                     val newId = if (newIdRaw > 0 && hub.extraTilesets.any { it.id == newIdRaw }) newIdRaw else 0
-                    val old = nativeAssembleTsId
-                    if (old != newId) {
-                        if (old >= 0 && nativeMapScratchDirty() &&
-                            (old == 0 || hub.extraTilesets.any { it.id == old })) {
-                            val oldFile = if (old > 0) assembleTsFile(id, old) else mapAssembleFile(id)
-                            nativeMapScratchSave(oldFile.absolutePath)
+                    val newSet = hub.extraTilesets.firstOrNull { it.id == newId }
+                    val newLayerId = newSet?.let { it.currentLayer?.id ?: 0 } ?: -1
+                    val oldSet = nativeAssembleTsId
+                    val oldLayer = nativeAssembleLayerId
+                    if (oldSet != newId || oldLayer != newLayerId) {
+                        if (oldSet >= 0 && nativeMapScratchDirty()) {
+                            if (oldSet == 0) {
+                                nativeMapScratchSave(mapAssembleFile(id).absolutePath)
+                            } else {
+                                val oldSetObj = hub.extraTilesets.firstOrNull { it.id == oldSet }
+                                val oldLayerOk = oldSetObj?.layers?.any { it.id == oldLayer } == true
+                                if (oldLayerOk) {
+                                    nativeMapScratchSave(
+                                        assembleLayerFile(id, oldSet, oldLayer).absolutePath
+                                    )
+                                }
+                            }
                         }
                         loadAssembleScratch(id, newId)
                     }
@@ -2943,7 +2978,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
-        // 编辑弹窗修改了当前激活组装地块集的尺寸: 同步 resize 原生草稿并写回该层独立文件
+        // 编辑弹窗修改了当前创建集的尺寸: 同步 resize 原生草稿并写回当前层文件
         com.endpix.nativeapp.ui.MapHub.onExtraTilesetResize = { tsId, c, r ->
             if (started) try {
                 val hub = com.endpix.nativeapp.ui.MapHub
@@ -2955,8 +2990,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     nativeMapScratchResize(nw, nh, 1, 1)
                     hub.scratchW = nw
                     hub.scratchH = nh
+                    val layerId = hub.activeAssembleLayer()?.id ?: 0
                     nativeAssembleTsId = tsId
-                    nativeMapScratchSave(assembleTsFile(id, tsId).absolutePath)
+                    nativeAssembleLayerId = layerId
+                    nativeMapScratchSave(assembleLayerFile(id, tsId, layerId).absolutePath)
                     hub.onRefresh?.invoke()
                     saveMapPrefs()
                 }
@@ -2965,7 +3002,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onExtraTilesetDelete = { tsId ->
             try {
                 val id = com.endpix.nativeapp.ui.MapHub.activeId
-                if (id > 0) assembleTsFile(id, tsId).delete()
+                if (id > 0) {
+                    val base = "assemble_${id}_${tsId}"
+                    mapDir().listFiles()?.forEach { f ->
+                        val n = f.name
+                        if (n == "$base.eps" || (n.startsWith("${base}_") && n.endsWith(".eps"))) {
+                            try { f.delete() } catch (_: Throwable) { }
+                        }
+                    }
+                }
+                refreshAssembleOverlays()
+            } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onAssembleLayerDelete = { setId, layerId ->
+            try {
+                val id = com.endpix.nativeapp.ui.MapHub.activeId
+                if (id > 0) assembleLayerFile(id, setId, layerId).delete()
                 refreshAssembleOverlays()
             } catch (_: Throwable) { }
         }
@@ -6938,6 +6990,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             (prefs?.getInt("mapAssembleViewMode", 0) ?: 0).coerceIn(0, 2)
         com.endpix.nativeapp.ui.MapHub.onAssembleViewModeChanged = { v ->
             prefs?.edit()?.putInt("mapAssembleViewMode", v)?.apply()
+        }
+        com.endpix.nativeapp.ui.MapHub.mapLayerViewMode =
+            (prefs?.getInt("mapLayerViewMode", 0) ?: 0).coerceIn(0, 2)
+        com.endpix.nativeapp.ui.MapHub.onMapLayerViewModeChanged = { v ->
+            prefs?.edit()?.putInt("mapLayerViewMode", v)?.apply()
             applyMapLayerViewMode()
         }
         mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->

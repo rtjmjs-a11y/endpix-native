@@ -284,18 +284,14 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
  */
 @Composable
 private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
-    val mode = MapHub.assembleViewMode.coerceIn(0, 2)
-    val label = when (mode) {
-        1 -> i18n("堆积", "Stack", "Tumpuk")
-        2 -> i18n("单层", "Single", "Tunggal")
-        else -> i18n("全部", "All", "Semua")
-    }
+    val mode = MapHub.currentDisplayViewMode()
+    val label = MapHub.assembleViewModeShort(mode)
     Column(
         modifier.size(EpLayout.btn)
             .background(Ep.Panel2, RoundedCornerShape(3.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) {
-                MapHub.changeAssembleViewMode((mode + 1) % 3)
+                MapHub.cycleLayerDisplayMode()
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
