@@ -351,6 +351,7 @@ fun MapEditorScreen(
 
         // 触发器小字标签: 画布之上、工具栏/面板之下, 纯绘制不吃触摸
         TriggerLabelOverlay()
+        TriggerPropsOverlay()
 
         // 画布同款外框: 左工具栏 / 右地块列 / 底部按钮
         MapEditorChrome(
@@ -550,9 +551,6 @@ fun MapEditorScreen(
                     if (obj != null) MapInput.objRemove?.invoke(obj.layer, obj.id)
                 }
             )
-        }
-        if (MapHub.showTriggerProps) {
-            MapTriggerPropsDialog(MapHub.selectedObject) { MapHub.showTriggerProps = false }
         }
         if (MapHub.showLayerTemplate) {
             MapLayerTemplateDialog(

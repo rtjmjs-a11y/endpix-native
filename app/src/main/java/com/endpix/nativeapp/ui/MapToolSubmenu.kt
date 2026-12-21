@@ -153,9 +153,9 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         MapHub.showToolSub = false
                     })
                     SquareBtn(44, i18n("显示属性"), {
-                        MapHub.showTriggerProps = true
+                        MapHub.showTriggerProps = !MapHub.showTriggerProps
                         MapHub.showToolSub = false
-                    })
+                    }, selected = MapHub.showTriggerProps)
                 }
             }
         }

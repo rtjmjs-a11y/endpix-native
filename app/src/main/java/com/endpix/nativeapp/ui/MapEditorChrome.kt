@@ -332,21 +332,27 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
         modifier.size(EpLayout.btn)
             .background(bg, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = src, indication = null) {
-                if (MapHub.tool == 5 && MapHub.showToolSub) {
-                    // 再点收起触发器子菜单(图层/显示属性)
-                    MapHub.showToolSub = false
+                val cur = MapHub.activeLayer
+                val trigLayer = if (cur in MapHub.layerMeta.indices && MapHub.layerMeta[cur].type == 1) cur
+                    else MapHub.layerMeta.indexOfFirst { it.type == 1 }
+                if (trigLayer < 0) {
+                    Toast.makeText(ctx, i18n("未创建触发器", "No trigger layer created", "Pemicu belum dibuat"), Toast.LENGTH_SHORT).show()
                 } else {
-                    if (MapHub.layerMeta.none { it.type == 1 }) {
-                        Toast.makeText(ctx, i18n("当前地图没有触发器层：图层面板 → +触发"), Toast.LENGTH_SHORT).show()
+                    // 点击触发器立即切换到触发器层
+                    if (MapHub.activeLayer != trigLayer) MapHub.chooseLayer(trigLayer)
+                    if (MapHub.tool == 5 && MapHub.showToolSub) {
+                        // 再点收起触发器子菜单(图层/显示属性)
+                        MapHub.showToolSub = false
+                    } else {
+                        MapHub.chooseTool(5)
+                        MapHub.showToolSub = true
+                        MapHub.showMoreTools = false
+                        MapHub.showSettingsMenu = false
+                        MapHub.showLayers = false
+                        MapHub.showAdjust = false
+                        MapHub.showDrawer = false
+                        MapHub.showTilesetOverview = false
                     }
-                    MapHub.chooseTool(5)
-                    MapHub.showToolSub = true
-                    MapHub.showMoreTools = false
-                    MapHub.showSettingsMenu = false
-                    MapHub.showLayers = false
-                    MapHub.showAdjust = false
-                    MapHub.showDrawer = false
-                    MapHub.showTilesetOverview = false
                 }
             }
             .pressScale(src),
