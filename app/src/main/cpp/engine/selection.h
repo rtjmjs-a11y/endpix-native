@@ -108,9 +108,19 @@ public:
     void clearState();   // 读档/换画布: 直接丢弃选区状态(不提交、不写像素)
     void saveState(std::vector<uint8_t>& out) const;
     bool loadState(const uint8_t* data, size_t len, size_t& off);
-    // 尺寸标签: 浮层显示原始选区大小(旧项目 Selection.width/height), 不是旋转后的包围盒
-    int labelW() const { return floating_ ? fw_ : (x1_ - x0_ + 1); }
-    int labelH() const { return floating_ ? fh_ : (y1_ - y0_ + 1); }
+    // 尺寸标签: 动态跟随当前选区大小(浮层按缩放后的当前尺寸; 透视按当前包围盒; 非浮层按当前框选矩形)
+    int labelW() const {
+        if (!floating_) return x1_ - x0_ + 1;
+        if (perspective_ && pqValid_) return x1_ - x0_ + 1;
+        const int v = (int)((float)fw_ * tScaleX_ + 0.5f);
+        return v < 1 ? 1 : v;
+    }
+    int labelH() const {
+        if (!floating_) return y1_ - y0_ + 1;
+        if (perspective_ && pqValid_) return y1_ - y0_ + 1;
+        const int v = (int)((float)fh_ * tScaleY_ + 0.5f);
+        return v < 1 ? 1 : v;
+    }
     // 调试/回归: 直接设定变换(不经过手柄), 用于验证预览与落层一致
     void debugSetTransform(float sx, float sy, float rot) {
         if (!floating_) return;
