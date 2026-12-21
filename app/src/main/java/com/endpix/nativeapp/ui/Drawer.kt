@@ -72,7 +72,7 @@ object SelDrawer {
 }
 
 object SelOps {
-    var adjust: ((Float, Float, Float, Float, Float, Float, Float, Boolean) -> Unit)? = null
+    var adjust: ((Float, Float, Float, Float, Float, Boolean, Float, Float, Float, Boolean) -> Unit)? = null
     var stroke: ((Int, Int, Int, Boolean, Float, Int, Boolean) -> Unit)? = null
     var restore: (() -> Unit)? = null
     var cancelPreview: (() -> Unit)? = null
@@ -166,6 +166,53 @@ fun SelectionDrawer(
     }
 }
 
+/** 分离环绕位置圆盘: 圆心为原点, 0°=正下方, 顺时针增大; 拖动圆盘改变环绕角度. */
+@Composable
+private fun OrbitDial(angleDeg: Float, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    val angleState by rememberUpdatedState(angleDeg)
+    val onChangeState by rememberUpdatedState(onChange)
+    Box(
+        modifier.size(52.dp).pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                fun emit(pos: Offset) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val dx = pos.x - cx
+                    val dy = pos.y - cy
+                    if (dx * dx + dy * dy < 4f) return
+                    var deg = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dy.toDouble())).toFloat()
+                    if (deg < 0f) deg += 360f
+                    onChangeState(deg)
+                }
+                emit(down.position)
+                down.consume()
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    emit(ch.position)
+                    ch.consume()
+                }
+            }
+        }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+            val r = size.minDimension * 0.38f
+            drawCircle(Ep.Panel2, r, c)
+            drawCircle(Ep.Line, r, c, style = Stroke(1.5.dp.toPx()))
+            val rad = angleState * 3.14159265f / 180f
+            val kx = c.x + r * kotlin.math.sin(rad)
+            val ky = c.y + r * kotlin.math.cos(rad)
+            drawLine(Ep.Accent.copy(alpha = 0.75f), c, Offset(kx, ky), strokeWidth = 1.5.dp.toPx())
+            drawCircle(Color(0xFF0B1016), 6.dp.toPx(), Offset(kx, ky))
+            drawCircle(Ep.Accent, 4.2.dp.toPx(), Offset(kx, ky))
+            drawCircle(Ep.Sub, 1.8.dp.toPx(), c)
+        }
+    }
+}
+
 @Composable
 private fun Divider() {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line.copy(alpha = 0.4f)))
@@ -191,16 +238,18 @@ private fun AdjustTab(selH: Int) {
     var b by remember { mutableStateOf(1f) }
     var a by remember { mutableStateOf(1f) }
     var blur by remember { mutableStateOf(0f) }
-    // 分离: 默认在当前图像下方(纵向偏移 = 选区高度, 角度 0)
-    val defSepY = if (selH > 0) selH.toFloat() else 0f
+    // 分离: 需启用; 默认在当前图像下方; Y 轴限制 ±60; 环绕位置 0°=正下方
+    val defSepY = if (selH > 0) minOf(60f, selH.toFloat()) else 30f
+    var sepOn by remember { mutableStateOf(false) }
     var sepY by remember(selH) { mutableStateOf(defSepY) }
+    var sepOrbit by remember { mutableStateOf(0f) }
     var sepAngle by remember { mutableStateOf(0f) }
-    val sepRangeY = maxOf(64f, defSepY * 2f)
     var touched by remember { mutableStateOf(false) }
 
     fun preview(h2: Float = h, s2: Float = s, b2: Float = b, a2: Float = a, blur2: Float = blur,
-                sepY2: Float = sepY, sepAng2: Float = sepAngle) {
-        SelOps.adjust?.invoke(h2, s2, b2, a2, blur2, sepY2, sepAng2, false)
+                sepOn2: Boolean = sepOn, sepY2: Float = sepY, sepOrbit2: Float = sepOrbit,
+                sepAng2: Float = sepAngle) {
+        SelOps.adjust?.invoke(h2, s2, b2, a2, blur2, sepOn2, sepY2, sepOrbit2, sepAng2, false)
         SelDrawer.dirty = true
     }
 
@@ -218,14 +267,40 @@ private fun AdjustTab(selH: Int) {
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line.copy(alpha = 0.4f)))
         Spacer(Modifier.height(3.dp))
-        Text(i18n("分离", "Separation", "Pemisahan"), color = Ep.Sub, fontSize = 8.5.sp)
-        SliderRow(i18n("Y轴", "Y axis", "Sumbu Y"), sepY, -sepRangeY, sepRangeY,
-            "${sepY.roundToInt()}px") {
-            touched = true; sepY = it; preview(sepY2 = it)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(i18n("分离", "Separation", "Pemisahan"), color = Ep.Sub, fontSize = 8.5.sp,
+                modifier = Modifier.weight(1f))
+            MiniChip(
+                if (sepOn) i18n("已启用", "On", "Aktif") else i18n("启用", "Enable", "Aktifkan"),
+                sepOn
+            ) {
+                touched = true
+                sepOn = !sepOn
+                preview(sepOn2 = sepOn)
+            }
         }
-        SliderRow(i18n("角度", "Angle", "Sudut"), sepAngle, -180f, 180f,
-            "${sepAngle.roundToInt()}°") {
-            touched = true; sepAngle = it; preview(sepAng2 = it)
+        if (sepOn) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SliderRow(i18n("Y轴", "Y axis", "Sumbu Y"), sepY, -60f, 60f,
+                        "${sepY.roundToInt()}px") {
+                        touched = true; sepY = it; preview(sepY2 = it)
+                    }
+                    SliderRow(i18n("角度", "Angle", "Sudut"), sepAngle, -180f, 180f,
+                        "${sepAngle.roundToInt()}°") {
+                        touched = true; sepAngle = it; preview(sepAng2 = it)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(i18n("环绕位置", "Orbit", "Posisi orbit"),
+                        color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false)
+                    OrbitDial(sepOrbit) {
+                        touched = true; sepOrbit = it; preview(sepOrbit2 = it)
+                    }
+                    ValuePill("${sepOrbit.roundToInt()}°")
+                }
+            }
         }
     }
     Spacer(Modifier.height(7.dp))
@@ -236,14 +311,14 @@ private fun AdjustTab(selH: Int) {
             modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                 touched = true
                 h = 0f; s = 1f; b = 1f; a = 1f; blur = 0f
-                sepY = defSepY; sepAngle = 0f
-                preview(0f, 1f, 1f, 1f, 0f, defSepY, 0f)
+                sepOn = false; sepY = defSepY; sepOrbit = 0f; sepAngle = 0f
+                preview(0f, 1f, 1f, 1f, 0f, false, defSepY, 0f, 0f)
             }.padding(horizontal = 2.dp, vertical = 5.dp))
         Spacer(Modifier.weight(1f))
         OutlineBtn(i18n("取消还原")) { cancelRestore() }
         Spacer(Modifier.width(6.dp))
         AccentBtn(i18n("确认应用")) {
-            SelOps.adjust?.invoke(h, s, b, a, blur, sepY, sepAngle, true)
+            SelOps.adjust?.invoke(h, s, b, a, blur, sepOn, sepY, sepOrbit, sepAngle, true)
             SelDrawer.dirty = false
             SelDrawer.open = false
         }

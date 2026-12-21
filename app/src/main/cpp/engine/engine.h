@@ -732,7 +732,7 @@ public:
     void requestConfirmSel();
     // 抽屉: 颜色调整/像素描边(基于选区浮层, 可取消还原)
     void requestSelAdjust(float h, float s, float b, float a, float blur,
-                          float sepY, float sepAngle, bool commit);
+                          bool sepOn, float sepY, float sepOrbit, float sepAngle, bool commit);
     void requestSelStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color, bool commit);
     void requestSelRestore();
     void requestSelCancelPreview();
@@ -1329,7 +1329,8 @@ private:
     std::mutex selOpMu_;
     bool selAdjPending_ = false;
     float selAdjH_ = 0, selAdjS_ = 1, selAdjB_ = 1, selAdjA_ = 1, selAdjBlur_ = 0;
-    float selAdjSepY_ = 0, selAdjSepA_ = 0;
+    bool selAdjSepOn_ = false;
+    float selAdjSepY_ = 0, selAdjSepOrbit_ = 0, selAdjSepA_ = 0;
     bool selAdjCommit_ = false;
     bool selStrokePending_ = false;
     int selStMode_ = 0, selStSize_ = 2, selStDir_ = 15;

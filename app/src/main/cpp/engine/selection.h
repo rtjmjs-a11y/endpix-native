@@ -313,7 +313,8 @@ public:
     void refreshFloatRect();
     void markExtDirty();       // 抽屉预览: 只重绘浮层覆盖的屏幕区域(不失效 mip)
     void adjustHSBA(float hueDeg, float satMul, float briMul, float alphaMul, float blurAmt,
-                    float sepY = 0.f, float sepAngle = 0.f);
+                    bool sepOn = false, float sepY = 0.f, float sepOrbitDeg = 0.f,
+                    float sepAngle = 0.f);
     void applyStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color);
     int extW_ = 0, extH_ = 0;
     bool extActive_ = false;

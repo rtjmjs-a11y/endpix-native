@@ -2483,11 +2483,12 @@ void SelectionTool::refreshFloatRect() {
 }
 
 void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float alphaMul,
-                               float blurAmt, float sepY, float sepAngle) {
+                               float blurAmt, bool sepOn, float sepY, float sepOrbitDeg,
+                               float sepAngle) {
     if (!extActive_ || !canvas_) return;
     const int selW = x1_ - x0_ + 1, selH = y1_ - y0_ + 1;
     if (selW <= 0 || selH <= 0) return;
-    // 原图基准始终是"选区原始尺寸"的内容; 预览外扩(模糊/分离)后不能拿外扩缓冲当基准
+    // 原图基准始终是"选区原始尺寸"的内容
     if (origSaved_ && (origExtW_ != selW || origExtH_ != selH ||
                        origExt_.size() != (size_t)selW * (size_t)selH)) {
         origSaved_ = false;
@@ -2503,8 +2504,9 @@ void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float a
     }
     int oldBx0 = 0, oldBy0 = 0, oldBx1 = -1, oldBy1 = -1;
     transformedBBox(fx_, fy_, &oldBx0, &oldBy0, &oldBx1, &oldBy1);
+    const int cw = canvas_->width(), ch = canvas_->height();
 
-    // 1) HSBA: 在选区原始尺寸上处理
+    // 1) HSBA: 对选区原图副本做颜色/透明度调整(分离开启时仅分离副本使用该结果)
     std::vector<uint32_t> work = origExt_;
     const int w0 = selW, h0 = selH;
     for (int y = 0; y < h0; y++) {
@@ -2530,11 +2532,9 @@ void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float a
         }
     }
 
-    const int cw = canvas_->width(), ch = canvas_->height();
+    // 2) 模糊: 调整结果向外扩透明边距(可超出选区)
     int baseX = x0_, baseY = y0_, baseW = selW, baseH = selH;
     std::vector<uint32_t> base = std::move(work);
-
-    // 2) 模糊: 向外扩一圈透明边距, 允许效果超出框选范围
     int rad = (int)std::lround(blurAmt * 8.f);
     if (rad > 0) {
         const int padB = rad * 2 + 1;
@@ -2588,68 +2588,87 @@ void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float a
         }
     }
 
-    // 3) 分离: 复制一份内容, 绕自身中心旋转 sepAngle, 再沿 Y 轴平移 sepY(正=向下/下方)
-    int outX = baseX, outY = baseY, outW = baseW, outH = baseH;
-    std::vector<uint32_t> result;
-    const bool drawCopy = std::fabs(sepY) >= 0.5f || std::fabs(sepAngle) >= 0.05f;
-    if (drawCopy) {
-        const float bcx = (float)baseX + (float)baseW * 0.5f;
-        const float bcy = (float)baseY + (float)baseH * 0.5f;
-        const float ccx = bcx, ccy = bcy + sepY;
-        const float ang = sepAngle * 3.14159265f / 180.f;
-        const float cs = std::cos(ang), sn = std::sin(ang);
-        const float hw = (float)baseW * 0.5f, hh = (float)baseH * 0.5f;
-        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
-        const float lx[4] = {-hw, hw, -hw, hw};
-        const float ly[4] = {-hh, -hh, hh, hh};
-        for (int i = 0; i < 4; i++) {
-            const float wx = ccx + lx[i] * cs - ly[i] * sn;
-            const float wy = ccy + lx[i] * sn + ly[i] * cs;
-            minX = std::min(minX, wx); maxX = std::max(maxX, wx);
-            minY = std::min(minY, wy); maxY = std::max(maxY, wy);
+    // 分离关闭: 颜色/模糊直接作用在原选区(允许模糊溢出选区)
+    if (!sepOn) {
+        ext_ = std::move(base);
+        extW_ = baseW; extH_ = baseH;
+        fx_ = baseX; fy_ = baseY; fw_ = baseW; fh_ = baseH;
+        extPadded_ = !(baseX == x0_ && baseY == y0_ && baseW == selW && baseH == selH);
+        int nbx0 = 0, nby0 = 0, nbx1 = -1, nby1 = -1;
+        transformedBBox(fx_, fy_, &nbx0, &nby0, &nbx1, &nby1);
+        int ux0 = std::min(oldBx0, nbx0); int uy0 = std::min(oldBy0, nby0);
+        int ux1 = std::max(oldBx1, nbx1); int uy1 = std::max(oldBy1, nby1);
+        ux0 = std::max(0, ux0); uy0 = std::max(0, uy0);
+        ux1 = std::min(cw - 1, ux1); uy1 = std::min(ch - 1, uy1);
+        if (ux0 <= ux1 && uy0 <= uy1) {
+            if (markScreen_) markScreen_(ux0, uy0, ux1, uy1);
+            fullDirty_ = true;
         }
-        int cbx0 = (int)std::floor(minX), cby0 = (int)std::floor(minY);
-        int cbx1 = (int)std::ceil(maxX) - 1, cby1 = (int)std::ceil(maxY) - 1;
-        cbx0 = std::max(0, cbx0); cby0 = std::max(0, cby0);
-        cbx1 = std::min(cw - 1, cbx1); cby1 = std::min(ch - 1, cby1);
-        if (cbx0 <= cbx1 && cby0 <= cby1) {
-            outX = std::min(baseX, cbx0); outY = std::min(baseY, cby0);
-            const int ox1 = std::max(baseX + baseW - 1, cbx1);
-            const int oy1 = std::max(baseY + baseH - 1, cby1);
-            outW = ox1 - outX + 1; outH = oy1 - outY + 1;
-            result.assign((size_t)outW * (size_t)outH, 0u);
-            // 先画分离副本(在下面/后面)
-            for (int y = cby0; y <= cby1; y++) {
-                for (int x = cbx0; x <= cbx1; x++) {
-                    const float px = (float)x + 0.5f - ccx;
-                    const float py = (float)y + 0.5f - ccy;
-                    const float rx = px * cs + py * sn;
-                    const float ry = -px * sn + py * cs;
-                    const int bx = (int)std::floor(bcx + rx) - baseX;
-                    const int by = (int)std::floor(bcy + ry) - baseY;
-                    if (bx < 0 || by < 0 || bx >= baseW || by >= baseH) continue;
-                    const uint32_t v = base[(size_t)by * baseW + bx];
-                    if (!(v >> 24)) continue;
-                    uint32_t& d = result[(size_t)(y - outY) * outW + (x - outX)];
-                    if ((v >> 24) == 255) d = v;
-                    else raster::overPixel(d, v);
-                }
-            }
-            // 原图内容画在上面
-            for (int y = 0; y < baseH; y++) {
-                for (int x = 0; x < baseW; x++) {
-                    const uint32_t v = base[(size_t)y * baseW + x];
-                    if (!(v >> 24)) continue;
-                    uint32_t& d = result[(size_t)(baseY - outY + y) * outW + (baseX - outX + x)];
-                    if ((v >> 24) == 255) d = v;
-                    else raster::overPixel(d, v);
-                }
-            }
+        return;
+    }
+
+    // 3) 分离模式: 只影响分离副本; 原选区像素保持原样
+    // 偏移: Y轴 ±60 作为半径, 环绕位置角决定方向(0°=正下方, 90°=右, 180°=上, 270°=左)
+    sepY = std::max(-60.f, std::min(60.f, sepY));
+    float orb = std::fmod(sepOrbitDeg, 360.f);
+    if (orb < 0.f) orb += 360.f;
+    const float orbRad = orb * 3.14159265f / 180.f;
+    const float dx = sepY * std::sin(orbRad);
+    const float dy = sepY * std::cos(orbRad);
+    const float bcx = (float)baseX + (float)baseW * 0.5f;
+    const float bcy = (float)baseY + (float)baseH * 0.5f;
+    const float ccx = bcx + dx, ccy = bcy + dy;
+    const float ang = sepAngle * 3.14159265f / 180.f;
+    const float cs = std::cos(ang), sn = std::sin(ang);
+    const float hw = (float)baseW * 0.5f, hh = (float)baseH * 0.5f;
+    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    const float lx[4] = {-hw, hw, -hw, hw};
+    const float ly[4] = {-hh, -hh, hh, hh};
+    for (int i = 0; i < 4; i++) {
+        const float wx = ccx + lx[i] * cs - ly[i] * sn;
+        const float wy = ccy + lx[i] * sn + ly[i] * cs;
+        minX = std::min(minX, wx); maxX = std::max(maxX, wx);
+        minY = std::min(minY, wy); maxY = std::max(maxY, wy);
+    }
+    int cbx0 = (int)std::floor(minX), cby0 = (int)std::floor(minY);
+    int cbx1 = (int)std::ceil(maxX) - 1, cby1 = (int)std::ceil(maxY) - 1;
+    const int outX = std::max(0, std::min(x0_, cbx0));
+    const int outY = std::max(0, std::min(y0_, cby0));
+    const int outX1 = std::min(cw - 1, std::max(x1_, cbx1));
+    const int outY1 = std::min(ch - 1, std::max(y1_, cby1));
+    const int outW = outX1 - outX + 1, outH = outY1 - outY + 1;
+    if (outW <= 0 || outH <= 0) return;
+    std::vector<uint32_t> result((size_t)outW * (size_t)outH, 0u);
+    // 画分离副本(调整后的内容, 可按 sepAngle 自转)
+    const int dbx0 = std::max(cbx0, outX), dby0 = std::max(cby0, outY);
+    const int dbx1 = std::min(cbx1, outX1), dby1 = std::min(cby1, outY1);
+    for (int y = dby0; y <= dby1; y++) {
+        for (int x = dbx0; x <= dbx1; x++) {
+            const float px = (float)x + 0.5f - ccx;
+            const float py = (float)y + 0.5f - ccy;
+            const float rx = px * cs + py * sn;
+            const float ry = -px * sn + py * cs;
+            const int bx = (int)std::floor(bcx + rx) - baseX;
+            const int by = (int)std::floor(bcy + ry) - baseY;
+            if (bx < 0 || by < 0 || bx >= baseW || by >= baseH) continue;
+            const uint32_t v = base[(size_t)by * baseW + bx];
+            if (!(v >> 24)) continue;
+            uint32_t& d = result[(size_t)(y - outY) * outW + (x - outX)];
+            if ((v >> 24) == 255) d = v;
+            else raster::overPixel(d, v);
         }
     }
-    if (result.empty()) {
-        result = std::move(base);
-        outX = baseX; outY = baseY; outW = baseW; outH = baseH;
+    // 原选区内容(未调整原图)直接覆盖回原位置: 分离模式不影响原来框选的图像
+    const bool hasMask = !mask_.empty();
+    for (int y = 0; y < selH; y++) {
+        const int gy = y0_ + y;
+        if (gy < outY || gy > outY1) continue;
+        for (int x = 0; x < selW; x++) {
+            const int gx = x0_ + x;
+            if (gx < outX || gx > outX1) continue;
+            if (hasMask && !maskAt(gx, gy)) continue;
+            result[(size_t)(gy - outY) * outW + (gx - outX)] = origExt_[(size_t)y * selW + x];
+        }
     }
     ext_ = std::move(result);
     extW_ = outW; extH_ = outH;
