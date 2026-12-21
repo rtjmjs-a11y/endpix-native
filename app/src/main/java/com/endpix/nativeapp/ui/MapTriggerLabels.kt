@@ -15,9 +15,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** 标签文字最小字号(px), 缩放到极小时不再继续变小. */
+private const val MIN_LABEL_TEXT_PX = 3f
 
 /**
  * 地图编辑器: 已放置触发器的小字标签层.
@@ -25,10 +30,15 @@ import kotlin.math.roundToInt
  * 只叠在画布之上, 不参与触摸(纯 Canvas, 无 pointerInput).
  * 视口参数 [MapInput.view] 每 50ms 轮询一次, 平移/缩放/拖动对象时标签跟随;
  * 关闭总开关或没有可见触发器对象时整层不组合, 不做任何绘制.
+ *
+ * 标签画在每个触发器对象矩形内的左上角, 并按对象矩形裁剪; 属性小字层
+ * ([MapHub.showTriggerProps] 为 true 时显示的 TriggerPropsOverlay) 开启时
+ * 本层直接不组合, 避免两套文字重叠.
  */
 @Composable
 fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
     if (!MapViewPrefs.trigLabelsOn) return
+    if (MapHub.showTriggerProps) return
     val tab = MapHub.activeTab() ?: return
     val tileW = tab.tileW
     val tileH = tab.tileH
@@ -47,15 +57,11 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
 
     val posPrefix = i18n("位置", "Pos", "Posisi")
     val density = LocalDensity.current
-    val textPx = with(density) { 9.sp.toPx() }
-    val padPx = with(density) { 2.dp.toPx() }
-    val gapPx = with(density) { 2.dp.toPx() }
     val cornerPx = with(density) { 2.dp.toPx() }
 
-    val textPaint = remember(textPx) {
+    val textPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Ep.Text.toArgb()
-            textSize = textPx
         }
     }
     val bgPaint = remember {
@@ -64,6 +70,8 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
             style = Paint.Style.FILL
         }
     }
+    // 字号适配缓存: [0]=上次目标行高 [1]=实际行高 [2]=字号 (仅目标变化时重算)
+    val fitCache = remember { FloatArray(3) }
 
     // 视口快照: 50ms 轮询, 避免 withFrameNanos 120fps 常驻重绘
     var view by remember { mutableStateOf<FloatArray?>(null) }
@@ -86,12 +94,17 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
         val inL = v[5]
         val inT = v[6]
 
+        // 一格屏幕高度; 目标行高取一半 => 一格高的对象正好两行
+        val cellScreenH = tileH * zoom
+        updateLabelTextSize(textPaint, fitCache, cellScreenH * 0.5f)
+        val lineH = fitCache[1]
+        if (lineH <= 0f) return@Canvas
+        val pad = max(1f, fitCache[2] * 0.15f)
+
         val nc = drawContext.canvas.nativeCanvas
         val sb = StringBuilder(64)
         val rect = RectF()
-        val fm = textPaint.fontMetrics
-        val lineH = fm.descent - fm.ascent
-        val labelH = lineH + padPx * 2f
+        val wrapped = ArrayList<String>(8)
 
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
@@ -112,24 +125,48 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
             }
             if (sb.isEmpty()) continue
 
-            // 对象左上角的屏幕坐标: canvasPx = 千分之一 tile / 1000 * tile 像素
+            // 对象矩形的屏幕坐标: canvasPx = 千分之一 tile / 1000 * tile 像素
             val sx = ((o.x / 1000f) * tileW - panX) * zoom + inL
             val sy = ((o.y / 1000f) * tileH - panY) * zoom + inT
-            val textW = textPaint.measureText(sb, 0, sb.length)
-            val boxW = textW + padPx * 2f
+            val objW = (o.w / 1000f) * tileW * zoom
+            val objH = (o.h / 1000f) * tileH * zoom
+            if (objW <= 0f || objH <= 0f) continue
+            val objRight = sx + objW
+            val objBottom = sy + objH
+            // 整体在屏幕外时跳过
+            if (objRight <= 0f || sx >= size.width || objBottom <= 0f || sy >= size.height) continue
 
-            // 整块标签都在屏幕外时跳过, 避免无意义绘制
-            if (sx + boxW < 0f || sx > size.width) continue
+            // 按对象屏幕宽度逐字符折行
+            wrapped.clear()
+            wrapLabelLine(sb.toString(), textPaint, objW - pad * 2f, wrapped)
+            if (wrapped.isEmpty()) continue
 
-            // 默认画在对象上方 2dp; 上方超出屏幕顶部时改画在对象内部顶端
-            var top = sy - gapPx - labelH
-            if (top < 0f) top = sy
-            if (top > size.height || top + labelH < 0f) continue
+            // 高度最多容纳 floor(objH / lineH) 行 (至少 1 行; 一格高对象 => 2 行)
+            val maxLines = floor(objH / lineH).toInt().coerceAtLeast(1)
+            val count = minOf(maxLines, wrapped.size)
+            var maxW = 0f
+            for (i in 0 until count) {
+                val w = textPaint.measureText(wrapped[i])
+                if (w > maxW) maxW = w
+            }
 
-            rect.set(sx, top, sx + boxW, top + labelH)
+            // 逐对象裁剪到自身矩形, 文字不越出对象边界
+            nc.save()
+            nc.clipRect(sx + 0.5f, sy + 0.5f, objRight, objBottom)
+            // 背景仅在对象左上角内部, 宽高不超过对象矩形
+            val bgW = minOf(objW, maxW + pad * 2f)
+            val bgH = minOf(objH, count * lineH + pad)
+            rect.set(sx, sy, sx + bgW, sy + bgH)
             nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
-            val baseline = top + padPx - fm.ascent
-            nc.drawText(sb, 0, sb.length, rect.left + padPx, baseline, textPaint)
+            // 行盒顶部对齐对象顶边 (ascent 为负, 基线 = 顶边 - ascent)
+            val fm = textPaint.fontMetrics
+            var baseline = sy - fm.ascent
+            val x = sx + pad
+            for (i in 0 until count) {
+                nc.drawText(wrapped[i], x, baseline, textPaint)
+                baseline += lineH
+            }
+            nc.restore()
         }
         nc.restore()
     }
@@ -139,4 +176,57 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
 private fun appendLabelPart(sb: StringBuilder, part: String) {
     if (sb.isNotEmpty()) sb.append("  ")
     sb.append(part)
+}
+
+/**
+ * 调整标签画笔的字号, 使行高 (descent - ascent) ≈ [targetLineH].
+ * 与 MapTriggerPropsOverlay.updatePropTextSize 同款算法:
+ * [cache]: [0]=上次目标行高, [1]=实际行高, [2]=字号; 目标未变时直接返回;
+ * 先以目标行高作初始字号, 再按 目标/实测 比例迭代收敛; 最小字号 [MIN_LABEL_TEXT_PX].
+ */
+private fun updateLabelTextSize(paint: Paint, cache: FloatArray, targetLineH: Float) {
+    if (cache[0] > 0f && cache[1] > 0f && abs(cache[0] - targetLineH) < 0.01f) return
+    if (targetLineH <= 0f) return
+    var ts = targetLineH.coerceAtLeast(MIN_LABEL_TEXT_PX)
+    repeat(2) {
+        paint.textSize = ts
+        val fm = paint.fontMetrics
+        val h = fm.descent - fm.ascent
+        if (h > 0f) ts = (ts * (targetLineH / h)).coerceAtLeast(MIN_LABEL_TEXT_PX)
+    }
+    paint.textSize = ts
+    var fm = paint.fontMetrics
+    var lineH = fm.descent - fm.ascent
+    if (lineH <= 0f) return
+    // 防浮点误差让行高略大于目标, 导致整格高对象 floor 后只剩 1 行
+    if (lineH > targetLineH && ts > MIN_LABEL_TEXT_PX) {
+        ts = (ts * (targetLineH / lineH) * 0.999f).coerceAtLeast(MIN_LABEL_TEXT_PX)
+        paint.textSize = ts
+        fm = paint.fontMetrics
+        lineH = fm.descent - fm.ascent
+        if (lineH <= 0f) return
+    }
+    cache[0] = targetLineH
+    cache[1] = lineH
+    cache[2] = ts
+}
+
+/**
+ * 按 [maxWidth] 逐字符把一行折成多行写入 [out];
+ * 每行至少放一个字符 (单字符比可用宽度还宽时也照样放入).
+ */
+private fun wrapLabelLine(line: String, paint: Paint, maxWidth: Float, out: MutableList<String>) {
+    val n = line.length
+    if (n == 0) return
+    if (paint.measureText(line) <= maxWidth) {
+        out.add(line)
+        return
+    }
+    var start = 0
+    while (start < n) {
+        var end = start + 1
+        while (end < n && paint.measureText(line, start, end + 1) <= maxWidth) end++
+        out.add(line.substring(start, end))
+        start = end
+    }
 }
