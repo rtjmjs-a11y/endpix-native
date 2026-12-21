@@ -2475,6 +2475,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val incTmx = eh.includeTmx
         val incMini = eh.includeMinimap
         val bases = eh.showTeamBases
+        val packZip = eh.packZip
         val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(tab.name.ifBlank { "map" })
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
@@ -2509,13 +2510,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     outFiles.add(f)
                 }
                 if (outFiles.isEmpty()) throw IllegalStateException(i18n("未选择导出项目"))
-                val outFile: java.io.File
-                if (outFiles.size == 1) {
-                    outFile = outFiles[0]
-                } else {
-                    outFile = java.io.File(dir, "$name.zip")
+                val saveFiles: List<java.io.File>
+                if (packZip) {
+                    val zf = java.io.File(dir, "$name.zip")
                     java.util.zip.ZipOutputStream(
-                        java.io.BufferedOutputStream(outFile.outputStream())
+                        java.io.BufferedOutputStream(zf.outputStream())
                     ).use { zos ->
                         for (f in outFiles) {
                             zos.putNextEntry(java.util.zip.ZipEntry(f.name))
@@ -2523,14 +2522,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             zos.closeEntry()
                         }
                     }
+                    saveFiles = listOf(zf)
+                } else {
+                    saveFiles = outFiles
                 }
-                val outName = outFile.name
+                val first = saveFiles[0]
                 runOnUiThread {
-                    eh.pendingExportPath = outFile.absolutePath
+                    eh.pendingExportQueue.clear()
+                    for (i in 1 until saveFiles.size) eh.pendingExportQueue.add(saveFiles[i].absolutePath)
+                    eh.pendingExportCount = saveFiles.size
+                    eh.pendingExportPath = first.absolutePath
                     try {
-                        mapExportPkgLauncher?.launch(outName)
+                        mapExportPkgLauncher?.launch(first.name)
                     } catch (_: Throwable) {
                         eh.pendingExportPath = ""
+                        eh.pendingExportQueue.clear()
+                        eh.pendingExportCount = 0
                         eh.busy = false
                         android.widget.Toast.makeText(this, i18n("导出失败"),
                             android.widget.Toast.LENGTH_SHORT).show()
@@ -7895,19 +7902,46 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         android.util.Log.i("EndpixLoad", "map export save failed: $t")
                     }
                     runOnUiThread {
-                        eh.busy = false
                         if (ok) {
-                            val nm = eh.mapName.ifBlank { "map" }
-                            eh.close()
-                            android.widget.Toast.makeText(this, i18n("已导出：$nm"),
-                                android.widget.Toast.LENGTH_SHORT).show()
+                            if (eh.pendingExportQueue.isNotEmpty()) {
+                                val next = eh.pendingExportQueue.removeFirst()
+                                eh.pendingExportPath = next
+                                try {
+                                    mapExportPkgLauncher?.launch(java.io.File(next).name)
+                                } catch (_: Throwable) {
+                                    eh.pendingExportPath = ""
+                                    eh.pendingExportQueue.clear()
+                                    eh.pendingExportCount = 0
+                                    eh.busy = false
+                                    android.widget.Toast.makeText(this, i18n("导出失败"),
+                                        android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                eh.busy = false
+                                val nm = eh.mapName.ifBlank { "map" }
+                                val totalSaved = eh.pendingExportCount.coerceAtLeast(1)
+                                eh.pendingExportCount = 0
+                                eh.close()
+                                val msg = if (totalSaved > 1)
+                                    i18n("已导出 $totalSaved 个文件：$nm",
+                                        "Exported $totalSaved files: $nm",
+                                        "Mengekspor $totalSaved file: $nm")
+                                else i18n("已导出：$nm")
+                                android.widget.Toast.makeText(this, msg,
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         } else {
+                            eh.pendingExportQueue.clear()
+                            eh.pendingExportCount = 0
+                            eh.busy = false
                             android.widget.Toast.makeText(this, i18n("导出失败"),
                                 android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }.start()
             } else {
+                eh.pendingExportQueue.clear()
+                eh.pendingExportCount = 0
                 eh.busy = false
             }
         }

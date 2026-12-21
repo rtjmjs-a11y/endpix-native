@@ -13,11 +13,15 @@ object MapExportHub {
     var includeTmx by mutableStateOf(true)       // 自包含 TMX 地图 .tmx
     var includeMinimap by mutableStateOf(true)   // 小地图 _map.png
     var showTeamBases by mutableStateOf(true)    // 小地图队伍基地标识
+    var packZip by mutableStateOf(true)          // 是否打包为 ZIP 压缩包
     var preview by mutableStateOf<Bitmap?>(null)
     var previewLoading by mutableStateOf(false)
     var busy by mutableStateOf(false)
     // 待保存的导出临时文件(放进程级 Hub, DocumentsUI 返回时 Activity 重建也不丢)
     var pendingExportPath by mutableStateOf("")
+    // 不打包时逐个保存的剩余临时文件队列(进程级, 重建 Activity 也不丢)
+    val pendingExportQueue: ArrayDeque<String> = ArrayDeque()
+    var pendingExportCount: Int = 0
     var refreshPreview: (() -> Unit)? = null
     var onExport: (() -> Unit)? = null
 
@@ -32,9 +36,13 @@ object MapExportHub {
         includeTmx = true
         includeMinimap = true
         showTeamBases = true
+        packZip = true
         preview = null
         previewLoading = true
         busy = false
+        pendingExportPath = ""
+        pendingExportQueue.clear()
+        pendingExportCount = 0
         show = true
         refreshPreview?.invoke()
     }

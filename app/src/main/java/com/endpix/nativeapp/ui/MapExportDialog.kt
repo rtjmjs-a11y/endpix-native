@@ -170,6 +170,42 @@ fun MapExportDialog() {
                         }
                     }
 
+                    Spacer(Modifier.height(8.dp))
+
+                    // 打包为 ZIP 压缩包开关(整行可点)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .epClickable(interactionSource = null, indication = null) {
+                                MapExportHub.packZip = !MapExportHub.packZip
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                            Text(
+                                i18n("打包为 ZIP 压缩包", "Pack into ZIP archive", "Kemas ke arsip ZIP"),
+                                color = Ep.Text,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                i18n(
+                                    "合并所选项目为一个 ZIP；关闭后逐个单独保存",
+                                    "Combine selected items into one ZIP; when off, save each file separately",
+                                    "Gabungkan item terpilih menjadi satu ZIP; jika dimatikan, simpan tiap file terpisah",
+                                ),
+                                color = Ep.Sub,
+                                fontSize = 7.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FlatSwitch(checked = MapExportHub.packZip)
+                    }
+
                     Spacer(Modifier.height(10.dp))
 
                     // ---- 额外导出预览 ----
@@ -270,10 +306,15 @@ fun MapExportDialog() {
                             "Select at least one item",
                             "Pilih setidaknya satu item",
                         )
+                        MapExportHub.packZip -> i18n(
+                            "将打包为 ZIP 压缩包：${baseName}.zip（含所选项目）",
+                            "Will pack into ZIP archive: ${baseName}.zip (selected items)",
+                            "Akan dikemas ke arsip ZIP: ${baseName}.zip (item terpilih)",
+                        )
                         count > 1 -> i18n(
-                            "将导出为 ZIP 压缩包（含所选项目）",
-                            "Will export as a ZIP archive (selected items)",
-                            "Akan diekspor sebagai arsip ZIP (item terpilih)",
+                            "将分别导出 $count 个文件（不打包）",
+                            "Will export $count files separately (no ZIP)",
+                            "$count file akan diekspor terpisah (tanpa ZIP)",
                         )
                         else -> {
                             val file = when {
