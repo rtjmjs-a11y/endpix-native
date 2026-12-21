@@ -1189,7 +1189,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 for (f in all) {
                     val low = f.rel.lowercase(java.util.Locale.ROOT)
                     if (low.endsWith(".tmx")) {
-                        val headBytes = folderReadBytes(uri, f.docId, 4096) ?: continue
+                        val headBytes = folderReadPrefix(uri, f.docId, 8192) ?: continue
                         val head = String(headBytes, Charsets.UTF_8)
                         val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
                         val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
@@ -1563,6 +1563,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         walk(rootId, "", 0)
         return out
+    }
+
+    /** 只读文件开头最多 maxBytes 字节(用于 TMX 头部解析; 文件超过上限也返回前缀, 不返回 null). */
+    private fun folderReadPrefix(tree: android.net.Uri, docId: String,
+                                 maxBytes: Int = 8192): ByteArray? {
+        return try {
+            contentResolver.openInputStream(ldtkDocUri(tree, docId))?.use { ins ->
+                val buf = ByteArray(maxBytes)
+                var off = 0
+                while (off < maxBytes) {
+                    val n = ins.read(buf, off, maxBytes - off)
+                    if (n <= 0) break
+                    off += n
+                }
+                buf.copyOf(off)
+            }
+        } catch (_: Throwable) { null }
     }
 
     private fun folderReadBytes(tree: android.net.Uri, docId: String,
