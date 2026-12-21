@@ -319,6 +319,10 @@ object MapHub {
     var persistRecentLoads: ((List<RecentLoad>) -> Unit)? = null
     // 地图导入前的属性确认
     var layerMeta by mutableStateOf<List<MapLayerMeta>>(emptyList())
+    // Ground 底图层填充状态(图层行显示已满/未满; 导出前检查)
+    var groundLayer by mutableIntStateOf(-1)
+    var groundMissing by mutableIntStateOf(0)
+    var groundTotal by mutableIntStateOf(0)
     var selectedObject by mutableStateOf<MapObjMeta?>(null)
     // 全部触发器对象(小字标签/选中框用), 随原生对象版本号刷新
     var triggerObjs by mutableStateOf<List<MapObjMeta>>(emptyList())

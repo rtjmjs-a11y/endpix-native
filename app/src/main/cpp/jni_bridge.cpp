@@ -2093,6 +2093,29 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFindTilesInLayer(JNIEnv* env, jo
     return arr;
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapGroundFill(JNIEnv* env, jobject) {
+    jint v[5] = {-1, 0, 0, -1, -1};
+    if (gEngine) gEngine->mapGroundFillInfo(v);
+    jintArray arr = env->NewIntArray(5);
+    if (arr) env->SetIntArrayRegion(arr, 0, 5, v);
+    return arr;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapGroundFillSync(JNIEnv* env, jobject) {
+    jint v[5] = {-1, 0, 0, -1, -1};
+    if (gEngine) {
+        int tmp[5] = {-1, 0, 0, -1, -1};
+        if (gEngine->mapGroundFillSync(tmp)) {
+            for (int i = 0; i < 5; i++) v[i] = (jint)tmp[i];
+        }
+    }
+    jintArray arr = env->NewIntArray(5);
+    if (arr) env->SetIntArrayRegion(arr, 0, 5, v);
+    return arr;
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapView(JNIEnv* env, jobject) {
     if (!gEngine) return nullptr;

@@ -939,6 +939,27 @@ bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
     return ok;
 }
 
+bool Engine::mapGroundFillSync(int out[5]) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncGroundOut_.assign(5, 0);
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({162, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok && mapSyncGroundOut_.size() >= 5) {
+        for (int i = 0; i < 5; i++) out[i] = mapSyncGroundOut_[(size_t)i];
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncSelCut_ = cut;
@@ -1099,7 +1120,36 @@ void Engine::mapMarkAllDirty() {
     }
 }
 
+void Engine::mapUpdateGroundStats() {
+    const int gl = mapDoc_.groundLayerIndex();
+    const uint64_t rev = mapDoc_.rev;
+    if (gl == mapGroundStatsLayer_ && rev == mapGroundStatsRev_ &&
+        mapGroundStatsW_ == mapDoc_.wTiles && mapGroundStatsH_ == mapDoc_.hTiles) return;
+    const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (mapGroundStatsTickMs_ != 0 && now - mapGroundStatsTickMs_ < 120) return;
+    mapGroundStatsTickMs_ = now;
+    int missing = 0, total = 0, fx = -1, fy = -1;
+    if (gl >= 0) {
+        mapDoc_.groundFillStats(gl, missing, total, fx, fy);
+    } else {
+        total = std::max(0, mapDoc_.wTiles) * std::max(0, mapDoc_.hTiles);
+    }
+    mapGroundStatsLayer_ = gl;
+    mapGroundStatsRev_ = rev;
+    mapGroundStatsW_ = mapDoc_.wTiles;
+    mapGroundStatsH_ = mapDoc_.hTiles;
+    mapGroundLayerA_.store(gl);
+    mapGroundMissingA_.store(missing);
+    mapGroundTotalA_.store(total);
+    mapGroundFirstXA_.store(fx);
+    mapGroundFirstYA_.store(fy);
+}
+
 void Engine::mapRefreshLayerAtomics() {
+    mapGroundStatsRev_ = 0;
+    mapGroundStatsTickMs_ = 0;
+    mapGroundStatsLayer_ = -2;
     mapLayerCountA_.store(mapDoc_.layerCount);
     mapActiveLayerA_.store(mapDoc_.activeLayer);
     uint32_t vis = 0, lock = 0;
@@ -3773,6 +3823,34 @@ void Engine::handleMapAction(const Ev& e) {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
             mapSyncFindOut_ = std::move(out);
             mapSyncOk_ = ok;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 162) {   // Ground 层填充统计(导出前检查)
+        const int gl = mapDoc_.groundLayerIndex();
+        int missing = 0, total = 0, fx = -1, fy = -1;
+        if (gl >= 0) {
+            mapDoc_.groundFillStats(gl, missing, total, fx, fy);
+        } else {
+            total = std::max(0, mapDoc_.wTiles) * std::max(0, mapDoc_.hTiles);
+        }
+        mapGroundStatsLayer_ = gl;
+        mapGroundStatsRev_ = mapDoc_.rev;
+        mapGroundStatsW_ = mapDoc_.wTiles;
+        mapGroundStatsH_ = mapDoc_.hTiles;
+        mapGroundStatsTickMs_ = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        mapGroundLayerA_.store(gl);
+        mapGroundMissingA_.store(missing);
+        mapGroundTotalA_.store(total);
+        mapGroundFirstXA_.store(fx);
+        mapGroundFirstYA_.store(fy);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncGroundOut_ = {gl, missing, total, fx, fy};
+            mapSyncOk_ = true;
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();
@@ -8207,7 +8285,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 161 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 162 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
@@ -10092,6 +10170,9 @@ void Engine::loop() {
                 screenFull_ = true;
                 fullBurst_ = std::max(fullBurst_, 20);
             }
+        }
+        if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
+            mapUpdateGroundStats();
         }
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||

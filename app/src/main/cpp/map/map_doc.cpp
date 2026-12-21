@@ -1181,6 +1181,121 @@ size_t MapDoc::tileCount() const {
     return n;
 }
 
+static int groundNameRank(const std::string& name) {
+    size_t a = 0, b = name.size();
+    while (a < b && std::isspace((unsigned char)name[a])) a++;
+    while (b > a && std::isspace((unsigned char)name[b - 1])) b--;
+    std::string low;
+    low.reserve(b - a);
+    for (size_t i = a; i < b; i++) low.push_back((char)std::tolower((unsigned char)name[i]));
+    if (low == "ground") return 2;
+    if (low == "set") return 1;
+    return 0;
+}
+
+int MapDoc::groundLayerIndex() const {
+    int setIdx = -1;
+    for (int l = 0; l < layerCount && l < (int)layers.size(); l++) {
+        if (layers[(size_t)l].type != 0) continue;
+        const int r = groundNameRank(layers[(size_t)l].name);
+        if (r == 2) return l;
+        if (r == 1 && setIdx < 0) setIdx = l;
+    }
+    return setIdx;
+}
+
+bool MapDoc::tileHasVisiblePixels(uint32_t id) const {
+    if (id == 0) return false;
+    if (tileVisibleAtlasRev_ != atlasRev) {
+        tileVisibleCache_.clear();
+        tileVisibleAtlasRev_ = atlasRev;
+    }
+    auto it = tileVisibleCache_.find(id);
+    if (it != tileVisibleCache_.end()) return it->second != 0;
+    bool vis = false;
+    const uint32_t li = id - 1u;
+    if (tsW > 0 && tsH > 0 && tsCols > 0 && tsRows > 0 && !atlas.empty() &&
+        li < (uint32_t)tsCols * (uint32_t)tsRows) {
+        const int col = (int)(li % (uint32_t)tsCols);
+        const int row = (int)(li / (uint32_t)tsCols);
+        const int sx = tsMargin + col * (tileW + tsSpacing);
+        const int sy = tsMargin + row * (tileH + tsSpacing);
+        if (sx >= 0 && sy >= 0 && sx + tileW <= tsW && sy + tileH <= tsH) {
+            for (int yy = 0; yy < tileH && !vis; yy++) {
+                const uint32_t* rp = &atlas[(size_t)(sy + yy) * (size_t)tsW + (size_t)sx];
+                for (int xx = 0; xx < tileW; xx++) {
+                    if (((rp[xx] >> 24) & 255u) != 0u) {
+                        vis = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    tileVisibleCache_[id] = vis ? 1 : 0;
+    return vis;
+}
+
+void MapDoc::groundFillStats(int layer, int& missing, int& total,
+                             int& firstX, int& firstY) const {
+    missing = 0;
+    firstX = -1;
+    firstY = -1;
+    total = std::max(0, wTiles) * std::max(0, hTiles);
+    if (layer < 0 || layer >= layerCount || layer >= (int)layers.size()) return;
+    const Layer& lay = layers[(size_t)layer];
+    if (lay.type != 0 || wTiles <= 0 || hTiles <= 0) return;
+    const int cxN = (wTiles + CHUNK - 1) / CHUNK;
+    const int cyN = (hTiles + CHUNK - 1) / CHUNK;
+    bool foundFirst = false;
+    uint32_t lastId = 0xFFFFFFFFu;
+    bool lastVis = false;
+    for (int cy = 0; cy < cyN; cy++) {
+        const int y0 = cy * CHUNK;
+        const int y1 = std::min(hTiles, y0 + CHUNK);
+        for (int cx = 0; cx < cxN; cx++) {
+            const int x0 = cx * CHUNK;
+            const int x1 = std::min(wTiles, x0 + CHUNK);
+            const int cells = (x1 - x0) * (y1 - y0);
+            auto it = lay.chunks.find(chunkKey(cx, cy));
+            const std::vector<uint32_t>* c = nullptr;
+            if (it != lay.chunks.end() && it->second.size() >= (size_t)CHUNK_TILES) {
+                c = &it->second;
+            }
+            if (!c) {
+                if (!foundFirst && cells > 0) {
+                    foundFirst = true;
+                    firstX = x0;
+                    firstY = y0;
+                }
+                missing += cells;
+                continue;
+            }
+            for (int y = y0; y < y1; y++) {
+                const uint32_t* row = &(*c)[(size_t)(y - y0) * CHUNK];
+                for (int x = x0; x < x1; x++) {
+                    const uint32_t id = row[x - cx * CHUNK];
+                    bool vis;
+                    if (id == lastId) vis = lastVis;
+                    else {
+                        lastId = id;
+                        lastVis = tileHasVisiblePixels(id);
+                        vis = lastVis;
+                    }
+                    if (!vis) {
+                        if (!foundFirst) {
+                            foundFirst = true;
+                            firstX = x;
+                            firstY = y;
+                        }
+                        missing++;
+                    }
+                }
+            }
+        }
+    }
+}
+
 static bool writeAll(int fd, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
     while (n > 0) {

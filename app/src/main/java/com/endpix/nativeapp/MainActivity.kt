@@ -1026,6 +1026,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.visMask = li[2]
                 hub.lockMask = li[3]
             }
+            try {
+                val gf = nativeMapGroundFill()
+                if (gf != null && gf.size >= 5) {
+                    val gl = gf[0]
+                    val gm = gf[1]
+                    val gt = gf[2]
+                    if (hub.groundLayer != gl) hub.groundLayer = gl
+                    if (hub.groundMissing != gm) hub.groundMissing = gm
+                    if (hub.groundTotal != gt) hub.groundTotal = gt
+                }
+            } catch (_: Throwable) { }
             hub.undoCount = nativeMapUndoCount()
             hub.redoCount = nativeMapRedoCount()
             hub.dirty = nativeMapDirty()
@@ -2379,10 +2390,48 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
+    /** 导出地图前检查 Ground 层是否填满; 未满时提示数量并把视角切到未填充区域. */
+    private fun checkGroundFilledForExport(): Boolean {
+        if (!started) return true
+        val info = try { nativeMapGroundFillSync() } catch (_: Throwable) { null } ?: return true
+        if (info.size < 5) return true
+        val layer = info[0]
+        val missing = info[1]
+        val total = info[2]
+        val fx = info[3]
+        val fy = info[4]
+        val hub = com.endpix.nativeapp.ui.MapHub
+        hub.groundLayer = layer
+        hub.groundMissing = missing
+        hub.groundTotal = total
+        if (layer < 0 || missing <= 0) return true
+        val tab = hub.activeTab()
+        val tw = tab?.tileW ?: 0
+        val th = tab?.tileH ?: 0
+        if (fx >= 0 && fy >= 0 && tw > 0 && th > 0) {
+            try {
+                nativeMapCenterOn((fx + 0.5f) * tw, (fy + 0.5f) * th, 1)
+            } catch (_: Throwable) { }
+        }
+        android.widget.Toast.makeText(
+            this,
+            i18n(
+                "Ground 层未填满：还有 $missing 格未填充（共 $total 格）",
+                "Ground layer is incomplete: $missing tiles missing (of $total)",
+                "Lapisan Ground belum penuh: $missing ubin kosong (dari $total)"
+            ),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        return false
+    }
+
     /** 导出地图 .emap 到用户选择的位置(当前活动地图先保存). */
     private fun exportMapFile(id: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
-        if (hub.activeId == id && hub.visible) mapSaveActive()
+        if (hub.activeId == id && hub.visible) {
+            if (!checkGroundFilledForExport()) return
+            mapSaveActive()
+        }
         mapExportId = id
         try { mapExportLauncher?.launch("map_$id.emap") } catch (_: Throwable) { }
     }
@@ -2418,6 +2467,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             return
         }
         if (!eh.anySelected || eh.busy) return
+        if (!checkGroundFilledForExport()) {
+            eh.close()
+            return
+        }
         val incEmap = eh.includeEmap
         val incTmx = eh.includeTmx
         val incMini = eh.includeMinimap
@@ -3096,10 +3149,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
-        com.endpix.nativeapp.ui.MapHub.onExportSave = {
+        com.endpix.nativeapp.ui.MapHub.onExportSave = export@ {
             val id = com.endpix.nativeapp.ui.MapHub.activeId
             val tab = com.endpix.nativeapp.ui.MapHub.activeTab()
             if (id > 0 && tab != null) {
+                if (!checkGroundFilledForExport()) return@export
                 mapSaveActive()
                 com.endpix.nativeapp.ui.MapExportHub.open(tab.name.ifBlank { "map" })
             }
@@ -7353,6 +7407,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             f.writeText("")
                             return
                         }
+                        if (txt.trim().startsWith("mapfillground")) {
+                            try {
+                                val hub = com.endpix.nativeapp.ui.MapHub
+                                val gl = hub.groundLayer
+                                val tid = txt.trim().split(" ").getOrNull(1)?.toIntOrNull() ?: 3
+                                val sz = nativeMapSize()
+                                if (gl >= 0 && sz != null && sz.size >= 2) {
+                                    nativeMapFillRect(gl, 0, 0, sz[0] - 1, sz[1] - 1, tid)
+                                    logFile.appendText("mapfillground $gl ${sz[0]}x${sz[1]} tile=$tid\n")
+                                } else {
+                                    logFile.appendText("mapfillground no-ground gl=$gl\n")
+                                }
+                            } catch (_: Throwable) { }
+                            f.writeText("")
+                            return
+                        }
                         if (txt.trim() == "histtest") {
                             try {
                                 val base = java.io.File(getExternalFilesDir(null), "hist_selftest").absolutePath
@@ -10186,6 +10256,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapMinimapBase(maxSide: Int, baseLayer: Int, itemsLayer: Int): IntArray?
     private external fun nativeMapFindTilesInLayer(layer: Int, ids: IntArray): IntArray?
+    private external fun nativeMapGroundFill(): IntArray?
+    private external fun nativeMapGroundFillSync(): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
     private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)

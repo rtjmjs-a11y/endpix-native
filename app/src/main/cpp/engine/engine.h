@@ -249,6 +249,16 @@ public:
                             std::vector<uint32_t>& out, int& ow, int& oh);
     // 图层里查找指定 tile id 的格子(同步): out = [count, x0,y0,id0, ...]
     bool mapFindTilesSync(int layer, const std::vector<uint32_t>& ids, std::vector<int32_t>& out);
+    // Ground 底图层填充统计(同步): out = [groundLayer, missing, total, firstX, firstY]
+    bool mapGroundFillSync(int out[5]);
+    // Ground 填充统计(读渲染线程缓存原子量, 不排队)
+    void mapGroundFillInfo(int out[5]) const {
+        out[0] = mapGroundLayerA_.load();
+        out[1] = mapGroundMissingA_.load();
+        out[2] = mapGroundTotalA_.load();
+        out[3] = mapGroundFirstXA_.load();
+        out[4] = mapGroundFirstYA_.load();
+    }
     // 地图视口: zoom,panX,panY,viewW,viewH,insetL,insetT
     void mapViewInfo(float out[7]) const {
         out[0] = mapVZoom_.load(); out[1] = mapVPanX_.load(); out[2] = mapVPanY_.load();
@@ -1007,6 +1017,9 @@ private:
     std::atomic<int> mapLayerCountA_{0}, mapActiveLayerA_{0};
     std::atomic<uint32_t> mapVisMaskA_{0xFFFFFFFFu}, mapLockMaskA_{0u};
     std::atomic<int> mapW_A_{0}, mapH_A_{0}, mapTileW_A_{16}, mapTileH_A_{16};
+    // Ground 底图层填充状态: layer(-1 无), missing, total, 第一个未填充格
+    std::atomic<int> mapGroundLayerA_{-1}, mapGroundMissingA_{0}, mapGroundTotalA_{0};
+    std::atomic<int> mapGroundFirstXA_{-1}, mapGroundFirstYA_{-1};
     std::atomic<int> mapTsW_A_{0}, mapTsH_A_{0}, mapTsColsA_{0}, mapTsRowsA_{0};
     std::atomic<float> mapVZoom_{1.f}, mapVPanX_{0.f}, mapVPanY_{0.f};
     std::atomic<int> mapVW_{0}, mapVH_{0};
@@ -1098,6 +1111,13 @@ private:
     int mapSyncFindLayer_ = -1;
     std::vector<uint32_t> mapSyncFindIds_;
     std::vector<int32_t> mapSyncFindOut_;
+    std::vector<int> mapSyncGroundOut_;
+    // 渲染线程 Ground 统计缓存(按 mapDoc_.rev + 图层/尺寸变化重算, 节流 120ms)
+    uint64_t mapGroundStatsRev_ = 0;
+    int mapGroundStatsLayer_ = -2;
+    int mapGroundStatsW_ = 0, mapGroundStatsH_ = 0;
+    uint64_t mapGroundStatsTickMs_ = 0;
+    void mapUpdateGroundStats();
     bool mapSyncSelCut_ = false;
     std::vector<int32_t> mapSyncSelOut_;
     uint32_t mapSyncTileId_ = 0;

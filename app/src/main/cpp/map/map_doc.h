@@ -126,6 +126,11 @@ public:
     // 查找某图层里指定 tile id 的格子: out = [count, x0,y0,id0, x1,y1,id1, ...]
     bool findTilesInLayer(int layer, const std::vector<uint32_t>& ids,
                           std::vector<int32_t>& out) const;
+    // Ground 底图层: 名称 ground/set(不区分大小写)的第一个瓦片层; 无则 -1
+    int groundLayerIndex() const;
+    // 统计 Ground 层未填充格数(0 为空); firstX/firstY 为第一个未填充格, 已满为 -1
+    void groundFillStats(int layer, int& missing, int& total,
+                         int& firstX, int& firstY) const;
 
     const std::vector<uint32_t>* chunk(int layer, int cx, int cy) const;
     std::vector<uint32_t>* chunkForWrite(int layer, int cx, int cy, bool createIfMissing);
@@ -163,6 +168,10 @@ public:
     size_t tileCount() const;
 
 private:
+    // 图集瓦片是否含可见像素(空白/透明瓦片视为未填充); 按 atlasRev 缓存
+    mutable uint32_t tileVisibleAtlasRev_ = 0xFFFFFFFFu;
+    mutable std::unordered_map<uint32_t, uint8_t> tileVisibleCache_;
+    bool tileHasVisiblePixels(uint32_t id) const;
     struct Change {
         uint32_t index;
         uint32_t oldId;

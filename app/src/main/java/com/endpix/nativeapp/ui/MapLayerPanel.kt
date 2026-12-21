@@ -310,6 +310,21 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
                 color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
+        // Ground 层填充状态: 仅普通地图模式且该行是 Ground 层时显示(只显示已满/未满)
+        val showGroundFill = !isObj && MapHub.draftKind == 0 && index == MapHub.groundLayer && MapHub.groundTotal > 0
+        if (showGroundFill) {
+            val full = MapHub.groundMissing <= 0
+            Text(
+                text = if (full) i18n("已满", "Full", "Penuh")
+                       else i18n("未满", "Not full", "Belum penuh"),
+                color = if (full) Color(0xFF3FB950) else Ep.DangerSoft,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
         Spacer(Modifier.width(2.dp))
         // 右: 显隐 / 锁定, 各 24dp 点击区
         LayerIconBtn(
