@@ -172,7 +172,7 @@ fun MapExportDialog() {
 
                     Spacer(Modifier.height(8.dp))
 
-                    // 打包为 ZIP 压缩包开关(整行可点)
+                    // 打包为压缩包开关(整行可点)
                     Row(
                         Modifier.fillMaxWidth()
                             .epClickable(interactionSource = null, indication = null) {
@@ -183,7 +183,7 @@ fun MapExportDialog() {
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                             Text(
-                                i18n("打包为 ZIP 压缩包", "Pack into ZIP archive", "Kemas ke arsip ZIP"),
+                                i18n("打包为压缩包", "Pack into archive", "Kemas ke arsip"),
                                 color = Ep.Text,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -192,9 +192,9 @@ fun MapExportDialog() {
                             )
                             Text(
                                 i18n(
-                                    "合并所选项目为一个 ZIP；关闭后逐个单独保存",
-                                    "Combine selected items into one ZIP; when off, save each file separately",
-                                    "Gabungkan item terpilih menjadi satu ZIP; jika dimatikan, simpan tiap file terpisah",
+                                    "将所选项目合并为一个压缩包；关闭后逐个单独保存",
+                                    "Combine selected items into one archive; when off, save each file separately",
+                                    "Gabungkan item terpilih menjadi satu arsip; jika dimatikan, simpan tiap file terpisah",
                                 ),
                                 color = Ep.Sub,
                                 fontSize = 7.5.sp,
@@ -204,6 +204,72 @@ fun MapExportDialog() {
                         }
                         Spacer(Modifier.width(8.dp))
                         FlatSwitch(checked = MapExportHub.packZip)
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    if (MapExportHub.packZip) {
+                        // 打包格式选择: ZIP / RWMod 两个并排方块按钮
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                i18n("打包格式", "Archive format", "Format arsip"),
+                                color = Ep.Text,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ArchiveFormatChip(
+                                    label = "ZIP",
+                                    selected = !MapExportHub.packRwmod,
+                                ) { MapExportHub.packRwmod = false }
+                                ArchiveFormatChip(
+                                    label = "RWMod",
+                                    selected = MapExportHub.packRwmod,
+                                ) { MapExportHub.packRwmod = true }
+                            }
+                        }
+                    } else {
+                        // 不打包时: 导出到游戏 maps 文件夹开关(整行可点)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .epClickable(interactionSource = null, indication = null) {
+                                    MapExportHub.toGameMaps = !MapExportHub.toGameMaps
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                Text(
+                                    i18n(
+                                        "导出到游戏 maps 文件夹",
+                                        "Export to game maps folder",
+                                        "Ekspor ke folder maps game",
+                                    ),
+                                    color = Ep.Text,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    i18n(
+                                        "直接写入 /sdcard/rustedWarfare/maps（需要所有文件访问权限）",
+                                        "Write directly to /sdcard/rustedWarfare/maps (requires All files access)",
+                                        "Tulis langsung ke /sdcard/rustedWarfare/maps (memerlukan akses Semua file)",
+                                    ),
+                                    color = Ep.Sub,
+                                    fontSize = 7.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            FlatSwitch(checked = MapExportHub.toGameMaps)
+                        }
                     }
 
                     Spacer(Modifier.height(10.dp))
@@ -300,30 +366,43 @@ fun MapExportDialog() {
                     // ---- 输出说明 ----
                     val baseName = MapExportHub.mapName.ifBlank { "map" }
                     val count = MapExportHub.selectedCount
+                    val file = when {
+                        MapExportHub.includeEmap -> "$baseName.emap"
+                        MapExportHub.includeTmx -> "$baseName.tmx"
+                        else -> "${baseName}_map.png"
+                    }
                     val infoText = when {
                         count <= 0 -> i18n(
                             "请至少选择一个导出项目",
                             "Select at least one item",
                             "Pilih setidaknya satu item",
                         )
+                        MapExportHub.packZip && MapExportHub.packRwmod -> i18n(
+                            "将导出 RWMod 模组包：${baseName}.rwmod（mod-info.txt + maps/）",
+                            "Will export RWMod package: ${baseName}.rwmod (mod-info.txt + maps/)",
+                            "Akan mengekspor paket RWMod: ${baseName}.rwmod (mod-info.txt + maps/)",
+                        )
                         MapExportHub.packZip -> i18n(
                             "将打包为 ZIP 压缩包：${baseName}.zip（含所选项目）",
                             "Will pack into ZIP archive: ${baseName}.zip (selected items)",
                             "Akan dikemas ke arsip ZIP: ${baseName}.zip (item terpilih)",
+                        )
+                        MapExportHub.toGameMaps && count > 1 -> i18n(
+                            "将分别导出 $count 个文件到游戏 maps 文件夹",
+                            "Will export $count files to the game maps folder",
+                            "$count file akan diekspor ke folder maps game",
+                        )
+                        MapExportHub.toGameMaps -> i18n(
+                            "将导出到游戏 maps：$file",
+                            "Will export to game maps: $file",
+                            "Akan diekspor ke folder maps game: $file",
                         )
                         count > 1 -> i18n(
                             "将分别导出 $count 个文件（不打包）",
                             "Will export $count files separately (no ZIP)",
                             "$count file akan diekspor terpisah (tanpa ZIP)",
                         )
-                        else -> {
-                            val file = when {
-                                MapExportHub.includeEmap -> "$baseName.emap"
-                                MapExportHub.includeTmx -> "$baseName.tmx"
-                                else -> "${baseName}_map.png"
-                            }
-                            i18n("将导出：$file", "Will export: $file", "Akan diekspor: $file")
-                        }
+                        else -> i18n("将导出：$file", "Will export: $file", "Akan diekspor: $file")
                     }
                     Text(
                         infoText,
@@ -357,6 +436,35 @@ fun MapExportDialog() {
                 }
             }
         }
+    }
+}
+
+/** 打包格式方块按钮: 26dp 高、4dp 圆角, 选中为 Accent 边框 + 淡 Accent 底. */
+@Composable
+private fun ArchiveFormatChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        Modifier.height(26.dp)
+            .background(
+                if (selected) Ep.Accent.copy(alpha = 0.18f) else Ep.Panel2,
+                shape,
+            )
+            .border(1.dp, if (selected) Ep.Accent else Ep.Line, shape)
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) Ep.Text else Ep.Sub,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 

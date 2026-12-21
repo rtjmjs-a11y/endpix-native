@@ -2476,6 +2476,33 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val incMini = eh.includeMinimap
         val bases = eh.showTeamBases
         val packZip = eh.packZip
+        val packRwmod = eh.packRwmod
+        val toGameMaps = !packZip && eh.toGameMaps
+        if (toGameMaps && android.os.Build.VERSION.SDK_INT >= 30 &&
+            !android.os.Environment.isExternalStorageManager()
+        ) {
+            android.widget.Toast.makeText(
+                this,
+                i18n(
+                    "导出到游戏 maps 文件夹需要「所有文件访问」权限，请在设置中允许后重试",
+                    "Exporting to the game maps folder requires “All files access”; allow it in Settings and try again",
+                    "Mengekspor ke folder maps game memerlukan akses “Semua file”; izinkan di Setelan lalu coba lagi"
+                ),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            try {
+                startActivity(android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                ))
+            } catch (_: Throwable) {
+                try {
+                    startActivity(android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Throwable) { }
+            }
+            return
+        }
         val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(tab.name.ifBlank { "map" })
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
@@ -2510,19 +2537,69 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     outFiles.add(f)
                 }
                 if (outFiles.isEmpty()) throw IllegalStateException(i18n("未选择导出项目"))
+                if (toGameMaps) {
+                    val mapsDir = java.io.File(
+                        android.os.Environment.getExternalStorageDirectory(),
+                        "rustedWarfare/maps"
+                    )
+                    if (!mapsDir.exists() && !mapsDir.mkdirs()) {
+                        throw IllegalStateException(i18n("无法创建游戏 maps 文件夹"))
+                    }
+                    var written = 0
+                    for (f in outFiles) {
+                        val dst = java.io.File(mapsDir, f.name)
+                        f.inputStream().use { ins -> dst.outputStream().use { out -> ins.copyTo(out) } }
+                        written++
+                    }
+                    runOnUiThread {
+                        eh.busy = false
+                        eh.close()
+                        android.widget.Toast.makeText(
+                            this,
+                            i18n("已导出 $written 个文件到游戏 maps 文件夹",
+                                "Exported $written files to the game maps folder",
+                                "Mengekspor $written file ke folder maps game"),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return@Thread
+                }
                 val saveFiles: List<java.io.File>
                 if (packZip) {
-                    val zf = java.io.File(dir, "$name.zip")
-                    java.util.zip.ZipOutputStream(
-                        java.io.BufferedOutputStream(zf.outputStream())
-                    ).use { zos ->
-                        for (f in outFiles) {
-                            zos.putNextEntry(java.util.zip.ZipEntry(f.name))
-                            f.inputStream().use { it.copyTo(zos) }
+                    if (packRwmod) {
+                        val zf = java.io.File(dir, "$name.rwmod")
+                        val title = tab.name.ifBlank { name }.replace('\n', ' ').replace('\r', ' ')
+                        val modInfo = "[mod]\n" +
+                            "title: $title\n" +
+                            "description: Exported from EndPix\n" +
+                            "minVersion: v1.15\n"
+                        java.util.zip.ZipOutputStream(
+                            java.io.BufferedOutputStream(zf.outputStream())
+                        ).use { zos ->
+                            // RWMod: mod-info.txt 必须在压缩包根目录, 地图/预览放 maps/ 下
+                            zos.putNextEntry(java.util.zip.ZipEntry("mod-info.txt"))
+                            zos.write(modInfo.toByteArray(Charsets.UTF_8))
                             zos.closeEntry()
+                            for (f in outFiles) {
+                                zos.putNextEntry(java.util.zip.ZipEntry("maps/${f.name}"))
+                                f.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
                         }
+                        saveFiles = listOf(zf)
+                    } else {
+                        val zf = java.io.File(dir, "$name.zip")
+                        java.util.zip.ZipOutputStream(
+                            java.io.BufferedOutputStream(zf.outputStream())
+                        ).use { zos ->
+                            for (f in outFiles) {
+                                zos.putNextEntry(java.util.zip.ZipEntry(f.name))
+                                f.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                        }
+                        saveFiles = listOf(zf)
                     }
-                    saveFiles = listOf(zf)
                 } else {
                     saveFiles = outFiles
                 }
