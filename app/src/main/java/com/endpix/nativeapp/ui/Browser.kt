@@ -880,8 +880,8 @@ try{
     private fun autoConnectFor(url: String) {
         val c = host ?: return
         ProxyHub.init(c)
-        statusToast(i18n("正在自动连接代理，连上后自动打开…"))
-        ProxyHub.dialogOpen = true      // 先弹代理窗口显示进度, 连上后自动关
+        if (ProxyHub.hasNodes()) statusToast(i18n("正在连接导入的代理，连上后自动打开…"))
+        ProxyHub.dialogOpen = true      // 先弹代理窗口显示进度/导入提示, 连上后自动关
         ProxyHub.connectAuto(c, url)
     }
 

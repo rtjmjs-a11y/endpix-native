@@ -6784,6 +6784,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val palettePresetsState = mutableStateOf<List<PalettePreset>>(emptyList())
     private var presetExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var presetImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var proxyImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var refImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var mapExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var mapExportId = -1
@@ -7341,6 +7342,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             f.writeText("")
                             return
                         }
+                        if (txt.trim() == "proxyclear") {
+                            com.endpix.nativeapp.ui.ProxyHub.clearImported(ctx)
+                            logFile.appendText("proxyclear\n")
+                            f.writeText("")
+                            return
+                        }
                         if (txt.trim() == "statdump") {
                             logFile.appendText("statdump " + statsState.value + "\n")
                             f.writeText("")
@@ -7758,6 +7765,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         presetImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importPresetsFrom(uri)
+        }
+        // 代理文件导入: SAF 选择器可能让 Activity 重建, 所以注册在 Activity 层, 回调里恢复浏览器代理弹窗
+        proxyImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            try {
+                com.endpix.nativeapp.ui.BrowserHub.open(this)
+                com.endpix.nativeapp.ui.ProxyHub.dialogOpen = true
+            } catch (_: Throwable) { }
+            if (uri != null) com.endpix.nativeapp.ui.ProxyHub.importFromUri(this, uri)
+        }
+        com.endpix.nativeapp.ui.ProxyHub.onPickFile = {
+            proxyImportLauncher?.launch(arrayOf("*/*"))
         }
         refImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) setReferenceImageFromUri(uri)

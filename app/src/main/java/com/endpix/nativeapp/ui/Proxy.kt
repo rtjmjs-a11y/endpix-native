@@ -1,8 +1,10 @@
 package com.endpix.nativeapp.ui
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,7 +69,9 @@ object ProxyHub {
         val name: String,
         val proto: String,
         val host: String,
-        val port: Int
+        val port: Int,
+        // 导入的 Xray/v2ray JSON outbound 原文; 非空时直接使用该 outbound 配置
+        val rawConfig: String = ""
     )
 
     // 经该节点的实测吞吐(Kbps), 不是线路标称上限; 免费节点会浮动
@@ -116,9 +120,13 @@ object ProxyHub {
     private var vpnWatchStarted = false
     var busy by mutableStateOf(false)
         private set
-    var status by mutableStateOf(i18n("未启动", "Not started", "Belum dimulai"))
+    var status by mutableStateOf(i18n("请导入代理文件", "Import a proxy file", "Impor file proksi"))
+        private set
+    var importedName by mutableStateOf("")
         private set
     var dialogOpen by mutableStateOf(false)
+    // MainActivity 注入: 打开系统文件选择器(SAF 可能重建 Activity, 所以注册在 Activity 层)
+    var onPickFile: (() -> Unit)? = null
     // 首次解锁条件: 长按代理按钮 10 秒; 解锁后写入 prefs, 之后不再拦
     var unlocked by mutableStateOf(false)
         private set
@@ -142,82 +150,33 @@ object ProxyHub {
         Handler(Looper.getMainLooper()).post(r)
     }
 
-    // 新装/清数据后没有代理缓存: 用打包的默认可用节点+自动源垫底,
-    // 这样"自动连接"不用先跑一遍慢订阅抓取, 直接测这两个节点即可.
-    private fun seedDefaultProxyFiles(ctx: Context) {
-        try {
-            val dir = ctx.filesDir
-            val good = File(dir, "proxy_good.txt")
-            val nodesFile = File(dir, "proxy_nodes.txt")
-            if ((good.exists() && good.length() > 0) || (nodesFile.exists() && nodesFile.length() > 0)) return
-            val uris = ctx.assets.open("default_proxy_good.txt").bufferedReader().use { it.readLines() }
-                .map { it.trim() }.filter { it.contains("://") }
-            if (uris.isNotEmpty()) {
-                val now = System.currentTimeMillis()
-                good.writeText(uris.joinToString("\n") { "$it\t$now" } + "\n")
-            }
-            val auto = ctx.assets.open("default_proxy_auto_sources.txt").bufferedReader().use { it.readText() }
-            if (auto.isNotBlank()) File(dir, "proxy_auto_sources.txt").writeText(auto)
-        } catch (_: Throwable) { }
-    }
-
     fun init(ctx: Context) {
         host = ctx
         startVpnWatch(ctx.applicationContext)
         if (inited) return
         inited = true
-        seedDefaultProxyFiles(ctx)
-        val gf = File(ctx.filesDir, "proxy_good.txt")
-        val now = System.currentTimeMillis()
-        goodSince.clear()
-        if (gf.exists() && gf.length() > 0) {
-            // 保存格式: uri<TAB>最后可用毫秒; 旧文件没有时间列, 用文件修改时间兜底
-            val legacyTs = gf.lastModified().coerceAtLeast(1L)
-            val kept = ArrayList<Node>()
-            for (line in gf.readLines()) {
-                val uri = line.substringBefore('\t').trim()
-                if (uri.isEmpty()) continue
-                val ts = line.substringAfter('\t', "").toLongOrNull() ?: legacyTs
-                if (now - ts > GOOD_TTL_MS) continue   // 超过 7 天没可用: 直接丢弃
-                val n = parseLine(uri) ?: continue
-                if (kept.none { nodeKey(it) == nodeKey(n) }) {
-                    kept.add(n)
-                    goodSince[n.uri] = ts
-                }
-            }
-            nodes = kept.take(MAX_NODES)
-            if (nodes.isNotEmpty()) goodIdx = nodes.indices.toSet()
-        } else {
-            val f = nodeFile(ctx)
-            if (f.exists()) nodes = f.readLines().mapNotNull { parseLine(it) }.take(MAX_NODES)
-        }
         loadSpeeds(ctx)
         val p = ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE)
         manualSubs = (p.getString("proxySubs", "") ?: "").split('\n')
             .filter { it.isNotBlank() }.toMutableList()
-        autoSources = try {
-            File(ctx.filesDir, "proxy_auto_sources.txt").readLines()
-                .map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
-        } catch (_: Throwable) { mutableListOf() }
-        autoSourceCount = autoSources.size
-        autoDiscoverOn = p.getBoolean("proxyAutoDiscover", true)
+        autoSourceCount = 0
         lastDiscoveryMs = p.getLong("proxyLastDiscovery", 0L)
         lastConnectFailed = p.getBoolean("proxyLastConnectFailed", false)
+        importedName = p.getString("proxyImportName", "") ?: ""
+        loadImportedNodes(ctx)
         selected = p.getInt("proxySel", -1).coerceIn(-1, nodes.size - 1)
         unlocked = p.getBoolean("proxyUnlocked", false)
         // 上次进程可能留下 WebView 代理覆盖(指向已退出的内核), 新进程先清掉, 避免所有网页都卡死
         running = false
         enabled = false
         applyBrowserProxy(false, 0)
-        // 备用自愈: 上次一键连接确认全部机场不可用、且距上次搜索超过 6 小时 → 启动后自动找新源
-        if (autoDiscoverOn && goodIdx.isEmpty() && lastConnectFailed &&
-            System.currentTimeMillis() - lastDiscoveryMs > DISCOVER_GAP_MS
-        ) {
-            Thread {
-                try { Thread.sleep(6000) } catch (_: Throwable) { }
-                if (busy || nodes.isNotEmpty() && goodIdx.isNotEmpty()) return@Thread
-                autoDiscoverHeal(ctx)
-            }.start()
+        status = when {
+            nodes.isNotEmpty() -> i18n(
+                "已导入 ${nodes.size} 个节点" + importedName.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty(),
+                "Imported ${nodes.size} nodes" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
+                "${nodes.size} node diimpor" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+            )
+            else -> i18n("请导入代理文件", "Import a proxy file", "Impor file proksi")
         }
     }
 
@@ -240,6 +199,499 @@ object ProxyHub {
     private fun saveSubs() {
         host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)
             ?.edit()?.putString("proxySubs", manualSubs.joinToString("\n"))?.apply()
+    }
+
+    // ---------- 导入代理文件 ----------
+    // 支持: Xray/v2ray JSON 配置(outbounds 或多个 outbound)、Clash/mihomo YAML 的 proxies 列表、
+    // vmess/vless/trojan/ss 节点链接文本或订阅(Base64/纯文本)。
+    private fun importedFile(ctx: Context) = File(ctx.filesDir, "proxy_imported_nodes.json")
+
+    fun hasNodes(): Boolean = nodes.isNotEmpty()
+
+    fun requestPickFile() {
+        val f = onPickFile
+        if (f != null) f()
+        else status = i18n("无法打开文件选择器", "Unable to open the file picker",
+            "Tidak dapat membuka pemilih file")
+    }
+
+    /** 调试/清理: 删除已导入的代理文件缓存并停止代理. */
+    fun clearImported(ctx: Context) {
+        stop(ctx)
+        nodes = emptyList()
+        pings = emptyMap()
+        goodIdx = emptySet()
+        speedTesting = emptySet()
+        selected = -1
+        importedName = ""
+        pendingNav = null
+        try { importedFile(ctx).delete() } catch (_: Throwable) { }
+        ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
+            .remove("proxyImportName").putInt("proxySel", -1).apply()
+        lastConnectFailed = false
+        status = i18n("请导入代理文件", "Import a proxy file", "Impor file proksi")
+    }
+
+    private fun readUriText(ctx: Context, uri: Uri): Pair<String, String> {
+        var name = ""
+        try {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) name = c.getString(0) ?: ""
+            }
+        } catch (_: Throwable) { }
+        if (name.isBlank()) name = uri.lastPathSegment?.substringAfterLast('/') ?: "proxy.txt"
+        val ins = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
+        val maxBytes = 8 * 1024 * 1024
+        val out = java.io.ByteArrayOutputStream()
+        ins.use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val r = input.read(buf)
+                if (r < 0) break
+                if (out.size() + r > maxBytes) throw IllegalStateException("文件过大（>8MB）")
+                out.write(buf, 0, r)
+            }
+        }
+        return name to String(out.toByteArray(), Charsets.UTF_8)
+    }
+
+    fun importFromUri(ctx: Context, uri: Uri) {
+        if (busy) {
+            status = i18n("正在处理，稍后再导入", "Busy; import again later",
+                "Sedang sibuk; impor lagi nanti")
+            return
+        }
+        busy = true
+        status = i18n("正在读取代理文件…", "Reading proxy file…", "Membaca file proksi…")
+        Thread {
+            try {
+                val (name, text) = readUriText(ctx, uri)
+                val list = parseImportedContent(text).take(MAX_NODES)
+                if (list.isEmpty()) {
+                    mainExec.execute {
+                        busy = false
+                        status = i18n(
+                            "导入失败：未找到可用代理节点（支持 Xray/v2ray JSON、Clash YAML、vmess/vless/trojan/ss 节点或订阅文件）",
+                            "Import failed: no usable proxy nodes (supports Xray/v2ray JSON, Clash YAML, vmess/vless/trojan/ss URI or subscription files)",
+                            "Impor gagal: tidak ada node proksi yang bisa dipakai (mendukung Xray/v2ray JSON, Clash YAML, file node/langganan vmess/vless/trojan/ss)"
+                        ).take(180)
+                    }
+                    return@Thread
+                }
+                persistImported(ctx, list, name)
+                mainExec.execute {
+                    nodes = list
+                    pings = emptyMap()
+                    goodIdx = emptySet()
+                    selected = -1
+                    speedTesting = emptySet()
+                    importedName = name
+                    busy = false
+                    status = i18n("已导入 ${list.size} 个节点：$name",
+                        "Imported ${list.size} nodes: $name",
+                        "${list.size} node diimpor: $name")
+                    connectAuto(ctx)
+                }
+            } catch (t: Throwable) {
+                mainExec.execute {
+                    busy = false
+                    status = i18n("导入失败：${t.message}", "Import failed: ${t.message}",
+                        "Impor gagal: ${t.message}").take(160)
+                }
+            }
+        }.start()
+    }
+
+    private fun persistImported(ctx: Context, list: List<Node>, name: String) {
+        val arr = JSONArray()
+        for (n in list) {
+            val o = JSONObject()
+                .put("uri", n.uri).put("name", n.name).put("proto", n.proto)
+                .put("host", n.host).put("port", n.port)
+            if (n.rawConfig.isNotBlank()) o.put("raw", n.rawConfig)
+            arr.put(o)
+        }
+        try {
+            val tmp = File(ctx.filesDir, "proxy_imported_nodes.json.tmp")
+            tmp.writeText(arr.toString())
+            val f = importedFile(ctx)
+            if (f.exists()) f.delete()
+            tmp.renameTo(f)
+        } catch (_: Throwable) { }
+        ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
+            .putString("proxyImportName", name)
+            .putInt("proxySel", -1)
+            .apply()
+    }
+
+    private fun loadImportedNodes(ctx: Context) {
+        nodes = emptyList()
+        goodIdx = emptySet()
+        val f = importedFile(ctx)
+        if (!f.exists() || f.length() == 0L) return
+        try {
+            val arr = JSONArray(f.readText())
+            val list = ArrayList<Node>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val raw = o.optString("raw", "")
+                val uri = o.optString("uri", "")
+                if (uri.isBlank()) continue
+                if (raw.isNotBlank()) {
+                    val name = o.optString("name").ifBlank { uri }
+                    val proto = o.optString("proto")
+                    val host = o.optString("host")
+                    val port = o.optInt("port", 0)
+                    if (host.isNotBlank() && port > 0 && proto.isNotBlank()) {
+                        list.add(Node(uri, name, proto, host, port, raw))
+                    }
+                } else {
+                    parseLine(uri)?.let { list.add(it) }
+                }
+                if (list.size >= MAX_NODES) break
+            }
+            nodes = list
+        } catch (_: Throwable) {
+            nodes = emptyList()
+        }
+    }
+
+    private fun parseImportedContent(raw: String): List<Node> {
+        var text = raw.removePrefix("\uFEFF").trim()
+        if (text.isEmpty()) return emptyList()
+        // 整体 Base64 包装的订阅/配置
+        if (!text.contains("://") && !text.startsWith("{") && !text.startsWith("[") &&
+            !Regex("(?m)^\\s*proxies\\s*:").containsMatchIn(text)
+        ) {
+            val cleaned = text.filterNot { it == '\n' || it == '\r' || it == ' ' || it == '\t' }
+            val decBytes = b64(cleaned)
+            if (decBytes != null && decBytes.isNotEmpty()) {
+                val dec = String(decBytes, Charsets.UTF_8).removePrefix("\uFEFF").trim()
+                if (dec.contains("://") || dec.startsWith("{") || dec.startsWith("[") ||
+                    Regex("(?m)^\\s*proxies\\s*:").containsMatchIn(dec)
+                ) text = dec
+            }
+        }
+        val out = LinkedHashMap<String, Node>()
+        fun add(n: Node?) {
+            if (n == null || out.size >= MAX_NODES) return
+            val key = if (n.rawConfig.isNotBlank()) n.rawConfig else n.uri
+            if (!out.containsKey(key)) out[key] = n
+        }
+        if (text.startsWith("{") || text.startsWith("[")) {
+            try {
+                val root = org.json.JSONTokener(text).nextValue()
+                for (n in parseJsonNodes(root)) add(n)
+            } catch (_: Throwable) { }
+        }
+        if (out.isEmpty() && Regex("(?m)^\\s*proxies\\s*:").containsMatchIn(text)) {
+            for (n in parseClashYaml(text)) add(n)
+        }
+        if (out.isEmpty()) {
+            for (line in text.split('\n')) {
+                val l = line.trim()
+                if (l.contains("://")) parseLine(l)?.let { add(it) }
+            }
+        }
+        return out.values.toList()
+    }
+
+    private fun parseJsonNodes(root: Any?): List<Node> {
+        val out = ArrayList<Node>()
+        fun addOutbound(ob: JSONObject?) {
+            if (ob == null) return
+            outboundNode(ob)?.let { out.add(it) }
+        }
+        when (root) {
+            is JSONObject -> {
+                val obs = root.optJSONArray("outbounds")
+                if (obs != null) {
+                    for (i in 0 until obs.length()) addOutbound(obs.optJSONObject(i))
+                } else if (root.has("protocol")) {
+                    addOutbound(root)
+                } else {
+                    val arr = root.optJSONArray("nodes")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i)
+                            if (o != null) addOutbound(o) else {
+                                val s = arr.optString(i).trim()
+                                if (s.contains("://")) parseLine(s)?.let { out.add(it) }
+                            }
+                        }
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until root.length()) {
+                    val o = root.optJSONObject(i)
+                    if (o != null) addOutbound(o) else {
+                        val s = root.optString(i).trim()
+                        if (s.contains("://")) parseLine(s)?.let { out.add(it) }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun outboundNode(ob: JSONObject): Node? {
+        val proto = ob.optString("protocol").trim().lowercase()
+        if (proto.isBlank() || proto in setOf("freedom", "blackhole", "dns", "loopback")) return null
+        val settings = ob.optJSONObject("settings") ?: return null
+        var host = ""
+        var port = 0
+        fun takeServer(o: JSONObject?) {
+            if (o == null) return
+            if (host.isBlank()) host = o.optString("address").ifBlank { o.optString("server") }.trim()
+            if (port <= 0) port = o.optString("port").toIntOrNull() ?: o.optInt("port", 0)
+        }
+        settings.optJSONArray("vnext")?.optJSONObject(0)?.let { takeServer(it) }
+        settings.optJSONArray("servers")?.optJSONObject(0)?.let { takeServer(it) }
+        if (host.isBlank() || port <= 0) return null
+        val tag = ob.optString("tag").trim().ifBlank { "$proto $host:$port" }
+        val raw = ob.toString()
+        val uri = "xray://$proto@$host:$port#${tag.replace('\n', ' ').replace('\r', ' ')}"
+        return Node(uri, tag, proto, host, port, raw)
+    }
+
+    private fun stripYamlComment(line: String): String {
+        var quote = '\u0000'
+        val sb = StringBuilder()
+        for (i in line.indices) {
+            val c = line[i]
+            if (quote != '\u0000') {
+                sb.append(c)
+                if (c == quote && (i == 0 || line[i - 1] != '\\')) quote = '\u0000'
+            } else if (c == '\'' || c == '"') {
+                quote = c
+                sb.append(c)
+            } else if (c == '#' && (i == 0 || line[i - 1].isWhitespace())) {
+                break
+            } else sb.append(c)
+        }
+        return sb.toString()
+    }
+
+    private fun yamlColon(s: String): Int {
+        var quote = '\u0000'
+        for (i in s.indices) {
+            val c = s[i]
+            if (quote != '\u0000') {
+                if (c == quote && (i == 0 || s[i - 1] != '\\')) quote = '\u0000'
+            } else if (c == '\'' || c == '"') {
+                quote = c
+            } else if (c == ':' && (i + 1 == s.length || s[i + 1].isWhitespace())) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun yamlScalar(v0: String): String {
+        val v = v0.trim()
+        if (v.length >= 2 && ((v.first() == '"' && v.last() == '"') ||
+                (v.first() == '\'' && v.last() == '\''))
+        ) {
+            return v.substring(1, v.length - 1).replace("\\\"", "\"").replace("\\'", "'")
+        }
+        return v
+    }
+
+    private fun yamlBool(v: String?): Boolean =
+        v?.trim()?.lowercase() in setOf("true", "1", "yes", "on")
+
+    private fun b64NoWrap(s: String): String =
+        Base64.encodeToString(s.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+    private fun encQ(s: String): String = try { URLEncoder.encode(s, "UTF-8") } catch (_: Throwable) { s }
+
+    private fun parseClashYaml(text: String): List<Node> {
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        var startIdx = -1
+        var baseIndent = 0
+        for (i in lines.indices) {
+            val ln = stripYamlComment(lines[i])
+            if (ln.isBlank()) continue
+            val tr = ln.trim()
+            if (tr == "proxies:" || tr.startsWith("proxies:")) {
+                val rest = tr.removePrefix("proxies:").trim()
+                if (rest.isEmpty()) {
+                    startIdx = i
+                    baseIndent = ln.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                    break
+                }
+            }
+        }
+        if (startIdx < 0) return emptyList()
+        val items = ArrayList<HashMap<String, String>>()
+        var cur: HashMap<String, String>? = null
+        val stack = ArrayList<Pair<Int, String>>()
+        var itemIndent = -1
+        for (i in (startIdx + 1) until lines.size) {
+            val rawLine = stripYamlComment(lines[i])
+            if (rawLine.isBlank()) continue
+            val indent = rawLine.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+            val tr = rawLine.trim()
+            if (indent <= baseIndent) break
+            if (tr.startsWith("-")) {
+                val rest = tr.substring(1).trim()
+                if (itemIndent < 0) itemIndent = indent
+                if (indent == itemIndent) {
+                    val m = HashMap<String, String>()
+                    items.add(m)
+                    cur = m
+                    stack.clear()
+                    if (rest.isNotEmpty()) {
+                        val col = yamlColon(rest)
+                        if (col > 0) {
+                            val k = yamlScalar(rest.substring(0, col).trim())
+                            val v = rest.substring(col + 1).trim()
+                            if (v.isEmpty()) stack.add((itemIndent + 2) to k) else m[k] = yamlScalar(v)
+                        }
+                    }
+                    continue
+                }
+            }
+            val m = cur ?: continue
+            val col = yamlColon(tr)
+            if (col <= 0) continue
+            val k = yamlScalar(tr.substring(0, col).trim())
+            val v = tr.substring(col + 1).trim()
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val path = if (stack.isEmpty()) k else stack.joinToString(".") { it.second } + "." + k
+            if (v.isEmpty()) {
+                stack.add(indent to k)
+            } else {
+                m[path] = yamlScalar(v)
+            }
+        }
+        return items.mapNotNull { clashNode(it) }.take(MAX_NODES)
+    }
+
+    private fun clashNode(m: Map<String, String>): Node? {
+        val type = (m["type"] ?: "").trim().lowercase()
+        val server = (m["server"] ?: "").trim()
+        val port = m["port"]?.trim()?.toIntOrNull() ?: 0
+        if (server.isBlank() || port <= 0) return null
+        val name = (m["name"] ?: "").trim().ifBlank { "$server:$port" }
+        fun first(vararg keys: String): String {
+            for (k in keys) {
+                val v = m[k]
+                if (!v.isNullOrBlank()) return v.trim()
+            }
+            return ""
+        }
+        val net = first("network").lowercase().ifBlank { "tcp" }
+        val tlsOn = yamlBool(m["tls"])
+        return when (type) {
+            "ss" -> {
+                val cipher = first("cipher")
+                val pass = first("password")
+                if (cipher.isBlank()) return null
+                val uri = "ss://${b64NoWrap("$cipher:$pass")}@$server:$port#${name.replace('#', ' ')}"
+                parseSs(uri)
+            }
+            "vmess" -> {
+                val uuid = first("uuid")
+                if (uuid.isBlank()) return null
+                val j = JSONObject()
+                j.put("v", "2").put("ps", name).put("add", server).put("port", port)
+                    .put("id", uuid)
+                    .put("aid", first("alterId", "alter-id", "aid").ifBlank { "0" })
+                    .put("scy", first("cipher").ifBlank { "auto" })
+                var host = first("servername", "sni", "ws-opts.headers.Host", "ws-opts.headers.host")
+                val path = first("ws-opts.path", "ws-path")
+                if (net == "ws" || net == "websocket") {
+                    j.put("net", "ws")
+                    j.put("path", path.ifBlank { "/" })
+                    host = first("ws-opts.headers.Host", "ws-opts.headers.host", "ws-headers.Host",
+                        "ws-headers.host", "servername", "sni")
+                    if (host.isNotBlank()) j.put("host", host)
+                } else if (net == "grpc") {
+                    j.put("net", "grpc")
+                    j.put("path", first("grpc-opts.grpc-service-name", "grpc-service-name"))
+                } else if (net == "http" || net == "h2") {
+                    j.put("net", "tcp").put("type", "http")
+                    j.put("path", first("http-opts.path", "h2-opts.path").ifBlank { "/" })
+                    val hh = first("http-opts.headers.Host", "http-opts.headers.host",
+                        "h2-opts.host", "servername", "sni")
+                    if (hh.isNotBlank()) j.put("host", hh)
+                } else {
+                    j.put("net", "tcp")
+                }
+                if (tlsOn) {
+                    j.put("tls", "tls")
+                    val sni = first("servername", "sni", "ws-opts.headers.Host", "ws-opts.headers.host")
+                        .ifBlank { host }
+                    if (sni.isNotBlank()) j.put("sni", sni)
+                }
+                parseVmess("vmess://" + b64NoWrap(j.toString()))
+            }
+            "vless" -> {
+                val uuid = first("uuid")
+                if (uuid.isBlank()) return null
+                val reality = first("reality-opts.public-key", "public-key").isNotBlank() ||
+                    first("reality-opts.short-id", "short-id").isNotBlank()
+                val security = if (reality) "reality" else if (tlsOn) "tls" else "none"
+                val q = ArrayList<String>()
+                q.add("encryption=none")
+                q.add("security=" + encQ(security))
+                val n0 = if (net.isBlank()) "tcp" else net
+                q.add("type=" + encQ(if (n0 == "websocket") "ws" else n0))
+                val sni = first("servername", "sni", "ws-opts.headers.Host", "ws-opts.headers.host", "host")
+                if (sni.isNotBlank()) q.add("sni=" + encQ(sni))
+                if (security == "reality") {
+                    val pbk = first("reality-opts.public-key", "public-key")
+                    val sid = first("reality-opts.short-id", "short-id")
+                    val fp = first("client-fingerprint", "fingerprint")
+                    if (pbk.isNotBlank()) q.add("pbk=" + encQ(pbk))
+                    if (sid.isNotBlank()) q.add("sid=" + encQ(sid))
+                    if (fp.isNotBlank()) q.add("fp=" + encQ(fp))
+                } else if (security == "tls") {
+                    val fp = first("client-fingerprint", "fingerprint")
+                    if (fp.isNotBlank()) q.add("fp=" + encQ(fp))
+                    val alpn = first("alpn")
+                    if (alpn.isNotBlank()) {
+                        q.add("alpn=" + encQ(alpn.removePrefix("[").removeSuffix("]").replace(",", "")))
+                    }
+                }
+                val flow = first("flow")
+                if (flow.isNotBlank()) q.add("flow=" + encQ(flow))
+                if (n0 == "ws" || n0 == "websocket") {
+                    q.add("path=" + encQ(first("ws-opts.path", "ws-path").ifBlank { "/" }))
+                    val host = first("ws-opts.headers.Host", "ws-opts.headers.host", "ws-headers.Host",
+                        "ws-headers.host", "host")
+                    if (host.isNotBlank()) q.add("host=" + encQ(host))
+                } else if (n0 == "grpc") {
+                    val svc = first("grpc-opts.grpc-service-name", "grpc-service-name")
+                    if (svc.isNotBlank()) q.add("serviceName=" + encQ(svc))
+                }
+                val uri = "vless://$uuid@$server:$port?" + q.joinToString("&") + "#" + encQ(name)
+                parseUrlLike(uri, "vless")
+            }
+            "trojan" -> {
+                val pass = first("password")
+                if (pass.isBlank()) return null
+                val q = ArrayList<String>()
+                val sni = first("sni", "servername")
+                if (sni.isNotBlank()) q.add("sni=" + encQ(sni))
+                val n0 = if (net.isBlank()) "tcp" else net
+                q.add("type=" + encQ(if (n0 == "websocket") "ws" else n0))
+                if (n0 == "ws" || n0 == "websocket") {
+                    q.add("path=" + encQ(first("ws-opts.path", "ws-path").ifBlank { "/" }))
+                    val h = first("ws-opts.headers.Host", "ws-opts.headers.host", "ws-headers.Host",
+                        "ws-headers.host")
+                    if (h.isNotBlank()) q.add("host=" + encQ(h))
+                } else if (n0 == "grpc") {
+                    val svc = first("grpc-opts.grpc-service-name", "grpc-service-name")
+                    if (svc.isNotBlank()) q.add("serviceName=" + encQ(svc))
+                }
+                val uri = "trojan://${encQ(pass)}@$server:$port?" + q.joinToString("&") + "#" + encQ(name)
+                parseUrlLike(uri, "trojan")
+            }
+            else -> null
+        }
     }
 
     private fun nodeFile(ctx: Context) = File(ctx.filesDir, "proxy_nodes.txt")
@@ -638,99 +1090,28 @@ object ProxyHub {
         } catch (_: Throwable) { }
     }
 
-    // 一键连接: 没节点就先抓订阅 -> 起内核 -> 真实 HTTPS 测速 -> 自动选最快 -> 开浏览器代理
-    // 一批全死就自动换一批再试一次, 不用手动选节点
+    // 使用导入的节点: 启动内核 -> 真实 HTTPS 测速 -> 自动选最快 -> 开浏览器代理
     fun connectAuto(ctx: Context, target: String? = null) {
+        if (target != null) pendingNav = target
         if (!unlocked) { status = i18n("请先长按「长按 10 秒解锁代理」",
             "Long-press “Hold 10s to unlock proxy” first",
             "Tekan lama “Tekan 10 detik untuk membuka proksi” dulu"); return }
-        if (target != null) pendingNav = target
         if (busy) return
+        val list = nodes
+        if (list.isEmpty()) {
+            status = i18n("请先导入代理文件", "Import a proxy file first",
+                "Impor file proksi terlebih dahulu")
+            dialogOpen = true
+            return
+        }
         busy = true
         Thread {
             var connected = false
             try {
-                var list = nodes
-                var triedFresh = false
-                var triedDiscover = false
-                var batchNo = 0
-                val triedKeys = HashSet<String>()
-                fun remember(l: List<Node>) { for (n in l) triedKeys.add(nodeKey(n)) }
-                fun pushList(l: List<Node>) {
-                    persistNodes(ctx, l)
-                    mainExec.execute { nodes = l; pings = emptyMap(); goodIdx = emptySet(); selected = -1 }
-                }
-                // 换批: 每次强制刷新订阅(禁缓存+时间戳), 并排除本批已测过的 host:port,
-                // 这样下一批是订阅里"后面的新节点", 而不是同一份列表再测一遍。
-                fun nextBatch(msg: String): List<Node> {
-                    batchNo++
-                    mainExec.execute { status = msg }
-                    var l = fetchSync(ctx, fresh = true, exclude = triedKeys)
-                    if (l.isEmpty() && triedKeys.isNotEmpty()) {
-                        mainExec.execute { status = i18n("订阅池已试完，重新拉取最新订阅…",
-                            "Subscription pool exhausted; fetching the latest subscription…",
-                            "Kumpulan langganan habis; mengambil langganan terbaru…") }
-                        l = fetchSync(ctx, fresh = true)
-                    }
-                    if (l.isNotEmpty()) {
-                        remember(l)
-                        pushList(l)
-                    }
-                    return l
-                }
-                remember(list)
-                while (!connected && batchNo < 4) {
-                    if (list.isEmpty()) list = nextBatch(i18n("获取订阅…", "Fetching subscription…",
-                        "Mengambil langganan…"))
-                    if (list.isEmpty()) {
-                        if (!triedDiscover && autoDiscoverOn) {
-                            triedDiscover = true
-                            mainExec.execute { status = i18n("订阅不可达，自动寻找新机场…",
-                                "Subscription unreachable; auto-searching for new airports…",
-                                "Langganan tidak terjangkau; mencari airport baru…") }
-                            discoverSourcesBlocking(ctx, System.currentTimeMillis() + 75_000) { m ->
-                                mainExec.execute { status = m }
-                            }
-                            list = nextBatch(i18n("新机场已加入，拉取订阅…",
-                                "New airports added; fetching subscription…",
-                                "Airport baru ditambahkan; mengambil langganan…"))
-                            continue
-                        }
-                        mainExec.execute { status = i18n("订阅不可达，检查网络后重试",
-                            "Subscription unreachable; check the network and retry",
-                            "Langganan tidak terjangkau; periksa jaringan lalu coba lagi") }
-                        break
-                    }
-                    mainExec.execute { status = if (batchNo <= 1) i18n("启动内核（第1批）…",
-                        "Starting core (batch 1)…",
-                        "Menjalankan core (batch 1)…") else i18n("启动内核（第${batchNo}批）…",
-                        "Starting core (batch ${batchNo})…",
-                        "Menjalankan core (batch ${batchNo})…") }
-                    if (startCore(ctx, list)) {
-                        val usable = runTest(list, fast = true)
-                        if (usable > 0) { connected = true; break }
-                    }
-                    if (!triedFresh) {
-                        triedFresh = true
-                        list = nextBatch(i18n("这批节点都不可用，刷新订阅并换下一批…",
-                            "All nodes in this batch are unusable; refreshing and switching batch…",
-                            "Semua node di batch ini tidak bisa dipakai; menyegarkan langganan lalu ganti batch…"))
-                        continue
-                    }
-                    if (!triedDiscover && autoDiscoverOn) {
-                        triedDiscover = true
-                        mainExec.execute { status = i18n("节点全失效，自动寻找新机场…",
-                            "All nodes failed; auto-searching for new airports…",
-                            "Semua node gagal; mencari airport baru…") }
-                        discoverSourcesBlocking(ctx, System.currentTimeMillis() + 75_000) { m ->
-                            mainExec.execute { status = m }
-                        }
-                        list = nextBatch(i18n("新机场已加入，刷新订阅换下一批…",
-                            "New airports added; refreshing subscription for the next batch…",
-                            "Airport baru ditambahkan; memperbarui langganan untuk batch berikutnya…"))
-                        continue
-                    }
-                    break
+                mainExec.execute { status = i18n("启动内核…", "Starting core…", "Menjalankan core…") }
+                if (startCore(ctx, list)) {
+                    val usable = runTest(list, fast = false)
+                    connected = usable > 0
                 }
                 lastConnectFailed = !connected
                 host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)
@@ -738,16 +1119,16 @@ object ProxyHub {
                 if (!connected) {
                     val wasAuto = pendingNav != null
                     mainExec.execute {
-                        status = i18n("暂时没有可用节点，稍后再试一键连接",
-                            "No usable nodes right now; try one-tap connect later",
-                            "Belum ada node yang bisa dipakai; coba sambung satu ketuk nanti")
+                        status = i18n("导入的代理节点均不可用，请检查代理文件",
+                            "No imported proxy node is usable; check the proxy file",
+                            "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi")
                         if (wasAuto) {
                             dialogOpen = false
                             try {
                                 android.widget.Toast.makeText(
-                                    host, i18n("自动连接失败：没有可用节点，稍后再试",
-                                        "Auto-connect failed: no usable nodes. Try again later.",
-                                        "Sambung otomatis gagal: tidak ada node yang bisa dipakai. Coba lagi nanti."), android.widget.Toast.LENGTH_SHORT
+                                    host, i18n("自动连接失败：导入的代理节点不可用",
+                                        "Auto-connect failed: imported proxy nodes are unavailable",
+                                        "Sambung otomatis gagal: node proksi impor tidak tersedia"), android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             } catch (_: Throwable) { }
                         }
@@ -1056,7 +1437,9 @@ object ProxyHub {
             inbounds.put(JSONObject()
                 .put("tag", "in$i").put("listen", "127.0.0.1")
                 .put("port", BASE_PORT + i).put("protocol", "http").put("settings", JSONObject()))
-            val ob = outbound(n, "out$i")
+            val ob = if (n.rawConfig.isNotBlank()) {
+                try { JSONObject(n.rawConfig).put("tag", "out$i") } catch (_: Throwable) { null }
+            } else outbound(n, "out$i")
             if (ob != null) {
                 outbounds.put(ob)
                 rules.put(JSONObject().put("type", "field")
@@ -1335,8 +1718,8 @@ object ProxyHub {
     fun startAndTest(ctx: Context) {
         if (busy) return
         val list = nodes
-        if (list.isEmpty()) { status = i18n("先更新订阅", "Update the subscription first",
-            "Perbarui langganan dulu"); return }
+        if (list.isEmpty()) { status = i18n("请先导入代理文件", "Import a proxy file first",
+            "Impor file proksi terlebih dahulu"); return }
         busy = true
         status = i18n("启动内核…", "Starting core…", "Menjalankan core…")
         Thread {
@@ -1435,9 +1818,9 @@ object ProxyHub {
             }.start()
             return usable
         } else {
-            mainExec.execute { status = i18n("全部超时：免费公共节点已被墙，换订阅源或稍后再试",
-                "All timed out: free public nodes are blocked. Change subscription source or try later",
-                "Semua timeout: node publik gratis diblokir. Ganti sumber langganan atau coba lagi nanti") }
+            mainExec.execute { status = i18n("导入的代理节点均不可用，请检查代理文件",
+                "No imported proxy node is usable; check the proxy file",
+                "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi") }
             applyBrowserProxy(false, 0)
             return 0
         }
@@ -1447,11 +1830,47 @@ object ProxyHub {
         if (!unlocked) { status = i18n("请先长按解锁代理", "Long-press to unlock the proxy first",
             "Tekan lama untuk membuka proksi dulu"); return }
         if (idx !in nodes.indices) return
+        if (busy) { status = i18n("正在处理，请稍候…", "Busy; please wait…",
+            "Sedang sibuk; mohon tunggu…"); return }
         selected = idx
         host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)?.edit()?.putInt("proxySel", idx)?.apply()
-        if (!running) { status = i18n("已选 ${nodes[idx].name}，点“启动并测速”",
-            "Selected ${nodes[idx].name}. Tap “Start and test”",
-            "Dipilih ${nodes[idx].name}. Ketuk “Mulai dan uji”"); return }
+        if (!running) {
+            val nodeName = nodes[idx].name
+            busy = true
+            status = i18n("正在启动内核并连接 ${nodes[idx].name}…",
+                "Starting core and connecting ${nodes[idx].name}…",
+                "Menjalankan core dan menyambung ${nodes[idx].name}…")
+            Thread {
+                try {
+                    if (!startCore(ctx, nodes)) {
+                        mainExec.execute { busy = false }
+                        return@Thread
+                    }
+                    val ms = probe(BASE_PORT + idx)
+                    mainExec.execute {
+                        busy = false
+                        pings = pings + (idx to ms)
+                        if (ms > 0) {
+                            applyBrowserProxy(true, BASE_PORT + idx)
+                            status = i18n("已连接到 $nodeName（${ms}ms）",
+                                "Connected to $nodeName (${ms}ms)",
+                                "Tersambung ke $nodeName (${ms}ms)")
+                        } else {
+                            applyBrowserProxy(false, 0)
+                            status = i18n("该节点不可用", "This node is unavailable",
+                                "Node ini tidak tersedia")
+                        }
+                    }
+                } catch (t: Throwable) {
+                    mainExec.execute {
+                        busy = false
+                        status = i18n("连接失败：${t.message}", "Connection failed: ${t.message}",
+                            "Koneksi gagal: ${t.message}").take(160)
+                    }
+                }
+            }.start()
+            return
+        }
         val ms = pings[idx] ?: probe(BASE_PORT + idx)
         pings = pings + (idx to ms)
         if (ms > 0) {
@@ -1658,26 +2077,41 @@ fun ProxyDialog(ctx: Context) {
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(i18n("首次使用需解锁；解锁后自动连接和手动选节点可用",
-                    "Unlock on first use; auto-connect and manual node selection become available",
-                    "Buka kunci saat pertama dipakai; setelah itu sambung otomatis dan pemilihan node manual tersedia"),
+                Text(i18n("首次使用需解锁；解锁后可导入代理文件并使用节点",
+                    "Unlock on first use; after unlocking you can import a proxy file and use nodes",
+                    "Buka kunci saat pertama dipakai; setelah itu impor file proksi dan gunakan node"),
                     color = Ep.Sub, fontSize = 8.5.sp)
-            } else Box(
-                Modifier.fillMaxWidth().height(46.dp)
-                    .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(5.dp))
-                    .border(1.dp, Ep.Accent, RoundedCornerShape(5.dp))
-                    .epClickable(interactionSource = null, indication = null) { ProxyHub.connectAuto(ctx) },
-                contentAlignment = Alignment.Center
-            ) {
+            } else Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp)
+                        .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(5.dp))
+                        .border(1.dp, Ep.Accent, RoundedCornerShape(5.dp))
+                        .epClickable(enabled = !ProxyHub.busy, interactionSource = null, indication = null) {
+                            if (!ProxyHub.busy) ProxyHub.requestPickFile()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (ProxyHub.busy) i18n("正在处理…", "Processing…", "Memproses…")
+                        else i18n("导入代理文件", "Import proxy file", "Impor file proksi"),
+                        color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    when {
-                        ProxyHub.discovering -> i18n("正在搜索新机场…", "Searching for new airports…",
-                            "Mencari airport baru…")
-                        ProxyHub.busy -> i18n("正在自动连接…", "Auto-connecting…",
-                            "Menyambung otomatis…")
-                        else -> i18n("自动连接", "Auto connect", "Sambung otomatis")
-                    },
-                    color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                    if (ProxyHub.importedName.isNotBlank())
+                        i18n("当前文件：${ProxyHub.importedName}（${ProxyHub.nodes.size} 个节点）",
+                            "Current file: ${ProxyHub.importedName} (${ProxyHub.nodes.size} nodes)",
+                            "File saat ini: ${ProxyHub.importedName} (${ProxyHub.nodes.size} node)")
+                    else i18n("尚未导入代理文件", "No proxy file imported", "Belum ada file proksi diimpor"),
+                    color = Ep.Sub, fontSize = 8.5.sp, maxLines = 2
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    i18n("支持 Xray/v2ray JSON、Clash YAML、vmess/vless/trojan/ss 节点或订阅文件（文本/Base64）；导入后自动测速并连接最快节点，点下方节点可切换",
+                        "Supports Xray/v2ray JSON, Clash YAML, vmess/vless/trojan/ss nodes or subscription files (text/Base64); after import it speed-tests and connects to the fastest node automatically; tap a node below to switch",
+                        "Mendukung Xray/v2ray JSON, Clash YAML, node vmess/vless/trojan/ss atau file langganan (teks/Base64); setelah diimpor, kecepatan diuji otomatis dan terhubung ke node tercepat; ketuk node di bawah untuk beralih"),
+                    color = Ep.Sub, fontSize = 8.5.sp, maxLines = 3
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -1696,9 +2130,9 @@ fun ProxyDialog(ctx: Context) {
                 if (vis.isEmpty()) {
                     item {
                         Text(
-                            i18n("点「自动连接」自动找可用节点",
-                                "Tap “Auto connect” to find usable nodes",
-                                "Ketuk “Sambung otomatis” untuk mencari node yang bisa dipakai"),
+                            i18n("尚未导入代理文件，点上方「导入代理文件」",
+                                "No proxy file imported. Tap “Import proxy file” above.",
+                                "Belum ada file proksi diimpor. Ketuk “Impor file proksi” di atas."),
                             color = Ep.Sub, fontSize = 9.sp,
                             modifier = Modifier.fillMaxWidth().padding(10.dp)
                         )
