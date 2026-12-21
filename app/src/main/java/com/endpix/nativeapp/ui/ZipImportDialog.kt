@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +46,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * 加载 ZIP 后的内容选择面板(地图 / 图像 / 叠层图像).
@@ -548,54 +555,148 @@ private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) 
         }
         if (got.isNotEmpty()) previews = previews + got
     }
-    Box(
-        Modifier.fillMaxWidth().height(150.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-            .clip(RoundedCornerShape(3.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        if (selected.isEmpty()) {
-            Text(
-                i18n("层预览（空）", "Layer preview (empty)", "Pratinjau lapisan (kosong)"),
-                color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
-            )
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
-                if (maxW <= 0 || maxH <= 0) return@Canvas
-                // 画布 maxW×maxH 映射进预览框, 居中
-                val viewScale = minOf(size.width / maxW, size.height / maxH)
-                val baseW = maxW * viewScale
-                val baseH = maxH * viewScale
-                val baseLeft = (size.width - baseW) / 2f
-                val baseTop = (size.height - baseH) / 2f
-                // 棋盘只在画布范围内, 画布外保持面板底色(与叠层导入预览一致)
-                drawLayerChecker(baseLeft, baseTop, baseW, baseH)
-                // 第一层先画(底层), 后面的盖在上面; 所有层同一画布比例, 保持相对大小
-                selected.forEach { layer ->
-                    val bmp = previews[layer.path] ?: layer.thumb ?: return@forEach
-                    if (layer.w <= 0 || layer.h <= 0) return@forEach
-                    val dw = (layer.w * viewScale).roundToInt().coerceAtLeast(1)
-                    val dh = (layer.h * viewScale).roundToInt().coerceAtLeast(1)
-                    drawImage(
-                        image = bmp.asImageBitmap(),
-                        srcOffset = IntOffset.Zero,
-                        srcSize = IntSize(bmp.width, bmp.height),
-                        dstOffset = IntOffset(
-                            (baseLeft + (baseW - dw) / 2f).roundToInt(),
-                            (baseTop + (baseH - dh) / 2f).roundToInt()
-                        ),
-                        dstSize = IntSize(dw, dh),
-                        filterQuality = FilterQuality.None
-                    )
-                }
-                // 画布边界线
-                drawRect(
-                    Color(0xFF808080), Offset(baseLeft, baseTop), Size(baseW, baseH),
-                    style = Stroke(1f)
+    // 2.5D 叠层预览状态(与 ImageImport.kt 的叠层结果预览一致): 水平拖动旋转 + 自动旋转
+    var yaw by remember { mutableFloatStateOf(0f) }
+    var spin by remember { mutableStateOf(false) }
+    val depth = ZipImportHub.layerDepth
+    // 实际导入按 frameH 纵向切帧, 画布 = maxW × frameH(与 prepareZipLayers 一致)
+    val frameH = ZipImportHub.defaultLayerFrameH(selected)
+    val canvasInfo = if (frameH > 0) i18n(
+        "画布 ${maxW}×$frameH · 第 1 帧",
+        "Canvas ${maxW}×$frameH · frame 1",
+        "Kanvas ${maxW}×$frameH · bingkai 1"
+    ) else ""
+    LaunchedEffect(spin) {
+        if (!spin) return@LaunchedEffect
+        while (true) {
+            delay(33)
+            var y = yaw + 1.4f
+            if (y > 180f) y -= 360f
+            if (y < -180f) y += 360f
+            yaw = y
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(100.dp)
+                .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                .clip(RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected.isEmpty()) {
+                Text(
+                    i18n("层预览（空）", "Layer preview (empty)", "Pratinjau lapisan (kosong)"),
+                    color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
                 )
+            } else {
+                Canvas(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectHorizontalDragGestures { _, dx ->
+                            var y = yaw + dx * 0.6f
+                            while (y > 180f) y -= 360f
+                            while (y < -180f) y += 360f
+                            yaw = y
+                        }
+                    }
+                ) {
+                    if (maxW <= 0 || frameH <= 0) return@Canvas
+                    val n = selected.size
+                    val extra = max(0, n - 1) * depth
+                    val contentW = maxW + 2f * extra
+                    val contentH = frameH + 2f * extra
+                    // 旋转预览按内容对角线定尺寸: 转起来大小恒定, 不再随视角放大缩小
+                    val diag = sqrt(contentW * contentW + contentH * contentH)
+                    if (diag <= 0f) return@Canvas
+                    val s = min(size.width / diag, size.height / diag)
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    // 未旋转时画布矩形左上角(maxW × frameH)
+                    val bx = cx - maxW * s / 2f
+                    val by = cy - frameH * s / 2f
+                    val rad = yaw * 3.14159265f / 180f
+                    rotate(yaw, Offset(cx, cy)) {
+                        // 棋盘只在画布范围内, 画布外保持面板底色(与叠层导入预览一致)
+                        drawLayerChecker(bx, by, maxW * s, frameH * s)
+                        // 与画布 2.5D 同向: 层位移 (-sin,-cos)*depth, 旋转后屏幕上始终向上
+                        val offXv = -sin(rad) * depth * s
+                        val offYv = -cos(rad) * depth * s
+                        // 第一层先画(底层), 后面的盖在上面; 每层只画第一帧(纵向按 frameH 切),
+                        // 左上角对齐到画布 (0,0), 与原生导入把每层贴到画布原点一致(不居中)
+                        selected.forEachIndexed { l, layer ->
+                            if (layer.w <= 0 || layer.h <= 0) return@forEachIndexed
+                            val bmp = previews[layer.path] ?: layer.thumb ?: return@forEachIndexed
+                            val srcW = min(layer.w, maxW)
+                            val srcH = min(layer.h, frameH)
+                            // 预览位图可能被降采样过: 源矩形按比例从位图左上角取第一帧
+                            val sw = (srcW.toLong() * bmp.width / layer.w).toInt()
+                                .coerceIn(1, bmp.width)
+                            val sh = (srcH.toLong() * bmp.height / layer.h).toInt()
+                                .coerceIn(1, bmp.height)
+                            val dw = max(1, (srcW * s).roundToInt())
+                            val dh = max(1, (srcH * s).roundToInt())
+                            drawImage(
+                                image = bmp.asImageBitmap(),
+                                srcOffset = IntOffset.Zero,
+                                srcSize = IntSize(sw, sh),
+                                dstOffset = IntOffset(
+                                    (bx + offXv * l).roundToInt(),
+                                    (by + offYv * l).roundToInt()
+                                ),
+                                dstSize = IntSize(dw, dh),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                        // 画布边界线
+                        drawRect(
+                            Color(0xFF808080), Offset(bx, by), Size(maxW * s, frameH * s),
+                            style = Stroke(1f)
+                        )
+                    }
+                }
             }
         }
+        Spacer(Modifier.height(2.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        i18n("叠层结果预览", "Layered preview", "Pratinjau lapisan"),
+                        color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, softWrap = false
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        canvasInfo,
+                        color = Ep.Sub, fontSize = 8.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    i18n("左右拖动旋转视角", "Drag left/right to rotate", "Seret kiri/kanan untuk memutar"),
+                    color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            ZipMiniBtn(i18n("自动转", "Auto spin", "Putar otomatis"), active = spin) {
+                spin = !spin
+            }
+        }
+        EpSliderRow(
+            label = i18n("叠层高度", "Depth", "Kedalaman"),
+            value = depth.toFloat(),
+            valueRange = 1f..20f,
+            valueText = "$depth px",
+            onChange = { ZipImportHub.layerDepth = it.roundToInt().coerceIn(1, 20) },
+            labelWidth = 46.dp,
+            valueWidth = 36.dp,
+            height = 22.dp,
+        )
     }
 }
 

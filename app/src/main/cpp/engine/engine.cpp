@@ -6469,7 +6469,7 @@ void Engine::setImportImage(int w, int h, const std::vector<uint32_t>& px) {
 void Engine::requestSliceImport(int canvasW, int frameH, int layers, int frames,
                                 std::vector<std::string> names,
                                 std::vector<int> layerW, std::vector<int> layerH,
-                                std::vector<uint32_t> px) {
+                                std::vector<uint32_t> px, int depth) {
     if (canvasW < 1 || canvasW > 16834 || frameH < 1 || frameH > 16834) return;
     if (layers < 1 || layers > 32 || frames < 1 || frames > 512) return;
     if ((int)names.size() < layers || (int)layerW.size() < layers || (int)layerH.size() < layers) return;
@@ -6485,6 +6485,7 @@ void Engine::requestSliceImport(int canvasW, int frameH, int layers, int frames,
         sliceImp_.frameH = frameH;
         sliceImp_.layers = layers;
         sliceImp_.frames = frames;
+        sliceImp_.depth = std::max(0, std::min(20, depth));
         sliceImp_.names = std::move(names);
         sliceImp_.lw = std::move(layerW);
         sliceImp_.lh = std::move(layerH);
@@ -6653,7 +6654,23 @@ void Engine::doSliceImport() {
     }
 
     installImportedProject(W, H, N, F, frames, d.names);
-    LOGI("slice import %dx%d layers=%d frames=%d frameH=%d", W, H, N, F, H);
+    if (d.depth > 0) {
+        // 叠层导入: 同步开启 2.5D(和单张 sheet 叠层导入一致, 时间轴图层设置里看到同样开关/高度)
+        auto& g = raster::mode25D();
+        g.on = true;
+        g.depth = std::max(1, std::min(20, d.depth));
+        g.dir = 0;
+        raster::setYaw25D(0);
+        display_.setRotation25(0);
+        m25OnA_.store(true);
+        m25DepthA_.store(g.depth);
+        m25DirA_.store(0);
+        layerMetaRev_++;
+        refreshLayerPropsCache();
+        mip_.invalidateRect(0, 0, W - 1, H - 1);
+        screenFull_ = true;
+    }
+    LOGI("slice import %dx%d layers=%d frames=%d frameH=%d depth=%d", W, H, N, F, H, d.depth);
 }
 
 // 把已经生成的帧 blob 一次性装成当前工程(切片/单 sheet 导入共用)

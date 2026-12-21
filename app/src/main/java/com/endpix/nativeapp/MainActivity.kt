@@ -5703,7 +5703,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun importSliceProject(w: Int, frameH: Int, names: List<String>,
-                                   widths: IntArray, heights: IntArray, px: IntArray) {
+                                   widths: IntArray, heights: IntArray, px: IntArray,
+                                   depth: Int = 0) {
         val layers = names.size
         if (layers <= 0 || w <= 0 || frameH <= 0) return
         var frames = 1
@@ -5713,7 +5714,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         renameTab(id, i18n("切片${w}×$frameH", "Slice ${w}×$frameH", "Potongan ${w}×$frameH").take(12))
         noteTabSize(id, w, frameH)
         try {
-            nativeImportSlices(w, frameH, layers, frames, names.toTypedArray(), widths, heights, px)
+            nativeImportSlices(w, frameH, layers, frames, names.toTypedArray(), widths, heights, px,
+                depth.coerceIn(0, 20))
         } catch (_: Throwable) { }
         handler.postDelayed({ saveActiveTab() }, 800)
         android.widget.Toast.makeText(this, i18n("已导入 ${layers} 层 / ${frames} 帧 ($w×$frameH)",
@@ -6156,6 +6158,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun prepareZipLayers(zip: java.io.File, items: List<com.endpix.nativeapp.ui.ZipImageItem>) {
         if (items.isEmpty()) return
+        // 叠层高度在 ZIP/文件夹叠层预览面板里设定; close() 前先取出来随导入传给原生
+        val layerDepth = com.endpix.nativeapp.ui.ZipImportHub.layerDepth.coerceIn(1, 20)
         com.endpix.nativeapp.ui.ZipImportHub.busy = true
         Thread {
             val layers = ArrayList<SliceLayer>()
@@ -6219,7 +6223,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.ZipImportHub.close()
                 if (!canAddTab()) return@runOnUiThread
                 com.endpix.nativeapp.ui.SliceImportHub.show(names, ws, hs, flat, defH) { fh ->
-                    importSliceProject(maxW, fh, names, ws, hs, flat)
+                    importSliceProject(maxW, fh, names, ws, hs, flat, layerDepth)
                 }
             }
         }.start()
@@ -10115,7 +10119,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeImportRegion(x: Int, y: Int, w: Int, h: Int, px: IntArray)
     private external fun nativeImportSlices(w: Int, frameH: Int, layers: Int, frames: Int,
                                             names: Array<String>, layerW: IntArray,
-                                            layerH: IntArray, px: IntArray)
+                                            layerH: IntArray, px: IntArray, depth: Int)
     private external fun nativeImportSheet(sheetW: Int, sheetH: Int, cellW: Int, cellH: Int,
                                            cols: Int, rows: Int, offX: Int, offY: Int,
                                            cropFrames: Boolean,

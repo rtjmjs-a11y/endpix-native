@@ -1103,7 +1103,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeImportSlices(JNIEnv* env, jobject, jint w, jint frameH,
                                                           jint layers, jint frames,
                                                           jobjectArray names, jintArray layerW,
-                                                          jintArray layerH, jintArray px) {
+                                                          jintArray layerH, jintArray px, jint depth) {
     if (!gEngine || !names || !layerW || !layerH || !px) return;
     if (w <= 0 || frameH <= 0 || layers <= 0 || frames <= 0) return;
     if (env->GetArrayLength(names) < layers ||
@@ -1125,7 +1125,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeImportSlices(JNIEnv* env, jobject, 
     std::vector<uint32_t> buf((size_t)n);
     env->GetIntArrayRegion(px, 0, n, (jint*)buf.data());
     gEngine->requestSliceImport(w, frameH, layers, frames, std::move(nm),
-                                std::move(lw), std::move(lh), std::move(buf));
+                                std::move(lw), std::move(lh), std::move(buf), (int)depth);
 }
 
 extern "C" JNIEXPORT void JNICALL

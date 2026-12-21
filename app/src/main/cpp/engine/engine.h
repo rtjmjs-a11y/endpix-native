@@ -762,10 +762,11 @@ public:
     void setImportTextImage(int w, int h, const std::vector<uint32_t>& px);
     void setImportRegion(int x, int y, int w, int h, const std::vector<uint32_t>& px);
     // 叠层切片导入: 每张图一层(按文件顺序), 图内纵向按 frameH 切帧; 层内帧数不足时保持最后一帧
+    // depth>0 时同步开启 2.5D(与单张 sheet 叠层导入一致)
     void requestSliceImport(int canvasW, int frameH, int layers, int frames,
                             std::vector<std::string> names,
                             std::vector<int> layerW, std::vector<int> layerH,
-                            std::vector<uint32_t> px);
+                            std::vector<uint32_t> px, int depth = 0);
     // 单张 sheet 导入: 网格 cellW×cellH; framesAcross=横排是帧/竖排是层;
     // layered=true 每格成为一层的帧, false 则把交叉轴各格按顺序压成一帧; depth>0 时同步开启 2.5D
     void requestSheetImport(int sheetW, int sheetH, int cellW, int cellH, int cols, int rows,
@@ -1326,6 +1327,7 @@ private:
     // 叠层切片: 一次性替换当前画布为多图层/多帧工程
     struct SliceImportData {
         int w = 0, frameH = 0, layers = 0, frames = 0;
+        int depth = 0;
         std::vector<std::string> names;
         std::vector<int> lw, lh;
         std::vector<uint32_t> px;

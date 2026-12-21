@@ -42,6 +42,7 @@ object ZipImportHub {
     var maps by mutableStateOf<List<ZipMapItem>>(emptyList())
     var images by mutableStateOf<List<ZipImageItem>>(emptyList())
     val layerOrder = mutableStateListOf<String>()   // image path, 顺序=叠层次序
+    var layerDepth by mutableIntStateOf(3)          // 叠层高度(1..20), 预览与原生导入共用
     var busy by mutableStateOf(false)
 
     var onImportMap: ((ZipMapItem) -> Unit)? = null
@@ -67,6 +68,7 @@ object ZipImportHub {
         images = imageItems
         layerOrder.clear()
         imageItems.take(32).forEach { layerOrder.add(it.path) }
+        layerDepth = 3
         mode = when {
             mapItems.isNotEmpty() -> 0
             imageItems.isNotEmpty() -> 2
@@ -99,5 +101,27 @@ object ZipImportHub {
     fun itemsInOrder(): List<ZipImageItem> {
         val byPath = images.associateBy { it.path }
         return layerOrder.mapNotNull { byPath[it] }
+    }
+
+    /** 默认帧高: 各层高度的最大公约数(不在 1..minH 时退回 minH), 与 MainActivity.prepareZipLayers 一致. */
+    fun defaultLayerFrameH(): Int = defaultLayerFrameH(itemsInOrder())
+
+    fun defaultLayerFrameH(layers: List<ZipImageItem>): Int {
+        if (layers.isEmpty()) return 0
+        val minH = layers.minOf { it.h }
+        var g = layers[0].h
+        for (l in layers) g = gcdInt(g, l.h)
+        return if (g in 1..minH) g else minH
+    }
+
+    private fun gcdInt(a: Int, b: Int): Int {
+        var x = a
+        var y = b
+        while (y != 0) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return if (x < 0) -x else x
     }
 }
