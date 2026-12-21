@@ -106,6 +106,7 @@ object BrowserHub {
         var title by mutableStateOf("")
         var url: String = ""
         var loadStarted: Boolean = false
+        internal var desktop: Boolean = false   // 当前标签是否处于电脑版模式
         val label: String get() = title.trim().ifBlank { i18n("新标签") }
     }
 
@@ -588,7 +589,7 @@ object BrowserHub {
         var left = 40
         val run = object : Runnable {
             override fun run() {
-                val go = { if (url == null) loadStartPage(wv) else wv.loadUrl(url) }
+                val go = { if (url == null) loadStartPage(wv) else loadUrlForTab(wv, url) }
                 if (wv.width > 0 && wv.height > 0) go()
                 else if (left-- > 0) wv.postDelayed(this, 50)
                 else go()
@@ -852,7 +853,7 @@ try{
         if (needsProxy(target)) { autoConnectFor(target); return }
         if (PdfHub.isPdfUrl(target)) { host?.let { PdfHub.open(it, target) }; return }
         if (LanzouAuto.isShare(target)) LanzouAuto.begin(target)
-        webView?.loadUrl(target)
+        webView?.let { loadUrlForTab(it, target) }
     }
 
     // 被墙站点: 代理没开时先一键连接, 连上后再打开
@@ -904,6 +905,13 @@ try{
     private fun loadStartPage(wv: WebView) {
         url = ""
         error = ""
+        // 主页固定按移动模式显示; 从电脑版页面返回主页时恢复移动设置
+        tabOf(wv)?.let { t ->
+            if (t.desktop) {
+                t.desktop = false
+                applyPageMode(wv, false)
+            }
+        }
         val html = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -923,6 +931,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
 <a href="https://www.pinterest.com/">${i18n("Pinterest（需代理）", "Pinterest (proxy required)", "Pinterest (perlu proxy)")}</a>
 <a href="https://x.com/i/flow/login">${i18n("X / Twitter 登录（需代理）", "X / Twitter login (proxy required)", "Masuk X / Twitter (perlu proxy)")}</a>
 <a href="https://sam-tts.com/">${i18n("SAM TTS 复古语音", "SAM TTS retro voice", "Suara retro SAM TTS")}</a>
+<a href="https://wormhole.app">${i18n("Wormhole 文件传输（电脑版）", "Wormhole file transfer (desktop)", "Wormhole transfer file (desktop)")}</a>
 <a href="http://pixelgif.cn/">PixelGIF</a>
 <a href="https://www.slynyrd.com/pixelblog-catalogue">${i18n("Slynyrd 像素教程", "Slynyrd pixel tutorials", "Tutorial piksel Slynyrd")}</a>
 <a href="https://wwd.lanzouq.com/iiwWj1tmfung">${i18n("蓝奏云", "Lanzou Cloud", "Lanzou Cloud")}</a>
@@ -966,6 +975,62 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
 
     private fun chromeUa() = "Mozilla/5.0 (Linux; Android ${Build.VERSION.RELEASE}; ${Build.MODEL}) " +
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36"
+
+    // 电脑版模式: 桌面 Chrome UA + 宽视口, 目前用于 Wormhole 文件传输
+    private fun desktopUa() = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+
+    private fun isDesktopUrl(u: String?): Boolean {
+        if (u.isNullOrBlank()) return false
+        val h = try { Uri.parse(u).host?.lowercase() } catch (_: Throwable) { null } ?: return false
+        return h == "wormhole.app" || h.endsWith(".wormhole.app")
+    }
+
+    private fun applyPageMode(wv: WebView, desktop: Boolean) {
+        try {
+            val s = wv.settings
+            s.userAgentString = if (desktop) desktopUa() else chromeUa()
+            s.useWideViewPort = desktop
+            s.loadWithOverviewMode = desktop
+        } catch (_: Throwable) { }
+    }
+
+    /** 按目标 URL 切换该标签的移动/电脑模式(只改 WebView 设置, 不发起加载). 返回是否发生了切换. */
+    private fun syncTabMode(wv: WebView, url: String?): Boolean {
+        val t = tabOf(wv) ?: return false
+        val want = isDesktopUrl(url)
+        if (t.desktop != want) {
+            t.desktop = want
+            applyPageMode(wv, want)
+            return true
+        }
+        return false
+    }
+
+    private fun loadUrlForTab(wv: WebView, url: String) {
+        syncTabMode(wv, url)
+        wv.loadUrl(url)
+    }
+
+    // 桌面模式站点多数带 width=device-width 的 viewport meta, 只改 UA/宽视口仍会按手机宽度排版;
+    // 与 Chrome Android「桌面版网站」一致把布局视口固定为 980px(WebView 按宽度缩放显示, 可双指放大).
+    private val DESKTOP_VIEWPORT_JS = """
+(function(){
+  try{
+    var m = document.querySelector('meta[name="viewport"]');
+    if(!m){
+      m = document.createElement('meta');
+      m.setAttribute('name','viewport');
+      (document.head || document.documentElement).appendChild(m);
+    }
+    m.setAttribute('content','width=980');
+  }catch(e){}
+})()
+""".trimIndent()
+
+    private fun applyDesktopViewport(wv: WebView) {
+        try { wv.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) } catch (_: Throwable) { }
+    }
 
     private fun twimgAssetViaProxy(u: String): WebResourceResponse? {
         if (!twAssetSem.tryAcquire(15, java.util.concurrent.TimeUnit.SECONDS)) return null
@@ -1115,7 +1180,15 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                     autoConnectFor(u.toString())
                     return true
                 }
-                if (scheme == "http" || scheme == "https") return false
+                if (scheme == "http" || scheme == "https") {
+                    // 在 shouldOverride 回调里改 UA/视口会让本次导航被取消, 所以切换模式后
+                    // 消费掉这次点击, 在设置生效后主动重新 loadUrl
+                    if (syncTabMode(view, u.toString())) {
+                        view.post { try { view.loadUrl(u.toString()) } catch (_: Throwable) { } }
+                        return true
+                    }
+                    return false
+                }
                 return try {
                     val i = Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ctx.startActivity(i)
@@ -1123,9 +1196,23 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                 } catch (_: Throwable) { true }
             }
 
+            override fun onPageCommitVisible(view: WebView, u: String?) {
+                if (isDesktopUrl(u)) applyDesktopViewport(view)
+            }
+
             override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
                 val shown = if (u != null && !u.startsWith("data:") && !u.startsWith("about:")) u else ""
-                tabOf(view)?.url = shown
+                val tab = tabOf(view)
+                tab?.url = shown
+                // 后退/前进/重定向跨域时设置可能没提前切: 切完后 reload 一次让本次加载用对模式
+                if (tab != null && (shown.startsWith("http://") || shown.startsWith("https://"))) {
+                    val want = isDesktopUrl(shown)
+                    if (tab.desktop != want) {
+                        tab.desktop = want
+                        applyPageMode(view, want)
+                        view.post { try { view.reload() } catch (_: Throwable) { } }
+                    }
+                }
                 if (isActiveTab(view)) {
                     url = shown
                     loading = true
@@ -1173,6 +1260,13 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                         "for(var i=0;i<a.length;i++)a[i].target='_self';}catch(e){}})();", null
                 )
                 try { LanzouAuto.onPageFinished(view, u) } catch (_: Throwable) { }
+                if (isDesktopUrl(u)) {
+                    applyDesktopViewport(view)
+                    // 前端框架可能稍后重建 head/viewport meta, 再补一次
+                    view.postDelayed({
+                        try { if (isDesktopUrl(view.url)) applyDesktopViewport(view) } catch (_: Throwable) { }
+                    }, 700)
+                }
                 saveTabs()
             }
 
