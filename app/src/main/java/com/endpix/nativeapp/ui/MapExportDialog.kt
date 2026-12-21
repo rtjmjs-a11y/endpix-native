@@ -368,9 +368,9 @@ fun MapExportDialog() {
                         MarkerToggleRow(
                             title = i18n("矿坑标记", "Mine pit markers", "Penanda lubang tambang"),
                             subtitle = i18n(
-                                "资源池/矿坑位置（金色菱形）",
-                                "Resource pool / mine pit locations (gold diamond)",
-                                "Lokasi kolam sumber / lubang tambang (belah ketupat emas)",
+                                "资源池/矿坑位置（矿镐图标）",
+                                "Resource pool / mine pit locations (pickaxe icon)",
+                                "Lokasi kolam sumber / lubang tambang (ikon beliung)",
                             ),
                             checked = MapExportHub.showMines,
                         ) {

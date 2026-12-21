@@ -14,7 +14,7 @@ import java.io.File
  *  - 队伍基地标识: 扫描 Units 层的 commandCenter 瓦片(TSX unit/team 属性),
  *    在格子中心画 40% 黑圆底 + 队伍颜色编号(team+1), 配色同 RW 预览图
  *  - 矿坑标记: 扫描 TSX 含 res_pool 属性的瓦片(任意瓦片层), 相邻格合并为一处,
- *    在中心画金边菱形标记
+ *    在中心画深色圆底 + 金色外环的矿镐徽章图标
  */
 object MapMinimapExport {
     data class BaseMarker(val x: Int, val y: Int, val team: Int)
@@ -157,7 +157,33 @@ object MapMinimapExport {
         return out
     }
 
-    /** 矿坑/资源池标记: 金色菱形 + 深色描边, 与队伍数字圆标区分. */
+    // 矿镐图标几何(单位: 徽章半径; 镐身坐标系: +x 沿木柄指向右上方 52°, +y 垂直于木柄).
+    // 木柄: 左下 -> 右上, 顶端插入镐头; 镐头: 以木柄顶端为中心的弯弧, 两翼向柄底方向垂下.
+    private val mineHandlePath = Path().apply {
+        moveTo(-0.6175f, 0f)
+        lineTo(0.1615f, 0f)
+    }
+    private val mineHandleLightPath = Path().apply {
+        moveTo(-0.5558f, -0.0323f)
+        lineTo(0.095f, -0.0323f)
+    }
+    private val mineHeadPath = Path().apply {
+        moveTo(0.247f, -0.418f)
+        quadTo(0.361f, 0f, 0.247f, 0.418f)
+        quadTo(0.019f, 0f, 0.247f, -0.418f)
+        close()
+    }
+    private val mineHeadLightPath = Path().apply {
+        moveTo(0.2427f, -0.209f)
+        quadTo(0.2855f, 0f, 0.2427f, 0.209f)
+    }
+
+    /**
+     * 矿坑/资源池标记: 深棕黑圆形徽章底(0xE61A1410) + 金色外环(0xFFFFC83D, 线宽约半径 18%),
+     * 内部为纯 Canvas 矢量矿镐: 斜向木柄(0xFFC98E4E, 带浅木色高光条) + 弯弧金色镐头(带暖白细高光弧).
+     * 图标半径约 maxSide*0.05 (160px 地图约 8px), 略小于队伍数字圆标(0.07), 深色底 + 金环
+     * 在浅色草地与深色水面上都有高对比, 且不与队伍编号混淆.
+     */
     private fun drawMineMarkers(bmp: Bitmap, mines: List<MineMarker>) {
         val tab = MapHub.activeTab()
         val tw = tab?.wTiles ?: 0
@@ -165,30 +191,53 @@ object MapMinimapExport {
         if (tw <= 0 || th <= 0) return
         val w = bmp.width
         val h = bmp.height
-        val r = (maxOf(w, h) * 0.028f).coerceIn(2.5f, 7f)
+        val r = (maxOf(w, h) * 0.05f).coerceIn(4.5f, 12f)
         val canvas = Canvas(bmp)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE61A1410.toInt()
+            style = Paint.Style.FILL
+        }
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFC83D.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(0.18f, 1f / r)
+        }
+        val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFC98E4E.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(0.1425f, 1f / r)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val handleLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE8B472.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(0.04f, 0.65f / r)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val head = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFC83D.toInt()
             style = Paint.Style.FILL
         }
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF160E00.toInt()
+        val headLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFECB0.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = maxOf(1f, r * 0.45f)
-            strokeJoin = Paint.Join.ROUND
+            strokeWidth = maxOf(0.0285f, 0.65f / r)
+            strokeCap = Paint.Cap.ROUND
         }
-        val path = Path()
         for (m in mines) {
             val cx = m.x * w / tw
             val cy = m.y * h / th
-            path.reset()
-            path.moveTo(cx, cy - r * 1.25f)
-            path.lineTo(cx + r, cy)
-            path.lineTo(cx, cy + r * 1.25f)
-            path.lineTo(cx - r, cy)
-            path.close()
-            canvas.drawPath(path, fill)
-            canvas.drawPath(path, stroke)
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.scale(r, r)
+            canvas.rotate(-52f) // 把镐身 +x 轴转到右上方 52°
+            canvas.drawCircle(0f, 0f, 1f, badge)
+            canvas.drawCircle(0f, 0f, 0.88f, ring)
+            canvas.drawPath(mineHandlePath, handle)
+            canvas.drawPath(mineHandleLightPath, handleLight)
+            canvas.drawPath(mineHeadPath, head)
+            canvas.drawPath(mineHeadLightPath, headLight)
+            canvas.restore()
         }
     }
 
