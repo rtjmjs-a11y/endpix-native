@@ -1123,7 +1123,9 @@ void Engine::mapMarkAllDirty() {
 void Engine::mapUpdateGroundStats() {
     const int gl = mapDoc_.groundLayerIndex();
     const uint64_t rev = mapDoc_.rev;
+    const uint32_t atlasRev = mapDoc_.atlasRev;
     if (gl == mapGroundStatsLayer_ && rev == mapGroundStatsRev_ &&
+        atlasRev == mapGroundStatsAtlasRev_ &&
         mapGroundStatsW_ == mapDoc_.wTiles && mapGroundStatsH_ == mapDoc_.hTiles) return;
     const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1137,6 +1139,7 @@ void Engine::mapUpdateGroundStats() {
     }
     mapGroundStatsLayer_ = gl;
     mapGroundStatsRev_ = rev;
+    mapGroundStatsAtlasRev_ = atlasRev;
     mapGroundStatsW_ = mapDoc_.wTiles;
     mapGroundStatsH_ = mapDoc_.hTiles;
     mapGroundLayerA_.store(gl);
@@ -3838,6 +3841,7 @@ void Engine::handleMapAction(const Ev& e) {
         }
         mapGroundStatsLayer_ = gl;
         mapGroundStatsRev_ = mapDoc_.rev;
+        mapGroundStatsAtlasRev_ = mapDoc_.atlasRev;
         mapGroundStatsW_ = mapDoc_.wTiles;
         mapGroundStatsH_ = mapDoc_.hTiles;
         mapGroundStatsTickMs_ = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(

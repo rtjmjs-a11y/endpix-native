@@ -3,6 +3,7 @@ package com.endpix.nativeapp.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import java.io.File
 
@@ -12,9 +13,13 @@ import java.io.File
  *    Items 层半透明叠加(资源/物件小块)
  *  - 队伍基地标识: 扫描 Units 层的 commandCenter 瓦片(TSX unit/team 属性),
  *    在格子中心画 40% 黑圆底 + 队伍颜色编号(team+1), 配色同 RW 预览图
+ *  - 矿坑标记: 扫描 TSX 含 res_pool 属性的瓦片(任意瓦片层), 相邻格合并为一处,
+ *    在中心画金边菱形标记
  */
 object MapMinimapExport {
     data class BaseMarker(val x: Int, val y: Int, val team: Int)
+    // 矿坑/资源池中心(单位: tile, 已含 +0.5 格心)
+    data class MineMarker(val x: Float, val y: Float)
 
     // RW _map.png 所见队伍编号配色 (team 0..9 -> 显示 1..10)
     private val teamColors = intArrayOf(
@@ -31,7 +36,8 @@ object MapMinimapExport {
     )
 
     /** 当前地图生成 RW 风格小地图位图(默认最大边 160px, 保持地图宽高比). */
-    fun render(maxSide: Int = 160, showBases: Boolean = true): Bitmap? {
+    @Synchronized
+    fun render(maxSide: Int = 160, showBases: Boolean = true, showMines: Boolean = true): Bitmap? {
         val meta = MapHub.layerMeta
         val vis = MapHub.visMask
         fun visible(i: Int) = ((vis shr i) and 1) == 1
@@ -55,6 +61,10 @@ object MapMinimapExport {
         val px = IntArray(w * h) { arr[it + 2] }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, w, 0, 0, w, h)
+        if (showMines) {
+            val mines = findMineMarkers(meta)
+            if (mines.isNotEmpty()) drawMineMarkers(bmp, mines)
+        }
         if (showBases) {
             val markers = findBaseMarkers(meta)
             if (markers.isNotEmpty()) drawMarkers(bmp, markers)
@@ -88,6 +98,98 @@ object MapMinimapExport {
             if (team >= 0) out.add(BaseMarker(x, y, team))
         }
         return out
+    }
+
+    /** 扫描 TSX 带 res_pool 属性的瓦片(矿坑/资源池), 相邻格合成一处并取中心. */
+    fun findMineMarkers(meta: List<MapLayerMeta> = MapHub.layerMeta): List<MineMarker> {
+        val props = MapHub.tsTileProps
+        if (props.isEmpty()) return emptyList()
+        val mineIds = props.filter { (_, list) ->
+            list.any { it.name.equals("res_pool", true) }
+        }.keys.filter { it > 0 }.toIntArray()
+        if (mineIds.isEmpty()) return emptyList()
+        val cells = HashSet<Long>()
+        for ((idx, m) in meta.withIndex()) {
+            if (m.type != 0) continue
+            val data = MapInput.findTiles?.invoke(idx, mineIds) ?: continue
+            if (data.isEmpty()) continue
+            val count = data[0]
+            for (i in 0 until count) {
+                val b = 1 + i * 3
+                if (b + 2 >= data.size) break
+                val x = data[b]
+                val y = data[b + 1]
+                if (x < 0 || y < 0) continue
+                cells.add((y.toLong() shl 32) or (x.toLong() and 0xffffffffL))
+            }
+        }
+        if (cells.isEmpty()) return emptyList()
+        val visited = HashSet<Long>()
+        val out = ArrayList<MineMarker>()
+        val stack = ArrayList<Long>()
+        for (key in cells) {
+            if (!visited.add(key)) continue
+            stack.clear()
+            stack.add(key)
+            var sx = 0f
+            var sy = 0f
+            var n = 0
+            while (stack.isNotEmpty()) {
+                val k = stack.removeAt(stack.size - 1)
+                val x = (k and 0xffffffffL).toInt()
+                val y = (k shr 32).toInt()
+                sx += x + 0.5f
+                sy += y + 0.5f
+                n++
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx < 0 || ny < 0) continue
+                        val nk = (ny.toLong() shl 32) or (nx.toLong() and 0xffffffffL)
+                        if (cells.contains(nk) && visited.add(nk)) stack.add(nk)
+                    }
+                }
+            }
+            if (n > 0) out.add(MineMarker(sx / n, sy / n))
+        }
+        return out
+    }
+
+    /** 矿坑/资源池标记: 金色菱形 + 深色描边, 与队伍数字圆标区分. */
+    private fun drawMineMarkers(bmp: Bitmap, mines: List<MineMarker>) {
+        val tab = MapHub.activeTab()
+        val tw = tab?.wTiles ?: 0
+        val th = tab?.hTiles ?: 0
+        if (tw <= 0 || th <= 0) return
+        val w = bmp.width
+        val h = bmp.height
+        val r = (maxOf(w, h) * 0.028f).coerceIn(2.5f, 7f)
+        val canvas = Canvas(bmp)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFC83D.toInt()
+            style = Paint.Style.FILL
+        }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF160E00.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1f, r * 0.45f)
+            strokeJoin = Paint.Join.ROUND
+        }
+        val path = Path()
+        for (m in mines) {
+            val cx = m.x * w / tw
+            val cy = m.y * h / th
+            path.reset()
+            path.moveTo(cx, cy - r * 1.25f)
+            path.lineTo(cx + r, cy)
+            path.lineTo(cx, cy + r * 1.25f)
+            path.lineTo(cx - r, cy)
+            path.close()
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, stroke)
+        }
     }
 
     private fun drawMarkers(bmp: Bitmap, markers: List<BaseMarker>) {

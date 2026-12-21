@@ -1112,8 +1112,9 @@ private:
     std::vector<uint32_t> mapSyncFindIds_;
     std::vector<int32_t> mapSyncFindOut_;
     std::vector<int> mapSyncGroundOut_;
-    // 渲染线程 Ground 统计缓存(按 mapDoc_.rev + 图层/尺寸变化重算, 节流 120ms)
+    // 渲染线程 Ground 统计缓存(按 mapDoc_.rev + 图层/尺寸/图集版本变化重算, 节流 120ms)
     uint64_t mapGroundStatsRev_ = 0;
+    uint32_t mapGroundStatsAtlasRev_ = 0;
     int mapGroundStatsLayer_ = -2;
     int mapGroundStatsW_ = 0, mapGroundStatsH_ = 0;
     uint64_t mapGroundStatsTickMs_ = 0;

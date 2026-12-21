@@ -2442,9 +2442,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val seq = ++mapExportPreviewSeq
         eh.previewLoading = true
         val showBases = eh.showTeamBases
+        val showMines = eh.showMines
         Thread {
             val bmp = try {
-                com.endpix.nativeapp.ui.MapMinimapExport.render(160, showBases)
+                com.endpix.nativeapp.ui.MapMinimapExport.render(160, showBases, showMines)
             } catch (_: Throwable) { null }
             runOnUiThread {
                 if (seq == mapExportPreviewSeq) {
@@ -2475,6 +2476,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val incTmx = eh.includeTmx
         val incMini = eh.includeMinimap
         val bases = eh.showTeamBases
+        val showMines = eh.showMines
         val packZip = eh.packZip
         val packRwmod = eh.packRwmod
         val toGameMaps = !packZip && eh.toGameMaps
@@ -2528,7 +2530,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     outFiles.add(f)
                 }
                 if (incMini) {
-                    val bmp = com.endpix.nativeapp.ui.MapMinimapExport.render(160, bases)
+                    val bmp = com.endpix.nativeapp.ui.MapMinimapExport.render(160, bases, showMines)
                         ?: throw IllegalStateException(i18n("小地图生成失败"))
                     val f = java.io.File(dir, "${name}_map.png")
                     val ok = com.endpix.nativeapp.ui.MapMinimapExport.savePng(bmp, f)
@@ -7488,6 +7490,28 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                         if (txt.trim() == "statdump") {
                             logFile.appendText("statdump " + statsState.value + "\n")
+                            f.writeText("")
+                            return
+                        }
+                        if (txt.trim().startsWith("minetest")) {
+                            try {
+                                val hub = com.endpix.nativeapp.ui.MapHub
+                                val mode = txt.trim().split(" ").getOrNull(1) ?: "on"
+                                if (mode == "off") {
+                                    hub.refreshTileProps()
+                                } else {
+                                    val props = hub.tsTileProps
+                                    val old = props[677].orEmpty()
+                                    if (old.none { it.name.equals("res_pool", true) }) {
+                                        hub.tsTileProps = props + (677 to (old +
+                                            com.endpix.nativeapp.ui.TsTileProp("res_pool", "")))
+                                    }
+                                }
+                                val n = com.endpix.nativeapp.ui.MapMinimapExport.findMineMarkers().size
+                                logFile.appendText("minetest $mode markers=$n\n")
+                            } catch (t: Throwable) {
+                                logFile.appendText("minetest err $t\n")
+                            }
                             f.writeText("")
                             return
                         }

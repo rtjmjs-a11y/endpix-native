@@ -13,6 +13,7 @@ object MapExportHub {
     var includeTmx by mutableStateOf(true)       // 自包含 TMX 地图 .tmx
     var includeMinimap by mutableStateOf(true)   // 小地图 _map.png
     var showTeamBases by mutableStateOf(true)    // 小地图队伍基地标识
+    var showMines by mutableStateOf(true)        // 小地图矿坑(资源池)标记
     var packZip by mutableStateOf(true)          // 是否打包为压缩包
     var packRwmod by mutableStateOf(false)       // 打包格式: false=ZIP, true=RWMod
     var toGameMaps by mutableStateOf(false)      // 不打包时直接导出到游戏 maps 文件夹
@@ -38,6 +39,7 @@ object MapExportHub {
         includeTmx = true
         includeMinimap = true
         showTeamBases = true
+        showMines = true
         packZip = true
         packRwmod = false
         toGameMaps = false
@@ -48,7 +50,6 @@ object MapExportHub {
         pendingExportQueue.clear()
         pendingExportCount = 0
         show = true
-        refreshPreview?.invoke()
     }
 
     fun close() {
