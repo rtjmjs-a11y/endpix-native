@@ -843,8 +843,8 @@ Java_com_endpix_nativeapp_MainActivity_nativeConfirmSel(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_endpix_nativeapp_MainActivity_nativeSelAdjust(JNIEnv*, jobject, jfloat h, jfloat s, jfloat b, jfloat a, jfloat blur, jboolean commit) {
-    if (gEngine) gEngine->requestSelAdjust(h, s, b, a, blur, commit == JNI_TRUE);
+Java_com_endpix_nativeapp_MainActivity_nativeSelAdjust(JNIEnv*, jobject, jfloat h, jfloat s, jfloat b, jfloat a, jfloat blur, jfloat sepY, jfloat sepAngle, jboolean commit) {
+    if (gEngine) gEngine->requestSelAdjust(h, s, b, a, blur, sepY, sepAngle, commit == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL

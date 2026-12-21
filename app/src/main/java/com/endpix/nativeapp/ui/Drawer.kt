@@ -72,7 +72,7 @@ object SelDrawer {
 }
 
 object SelOps {
-    var adjust: ((Float, Float, Float, Float, Float, Boolean) -> Unit)? = null
+    var adjust: ((Float, Float, Float, Float, Float, Float, Float, Boolean) -> Unit)? = null
     var stroke: ((Int, Int, Int, Boolean, Float, Int, Boolean) -> Unit)? = null
     var restore: (() -> Unit)? = null
     var cancelPreview: (() -> Unit)? = null
@@ -103,6 +103,7 @@ fun SelectionDrawer(
     modifier: Modifier = Modifier, selActive: Boolean, brushColor: Int,
     onBrushColor: (Int) -> Unit = {},
     alphaLock: Boolean = false, onAlphaLock: (Boolean) -> Unit = {},
+    selHeight: () -> Int = { 0 },
 ) {
     if (ReplayHub.visible) return
     if (!SelDrawer.open) return
@@ -157,7 +158,7 @@ fun SelectionDrawer(
                 .verticalScroll(rememberScrollState())
         ) {
             when (curTab) {
-                0 -> AdjustTab()
+                0 -> AdjustTab(selHeight())
                 1 -> StrokeTab(brushColor)
                 else -> TextTab(brushColor, onBrushColor, alphaLock, onAlphaLock)
             }
@@ -184,16 +185,22 @@ private fun DrawerTab(label: String, on: Boolean, onClick: () -> Unit) {
 
 // ===== 颜色调整: 拖动即实时预览 =====
 @Composable
-private fun AdjustTab() {
+private fun AdjustTab(selH: Int) {
     var h by remember { mutableStateOf(0f) }
     var s by remember { mutableStateOf(1f) }
     var b by remember { mutableStateOf(1f) }
     var a by remember { mutableStateOf(1f) }
     var blur by remember { mutableStateOf(0f) }
+    // 分离: 默认在当前图像下方(纵向偏移 = 选区高度, 角度 0)
+    val defSepY = if (selH > 0) selH.toFloat() else 0f
+    var sepY by remember(selH) { mutableStateOf(defSepY) }
+    var sepAngle by remember { mutableStateOf(0f) }
+    val sepRangeY = maxOf(64f, defSepY * 2f)
     var touched by remember { mutableStateOf(false) }
 
-    fun preview(h2: Float = h, s2: Float = s, b2: Float = b, a2: Float = a, blur2: Float = blur) {
-        SelOps.adjust?.invoke(h2, s2, b2, a2, blur2, false)
+    fun preview(h2: Float = h, s2: Float = s, b2: Float = b, a2: Float = a, blur2: Float = blur,
+                sepY2: Float = sepY, sepAng2: Float = sepAngle) {
+        SelOps.adjust?.invoke(h2, s2, b2, a2, blur2, sepY2, sepAng2, false)
         SelDrawer.dirty = true
     }
 
@@ -208,6 +215,18 @@ private fun AdjustTab() {
         SliderRow(i18n("亮度"), b, 0f, 2f, String.format("%.2f", b)) { touched = true; b = it; preview(b2 = it) }
         SliderRow(i18n("透明"), a, 0f, 1f, "${(a * 100).toInt()}%") { touched = true; a = it; preview(a2 = it) }
         SliderRow(i18n("模糊"), blur, 0f, 1f, String.format("%.2f", blur)) { touched = true; blur = it; preview(blur2 = it) }
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line.copy(alpha = 0.4f)))
+        Spacer(Modifier.height(3.dp))
+        Text(i18n("分离", "Separation", "Pemisahan"), color = Ep.Sub, fontSize = 8.5.sp)
+        SliderRow(i18n("Y轴", "Y axis", "Sumbu Y"), sepY, -sepRangeY, sepRangeY,
+            "${sepY.roundToInt()}px") {
+            touched = true; sepY = it; preview(sepY2 = it)
+        }
+        SliderRow(i18n("角度", "Angle", "Sudut"), sepAngle, -180f, 180f,
+            "${sepAngle.roundToInt()}°") {
+            touched = true; sepAngle = it; preview(sepAng2 = it)
+        }
     }
     Spacer(Modifier.height(7.dp))
     Divider()
@@ -217,13 +236,14 @@ private fun AdjustTab() {
             modifier = Modifier.epClickable(interactionSource = null, indication = null) {
                 touched = true
                 h = 0f; s = 1f; b = 1f; a = 1f; blur = 0f
-                preview(0f, 1f, 1f, 1f, 0f)
+                sepY = defSepY; sepAngle = 0f
+                preview(0f, 1f, 1f, 1f, 0f, defSepY, 0f)
             }.padding(horizontal = 2.dp, vertical = 5.dp))
         Spacer(Modifier.weight(1f))
         OutlineBtn(i18n("取消还原")) { cancelRestore() }
         Spacer(Modifier.width(6.dp))
         AccentBtn(i18n("确认应用")) {
-            SelOps.adjust?.invoke(h, s, b, a, blur, true)
+            SelOps.adjust?.invoke(h, s, b, a, blur, sepY, sepAngle, true)
             SelDrawer.dirty = false
             SelDrawer.open = false
         }

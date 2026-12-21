@@ -6217,10 +6217,12 @@ void Engine::requestConfirmSel() {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({36, 0.0f, 0.0f, 0.0f});
 }
-void Engine::requestSelAdjust(float h, float s, float b, float a, float blur, bool commit) {
+void Engine::requestSelAdjust(float h, float s, float b, float a, float blur,
+                              float sepY, float sepAngle, bool commit) {
     {
         std::lock_guard<std::mutex> lk(selOpMu_);
         selAdjH_ = h; selAdjS_ = s; selAdjB_ = b; selAdjA_ = a; selAdjBlur_ = blur;
+        selAdjSepY_ = sepY; selAdjSepA_ = sepAngle;
         selAdjCommit_ = commit; selAdjPending_ = true;
     }
     std::lock_guard<std::mutex> lk(mu_);
@@ -8731,11 +8733,12 @@ void Engine::drainInput() {
             screenFull_ = true;
             continue;
         }
-        if (e.action == 86) {   // 抽屉: 颜色调整(可预览, commit=应用)
-            float h, sa, b, a, blur; bool commit, pending;
+        if (e.action == 86) {   // 抽屉: 颜色调整 + 分离(可预览, commit=应用)
+            float h, sa, b, a, blur, sepY, sepA; bool commit, pending;
             {
                 std::lock_guard<std::mutex> lk(selOpMu_);
                 h = selAdjH_; sa = selAdjS_; b = selAdjB_; a = selAdjA_; blur = selAdjBlur_;
+                sepY = selAdjSepY_; sepA = selAdjSepA_;
                 commit = selAdjCommit_; pending = selAdjPending_; selAdjPending_ = false;
             }
             // 拖动时 JNI 每个指针事件都会入队; 参数是"最新值覆盖"语义, 重复请求直接跳过
@@ -8743,7 +8746,7 @@ void Engine::drainInput() {
             if (sel_.active()) {
                 beginStrokeRecord();
                 sel_.materializeExt();
-                sel_.adjustHSBA(h, sa, b, a, blur);
+                sel_.adjustHSBA(h, sa, b, a, blur, sepY, sepA);
                 if (commit) { sel_.commitFloat(); sel_.deselect(); }
                 endStrokeRecord();
             }

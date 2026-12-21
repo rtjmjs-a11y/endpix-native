@@ -915,7 +915,8 @@ fun MainScreen(
                     .padding(start = EpLayout.edge, end = EpLayout.edge,
                         bottom = EpLayout.bottomY1 + EpLayout.btn + 6.dp),
                 selActive = selActive, brushColor = brushColor, onBrushColor = onColor,
-                alphaLock = alphaLock, onAlphaLock = onAlphaLock
+                alphaLock = alphaLock, onAlphaLock = onAlphaLock,
+                selHeight = { selRect.value.getOrNull(16) ?: 0 }
             )
         }
 

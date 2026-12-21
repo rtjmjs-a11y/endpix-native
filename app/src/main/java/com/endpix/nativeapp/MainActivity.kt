@@ -8023,8 +8023,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread { applyReferenceBitmap(bmp) }
         }
         com.endpix.nativeapp.ui.NetPing.start()
-        com.endpix.nativeapp.ui.SelOps.adjust = { h, s, b, a, blur, commit ->
-            nativeSelAdjust(h, s, b, a, blur, commit)
+        com.endpix.nativeapp.ui.SelOps.adjust = { h, s, b, a, blur, sepY, sepAngle, commit ->
+            nativeSelAdjust(h, s, b, a, blur, sepY, sepAngle, commit)
         }
         com.endpix.nativeapp.ui.SelOps.stroke = { mode, size, dir, outer, depth, color, commit ->
             // Compose ARGB → 引擎 ABGR; 之前直接传会把红/蓝互换(选青色画出黄色)
@@ -10291,7 +10291,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeDeleteSel()
     private external fun nativeConfirmSel()
     private external fun nativeCancelSel()
-    private external fun nativeSelAdjust(h: Float, s: Float, b: Float, a: Float, blur: Float, commit: Boolean)
+    private external fun nativeSelAdjust(h: Float, s: Float, b: Float, a: Float, blur: Float, sepY: Float, sepAngle: Float, commit: Boolean)
     private external fun nativeSelStroke(mode: Int, size: Int, dir: Int, outer: Boolean, depth: Float, color: Int, commit: Boolean)
     private external fun nativeSelRestore()
     private external fun nativeSelCancelPreview()

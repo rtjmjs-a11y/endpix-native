@@ -2436,11 +2436,27 @@ void SelectionTool::saveOrigIfNeeded() {
 
 void SelectionTool::restoreOrig() {
     if (!origSaved_) return;
+    int oldBx0 = 0, oldBy0 = 0, oldBx1 = -1, oldBy1 = -1;
+    transformedBBox(fx_, fy_, &oldBx0, &oldBy0, &oldBx1, &oldBy1);
     ext_ = origExt_;
     extW_ = origExtW_; extH_ = origExtH_;
+    fx_ = x0_; fy_ = y0_; fw_ = extW_; fh_ = extH_;
+    extPadded_ = false;
     extActive_ = !ext_.empty();
     floating_ = extActive_;
-    markExtDirty();
+    int nbx0 = 0, nby0 = 0, nbx1 = -1, nby1 = -1;
+    transformedBBox(fx_, fy_, &nbx0, &nby0, &nbx1, &nby1);
+    int ux0 = std::min(oldBx0, nbx0); int uy0 = std::min(oldBy0, nby0);
+    int ux1 = std::max(oldBx1, nbx1); int uy1 = std::max(oldBy1, nby1);
+    ux0 = std::max(0, ux0); uy0 = std::max(0, uy0);
+    if (canvas_) {
+        ux1 = std::min(canvas_->width() - 1, ux1);
+        uy1 = std::min(canvas_->height() - 1, uy1);
+    }
+    if (ux0 <= ux1 && uy0 <= uy1) {
+        if (markScreen_) markScreen_(ux0, uy0, ux1, uy1);
+        fullDirty_ = true;
+    }
 }
 
 void SelectionTool::markExtDirty() {
@@ -2466,21 +2482,34 @@ void SelectionTool::refreshFloatRect() {
     if (invalidate_) invalidate_(bx0, by0, bx1, by1);
 }
 
-void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float alphaMul, float blurAmt) {
-    if (!extActive_ || extW_ <= 0 || extH_ <= 0) return;
-    // 原图尺寸和当前取材不一致(旧选区残留)就丢弃, 否则按新尺寸读旧缓冲会越界/花屏
-    if (origSaved_ && (origExtW_ != extW_ || origExtH_ != extH_ ||
-                       origExt_.size() != ext_.size())) {
+void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float alphaMul,
+                               float blurAmt, float sepY, float sepAngle) {
+    if (!extActive_ || !canvas_) return;
+    const int selW = x1_ - x0_ + 1, selH = y1_ - y0_ + 1;
+    if (selW <= 0 || selH <= 0) return;
+    // 原图基准始终是"选区原始尺寸"的内容; 预览外扩(模糊/分离)后不能拿外扩缓冲当基准
+    if (origSaved_ && (origExtW_ != selW || origExtH_ != selH ||
+                       origExt_.size() != (size_t)selW * (size_t)selH)) {
         origSaved_ = false;
         origExt_.clear();
+        origExtW_ = origExtH_ = 0;
     }
-    saveOrigIfNeeded();
-    ext_ = origExt_;
-    const int w = extW_, h = extH_;
-    // 透明度/颜色
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            uint32_t p = ext_[(size_t)y * w + x];
+    if (!origSaved_) {
+        if (extW_ != selW || extH_ != selH || ext_.size() != (size_t)selW * (size_t)selH)
+            return;
+        origExt_ = ext_;
+        origExtW_ = selW; origExtH_ = selH;
+        origSaved_ = true;
+    }
+    int oldBx0 = 0, oldBy0 = 0, oldBx1 = -1, oldBy1 = -1;
+    transformedBBox(fx_, fy_, &oldBx0, &oldBy0, &oldBx1, &oldBy1);
+
+    // 1) HSBA: 在选区原始尺寸上处理
+    std::vector<uint32_t> work = origExt_;
+    const int w0 = selW, h0 = selH;
+    for (int y = 0; y < h0; y++) {
+        for (int x = 0; x < w0; x++) {
+            uint32_t p = work[(size_t)y * w0 + x];
             float a = (p >> 24) / 255.f;
             if (a <= 0.f) continue;
             float r = (p & 0xFF) / 255.f / a;
@@ -2497,34 +2526,146 @@ void SelectionTool::adjustHSBA(float hueDeg, float satMul, float briMul, float a
             uint32_t rr = (uint32_t)std::lround(r * a * 255.f);
             uint32_t gg = (uint32_t)std::lround(g * a * 255.f);
             uint32_t bb = (uint32_t)std::lround(b * a * 255.f);
-            ext_[(size_t)y * w + x] = (aa << 24) | (bb << 16) | (gg << 8) | rr;
+            work[(size_t)y * w0 + x] = (aa << 24) | (bb << 16) | (gg << 8) | rr;
         }
     }
-    // 模糊：对整块做盒式模糊(含 alpha)，半径=blur*8
+
+    const int cw = canvas_->width(), ch = canvas_->height();
+    int baseX = x0_, baseY = y0_, baseW = selW, baseH = selH;
+    std::vector<uint32_t> base = std::move(work);
+
+    // 2) 模糊: 向外扩一圈透明边距, 允许效果超出框选范围
     int rad = (int)std::lround(blurAmt * 8.f);
     if (rad > 0) {
-        std::vector<uint32_t> tmp = ext_;
-        for (int pass = 0; pass < 2; pass++) {
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    uint32_t sa = 0, sr = 0, sg = 0, sb = 0; int n = 0;
-                    for (int k = -rad; k <= rad; k++) {
-                        int xx = pass == 0 ? x + k : x;
-                        int yy = pass == 0 ? y : y + k;
-                        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-                        uint32_t q = tmp[(size_t)yy * w + xx];
-                        sa += (q >> 24) & 0xFF; sb += (q >> 16) & 0xFF;
-                        sg += (q >> 8) & 0xFF; sr += q & 0xFF; n++;
+        const int padB = rad * 2 + 1;
+        const int bx0 = std::max(0, x0_ - padB), by0 = std::max(0, y0_ - padB);
+        const int bx1 = std::min(cw - 1, x1_ + padB), by1 = std::min(ch - 1, y1_ + padB);
+        if (bx0 <= bx1 && by0 <= by1) {
+            const int nw = bx1 - bx0 + 1, nh = by1 - by0 + 1;
+            std::vector<uint32_t> pad((size_t)nw * (size_t)nh, 0u);
+            const int ox = x0_ - bx0, oy = y0_ - by0;
+            for (int y = 0; y < selH; y++) {
+                memcpy(pad.data() + (size_t)(oy + y) * nw + ox,
+                       base.data() + (size_t)y * selW, (size_t)selW * sizeof(uint32_t));
+            }
+            std::vector<uint32_t> tmp((size_t)nw * (size_t)nh, 0u);
+            std::vector<uint32_t> out((size_t)nw * (size_t)nh, 0u);
+            for (int pass = 0; pass < 2; pass++) {
+                const auto& src = (pass == 0) ? pad : tmp;
+                auto& dst = (pass == 0) ? tmp : out;
+                if (pass == 0) {
+                    for (int y = 0; y < nh; y++) {
+                        for (int x = 0; x < nw; x++) {
+                            const int xa = std::max(0, x - rad), xb = std::min(nw - 1, x + rad);
+                            uint32_t sa = 0, sr = 0, sg = 0, sb = 0; int n = 0;
+                            for (int xx = xa; xx <= xb; xx++) {
+                                const uint32_t q = src[(size_t)y * nw + xx];
+                                sa += (q >> 24) & 255u; sb += (q >> 16) & 255u;
+                                sg += (q >> 8) & 255u; sr += q & 255u; n++;
+                            }
+                            dst[(size_t)y * nw + x] = n ? (((sa / n) << 24) | ((sb / n) << 16) |
+                                ((sg / n) << 8) | (sr / n)) : 0u;
+                        }
                     }
-                    if (!n) continue;
-                    uint32_t q = ((sa / n) << 24) | ((sb / n) << 16) | ((sg / n) << 8) | (sr / n);
-                    (pass == 0 ? tmp : ext_)[(size_t)y * w + x] = q;
+                } else {
+                    for (int y = 0; y < nh; y++) {
+                        const int ya = std::max(0, y - rad), yb = std::min(nh - 1, y + rad);
+                        for (int x = 0; x < nw; x++) {
+                            uint32_t sa = 0, sr = 0, sg = 0, sb = 0; int n = 0;
+                            for (int yy = ya; yy <= yb; yy++) {
+                                const uint32_t q = src[(size_t)yy * nw + x];
+                                sa += (q >> 24) & 255u; sb += (q >> 16) & 255u;
+                                sg += (q >> 8) & 255u; sr += q & 255u; n++;
+                            }
+                            dst[(size_t)y * nw + x] = n ? (((sa / n) << 24) | ((sb / n) << 16) |
+                                ((sg / n) << 8) | (sr / n)) : 0u;
+                        }
+                    }
                 }
             }
-            if (pass == 0) ext_ = tmp;
+            base = std::move(out);
+            baseX = bx0; baseY = by0; baseW = nw; baseH = nh;
         }
     }
-    markExtDirty();
+
+    // 3) 分离: 复制一份内容, 绕自身中心旋转 sepAngle, 再沿 Y 轴平移 sepY(正=向下/下方)
+    int outX = baseX, outY = baseY, outW = baseW, outH = baseH;
+    std::vector<uint32_t> result;
+    const bool drawCopy = std::fabs(sepY) >= 0.5f || std::fabs(sepAngle) >= 0.05f;
+    if (drawCopy) {
+        const float bcx = (float)baseX + (float)baseW * 0.5f;
+        const float bcy = (float)baseY + (float)baseH * 0.5f;
+        const float ccx = bcx, ccy = bcy + sepY;
+        const float ang = sepAngle * 3.14159265f / 180.f;
+        const float cs = std::cos(ang), sn = std::sin(ang);
+        const float hw = (float)baseW * 0.5f, hh = (float)baseH * 0.5f;
+        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+        const float lx[4] = {-hw, hw, -hw, hw};
+        const float ly[4] = {-hh, -hh, hh, hh};
+        for (int i = 0; i < 4; i++) {
+            const float wx = ccx + lx[i] * cs - ly[i] * sn;
+            const float wy = ccy + lx[i] * sn + ly[i] * cs;
+            minX = std::min(minX, wx); maxX = std::max(maxX, wx);
+            minY = std::min(minY, wy); maxY = std::max(maxY, wy);
+        }
+        int cbx0 = (int)std::floor(minX), cby0 = (int)std::floor(minY);
+        int cbx1 = (int)std::ceil(maxX) - 1, cby1 = (int)std::ceil(maxY) - 1;
+        cbx0 = std::max(0, cbx0); cby0 = std::max(0, cby0);
+        cbx1 = std::min(cw - 1, cbx1); cby1 = std::min(ch - 1, cby1);
+        if (cbx0 <= cbx1 && cby0 <= cby1) {
+            outX = std::min(baseX, cbx0); outY = std::min(baseY, cby0);
+            const int ox1 = std::max(baseX + baseW - 1, cbx1);
+            const int oy1 = std::max(baseY + baseH - 1, cby1);
+            outW = ox1 - outX + 1; outH = oy1 - outY + 1;
+            result.assign((size_t)outW * (size_t)outH, 0u);
+            // 先画分离副本(在下面/后面)
+            for (int y = cby0; y <= cby1; y++) {
+                for (int x = cbx0; x <= cbx1; x++) {
+                    const float px = (float)x + 0.5f - ccx;
+                    const float py = (float)y + 0.5f - ccy;
+                    const float rx = px * cs + py * sn;
+                    const float ry = -px * sn + py * cs;
+                    const int bx = (int)std::floor(bcx + rx) - baseX;
+                    const int by = (int)std::floor(bcy + ry) - baseY;
+                    if (bx < 0 || by < 0 || bx >= baseW || by >= baseH) continue;
+                    const uint32_t v = base[(size_t)by * baseW + bx];
+                    if (!(v >> 24)) continue;
+                    uint32_t& d = result[(size_t)(y - outY) * outW + (x - outX)];
+                    if ((v >> 24) == 255) d = v;
+                    else raster::overPixel(d, v);
+                }
+            }
+            // 原图内容画在上面
+            for (int y = 0; y < baseH; y++) {
+                for (int x = 0; x < baseW; x++) {
+                    const uint32_t v = base[(size_t)y * baseW + x];
+                    if (!(v >> 24)) continue;
+                    uint32_t& d = result[(size_t)(baseY - outY + y) * outW + (baseX - outX + x)];
+                    if ((v >> 24) == 255) d = v;
+                    else raster::overPixel(d, v);
+                }
+            }
+        }
+    }
+    if (result.empty()) {
+        result = std::move(base);
+        outX = baseX; outY = baseY; outW = baseW; outH = baseH;
+    }
+    ext_ = std::move(result);
+    extW_ = outW; extH_ = outH;
+    fx_ = outX; fy_ = outY; fw_ = outW; fh_ = outH;
+    extPadded_ = !(outX == x0_ && outY == y0_ && outW == selW && outH == selH);
+
+    int nbx0 = 0, nby0 = 0, nbx1 = -1, nby1 = -1;
+    transformedBBox(fx_, fy_, &nbx0, &nby0, &nbx1, &nby1);
+    int ux0 = std::min(oldBx0, nbx0); int uy0 = std::min(oldBy0, nby0);
+    int ux1 = std::max(oldBx1, nbx1); int uy1 = std::max(oldBy1, nby1);
+    ux0 = std::max(0, ux0); uy0 = std::max(0, uy0);
+    ux1 = std::min(cw - 1, ux1); uy1 = std::min(ch - 1, uy1);
+    if (ux0 <= ux1 && uy0 <= uy1) {
+        if (markScreen_) markScreen_(ux0, uy0, ux1, uy1);
+        fullDirty_ = true;
+    }
 }
 
 // 3 次可分离盒式模糊(滑窗 O(n), 零填充边界)近似高斯: 单次半径 r 方差 r(r+1)/3, 3 次约 r(r+1)
@@ -2561,66 +2702,62 @@ static void boxBlur3(std::vector<float>& m, int w, int h, int r) {
 }
 
 void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color) {
-    if (mode <= 0 || !extActive_ || extW_ <= 0 || extH_ <= 0) return;
-    if (mode == 3 && !extPadded_ && canvas_) {
-        // 外发光可以扩散到选区外: 在画布范围内给 ext 留出一圈透明边距.
-        // 选区矩形 x0..y1 与蒙版保持原样(预览蚂蚁线/取消还原不变), 仅同步 fx/fy/fw/fh 与 extW/H.
-        constexpr int kExtPad = 24;
-        const int cw = canvas_->width(), ch = canvas_->height();
-        const int w0 = extW_, h0 = extH_, bx = fx_, by = fy_;
-        const int px0 = std::max(0, bx - kExtPad);
-        const int py0 = std::max(0, by - kExtPad);
-        const int px1 = std::min(cw - 1, bx + w0 - 1 + kExtPad);
-        const int py1 = std::min(ch - 1, by + h0 - 1 + kExtPad);
-        const int nw = px1 - px0 + 1, nh = py1 - py0 + 1;
-        if (nw >= w0 && nh >= h0) {
-            const int ox = bx - px0, oy = by - py0;
-            const bool useOrig = origSaved_ && origExtW_ == w0 && origExtH_ == h0 &&
-                                 origExt_.size() == (size_t)w0 * (size_t)h0;
-            const std::vector<uint32_t>& base = useOrig ? origExt_ : ext_;
-            std::vector<uint32_t> padded((size_t)nw * (size_t)nh, 0u);
-            for (int y = 0; y < h0; y++) {
-                memcpy(padded.data() + (size_t)(y + oy) * (size_t)nw + (size_t)ox,
-                       base.data() + (size_t)y * (size_t)w0, (size_t)w0 * sizeof(uint32_t));
-            }
-            ext_ = padded;
-            if (useOrig) {
-                origExt_ = padded;
-                origExtW_ = nw; origExtH_ = nh;
-            } else {
-                origSaved_ = false;
-                origExt_.clear();
-                origExtW_ = origExtH_ = 0;
-            }
-            extW_ = nw; extH_ = nh;
-            fx_ = px0; fy_ = py0; fw_ = nw; fh_ = nh;
-            extPadded_ = true;
-        }
-    }
-    if (origSaved_ && (origExtW_ != extW_ || origExtH_ != extH_ ||
-                       origExt_.size() != ext_.size())) {
+    if (mode <= 0 || !extActive_ || !canvas_) return;
+    const int selW = x1_ - x0_ + 1, selH = y1_ - y0_ + 1;
+    if (selW <= 0 || selH <= 0) return;
+    if (origSaved_ && (origExtW_ != selW || origExtH_ != selH ||
+                       origExt_.size() != (size_t)selW * (size_t)selH)) {
         origSaved_ = false;
         origExt_.clear();
+        origExtW_ = origExtH_ = 0;
     }
-    saveOrigIfNeeded();
-    const int w = extW_, h = extH_;
+    if (!origSaved_) {
+        if (extW_ != selW || extH_ != selH || ext_.size() != (size_t)selW * (size_t)selH)
+            return;
+        origExt_ = ext_;
+        origExtW_ = selW; origExtH_ = selH;
+        origSaved_ = true;
+    }
+    int oldBx0 = 0, oldBy0 = 0, oldBx1 = -1, oldBy1 = -1;
+    transformedBBox(fx_, fy_, &oldBx0, &oldBy0, &oldBx1, &oldBy1);
+
+    const int cw = canvas_->width(), ch = canvas_->height();
     size = std::max(1, std::min(size, 10));
+    // 允许效果超出框选范围: 发光扩 24px; 外描边扩 size 像素; 内描边不扩
+    int pad = 0;
+    if (mode == 3) pad = 24;
+    else if (outer) pad = size;
+    const int padL = std::min(x0_, pad), padT = std::min(y0_, pad);
+    const int padR = std::min(std::max(0, cw - 1 - x1_), pad);
+    const int padB = std::min(std::max(0, ch - 1 - y1_), pad);
+    const int w = selW + padL + padR, h = selH + padT + padB;
+    if (w <= 0 || h <= 0) return;
+    std::vector<uint32_t> padded((size_t)w * (size_t)h, 0u);
+    for (int y = 0; y < selH; y++) {
+        memcpy(padded.data() + (size_t)(padT + y) * w + padL,
+               origExt_.data() + (size_t)y * selW, (size_t)selW * sizeof(uint32_t));
+    }
+    ext_ = std::move(padded);
+    extW_ = w; extH_ = h;
+    fx_ = x0_ - padL; fy_ = y0_ - padT; fw_ = w; fh_ = h;
+    extPadded_ = (padL | padT | padR | padB) != 0;
+
     if (mode == 3) {
         // 发光 = 内容轮廓的平滑高斯辉光: 宽范围柔光 + 窄范围亮芯, 靠近边缘偏白, 只写在透明处保留原内容.
-        if (origExt_.size() < (size_t)w * (size_t)h) return;
         const size_t n = (size_t)w * (size_t)h;
-        std::vector<uint32_t> dst = origExt_;
-        std::vector<float> outer(n);
+        const std::vector<uint32_t>& srcGlow = ext_;
+        std::vector<uint32_t> dst = srcGlow;
+        std::vector<float> outerM(n);
         const float invA = 1.f / 255.f;
-        for (size_t i = 0; i < n; i++) outer[i] = (float)((origExt_[i] >> 24) & 255u) * invA;
+        for (size_t i = 0; i < n; i++) outerM[i] = (float)((srcGlow[i] >> 24) & 255u) * invA;
         const int rOuter = std::max(1, (int)std::lround((float)size * 0.65f));
         const int rCore = std::max(1, (int)std::lround((float)size * 0.24f));
         std::vector<float> core;
         if (rCore == rOuter) {
-            boxBlur3(outer, w, h, rOuter);
+            boxBlur3(outerM, w, h, rOuter);
         } else {
-            core = outer;
-            boxBlur3(outer, w, h, rOuter);
+            core = outerM;
+            boxBlur3(outerM, w, h, rOuter);
             boxBlur3(core, w, h, rCore);
         }
         const float cr = (float)(color & 0xFF);
@@ -2628,25 +2765,22 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
         const float cb = (float)((color >> 16) & 0xFF);
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                const size_t i = (size_t)y * (size_t)w + (size_t)x;
-                if (origExt_[i] >> 24) continue;           // 原内容像素不动
-                const float bo = outer[i];
+                const size_t i = (size_t)y * w + x;
+                if (srcGlow[i] >> 24) continue;           // 原内容像素不动
+                const float bo = outerM[i];
                 const float bc = (rCore == rOuter) ? bo : core[i];
                 if (bo <= 0.002f && bc <= 0.002f) continue;
                 const float gWide = std::min(1.f, bo * 2.0f);
                 const float gCore = std::min(1.f, bc * 0.90f);
                 float ga = std::min(1.f, (1.f - (1.f - gWide) * (1.f - gCore)));
-                // 强化中段透明度: 画布透明处合成时 alpha 会被再乘一次, 普通高斯衰减在棋盘底上会发闷
                 ga = 1.f - (1.f - ga) * (1.f - ga);
                 if (ga <= 0.003f) continue;
-                // 亮芯: 越靠近内容越偏白, 外圈回归发光颜色
                 const float hot = std::min(1.f, bc * 2.0f) * 0.50f;
                 const float rr = cr + (255.f - cr) * hot;
                 const float gg = cg + (255.f - cg) * hot;
                 const float bb = cb + (255.f - cb) * hot;
                 const uint32_t aa = (uint32_t)std::lround(ga * 255.f);
                 if (!aa) continue;
-                // 直通(stright)RGBA: 屏幕合成链会对 alpha 再做一次混合, 预乘会让低透明度光晕被反复压暗
                 dst[i] = (aa << 24) |
                          ((uint32_t)std::lround(std::min(255.f, bb)) << 16) |
                          ((uint32_t)std::lround(std::min(255.f, gg)) << 8) |
@@ -2654,64 +2788,72 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
             }
         }
         ext_ = std::move(dst);
-        markExtDirty();
-        return;
-    }
-    std::vector<uint32_t> src = origExt_;
-    std::vector<uint32_t> dst = src;
-    if (dirMask == 0) dirMask = 15;
-    struct D { int dx, dy, bit; };
-    D dirs[4] = { {0, -1, 8}, {0, 1, 4}, {-1, 0, 1}, {1, 0, 2} };
-    auto opaque = [&](int x, int y) -> bool {
-        if (x < 0 || y < 0 || x >= w || y >= h) return false;
-        return (src[(size_t)y * w + x] >> 24) != 0;
-    };
-    auto borderColor = [&](int sx, int sy) -> uint32_t {
-        if (mode == 2) {
-            uint32_t p = src[(size_t)sy * w + sx];
-            float a = (p >> 24) / 255.f;
-            if (a <= 0) return 0;
-            float r = (p & 0xFF) / 255.f / a;
-            float g = ((p >> 8) & 0xFF) / 255.f / a;
-            float b = ((p >> 16) & 0xFF) / 255.f / a;
-            float f = std::min(1.f, std::max(0.f, 1.f - depth));
-            r *= f; g *= f; b *= f;
-            return (0xFFu << 24) | ((uint32_t)std::lround(b * 255) << 16) |
-                   ((uint32_t)std::lround(g * 255) << 8) | (uint32_t)std::lround(r * 255);
-        }
-        return color;
-    };
-    if (outer) {
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (opaque(x, y)) continue;
-                for (auto& d : dirs) {
-                    if (!(dirMask & d.bit)) continue;
-                    for (int k = 1; k <= size; k++) {
-                        int sx = x - d.dx * k, sy = y - d.dy * k;
-                        if (opaque(sx, sy)) { dst[(size_t)y * w + x] = borderColor(sx, sy); goto nextOuter; }
-                    }
-                }
-            nextOuter:;
-            }
-        }
     } else {
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (!opaque(x, y)) continue;
-                for (auto& d : dirs) {
-                    if (!(dirMask & d.bit)) continue;
-                    bool hit = false;
-                    for (int k = 1; k <= size; k++) {
-                        if (!opaque(x + d.dx * k, y + d.dy * k)) { hit = true; break; }
+        std::vector<uint32_t> src = ext_;
+        std::vector<uint32_t> dst = src;
+        if (dirMask == 0) dirMask = 15;
+        struct D { int dx, dy, bit; };
+        D dirs[4] = { {0, -1, 8}, {0, 1, 4}, {-1, 0, 1}, {1, 0, 2} };
+        auto opaque = [&](int x, int y) -> bool {
+            if (x < 0 || y < 0 || x >= w || y >= h) return false;
+            return (src[(size_t)y * w + x] >> 24) != 0;
+        };
+        auto borderColor = [&](int sx, int sy) -> uint32_t {
+            if (mode == 2) {
+                uint32_t p = src[(size_t)sy * w + sx];
+                float a = (p >> 24) / 255.f;
+                if (a <= 0) return 0;
+                float r = (p & 0xFF) / 255.f / a;
+                float g = ((p >> 8) & 0xFF) / 255.f / a;
+                float b = ((p >> 16) & 0xFF) / 255.f / a;
+                float f = std::min(1.f, std::max(0.f, 1.f - depth));
+                r *= f; g *= f; b *= f;
+                return (0xFFu << 24) | ((uint32_t)std::lround(b * 255) << 16) |
+                       ((uint32_t)std::lround(g * 255) << 8) | (uint32_t)std::lround(r * 255);
+            }
+            return color;
+        };
+        if (outer) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (opaque(x, y)) continue;
+                    for (auto& d : dirs) {
+                        if (!(dirMask & d.bit)) continue;
+                        for (int k = 1; k <= size; k++) {
+                            int sx = x - d.dx * k, sy = y - d.dy * k;
+                            if (opaque(sx, sy)) { dst[(size_t)y * w + x] = borderColor(sx, sy); goto nextOuter; }
+                        }
                     }
-                    if (hit) { dst[(size_t)y * w + x] = borderColor(x, y); break; }
+                nextOuter:;
+                }
+            }
+        } else {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (!opaque(x, y)) continue;
+                    for (auto& d : dirs) {
+                        if (!(dirMask & d.bit)) continue;
+                        bool hit = false;
+                        for (int k = 1; k <= size; k++) {
+                            if (!opaque(x + d.dx * k, y + d.dy * k)) { hit = true; break; }
+                        }
+                        if (hit) { dst[(size_t)y * w + x] = borderColor(x, y); break; }
+                    }
                 }
             }
         }
+        ext_ = std::move(dst);
     }
-    ext_ = dst;
-    markExtDirty();
-}
 
+    int nbx0 = 0, nby0 = 0, nbx1 = -1, nby1 = -1;
+    transformedBBox(fx_, fy_, &nbx0, &nby0, &nbx1, &nby1);
+    int ux0 = std::min(oldBx0, nbx0); int uy0 = std::min(oldBy0, nby0);
+    int ux1 = std::max(oldBx1, nbx1); int uy1 = std::max(oldBy1, nby1);
+    ux0 = std::max(0, ux0); uy0 = std::max(0, uy0);
+    ux1 = std::min(cw - 1, ux1); uy1 = std::min(ch - 1, uy1);
+    if (ux0 <= ux1 && uy0 <= uy1) {
+        if (markScreen_) markScreen_(ux0, uy0, ux1, uy1);
+        fullDirty_ = true;
+    }
+}
 } // namespace endpix
