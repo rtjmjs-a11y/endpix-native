@@ -254,6 +254,16 @@ fun DeclarationCategory(versionName: String) {
                     Spacer(Modifier.height(6.dp))
                     Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost"),
                         color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(i18n("额外参考：Nottiled（原作者：WandsMire（万德斯.米尔））",
+                        "Additional reference: Nottiled (original author: WandsMire (万德斯.米尔))",
+                        "Referensi tambahan: Nottiled (penulis asli: WandsMire (万德斯.米尔))"),
+                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(i18n("非贡献仅列名：屑路人（XLRmmp）",
+                        "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
+                        "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)"),
+                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(14.dp))
                     Box(
                         Modifier.fillMaxWidth().height(30.dp)
