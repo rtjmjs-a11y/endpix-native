@@ -92,50 +92,60 @@ fun drawExportWatermarkText(
     }
 }
 
-// 品牌图标(线稿) → Android Canvas: 竖屏水印/签名/导出共用
+// 品牌图标(icon_v18.svg, viewBox 512×512, artwork translate(3.25,0)) → Android Canvas:
+// 竖屏水印/签名/导出共用
+private val brandIconOrbitOval = RectF(40f, 96f, 360f, 416f)
+private val brandIconStrokePath: android.graphics.Path = android.graphics.Path().apply {
+    // orbit 圆弧(r=160, 圆心 200,256) + 虚线圆点只描边
+    moveTo(346.17f, 321.08f); arcTo(brandIconOrbitOval, 24f, 66.37f, false)
+    moveTo(61.44f, 336.00f); arcTo(brandIconOrbitOval, 150f, 60f, false)
+    moveTo(198.98f, 96.00f); arcTo(brandIconOrbitOval, -90.36f, 23.92f, false)
+    moveTo(295.06f, 127.30f); arcTo(brandIconOrbitOval, -53.55f, 29.55f, false)
+    addCircle(280.00f, 117.44f, 18f, android.graphics.Path.Direction.CW)
+    // 几何折线 + 描边三角
+    moveTo(78f, 56f); lineTo(278f, 256f)
+    moveTo(78f, 456f); lineTo(278f, 256f)
+    moveTo(78f, 56f); lineTo(200.22f, 333.78f)
+    moveTo(78f, 456f); lineTo(200.22f, 178.22f)
+    moveTo(78f, 56f); lineTo(129.80f, 107.80f); lineTo(107.50f, 123.05f); close()
+    moveTo(78f, 456f); lineTo(129.80f, 404.20f); lineTo(107.50f, 388.95f); close()
+    moveTo(200.22f, 178.22f); lineTo(434.17f, 256f); lineTo(200.22f, 333.78f)
+    moveTo(278f, 256f); lineTo(434.17f, 256f)
+}
+private val brandIconFillPath: android.graphics.Path = android.graphics.Path().apply {
+    // 实心圆点
+    addCircle(346.17f, 321.08f, 13f, android.graphics.Path.Direction.CW)
+    addCircle(198.98f, 416.00f, 13f, android.graphics.Path.Direction.CW)
+    addCircle(61.44f, 336.00f, 13f, android.graphics.Path.Direction.CW)
+    addCircle(61.44f, 176.00f, 13f, android.graphics.Path.Direction.CW)
+    addCircle(198.98f, 96.00f, 13f, android.graphics.Path.Direction.CW)
+    addCircle(346.17f, 190.92f, 13f, android.graphics.Path.Direction.CW)
+    // 实心三角
+    moveTo(78f, 56f); lineTo(129.80f, 107.80f); lineTo(107.50f, 123.05f); close()
+    moveTo(78f, 456f); lineTo(129.80f, 404.20f); lineTo(107.50f, 388.95f); close()
+}
 fun drawBrandIconNative(cv: android.graphics.Canvas, left: Float, top: Float, size: Float, alpha: Int) {
-    val k = size / 100f
-    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    if (size <= 0f) return
+    val k = size / 512f
+    val save = cv.save()
+    cv.translate(left + 3.25f * k, top)
+    cv.scale(k, k)
+    val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        this.alpha = alpha
+        style = Paint.Style.FILL
+    }
+    val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         this.alpha = alpha
         style = Paint.Style.STROKE
-        strokeWidth = 2.9f * k * 1.2f
+        strokeWidth = 12f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    val seg = floatArrayOf(
-        64.21f,10.41f, 34.89f,35.56f, 34.89f,35.56f, 47.86f,48.56f,
-        64.21f,10.41f, 84.84f,40.78f,
-        63.62f,37.08f, 37.46f,59.50f, 37.46f,59.50f, 51.36f,73.48f,
-        35.44f,89.59f, 68.53f,59.46f,
-        7.21f,48.37f, 16.36f,32.25f, 16.36f,32.25f, 25.51f,48.02f,
-        7.21f,48.37f, 25.51f,48.02f,
-        3.48f,53.58f, 33.84f,53.08f,
-        66.54f,43.31f, 96.52f,42.33f,
-        73.16f,48.37f, 91.46f,47.98f,
-        73.16f,48.56f, 82.31f,64.13f,
-        91.46f,48.17f, 82.31f,64.13f
-    )
-    val path = android.graphics.Path()
-    var i = 0
-    while (i + 3 < seg.size) {
-        path.moveTo(left + seg[i] * k, top + seg[i + 1] * k)
-        path.lineTo(left + seg[i + 2] * k, top + seg[i + 3] * k)
-        i += 4
-    }
-    var px = 12.86f
-    var py = 53.58f
-    val c1x = 20.16f; val c1y = 65.67f; val c2x = 27.8f; val c2y = 77.72f
-    val p1x = 35.44f; val p1y = 89.59f
-    for (j in 1..8) {
-        val t = j / 8f; val u = 1f - t
-        val bx = u*u*u*12.86f + 3f*u*u*t*c1x + 3f*u*t*t*c2x + t*t*t*p1x
-        val by = u*u*u*53.58f + 3f*u*u*t*c1y + 3f*u*t*t*c2y + t*t*t*p1y
-        path.moveTo(left + px * k, top + py * k)
-        path.lineTo(left + bx * k, top + by * k)
-        px = bx; py = by
-    }
-    cv.drawPath(path, p)
+    cv.drawPath(brandIconFillPath, fp)
+    cv.drawPath(brandIconStrokePath, sp)
+    cv.restoreToCount(save)
 }
 
 // 品牌签名(图标 + 最多两行文本 + 日期) → Android Canvas: 横屏覆盖 / 导出共用

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -3323,42 +3324,7 @@ private fun BrandWatermark(
             )
         } else {
             Canvas(Modifier.size(iconSize).graphicsLayer(alpha = 0.7f)) {
-                val k = size.width / 100f
-                val sw = 2.9f * k * 1.2f
-                val seg = floatArrayOf(
-                    64.21f,10.41f, 34.89f,35.56f, 34.89f,35.56f, 47.86f,48.56f,
-                    64.21f,10.41f, 84.84f,40.78f,
-                    63.62f,37.08f, 37.46f,59.50f, 37.46f,59.50f, 51.36f,73.48f,
-                    35.44f,89.59f, 68.53f,59.46f,
-                    7.21f,48.37f, 16.36f,32.25f, 16.36f,32.25f, 25.51f,48.02f,
-                    7.21f,48.37f, 25.51f,48.02f,
-                    3.48f,53.58f, 33.84f,53.08f,
-                    66.54f,43.31f, 96.52f,42.33f,
-                    73.16f,48.37f, 91.46f,47.98f,
-                    73.16f,48.56f, 82.31f,64.13f,
-                    91.46f,48.17f, 82.31f,64.13f
-                )
-                var px = 12.86f; var py = 53.58f
-                val c1x = 20.16f; val c1y = 65.67f; val c2x = 27.8f; val c2y = 77.72f
-                val p1x = 35.44f; val p1y = 89.59f
-                val pts = ArrayList<Float>()
-                for (v in seg) pts.add(v)
-                for (i in 1..8) {
-                    val t = i / 8f; val u = 1f - t
-                    val bx = u*u*u*12.86f + 3f*u*u*t*c1x + 3f*u*t*t*c2x + t*t*t*p1x
-                    val by = u*u*u*53.58f + 3f*u*u*t*c1y + 3f*u*t*t*c2y + t*t*t*p1y
-                    pts.add(px); pts.add(py); pts.add(bx); pts.add(by)
-                    px = bx; py = by
-                }
-                val col = Color.White.copy(alpha = 0.7f)
-                var i = 0
-                while (i + 3 < pts.size) {
-                    drawLine(col,
-                        Offset(pts[i] * k, pts[i + 1] * k),
-                        Offset(pts[i + 2] * k, pts[i + 3] * k),
-                        strokeWidth = sw, cap = StrokeCap.Round)
-                    i += 4
-                }
+                drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f, size.width, 255)
             }
         }
         Column(
