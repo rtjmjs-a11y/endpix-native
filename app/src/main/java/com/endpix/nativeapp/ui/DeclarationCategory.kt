@@ -38,6 +38,37 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
+// 软件免责声明(中文最后一句固定为解释权条款; 三语同步)
+private val disclaimerZh = listOf(
+    "本应用（endpix）由个人开发者独立制作，开发过程中使用了 AI 辅助工具，仅供个人学习、研究与技术交流使用，不用于任何商业用途。本应用涉及的第三方开源组件、字体、素材及服务，其权利均归各自权利人所有；如有侵权，请联系开发者处理。",
+    "本应用按「现状」提供，开发者不对其作任何明示或默示的保证，包括但不限于可用性、稳定性、准确性、完整性、适销性、特定用途适用性及不侵权保证。开发者不保证本应用不存在错误、中断、延迟、数据损坏或兼容性问题。",
+    "使用本应用所产生的一切风险由用户自行承担。使用前请自行备份重要数据与作品；因使用或无法使用本应用而造成的任何直接或间接损失（包括但不限于作品或数据丢失、设备故障、利润或时间损失、第三方索赔等），开发者均不承担任何责任。",
+    "用户应遵守所在国家或地区的法律法规及平台规则，不得将本应用用于任何违法违规、侵害他人合法权益或违反公序良俗的用途。因用户自身行为（包括但不限于导入、编辑、导出、发布内容及使用第三方网站或服务）产生的一切后果与法律责任，均由用户自行承担，与开发者无关。",
+    "本应用可能包含跳转第三方网站或调用第三方服务的功能，该等网站与服务的内容、安全性及可用性由第三方负责，开发者不对其作出任何保证，亦不承担由此产生的任何责任。",
+    "本免责声明可能随软件版本更新而调整，更新后的内容自发布之日起生效。若您不同意本声明的任何内容，请立即停止使用并卸载本应用；您继续使用本应用即视为已完整阅读、理解并同意本声明的全部内容。",
+    "对于任何问题的所有解释权均为开发者所有。",
+).joinToString("\n\n")
+
+private val disclaimerEn = listOf(
+    "This application (endpix) was independently created by an individual developer with the assistance of AI tools. It is provided for personal learning, research and technical exchange only, and must not be used for any commercial purpose. All third-party open-source components, fonts, assets and services involved remain the property of their respective owners; if you believe anything infringes your rights, please contact the developer.",
+    "This application is provided \"as is\", without any express or implied warranty, including but not limited to warranties of availability, stability, accuracy, completeness, merchantability, fitness for a particular purpose and non-infringement. The developer does not guarantee that the application will be error-free, uninterrupted, timely, free of data corruption or compatible with all devices.",
+    "All risks arising from the use of this application are borne by the user. Please back up important data and works before use. The developer shall not be liable for any direct or indirect loss (including but not limited to loss of works or data, device failure, loss of profit or time, third-party claims, etc.) caused by using or being unable to use this application.",
+    "Users shall comply with the laws and regulations of their country or region and applicable platform rules, and shall not use this application for any illegal, unlawful, rights-infringing or public-order-violating purpose. All consequences and legal liabilities arising from the user's own actions (including but not limited to importing, editing, exporting or publishing content and using third-party websites or services) shall be borne solely by the user and are unrelated to the developer.",
+    "This application may contain features that link to third-party websites or invoke third-party services. The content, security and availability of such websites and services are the responsibility of those third parties; the developer makes no warranty and assumes no liability for them.",
+    "This disclaimer may be adjusted with software updates, and the updated version takes effect upon release. If you do not agree with any part of this disclaimer, please stop using and uninstall this application immediately. Continued use of this application means that you have read, understood and agreed to the entire disclaimer.",
+    "The developer reserves all rights of interpretation regarding any matter.",
+).joinToString("\n\n")
+
+private val disclaimerId = listOf(
+    "Aplikasi ini (endpix) dibuat secara mandiri oleh pengembang individu dengan bantuan alat AI. Aplikasi ini hanya disediakan untuk pembelajaran pribadi, riset, dan pertukaran teknis, dan tidak boleh digunakan untuk tujuan komersial apa pun. Semua komponen sumber terbuka, font, aset, dan layanan pihak ketiga yang terkait tetap menjadi milik pemilik hak masing-masing; jika Anda meyakini ada yang melanggar hak Anda, silakan hubungi pengembang.",
+    "Aplikasi ini disediakan \"apa adanya\", tanpa jaminan tersurat maupun tersirat, termasuk namun tidak terbatas pada jaminan ketersediaan, stabilitas, akurasi, kelengkapan, kelayakan jual, kesesuaian untuk tujuan tertentu, dan non-pelanggaran. Pengembang tidak menjamin aplikasi ini bebas kesalahan, tidak terputus, tepat waktu, bebas kerusakan data, atau kompatibel dengan semua perangkat.",
+    "Semua risiko yang timbul dari penggunaan aplikasi ini ditanggung oleh pengguna. Harap cadangkan data dan karya penting sebelum digunakan. Pengembang tidak bertanggung jawab atas segala kerugian langsung maupun tidak langsung (termasuk namun tidak terbatas pada kehilangan karya atau data, kerusakan perangkat, kehilangan keuntungan atau waktu, tuntutan pihak ketiga, dan lain-lain) yang disebabkan oleh penggunaan atau ketidakmampuan menggunakan aplikasi ini.",
+    "Pengguna wajib mematuhi hukum dan peraturan di negara atau wilayahnya serta aturan platform yang berlaku, dan dilarang menggunakan aplikasi ini untuk tujuan apa pun yang melanggar hukum, melanggar hak orang lain, atau melanggar ketertiban umum. Segala konsekuensi dan tanggung jawab hukum yang timbul dari tindakan pengguna sendiri (termasuk namun tidak terbatas pada mengimpor, mengedit, mengekspor, atau menerbitkan konten serta menggunakan situs atau layanan pihak ketiga) sepenuhnya ditanggung oleh pengguna dan tidak berkaitan dengan pengembang.",
+    "Aplikasi ini dapat memuat fitur yang menautkan ke situs pihak ketiga atau memanggil layanan pihak ketiga. Konten, keamanan, dan ketersediaan situs serta layanan tersebut menjadi tanggung jawab pihak ketiga; pengembang tidak memberikan jaminan dan tidak bertanggung jawab atas hal tersebut.",
+    "Penafian ini dapat disesuaikan seiring pembaruan perangkat lunak, dan versi terbaru berlaku sejak diterbitkan. Jika Anda tidak setuju dengan bagian mana pun dari penafian ini, segera hentikan penggunaan dan hapus aplikasi ini. Penggunaan aplikasi ini secara berkelanjutan berarti Anda telah membaca, memahami, dan menyetujui seluruh isi penafian ini.",
+    "Pengembang memiliki semua hak interpretasi atas segala masalah.",
+).joinToString("\n\n")
+
 /**
  * 软件声明页(画布设置 / 地图设置共用, 内容完全一致):
  * 版本 + 自动检查更新 + 应用内更新 + 引擎 + 权限 + 免责声明.
@@ -176,7 +207,7 @@ fun DeclarationCategory(versionName: String) {
     Spacer(Modifier.height(10.dp))
     Text(i18n("免责声明"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
-    Text(i18n("本应用由非专业开发者借助 AI 辅助工具制作，仅供个人学习使用，不用于任何商业用途。\n本应用按「原样」提供，不做任何保证。因使用本应用造成的任何损失、数据丢失、设备损坏或其他问题，开发者不承担任何责任。\n使用本应用即表示您已阅读并同意以上条款。"),
+    Text(i18n(disclaimerZh, disclaimerEn, disclaimerId),
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
         modifier = Modifier.padding(top = 5.dp))
     if (showThanks) {
