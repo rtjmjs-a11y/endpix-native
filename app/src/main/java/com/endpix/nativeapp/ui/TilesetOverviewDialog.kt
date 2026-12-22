@@ -1518,11 +1518,11 @@ fun TilesetOverviewDialog() {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OverviewToolBtn(i18n("导入"), 46) { MapHub.onPickTileset?.invoke() }
+                            OverviewToolBtn(i18n("导入"), 46) { MapHub.tilesetImportReplace = false; MapHub.onPickTileset?.invoke() }
                             OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
                             OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
                             OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
-                            OverviewToolBtn(i18n("换图"), 31) { MapHub.onPickTileset?.invoke() }
+                            OverviewToolBtn(i18n("换图"), 31) { MapHub.tilesetImportReplace = true; MapHub.onReplaceTileset?.invoke() }
                         }
                     }
                 }

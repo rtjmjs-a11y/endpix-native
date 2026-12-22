@@ -1135,28 +1135,124 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun importMapTileset(bmp: android.graphics.Bitmap, tw: Int, th: Int,
                                  margin: Int, spacing: Int, cols: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val replace = hub.tilesetImportReplace
+        val srcName = hub.pendingTilesetName
+        val oldBmp = hub.tileset
+        val oldBlocks = hub.tilesetBlocks.toList()
+        val oldCols = hub.tsCols
+        val oldRows = hub.tsRows
+        val oldMargin = hub.tsMargin
+        val oldSpacing = hub.tsSpacing
         Thread {
             try {
                 val w = bmp.width; val h = bmp.height
+                val srcRows = ((h - 2 * margin + spacing) / (th + spacing)).coerceAtLeast(1)
+                // 添加独立地块集: 保留原图集/分块与原 tileId, 新地块集追加到图集下方(按原 atlasCols 换行)
+                if (!replace && oldBmp != null && oldCols > 0 && oldRows > 0 &&
+                    oldBmp.width > 0 && oldBmp.height > 0) {
+                    val srcCols = cols.coerceAtLeast(1)
+                    val totalTiles = srcCols * srcRows
+                    val blockCols = if (srcCols <= oldCols) srcCols else oldCols
+                    val addRows = if (srcCols <= oldCols) srcRows
+                                  else (totalTiles + oldCols - 1) / oldCols
+                    val newRowsTotal = oldRows + addRows
+                    val stepX = tw + oldSpacing
+                    val stepY = th + oldSpacing
+                    val newW = maxOf(oldBmp.width, oldMargin * 2 + oldCols * stepX - oldSpacing)
+                    val newH = maxOf(oldBmp.height, oldMargin * 2 + newRowsTotal * stepY - oldSpacing)
+                    if (newRowsTotal > 4096 || newW > 16383 || newH > 16383 ||
+                        newW.toLong() * newH > 64_000_000L) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this,
+                                i18n("追加后图集过大（${newW}×${newH}），已取消；可改用「换图」",
+                                    "Appended atlas too large (${newW}×${newH}); cancelled, use Replace image instead",
+                                    "Atlas gabungan terlalu besar (${newW}×${newH}); dibatalkan, gunakan Ganti gambar"),
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        return@Thread
+                    }
+                    val out = android.graphics.Bitmap.createBitmap(newW, newH,
+                        android.graphics.Bitmap.Config.ARGB_8888)
+                    val c = android.graphics.Canvas(out)
+                    c.drawBitmap(oldBmp, 0f, 0f, null)
+                    val paint = android.graphics.Paint().apply { isFilterBitmap = false }
+                    val src = android.graphics.Rect()
+                    val dst = android.graphics.Rect()
+                    val wrap = srcCols > oldCols
+                    for (r in 0 until srcRows) {
+                        for (col in 0 until srcCols) {
+                            val k = r * srcCols + col
+                            val destRow = oldRows + (if (wrap) k / oldCols else r)
+                            val destCol = if (wrap) k % oldCols else col
+                            val sx = margin + col * (tw + spacing)
+                            val sy = margin + r * (th + spacing)
+                            if (sx < 0 || sy < 0 || sx + tw > w || sy + th > h) continue
+                            src.set(sx, sy, sx + tw, sy + th)
+                            val dx = oldMargin + destCol * stepX
+                            val dy = oldMargin + destRow * stepY
+                            dst.set(dx, dy, dx + tw, dy + th)
+                            c.drawBitmap(bmp, src, dst, paint)
+                        }
+                    }
+                    val outW = out.width; val outH = out.height
+                    val argb = IntArray(outW * outH)
+                    out.getPixels(argb, 0, outW, 0, 0, outW, outH)
+                    val bos = java.io.ByteArrayOutputStream()
+                    out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                    val png = bos.toByteArray()
+                    val newBlock = com.endpix.nativeapp.ui.MapTilesetBlock(
+                        name = srcName.ifBlank { i18n("新地块集", "New tileset", "Set ubin baru") },
+                        x = 0,
+                        y = oldRows * stepY,
+                        w = (oldMargin + blockCols * stepX - oldSpacing).coerceAtLeast(1),
+                        h = (oldMargin + addRows * stepY - oldSpacing).coerceAtLeast(1),
+                        cols = blockCols, rows = addRows,
+                        atlasCols = oldCols, atlasRow = oldRows,
+                    )
+                    runOnUiThread {
+                        try {
+                            nativeMapSetTileset(outW, outH, oldCols, newRowsTotal,
+                                oldMargin, oldSpacing, argb, png, true)
+                            val kept = oldBlocks.ifEmpty {
+                                listOf(hub.defaultTilesetBlock(oldBmp.width, oldBmp.height, oldCols, oldRows))
+                            }
+                            hub.tileset = out
+                            hub.tsTileW = tw; hub.tsTileH = th
+                            hub.tsCols = oldCols; hub.tsRows = newRowsTotal
+                            hub.tsMargin = oldMargin; hub.tsSpacing = oldSpacing
+                            hub.updateTilesetBlocks(kept + newBlock)
+                            hub.chooseTile(oldRows * oldCols + 1)
+                            hub.pendingTilesetName = ""
+                            saveMapPrefs()
+                            mapSaveActive()
+                            android.widget.Toast.makeText(this@MainActivity,
+                                i18n("已添加独立地块集（${blockCols}×${addRows} 格）",
+                                    "Added separate tileset (${blockCols}×${addRows} tiles)",
+                                    "Menambahkan set ubin terpisah (${blockCols}×${addRows} ubin)"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (_: Throwable) { }
+                    }
+                    return@Thread
+                }
+                // 换图或当前没有图集: 替换整张图集(原行为)
                 val argb = IntArray(w * h)
                 bmp.getPixels(argb, 0, w, 0, 0, w, h)
                 val bos = java.io.ByteArrayOutputStream()
                 bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
                 val png = bos.toByteArray()
-                val rows = ((h - 2 * margin + spacing) / (th + spacing)).coerceAtLeast(1)
                 runOnUiThread {
                     try {
-                        nativeMapSetTileset(w, h, cols, rows, margin, spacing, argb, png, true)
-                        val hub = com.endpix.nativeapp.ui.MapHub
+                        nativeMapSetTileset(w, h, cols, srcRows, margin, spacing, argb, png, true)
                         hub.tileset = bmp
                         hub.tsTileW = tw; hub.tsTileH = th
-                        hub.tsCols = cols; hub.tsRows = rows
+                        hub.tsCols = cols; hub.tsRows = srcRows
                         hub.tsMargin = margin; hub.tsSpacing = spacing
-                        // 手工 PNG/base64: 没有源块信息, 用一块覆盖整张 atlas
                         hub.updateTilesetBlocks(listOf(
-                            hub.defaultTilesetBlock(bmp.width, bmp.height, cols, rows)
+                            hub.defaultTilesetBlock(bmp.width, bmp.height, cols, srcRows)
                         ))
                         hub.chooseTile(1)
+                        hub.pendingTilesetName = ""
                         saveMapPrefs()
                         mapSaveActive()
                     } catch (_: Throwable) { }
@@ -1965,6 +2061,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val oldRows = hub.tsRows
         val margin = hub.tsMargin
         val spacing = hub.tsSpacing
+        val oldBlocks = hub.tilesetBlocks.toList().ifEmpty {
+            listOf(hub.defaultTilesetBlock(old.width, old.height, cols, oldRows))
+        }
         Thread {
             try {
                 val add = contentResolver.openInputStream(uri)?.use {
@@ -2005,10 +2104,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     nativeMapSetTileset(w, h, cols, newRows, margin, spacing, argb, png, true)
                     hub.tileset = out
                     hub.tsRows = newRows
-                    // 追加地块后整张 atlas 变化: 回到一块覆盖整图
-                    hub.updateTilesetBlocks(listOf(
-                        hub.defaultTilesetBlock(out.width, out.height, cols, newRows)
-                    ))
+                    // 追加地块作为独立新块保留原有 RW 地块集分块
+                    val stepX = tw + spacing
+                    val stepY = th + spacing
+                    val addBlock = com.endpix.nativeapp.ui.MapTilesetBlock(
+                        name = i18n("追加地块", "Appended tiles", "Ubin ditambahkan"),
+                        x = 0,
+                        y = oldRows * stepY,
+                        w = (margin + addCols * stepX - spacing).coerceAtLeast(1),
+                        h = (margin + addRows * stepY - spacing).coerceAtLeast(1),
+                        cols = addCols, rows = addRows,
+                        atlasCols = cols, atlasRow = oldRows,
+                    )
+                    hub.updateTilesetBlocks(oldBlocks + addBlock)
                     hub.chooseTile(oldRows * cols + 1)
                     saveMapPrefs()
                     mapSaveActive()
@@ -2884,7 +2992,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onRedo = { if (started) nativeMapRedo() }
         hub.onLayerOp = { op, l, v -> if (started) nativeMapLayerOp(op, l, v) }
         hub.onAssembleOverlaysDirty = { refreshAssembleOverlays() }
-        hub.onPickTileset = { mapTilesetLauncher?.launch(arrayOf("image/*")) }
+        hub.onPickTileset = {
+            hub.tilesetImportReplace = false
+            mapTilesetLauncher?.launch(arrayOf("image/*"))
+        }
+        hub.onReplaceTileset = {
+            hub.tilesetImportReplace = true
+            mapTilesetLauncher?.launch(arrayOf("image/*"))
+        }
         hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
             importMapTileset(bmp, tw, th, margin, spacing, cols)
         }
@@ -5333,6 +5448,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val out = bmp
             runOnUiThread {
                 if (out != null && out.width > 0 && out.height > 0) {
+                    hub.tilesetImportReplace = false
+                    hub.pendingTilesetName = i18n("画布", "Canvas", "Kanvas")
                     hub.pendingTileset = out
                     hub.showBase64 = false
                     hub.showTileset = true
@@ -5345,6 +5462,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // 上次裁剪 -> 生成 PNG base64 文本填进 Base64 输入框（用户再点「解码并载入」）
     private fun importMapTilesetFromLastCut() {
         val d = lastCutData()
         if (d == null) {
@@ -5358,12 +5476,31 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val (w, h, px) = d
         val hub = com.endpix.nativeapp.ui.MapHub
         Thread {
-            val bmp = try { cropPixelsToBitmap(px, w, h, 1) } catch (_: Throwable) { null }
-            runOnUiThread {
+            var b64: String? = null
+            var dims = ""
+            try {
+                val bmp = cropPixelsToBitmap(px, w, h, 1)
                 if (bmp != null && bmp.width > 0 && bmp.height > 0) {
-                    hub.pendingTileset = bmp
-                    hub.showBase64 = false
-                    hub.showTileset = true
+                    dims = "${bmp.width}×${bmp.height}"
+                    val bos = java.io.ByteArrayOutputStream()
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                    b64 = android.util.Base64.encodeToString(
+                        bos.toByteArray(), android.util.Base64.NO_WRAP
+                    )
+                    bmp.recycle()
+                }
+            } catch (_: Throwable) { }
+            val out = b64
+            runOnUiThread {
+                if (out != null) {
+                    hub.base64Text = out
+                    hub.tilesetImportReplace = false
+                    hub.showBase64 = true
+                    android.widget.Toast.makeText(this,
+                        i18n("已生成上次裁剪 Base64（$dims，${out.length} 字符）",
+                            "Generated last-crop Base64 ($dims, ${out.length} chars)",
+                            "Base64 pangkasan terakhir dibuat ($dims, ${out.length} karakter)"),
+                        android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     android.widget.Toast.makeText(this,
                         i18n("读取上次裁剪失败", "Failed to read last crop", "Gagal membaca pangkasan terakhir"),
@@ -8306,8 +8443,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     contentResolver.openInputStream(uri).use { ins ->
                         val bmp = BitmapFactory.decodeStream(ins)
                         if (bmp != null) {
-                            com.endpix.nativeapp.ui.MapHub.pendingTileset = bmp
-                            com.endpix.nativeapp.ui.MapHub.showTileset = true
+                            val hub = com.endpix.nativeapp.ui.MapHub
+                            hub.pendingTilesetName =
+                                if (hub.tilesetImportReplace) ""
+                                else displayName(uri).substringBeforeLast('.').take(24)
+                            hub.pendingTileset = bmp
+                            hub.showTileset = true
                         } else {
                             android.widget.Toast.makeText(
                                 this@MainActivity, i18n("地块集解码失败"), android.widget.Toast.LENGTH_SHORT

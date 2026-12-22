@@ -1184,17 +1184,19 @@ private fun MapBase64Dialog() {
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MapTextBtn(i18n("从画布", "From canvas", "Dari kanvas"), true) {
+                MapHub.tilesetImportReplace = false
                 MapHub.showBase64 = false
                 MapHub.onPickTilesetFromCanvas?.invoke()
             }
             MapTextBtn(i18n("上次裁剪", "Last crop", "Pangkasan terakhir"), true) {
-                MapHub.showBase64 = false
+                // 主代理把裁剪图转成 base64 文本填入 base64Text; 保持 Base64 弹窗打开
                 MapHub.onPickTilesetFromLastCut?.invoke()
             }
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MapTextBtn(i18n("选择文件", "Choose file", "Pilih berkas"), true) {
+                MapHub.tilesetImportReplace = false
                 MapHub.showBase64 = false
                 MapHub.onPickTileset?.invoke()
             }
@@ -1222,6 +1224,8 @@ private fun MapBase64Dialog() {
                             }
                             busy = false
                             if (bmp != null) {
+                                MapHub.tilesetImportReplace = false
+                                MapHub.pendingTilesetName = i18n("Base64", "Base64", "Base64")
                                 MapHub.showBase64 = false
                                 MapHub.pendingTileset = bmp
                                 MapHub.showTileset = true
@@ -1254,7 +1258,23 @@ private fun MapTilesetDialog() {
     val fixedTh = MapHub.activeTab()?.tileH ?: fixedTw
     var margin by remember(bmp) { mutableStateOf("0") }
     var spacing by remember(bmp) { mutableStateOf("0") }
-    MapDialogFrame(i18n("导入地块集"), { MapHub.showTileset = false; MapHub.pendingTileset = null }) {
+    val adding = !MapHub.tilesetImportReplace && MapHub.tileset != null
+    MapDialogFrame(
+        if (adding) i18n("添加地块集", "Add tileset", "Tambah set ubin") else i18n("导入地块集"),
+        { MapHub.showTileset = false; MapHub.pendingTileset = null }
+    ) {
+        if (adding) {
+            Text(
+                i18n(
+                    "作为独立地块集追加到现有图集，不覆盖原 RW 地块集",
+                    "Appended as a separate tileset; existing RW tilesets are kept",
+                    "Ditambahkan sebagai set ubin terpisah; set ubin RW yang ada dipertahankan"
+                ),
+                color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+        }
         val img = remember(bmp) { bmp.asImageBitmap() }
         Canvas(
             Modifier.fillMaxWidth().height(120.dp)
@@ -1297,7 +1317,7 @@ private fun MapTilesetDialog() {
                         MapHub.pendingTileset = null
                     },
                 contentAlignment = Alignment.Center
-            ) { Text(i18n("使用"), color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(if (adding) i18n("添加", "Add", "Tambah") else i18n("使用"), color = Ep.Bg, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))

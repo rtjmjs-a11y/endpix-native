@@ -333,6 +333,10 @@ object MapHub {
     var onConfirmImport: (() -> Unit)? = null
     var base64Text by mutableStateOf("")
     var pendingTileset by mutableStateOf<Bitmap?>(null)
+    // 导入地块集模式: false=作为独立地块集追加到现有图集, true=换图(替换整个图集)
+    var tilesetImportReplace by mutableStateOf(false)
+    // 新增独立地块集的块名称(如 "Base64")
+    var pendingTilesetName by mutableStateOf("")
     var showLayers by mutableStateOf(false)
     var showMinimap by mutableStateOf(true)
     // 源地块集分块总览(整块 fit 显示, 块内只叠地块格线)
@@ -445,6 +449,8 @@ object MapHub {
     var onRedo: (() -> Unit)? = null
     var onLayerOp: ((Int, Int, Int) -> Unit)? = null                // op 0 vis 1 lock 2 active
     var onPickTileset: (() -> Unit)? = null
+    // 换图选图回调(替换整个图集)
+    var onReplaceTileset: (() -> Unit)? = null
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
     var onPickBase64File: (() -> Unit)? = null
     var onPickTilesetFromCanvas: (() -> Unit)? = null
