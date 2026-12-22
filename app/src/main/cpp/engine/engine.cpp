@@ -12693,10 +12693,13 @@ void Engine::renderScreen() {
                     uint32_t v = 0;
                     if (const uint32_t* mt = mip_.tile(0, px >> 8, py >> 8))
                         v = mt[((size_t)(py & 255) << 8) + (px & 255)];
-                    if (!(v >> 24)) {
-                        // 透明像素=与主画布一致的棋盘格(旧 am2)
+                    const uint32_t a = v >> 24;
+                    if (a < 255) {
+                        // 透明/半透明像素: 先铺与主画布一致的棋盘格(旧 am2), 半透明像素再 over 上去,
+                        // 不能直接把半透明像素丢给屏幕缓冲(那样镜内会透出错误背景/显得透明)
                         const int tile = std::max(1, (int)std::lround(magChkTile_));
                         col = (((px / tile + py / tile) & 1) == 0) ? magChkA_ : magChkB_;
+                        if (a) raster::overPixel(col, v);
                     } else {
                         col = v;
                     }
