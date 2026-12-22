@@ -59,7 +59,7 @@ fun SettingsMenu(
                     // PNG/WebP 合并: 格式在对话框里选(默认 PNG)
                     SettingsSubItem(i18n("导出图像文件"), dim = false, onExportPng),
                     SettingsSubItem(i18n("导出项目"), dim = false, onExportProject),
-                    SettingsSubItem(i18n("导出为模板", "Export as template", "Ekspor sebagai templat"), dim = false, onExportTemplate),
+                    SettingsSubItem(i18n("导出为模板", "Export as template", "Ekspor sebagai templat", "Экспортировать как шаблон"), dim = false, onExportTemplate),
                     SettingsSubItem(i18n("导出为缓存项目"), dim = false, onExportCache),
                     SettingsSubItem(i18n("导出 PSD"), dim = false, onExportPsd),
                     SettingsSubItem(i18n("过程 / 回放"), dim = false, onExportReplay),

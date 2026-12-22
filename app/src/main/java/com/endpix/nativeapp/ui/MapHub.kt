@@ -935,7 +935,7 @@ object MapHub {
         val centerCell = (rows / 2) * cols + (cols / 2)
         val center = dense.getOrNull(centerCell)?.takeIf { it > 0 }
             ?: dense.firstOrNull { it > 0 } ?: 0
-        val name = setName.trim().ifBlank { i18n("平铺对象$id") }.take(40)
+        val name = setName.trim().ifBlank { i18n("平铺对象$id", "tiling object$id", "Objek ubin$id", "Объект плитки$id") }.take(40)
         val o = TilingObject(
             id = id, name = name, props = "", layerIndex = -1,
             blockName = setName, centerId = center,
@@ -1046,7 +1046,7 @@ object MapHub {
 
     fun createTilingObject(block: MapTilesetBlock, preferTile: Int = 0): TilingObject {
         val id = (tilingObjects.maxOfOrNull { it.id } ?: 0) + 1
-        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id"), preferTile)
+        val o = tilingObjectFromBlock(block, id, i18n("平铺对象$id", "tiling object$id", "Objek ubin$id", "Объект плитки$id"), preferTile)
         tilingObjects.add(o)
         // 平铺对象单选: 若当前没有有效选中对象, 默认选中列表第一个
         val ordered = tilingObjectsInPanelOrder()
@@ -1574,7 +1574,7 @@ object MapHub {
                 if (nm.isNotEmpty()) usedNames[nm] = (usedNames[nm] ?: 0) + 1
             } else {
                 val id = nextObjId++
-                val baseName = info.block.name.trim().ifBlank { i18n("平铺对象$id") }.take(40)
+                val baseName = info.block.name.trim().ifBlank { i18n("平铺对象$id", "tiling object$id", "Objek ubin$id", "Объект плитки$id") }.take(40)
                 val seen = usedNames[baseName] ?: 0
                 val name = if (seen == 0) baseName else "${baseName} (${seen + 1})".take(48)
                 usedNames[baseName] = seen + 1
@@ -1785,7 +1785,7 @@ object MapHub {
     fun tileLayerName(layerIdx: Int): String {
         val m = layerMeta.getOrNull(layerIdx)
         return m?.name?.takeIf { it.isNotBlank() }
-            ?: i18n("图层${layerIdx + 1}", "Layer ${layerIdx + 1}", "Lapisan ${layerIdx + 1}")
+            ?: i18n("图层${layerIdx + 1}", "Layer ${layerIdx + 1}", "Lapisan ${layerIdx + 1}", "Слой ${layerIdx + 1}")
     }
 
     /** 指定创建集包含的地图地块层(排序后; 空/全部无效时回退为全部地块层). */
@@ -1809,19 +1809,19 @@ object MapHub {
     /** 组装块层类型: 单层 / 多层(名称显示用). */
     fun assembleLayerTypeLabel(set: ExtraTileset): String =
         if (setLayerIndices(set).size <= 1)
-            i18n("单层", "Single-layer", "Satu lapisan")
-        else i18n("多层", "Multi-layer", "Multi-lapisan")
+            i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
+        else i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный")
 
     /** 组装块层分配方式: 单层 / 自动分配层(多层默认映射地图全部地块层). */
     fun assembleLayerAssignLabel(set: ExtraTileset): String =
         if (setLayerIndices(set).size <= 1)
-            i18n("单层", "Single-layer", "Satu lapisan")
-        else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
+            i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
+        else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
 
     /** 组装块显示名称: 名称 + 层类型(单层 / 多层). */
     fun assembleSetTitle(set: ExtraTileset): String {
         val base = set.name.ifBlank {
-            i18n("组装地块集${set.id}", "Assembled tileset ${set.id}", "Tileset rakitan ${set.id}")
+            i18n("组装地块集${set.id}", "Assembled tileset ${set.id}", "Tileset rakitan ${set.id}", "Собранный тайлсет ${set.id}")
         }
         return "$base · ${assembleLayerTypeLabel(set)}"
     }
@@ -1876,21 +1876,21 @@ object MapHub {
         if (draftKind == 2) {
             val set = activeAssembleSet()
             if (set != null && setLayerIndices(set).size <= 1)
-                return i18n("单层", "Single", "Tunggal")
+                return i18n("单层", "Single", "Tunggal", "Одинокий")
         }
         return assembleViewModeShort(currentDisplayViewMode())
     }
 
     fun assembleViewModeShort(mode: Int): String = when (mode) {
-        1 -> i18n("堆积", "Stack", "Tumpuk")
-        2 -> i18n("单层", "Single", "Tunggal")
-        else -> i18n("全部", "All", "Semua")
+        1 -> i18n("堆积", "Stack", "Tumpuk", "Куча")
+        2 -> i18n("单层", "Single", "Tunggal", "Одинокий")
+        else -> i18n("全部", "All", "Semua", "Все")
     }
 
     fun assembleViewModeLong(mode: Int): String = when (mode) {
-        1 -> i18n("堆积", "Stack", "Tumpuk")
-        2 -> i18n("单层", "Single", "Tunggal")
-        else -> i18n("全部图层", "All layers", "Semua lapisan")
+        1 -> i18n("堆积", "Stack", "Tumpuk", "Куча")
+        2 -> i18n("单层", "Single", "Tunggal", "Одинокий")
+        else -> i18n("全部图层", "All layers", "Semua lapisan", "Все слои")
     }
 
     /** 右侧显示模式单按钮: 地图=循环地图图层显示模式; 组装块=循环当前集模式(单图层集固定单层). */
@@ -1968,7 +1968,7 @@ object MapHub {
         val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.firstOrNull()
         val o = ExtraTileset(
             id = id,
-            name = i18n("组装块$id", "Assembly $id", "Rakitan $id"),
+            name = i18n("组装块$id", "Assembly $id", "Rakitan $id", "Сборка $id"),
             cols = c,
             rows = r,
             layerIndex = -1,
@@ -2010,7 +2010,7 @@ object MapHub {
         val c = cols.coerceIn(1, EXTRA_MAX_DIM)
         val r = rows.coerceIn(1, EXTRA_MAX_DIM)
         val nm = name.trim().ifBlank {
-            i18n("组装块$id", "Assembly $id", "Rakitan $id")
+            i18n("组装块$id", "Assembly $id", "Rakitan $id", "Сборка $id")
         }
         val tiles = tileLayerIndices()
         val wantAll = viewMode == 0 && tiles.size > 1
@@ -2385,7 +2385,7 @@ object MapHub {
         val ids = normalizeSameImageCenterIds(tileIds)
         if (ids.isEmpty()) return null
         val id = (centerTypes.maxOfOrNull { it.id } ?: 0) + 1
-        val ct = CenterType(id, i18n("类型$id"), ids)
+        val ct = CenterType(id, i18n("类型$id", "Type$id", "Ketik$id", "Введите$id"), ids)
         centerTypes.add(ct)
         selectedCenterId = id
         activeTab()?.let {
@@ -2858,7 +2858,7 @@ object MapHub {
                 if (id <= 0) continue
                 tabs.add(MapTabInfo(
                     id = id,
-                    name = j.optString("name", i18n("地图$id", "Map $id", "Peta $id")),
+                    name = j.optString("name", i18n("地图$id", "Map $id", "Peta $id", "Карта $id")),
                     wTiles = j.optInt("w", 64),
                     hTiles = j.optInt("h", 64),
                     tileW = j.optInt("tw", 16),

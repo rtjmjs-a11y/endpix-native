@@ -139,7 +139,7 @@ fun MapTerrainGenContent(
             Spacer(Modifier.weight(1f))
             if (terrainItems.isNotEmpty()) {
                 Text(
-                    i18n("${terrainItems.size} 种"),
+                    i18n("${terrainItems.size} 种", "${terrainItems.size} species", "${terrainItems.size} spesies", "${terrainItems.size} виды"),
                     color = Ep.Sub,
                     fontSize = 7.5.sp,
                     maxLines = 1,
@@ -297,7 +297,7 @@ fun MapTerrainGenContent(
 
         // ---- 目标信息行 + 地图规模提示 ----
         Text(
-            i18n("目标：$layerLabel · ${mapW}×${mapH} 格"),
+            i18n("目标：$layerLabel · ${mapW}×${mapH} 格", "Target: $layerLabel · ${mapW}×${mapH} grid", "Target: $layerLabel · ${mapW}×${mapH} kisi", "Цель: сетка $layerLabel · ${mapW}×${mapH}"),
             color = Ep.Sub,
             fontSize = 8.5.sp,
             lineHeight = 11.sp,
@@ -392,7 +392,7 @@ private fun TerrainPreviewCard(
         Spacer(Modifier.width(7.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                item.roleLabel,
+                i18n(item.roleLabel),
                 color = if (primary) Ep.Accent else Ep.Sub,
                 fontSize = 7.sp,
                 lineHeight = 9.sp,
@@ -522,7 +522,7 @@ fun MapTerrainConfirmDialog(
                         TerrainSummaryRow(label = i18n("种子"), value = "$seed")
                         TerrainSummaryRow(
                             label = i18n("目标"),
-                            value = i18n("$layerLabel（${mapW}×${mapH} 格）")
+                            value = i18n("$layerLabel（${mapW}×${mapH} 格）", "$layerLabel (${mapW}×${mapH} grid)", "$layerLabel (kotak ${mapW}×${mapH})", "$layerLabel (сетка ${mapW}×${mapH})")
                         )
                     }
                 }
@@ -586,7 +586,7 @@ private fun TerrainSummaryTerrainRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            item.roleLabel,
+            i18n(item.roleLabel),
             color = if (primary) Ep.Accent else Ep.Sub,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Medium,

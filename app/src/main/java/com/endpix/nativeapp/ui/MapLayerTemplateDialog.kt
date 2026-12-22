@@ -145,6 +145,7 @@ fun MapLayerTemplateDialog(
                         "点击模板设为当前图层名",
                         "Tap a template to set the layer name",
                         "Ketuk templat untuk mengatur nama lapisan",
+                        "Коснитесь шаблона, чтобы установить имя слоя.",
                     ),
                     color = Ep.Sub,
                     fontSize = 8.5.sp,
@@ -205,7 +206,7 @@ private fun RwLayerTemplateCard(
             Spacer(Modifier.weight(1f))
             val chipShape = RoundedCornerShape(3.dp)
             Text(
-                tpl.zh,
+                i18n(tpl.zh),
                 color = Ep.Accent,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
@@ -217,7 +218,7 @@ private fun RwLayerTemplateCard(
         }
         // 第二行: zh 中文名 · 完整描述(换行不截断)
         Text(
-            "${tpl.zh} · ${tpl.desc}",
+            "${i18n(tpl.zh)} · ${i18n(tpl.desc)}",
             color = Ep.Sub,
             fontSize = 9.sp,
             lineHeight = 13.sp,

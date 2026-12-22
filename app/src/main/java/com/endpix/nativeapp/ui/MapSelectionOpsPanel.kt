@@ -175,7 +175,7 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
         "先框选区域（选区内没有地块或图层不可编辑）",
         "Select an area first (no tiles in the selection or the layer is not editable)",
         "Pilih area dulu (tidak ada ubin di seleksi atau lapisan tidak dapat diedit)"
-    )
+    , "Сначала выберите область (в выделенном фрагменте нет плиток или слой недоступен для редактирования)")
     fun toast(msg: String) {
         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
     }
@@ -191,13 +191,13 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
             34 to {
                 if (MapHub.captureSelection(false)) {
                     MapHub.pasteLastClip()
-                    toast(i18n("已复制选区", "Selection copied", "Seleksi disalin"))
+                    toast(i18n("已复制选区", "Selection copied", "Seleksi disalin", "Выделенное скопировано."))
                 } else toast(failedMsg)
             },
             32 to {
                 if (MapHub.captureSelection(true)) {
                     MapHub.pasteLastClip()
-                    toast(i18n("已裁剪选区", "Selection cropped", "Seleksi dipangkas"))
+                    toast(i18n("已裁剪选区", "Selection cropped", "Seleksi dipangkas", "Выделение обрезано"))
                 } else toast(failedMsg)
             },
             35 to { confirmDelete = true },
@@ -231,17 +231,17 @@ fun MapSelectionOpsPanel(modifier: Modifier = Modifier) {
     }
     if (confirmDelete) {
         EpConfirmDialog(
-            title = i18n("确认删除选区", "Delete selection?", "Hapus seleksi?"),
+            title = i18n("确认删除选区", "Delete selection?", "Hapus seleksi?", "Удалить выбор?"),
             message = i18n(
                 "将删除选区内的全部地块。",
                 "All tiles inside the selection will be deleted.",
                 "Semua ubin di dalam seleksi akan dihapus."
-            ),
+            , "Все плитки внутри выделения будут удалены."),
             onDismiss = { confirmDelete = false },
             onConfirm = {
                 confirmDelete = false
                 if (MapHub.deleteSelection()) {
-                    toast(i18n("已删除选区", "Selection deleted", "Seleksi dihapus"))
+                    toast(i18n("已删除选区", "Selection deleted", "Seleksi dihapus", "Выбранное удалено."))
                 } else toast(failedMsg)
             }
         )

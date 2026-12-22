@@ -152,8 +152,8 @@ private fun RecentLoadRow(item: RecentLoad) {
         }
         Spacer(Modifier.width(6.dp))
         Text(
-            if (item.pinned) i18n("已置顶", "Pinned", "Disematkan")
-            else i18n("置顶", "Pin", "Sematkan"),
+            if (item.pinned) i18n("已置顶", "Pinned", "Disematkan", "Закреплено")
+            else i18n("置顶", "Pin", "Sematkan", "Приколоть"),
             color = if (item.pinned) Ep.Accent else Ep.Sub, fontSize = 8.sp, maxLines = 1,
             modifier = Modifier
                 .epClickable(interactionSource = null, indication = null) {
@@ -210,9 +210,9 @@ fun MapImportInfoDialog() {
                 InfoLine(i18n("地图尺寸"),
                     i18n("${info.wTiles}×${info.hTiles} 格 · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px",
                         "${info.wTiles}×${info.hTiles} tiles · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px",
-                        "${info.wTiles}×${info.hTiles} ubin · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px"))
+                        "${info.wTiles}×${info.hTiles} ubin · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px", "${info.wTiles}×${info.hTiles} плитки · ${info.wTiles * info.tileW}×${info.hTiles * info.tileH}px"))
                 InfoLine(i18n("地块"), "${info.tileW}×${info.tileH}px")
-                InfoLine(i18n("图层"), i18n("${info.layers} 层", "${info.layers} layers", "${info.layers} lapisan"))
+                InfoLine(i18n("图层"), i18n("${info.layers} 层", "${info.layers} layers", "${info.layers} lapisan", "${info.layers} слоев"))
                 if (info.atlasW > 0 && info.atlasH > 0)
                     InfoLine(i18n("图集"), "${info.atlasW}×${info.atlasH}px")
                 if (info.extra.isNotBlank()) InfoLine(i18n("备注"), info.extra)

@@ -530,7 +530,7 @@ fun ImageImportDialog() {
                         Spacer(Modifier.width(6.dp))
                         ImpChip("", false, icon = 95) { frameIdx = (frameIdx - 1 + frameCount) % frameCount }
                         Spacer(Modifier.width(4.dp))
-                        Text(i18n("第 ${frameIdx + 1}/$frameCount 帧", "Frame ${frameIdx + 1}/$frameCount", "Bingkai ${frameIdx + 1}/$frameCount"), color = Ep.Sub, fontSize = 10.sp)
+                        Text(i18n("第 ${frameIdx + 1}/$frameCount 帧", "Frame ${frameIdx + 1}/$frameCount", "Bingkai ${frameIdx + 1}/$frameCount", "Кадр ${frameIdx + 1}/$frameCount"), color = Ep.Sub, fontSize = 10.sp)
                         Spacer(Modifier.width(4.dp))
                         ImpChip("", false, icon = 96) { frameIdx = (frameIdx + 1) % frameCount }
                         Spacer(Modifier.weight(1f))
@@ -554,7 +554,7 @@ fun ImageImportDialog() {
                                 Spacer(Modifier.weight(1f))
                                 Text(i18n("结果 ${mode0OutW}×${mode0OutH}",
                                         "Result ${mode0OutW}×${mode0OutH}",
-                                        "Hasil ${mode0OutW}×${mode0OutH}"),
+                                        "Hasil ${mode0OutW}×${mode0OutH}", "Результат ${mode0OutW}×${mode0OutH}"),
                                     color = if (mode0Ok) Ep.Accent else Ep.Danger,
                                     fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             }
@@ -581,6 +581,8 @@ fun ImageImportDialog() {
                                         "Crop: ${cropIw}×${cropIh} @ " +
                                         "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}",
                                         "Potong: ${cropIw}×${cropIh} @ " +
+                                        "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}",
+                                        "Обрезка: ${cropIw}×${cropIh} @ " +
                                         "${crop?.left?.roundToInt()},${crop?.top?.roundToInt()}"),
                                     color = Ep.Sub, fontSize = 9.sp,
                                     modifier = Modifier.weight(1f), maxLines = 1
@@ -630,7 +632,7 @@ fun ImageImportDialog() {
                         Spacer(Modifier.height(4.dp))
                         Text(i18n("网格 ${cols}×${rows} = $frameCount 帧（按行优先，从偏移点开始）",
                                 "Grid ${cols}×${rows} = $frameCount frames (row-major, starting at offset)",
-                                "Grid ${cols}×${rows} = $frameCount bingkai (per baris, mulai dari titik offset)"),
+                                "Grid ${cols}×${rows} = $frameCount bingkai (per baris, mulai dari titik offset)", "Сетка ${cols}×${rows} = $frameCount кадров (по строкам, начиная со смещения)"),
                             color = Ep.Sub, fontSize = 9.5.sp)
                     }
                     2 -> {
@@ -675,8 +677,8 @@ fun ImageImportDialog() {
                         Text(
                             if (layered) i18n("→ $frameCount 帧 × $layerCount 层",
                                 "→ $frameCount frames × $layerCount layers",
-                                "→ $frameCount bingkai × $layerCount lapisan")
-                            else i18n("→ $frameCount 帧（单层）", "→ $frameCount frames (single layer)", "→ $frameCount bingkai (satu lapisan)"),
+                                "→ $frameCount bingkai × $layerCount lapisan", "→ $frameCount кадров × $layerCount слоев")
+                            else i18n("→ $frameCount 帧（单层）", "→ $frameCount frames (single layer)", "→ $frameCount bingkai (satu lapisan)", "→ $frameCount кадров (один слой)"),
                             color = Ep.Sub, fontSize = 9.5.sp
                         )
                         if (layered) {

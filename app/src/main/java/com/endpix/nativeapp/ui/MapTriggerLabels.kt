@@ -55,7 +55,7 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
     val showXY = MapViewPrefs.trigShowXY
     val showPos = MapViewPrefs.trigShowPos
 
-    val posPrefix = i18n("位置", "Pos", "Posisi")
+    val posPrefix = i18n("位置", "Pos", "Posisi", "Поз.")
     val density = LocalDensity.current
     val cornerPx = with(density) { 2.dp.toPx() }
 

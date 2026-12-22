@@ -253,9 +253,9 @@ object TilePropCatalog {
         else -> KIND_CUSTOM
     }
 
-    fun titleOf(code: String): String = find(code)?.title ?: code
-    fun descriptionOf(code: String): String = find(code)?.description ?: "TSX 自定义属性（RW 代码表未收录）"
-    fun valueTypeOf(code: String): String = find(code)?.valueType ?: "string"
+    fun titleOf(code: String): String = find(code)?.let { i18n(it.title) } ?: code
+    fun descriptionOf(code: String): String = find(code)?.let { i18n(it.description) } ?: i18n("TSX 自定义属性（RW 代码表未收录）", "TSX custom property (not in the RW code table)", "Properti kustom TSX (tidak ada di tabel kode RW)", "Пользовательское свойство TSX (нет в таблице кодов RW)")
+    fun valueTypeOf(code: String): String = find(code)?.let { i18n(it.valueType) } ?: "string"
     fun orderOf(code: String): Int = find(code)?.order ?: 1000
 
     fun unitName(raw: String): String? = unitNames[raw.trim()]
@@ -293,8 +293,8 @@ object TilePropCatalog {
         val raw = value.trim()
         if (raw.isEmpty()) return ""
         val c = code.trim().lowercase()
-        if (c == "unit" || c == "customunit") return unitNames[raw] ?: raw
-        if (c == "team" && raw.equals("none", ignoreCase = true)) return "无"
+        if (c == "unit" || c == "customunit") return unitNames[raw]?.let { i18n(it) } ?: raw
+        if (c == "team" && raw.equals("none", ignoreCase = true)) return i18n("无", "None", "Tidak ada", "Нет")
         return raw
     }
 

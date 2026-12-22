@@ -61,21 +61,21 @@ fun MergeModeSwitch(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             ModeSwitchSegment(
-                label = "选取地块",
+                label = i18n("选取地块", "Select tiles", "Pilih ubin", "Выбор тайлов"),
                 selected = mode == 0,
                 glyph = ModeGlyph.Select,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 onClick = { onSelect(0) }
             )
             ModeSwitchSegment(
-                label = "平铺编辑",
+                label = i18n("平铺编辑", "Tiling edit", "Edit penataan", "Редактирование мощения"),
                 selected = mode == 1,
                 glyph = ModeGlyph.Tiling,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 onClick = { onSelect(1) }
             )
             ModeSwitchSegment(
-                label = "地块属性",
+                label = i18n("地块属性", "Tile properties", "Properti ubin", "Свойства тайлов"),
                 selected = mode == 2,
                 glyph = ModeGlyph.Attr,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -112,14 +112,14 @@ fun AssembleModeSwitch(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             ModeSwitchSegment(
-                label = i18n("选取地块", "Select tiles", "Pilih ubin"),
+                label = i18n("选取地块", "Select tiles", "Pilih ubin", "Выберите плитки"),
                 selected = mode == 0,
                 glyph = ModeGlyph.Select,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 onClick = { onSelect(0) }
             )
             ModeSwitchSegment(
-                label = i18n("平铺编辑", "Tiling edit", "Edit pemataan"),
+                label = i18n("平铺编辑", "Tiling edit", "Edit pemataan", "Редактирование плитки"),
                 selected = mode == 1,
                 glyph = ModeGlyph.Tiling,
                 modifier = Modifier.weight(1f).fillMaxWidth(),

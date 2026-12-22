@@ -178,9 +178,9 @@ try{
                 File(ctx.filesDir, "adhosts_user.txt")
                     .writeText(added.joinToString("" + 10.toChar()))
                 loadRules(ctx)
-                i18n("规则已更新：${added.size} 条", "Rules updated: ${added.size}", "Aturan diperbarui: ${added.size}")
+                i18n("规则已更新：${added.size} 条", "Rules updated: ${added.size}", "Aturan diperbarui: ${added.size}", "Обновлены правила: ${added.size}")
             } catch (t: Throwable) {
-                i18n("更新失败：${t.message}", "Update failed: ${t.message}", "Pembaruan gagal: ${t.message}")
+                i18n("更新失败：${t.message}", "Update failed: ${t.message}", "Pembaruan gagal: ${t.message}", "Обновление не выполнено: ${t.message}")
             }
             updating = false
             done(msg)

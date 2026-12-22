@@ -126,13 +126,13 @@ private fun ZipModeTabs() {
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        ZipModeBtn(i18n("地图 $mapCount", "Maps $mapCount", "Peta $mapCount"), mode == 0, Modifier.weight(1f)) {
+        ZipModeBtn(i18n("地图 $mapCount", "Maps $mapCount", "Peta $mapCount", "Карты $mapCount"), mode == 0, Modifier.weight(1f)) {
             ZipImportHub.mode = 0
         }
-        ZipModeBtn(i18n("图像 $imageCount", "Images $imageCount", "Gambar $imageCount"), mode == 1, Modifier.weight(1f)) {
+        ZipModeBtn(i18n("图像 $imageCount", "Images $imageCount", "Gambar $imageCount", "Изображения $imageCount"), mode == 1, Modifier.weight(1f)) {
             ZipImportHub.mode = 1
         }
-        ZipModeBtn(i18n("叠层图像 $imageCount", "Layered $imageCount", "Berlapis $imageCount"), mode == 2,
+        ZipModeBtn(i18n("叠层图像 $imageCount", "Layered $imageCount", "Berlapis $imageCount", "Многослойный $imageCount"), mode == 2,
             Modifier.weight(1f)) { ZipImportHub.mode = 2 }
     }
 }
@@ -165,11 +165,11 @@ private fun ZipViewModeRow() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         ZipViewModeBtn(
-            i18n("全部显示", "Show all", "Tampilkan semua"),
+            i18n("全部显示", "Show all", "Tampilkan semua", "Показать все"),
             active = !grouped
         ) { ZipImportHub.groupByFolder = false }
         ZipViewModeBtn(
-            i18n("按文件夹", "By folder", "Per folder"),
+            i18n("按文件夹", "By folder", "Per folder", "По папке"),
             active = grouped
         ) { ZipImportHub.groupByFolder = true }
     }
@@ -267,7 +267,7 @@ private fun ZipMapList(modifier: Modifier) {
         groups.forEach { (folder, list) ->
             item(key = "mh_$folder") {
                 ZipGroupHeader(
-                    name = if (folder.isEmpty()) i18n("根目录", "Root", "Root") else folder,
+                    name = if (folder.isEmpty()) i18n("根目录", "Root", "Root", "Корень") else folder,
                     count = list.size
                 )
             }
@@ -347,8 +347,8 @@ private fun ZipImageList(modifier: Modifier) {
             item(key = "ih_$folder") {
                 ZipGroupHeader(
                     name = when (folder) {
-                        EXT_FOLDER -> i18n("外部添加", "External", "Eksternal")
-                        "" -> i18n("根目录", "Root", "Root")
+                        EXT_FOLDER -> i18n("外部添加", "External", "Eksternal", "Внешний")
+                        "" -> i18n("根目录", "Root", "Root", "Корень")
                         else -> folder
                     },
                     count = list.size
@@ -435,11 +435,11 @@ private fun ZipLayerEditor(modifier: Modifier) {
             if (busy)
                 i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH} · 处理中…",
                     "${layerOrder.size} layers · canvas max ${maxW}×${maxH} · processing…",
-                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH} · memproses…")
+                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH} · memproses…", "${layerOrder.size} слоев · холст максимум ${maxW}×${maxH} · обработка…")
             else
                 i18n("${layerOrder.size} 层 · 画布最大 ${maxW}×${maxH}",
                     "${layerOrder.size} layers · canvas max ${maxW}×${maxH}",
-                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH}"),
+                    "${layerOrder.size} lapisan · kanvas maks ${maxW}×${maxH}", "${layerOrder.size} слоев · холст максимум ${maxW}×${maxH}"),
             color = Ep.Sub, fontSize = 8.sp, maxLines = 1
         )
         Spacer(Modifier.height(4.dp))
@@ -471,7 +471,7 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
         ) {
             Text(i18n("压缩包图像"), color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(i18n("${layerOrder.size}/32 层", "${layerOrder.size}/32 layers", "${layerOrder.size}/32 lapisan"),
+            Text(i18n("${layerOrder.size}/32 层", "${layerOrder.size}/32 layers", "${layerOrder.size}/32 lapisan", "${layerOrder.size}/32 слоя"),
                 color = Ep.Sub, fontSize = 8.sp)
         }
         Spacer(Modifier.height(3.dp))
@@ -514,8 +514,8 @@ private fun ZipAvailableLayers(images: List<ZipImageItem>, modifier: Modifier) {
                     }
                     Spacer(Modifier.width(4.dp))
                     ZipMiniBtn(
-                        label = if (added) i18n("已加", "Added", "Ditambahkan")
-                                else i18n("添加", "Add", "Tambah"),
+                        label = if (added) i18n("已加", "Added", "Ditambahkan", "Добавлен")
+                                else i18n("添加", "Add", "Tambah", "Добавлять"),
                         enabled = added || !full,
                         active = added
                     ) {
@@ -565,7 +565,7 @@ private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) 
         "画布 ${maxW}×$frameH · 第 1 帧",
         "Canvas ${maxW}×$frameH · frame 1",
         "Kanvas ${maxW}×$frameH · bingkai 1"
-    ) else ""
+    , "Холст ${maxW}×$frameH · кадр 1") else ""
     LaunchedEffect(spin) {
         if (!spin) return@LaunchedEffect
         while (true) {
@@ -586,7 +586,7 @@ private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) 
         ) {
             if (selected.isEmpty()) {
                 Text(
-                    i18n("层预览（空）", "Layer preview (empty)", "Pratinjau lapisan (kosong)"),
+                    i18n("层预览（空）", "Layer preview (empty)", "Pratinjau lapisan (kosong)", "Предварительный просмотр слоя (пусто)"),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
                 )
             } else {
@@ -664,7 +664,7 @@ private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) 
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        i18n("叠层结果预览", "Layered preview", "Pratinjau lapisan"),
+                        i18n("叠层结果预览", "Layered preview", "Pratinjau lapisan", "Многоуровневый предварительный просмотр"),
                         color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, softWrap = false
                     )
@@ -677,18 +677,18 @@ private fun ZipLayerPreview(selected: List<ZipImageItem>, maxW: Int, maxH: Int) 
                     )
                 }
                 Text(
-                    i18n("左右拖动旋转视角", "Drag left/right to rotate", "Seret kiri/kanan untuk memutar"),
+                    i18n("左右拖动旋转视角", "Drag left/right to rotate", "Seret kiri/kanan untuk memutar", "Перетащите влево/вправо, чтобы повернуть"),
                     color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.width(4.dp))
-            ZipMiniBtn(i18n("自动转", "Auto spin", "Putar otomatis"), active = spin) {
+            ZipMiniBtn(i18n("自动转", "Auto spin", "Putar otomatis", "Автоматическое вращение"), active = spin) {
                 spin = !spin
             }
         }
         EpSliderRow(
-            label = i18n("叠层高度", "Depth", "Kedalaman"),
+            label = i18n("叠层高度", "Depth", "Kedalaman", "Глубина"),
             value = depth.toFloat(),
             valueRange = 1f..20f,
             valueText = "$depth px",
@@ -761,7 +761,7 @@ private fun ZipLayerOrder(
             color = Ep.Text, fontSize = 9.sp, fontWeight = FontWeight.Medium
         )
         Text(
-            i18n("长按拖动排序", "Long-press to drag & reorder", "Tekan lama untuk seret & urut"),
+            i18n("长按拖动排序", "Long-press to drag & reorder", "Tekan lama untuk seret & urut", "Нажмите и удерживайте, чтобы перетащить и изменить порядок"),
             color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1
         )
         Spacer(Modifier.height(3.dp))

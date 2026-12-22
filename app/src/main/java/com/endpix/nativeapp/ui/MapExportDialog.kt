@@ -101,7 +101,7 @@ fun MapExportDialog() {
                 // ---- 顶部 header: 标题 + 红色 ✕ 关闭 ----
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        i18n("导出", "Export", "Ekspor"),
+                        i18n("导出", "Export", "Ekspor", "Экспорт"),
                         color = Ep.Text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -122,6 +122,7 @@ fun MapExportDialog() {
                         "配置导出内容 · 打包与标记",
                         "Configure export · packing & markers",
                         "Atur ekspor · pengemasan & penanda",
+                        "Настройка экспорта · упаковка и маркеры",
                     ),
                     color = Ep.Sub,
                     fontSize = 8.5.sp,
@@ -137,37 +138,40 @@ fun MapExportDialog() {
                         .verticalScroll(scroll),
                 ) {
                     // ================= A. 导出内容 =================
-                    ExportSectionTitle(i18n("导出内容", "Export content", "Konten ekspor"))
+                    ExportSectionTitle(i18n("导出内容", "Export content", "Konten ekspor", "Экспортировать контент"))
                     Spacer(Modifier.height(5.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         ExportCheckRow(
-                            title = i18n("地图项目 (.emap)", "Map project (.emap)", "Proyek peta (.emap)"),
+                            title = i18n("地图项目 (.emap)", "Map project (.emap)", "Proyek peta (.emap)", "Проект карты (.emap)"),
                             subtitle = i18n(
                                 "工程文件，可重新打开编辑",
                                 "Project file, reopen to edit",
                                 "Berkas proyek, dapat dibuka lagi untuk diedit",
+                                "Файл проекта, снова открыть для редактирования",
                             ),
                             checked = MapExportHub.includeEmap,
                         ) {
                             MapExportHub.includeEmap = !MapExportHub.includeEmap
                         }
                         ExportCheckRow(
-                            title = i18n("地图 TMX (.tmx)", "Map TMX (.tmx)", "Peta TMX (.tmx)"),
+                            title = i18n("地图 TMX (.tmx)", "Map TMX (.tmx)", "Peta TMX (.tmx)", "Карта ТМХ (.tmx)"),
                             subtitle = i18n(
                                 "自包含图集，可作模板/分享",
                                 "Self-contained atlas, usable as template/share",
                                 "Atlas mandiri, bisa jadi templat/bagikan",
+                                "Автономный атлас, который можно использовать в качестве шаблона или поделиться",
                             ),
                             checked = MapExportHub.includeTmx,
                         ) {
                             MapExportHub.includeTmx = !MapExportHub.includeTmx
                         }
                         ExportCheckRow(
-                            title = i18n("小地图 (_map.png)", "Minimap (_map.png)", "Peta mini (_map.png)"),
+                            title = i18n("小地图 (_map.png)", "Minimap (_map.png)", "Peta mini (_map.png)", "Миникарта (_map.png)"),
                             subtitle = i18n(
                                 "参考 RW 预览图，含地形与标记",
                                 "RW-style preview with terrain and markers",
                                 "Pratinjau ala RW dengan medan dan penanda",
+                                "Предварительный просмотр в стиле RW с ландшафтом и маркерами",
                             ),
                             checked = MapExportHub.includeMinimap,
                         ) {
@@ -178,14 +182,14 @@ fun MapExportDialog() {
                     ExportGroupDivider()
 
                     // ================= B. 导出方式 =================
-                    ExportSectionTitle(i18n("导出方式", "Export method", "Metode ekspor"))
+                    ExportSectionTitle(i18n("导出方式", "Export method", "Metode ekspor", "Метод экспорта"))
                     Spacer(Modifier.height(5.dp))
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         ExportModeChip(
-                            label = i18n("不打包", "No pack", "Tanpa kemas"),
+                            label = i18n("不打包", "No pack", "Tanpa kemas", "Нет упаковки"),
                             selected = !MapExportHub.packZip,
                             modifier = Modifier.weight(1f),
                         ) { MapExportHub.packZip = false }
@@ -214,21 +218,25 @@ fun MapExportDialog() {
                                 "逐个弹出系统保存框，分别保存所选文件",
                                 "Each file opens its own system save dialog",
                                 "Setiap file membuka dialog simpan sistemnya sendiri",
+                                "Каждый файл открывает собственный диалог сохранения системы.",
                             )
                             !MapExportHub.packZip && MapExportHub.toGameMaps -> i18n(
                                 "直接写入游戏 maps 文件夹，无需逐个保存弹窗",
                                 "Write directly to the game maps folder, no per-file save dialogs",
                                 "Tulis langsung ke folder maps game, tanpa dialog simpan per file",
+                                "Запись непосредственно в папку игровых карт, никаких диалоговых окон сохранения для каждого файла.",
                             )
                             MapExportHub.packRwmod -> i18n(
                                 "生成 RWMod 模组包：mod-info.txt + maps/",
                                 "Build RWMod package: mod-info.txt + maps/",
                                 "Buat paket RWMod: mod-info.txt + maps/",
+                                "Соберите пакет RWMod: mod-info.txt + карты/",
                             )
                             else -> i18n(
                                 "合并所选项目为一个 $baseName.zip 压缩包",
                                 "Combine selected items into one $baseName.zip archive",
                                 "Gabungkan item terpilih menjadi satu arsip $baseName.zip",
+                                "Объедините выбранные элементы в один архив $baseName.zip",
                             )
                         },
                         color = Ep.Sub,
@@ -246,11 +254,13 @@ fun MapExportDialog() {
                                 "导出到游戏 maps 文件夹",
                                 "Export to game maps folder",
                                 "Ekspor ke folder maps game",
+                                "Экспортировать в папку с игровыми картами",
                             ),
                             subtitle = i18n(
                                 "直接写入 /sdcard/rustedWarfare/maps（需要所有文件访问权限）",
                                 "Write directly to /sdcard/rustedWarfare/maps (requires All files access)",
                                 "Tulis langsung ke /sdcard/rustedWarfare/maps (memerlukan akses Semua file)",
+                                "Записывайте напрямую в /sdcard/rustedWarfare/maps (требуется доступ ко всем файлам)",
                             ),
                             checked = MapExportHub.toGameMaps,
                         ) {
@@ -266,11 +276,11 @@ fun MapExportDialog() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ExportSectionTitle(
-                            i18n("小地图预览", "Minimap preview", "Pratinjau peta mini"),
+                            i18n("小地图预览", "Minimap preview", "Pratinjau peta mini", "Предварительный просмотр мини-карты"),
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
-                            i18n("仅影响 _map.png", "Affects _map.png only", "Hanya memengaruhi _map.png"),
+                            i18n("仅影响 _map.png", "Affects _map.png only", "Hanya memengaruhi _map.png", "Влияет только на _map.png."),
                             color = Ep.Sub,
                             fontSize = 7.5.sp,
                             maxLines = 1,
@@ -298,7 +308,7 @@ fun MapExportDialog() {
                     ) {
                         if (previewBmp == null || MapExportHub.previewLoading) {
                             Text(
-                                i18n("正在生成预览…", "Generating preview…", "Membuat pratinjau…"),
+                                i18n("正在生成预览…", "Generating preview…", "Membuat pratinjau…", "Создание предварительного просмотра…"),
                                 color = Ep.Sub,
                                 fontSize = 9.sp,
                             )
@@ -330,6 +340,7 @@ fun MapExportDialog() {
                                             "未勾选小地图导出",
                                             "Minimap export unchecked",
                                             "Ekspor peta mini tidak dicentang",
+                                            "Экспорт мини-карты отключен.",
                                         ),
                                         color = Ep.Sub,
                                         fontSize = 8.5.sp,
@@ -349,11 +360,12 @@ fun MapExportDialog() {
                             .border(1.dp, Ep.Line, markerCardShape),
                     ) {
                         MarkerToggleRow(
-                            title = i18n("队伍基地标记", "Team base markers", "Penanda basis tim"),
+                            title = i18n("队伍基地标记", "Team base markers", "Penanda basis tim", "Маркеры базы команды"),
                             subtitle = i18n(
                                 "RW 同款队伍编号圆标（1–10）",
                                 "Numbered team circle markers like RW (1–10)",
                                 "Penanda lingkaran bernomor tim seperti RW (1–10)",
+                                "Пронумерованные маркеры командных кругов, такие как RW (1–10).",
                             ),
                             checked = MapExportHub.showTeamBases,
                         ) {
@@ -366,11 +378,12 @@ fun MapExportDialog() {
                                 .background(Ep.Line),
                         )
                         MarkerToggleRow(
-                            title = i18n("矿坑标记", "Mine pit markers", "Penanda lubang tambang"),
+                            title = i18n("矿坑标记", "Mine pit markers", "Penanda lubang tambang", "Маркеры шахтных ям"),
                             subtitle = i18n(
                                 "资源池/矿坑位置（矿镐图标）",
                                 "Resource pool / mine pit locations (pickaxe icon)",
                                 "Lokasi kolam sumber / lubang tambang (ikon beliung)",
+                                "Местонахождение пула ресурсов/шахт (значок кирки)",
                             ),
                             checked = MapExportHub.showMines,
                         ) {
@@ -381,7 +394,7 @@ fun MapExportDialog() {
                     ExportGroupDivider()
 
                     // ================= D. 输出 =================
-                    ExportSectionTitle(i18n("输出", "Output", "Keluaran"))
+                    ExportSectionTitle(i18n("输出", "Output", "Keluaran", "Выход"))
                     Spacer(Modifier.height(5.dp))
                     val file = when {
                         MapExportHub.includeEmap -> "$baseName.emap"
@@ -393,33 +406,39 @@ fun MapExportDialog() {
                             "请至少选择一个导出项目",
                             "Select at least one item",
                             "Pilih setidaknya satu item",
+                            "Выберите хотя бы один элемент",
                         )
                         MapExportHub.packZip && MapExportHub.packRwmod -> i18n(
                             "将导出 RWMod 模组包：${baseName}.rwmod（mod-info.txt + maps/）",
                             "Will export RWMod package: ${baseName}.rwmod (mod-info.txt + maps/)",
                             "Akan mengekspor paket RWMod: ${baseName}.rwmod (mod-info.txt + maps/)",
+                            "Экспортирует пакет RWMod: ${baseName}.rwmod (mod-info.txt + карты/)",
                         )
                         MapExportHub.packZip && !MapExportHub.packRwmod -> i18n(
                             "将打包为 ZIP 压缩包：${baseName}.zip（含所选项目）",
                             "Will pack into ZIP archive: ${baseName}.zip (selected items)",
                             "Akan dikemas ke arsip ZIP: ${baseName}.zip (item terpilih)",
+                            "Упакую в ZIP архив: ${baseName}.zip (выбранные элементы)",
                         )
                         !MapExportHub.packZip && MapExportHub.toGameMaps && count > 1 -> i18n(
                             "将分别导出 $count 个文件到游戏 maps 文件夹",
                             "Will export $count files to the game maps folder",
                             "$count file akan diekspor ke folder maps game",
+                            "Экспортирует файлы $count в папку игровых карт.",
                         )
                         !MapExportHub.packZip && MapExportHub.toGameMaps -> i18n(
                             "将导出到游戏 maps：$file",
                             "Will export to game maps: $file",
                             "Akan diekspor ke folder maps game: $file",
+                            "Будет экспортироваться на игровые карты: $file",
                         )
                         !MapExportHub.packZip && !MapExportHub.toGameMaps && count > 1 -> i18n(
                             "将分别导出 $count 个文件（不打包）",
                             "Will export $count files separately (no ZIP)",
                             "$count file akan diekspor terpisah (tanpa ZIP)",
+                            "Экспортирует файлы $count отдельно (без ZIP).",
                         )
-                        else -> i18n("将导出：$file", "Will export: $file", "Akan diekspor: $file")
+                        else -> i18n("将导出：$file", "Will export: $file", "Akan diekspor: $file", "Экспортируем: $file")
                     }
                     val summaryShape = RoundedCornerShape(4.dp)
                     Box(
@@ -447,12 +466,12 @@ fun MapExportDialog() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ExportDialogBtn(
-                        label = i18n("取消", "Cancel", "Batal"),
+                        label = i18n("取消", "Cancel", "Batal", "Отмена"),
                         modifier = Modifier.weight(1f),
                         onClick = { MapExportHub.close() },
                     )
                     ExportDialogBtn(
-                        label = i18n("导出", "Export", "Ekspor"),
+                        label = i18n("导出", "Export", "Ekspor", "Экспорт"),
                         primary = true,
                         enabled = canExport,
                         modifier = Modifier.weight(1f),

@@ -52,7 +52,7 @@ object MapTemplateFiles {
         var n = fileName.removeSuffix(".tmx").removePrefix("m_")
         val us = n.indexOf('_')
         if (us >= 0) n = n.substring(us + 1)
-        return n.ifBlank { "地图模板" }
+        return n.ifBlank { i18n("地图模板", "Map template", "Templat peta", "Шаблон карты") }
     }
 
     fun safeName(raw: String): String =

@@ -56,8 +56,8 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val count = MapHub.layerCount
     val active = MapHub.activeLayer.coerceIn(0, (count - 1).coerceAtLeast(0))
     val activeMeta = MapHub.layerMeta.getOrNull(active)
-    val activeName = activeMeta?.name?.ifBlank { i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}") }
-        ?: i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}")
+    val activeName = activeMeta?.name?.ifBlank { i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}", "Слой ${active + 1}") }
+        ?: i18n("图层${active + 1}", "Layer ${active + 1}", "Lapisan ${active + 1}", "Слой ${active + 1}")
     val activeKind = if ((activeMeta?.type ?: 0) == 1) i18n("触发器层") else i18n("地块层")
     val activeObjects = activeMeta?.objects ?: 0
 
@@ -90,7 +90,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(i18n("图层"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text(i18n("$count 层", "$count layers", "$count lapisan"), color = Ep.Sub, fontSize = 8.sp,
+            Text(i18n("$count 层", "$count layers", "$count lapisan", "$count слоев"), color = Ep.Sub, fontSize = 8.sp,
                 maxLines = 1, softWrap = false)
             Spacer(Modifier.width(8.dp))
             EpIcon(36, Ep.DangerSoft, modifier = Modifier
@@ -116,7 +116,7 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(i18n("$activeKind · $activeObjects 个对象",
-                    "$activeKind · $activeObjects objects", "$activeKind · $activeObjects objek"), color = Ep.Sub, fontSize = 8.sp,
+                    "$activeKind · $activeObjects objects", "$activeKind · $activeObjects objek", "$activeKind · $activeObjects объектов"), color = Ep.Sub, fontSize = 8.sp,
                     maxLines = 1, softWrap = false)
             }
         }
@@ -216,12 +216,12 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     }
     if (confirmDelete) {
         EpConfirmDialog(
-            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?"),
+            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?", "Удалить слой?"),
             message = i18n(
                 "确定删除图层「$activeName」？该层上的全部地块与触发器对象将一并删除。",
                 "Delete layer “$activeName”? All tiles and trigger objects on it will be removed.",
                 "Hapus lapisan “$activeName”? Semua ubin dan objek pemicu di dalamnya akan dihapus."
-            ),
+            , "Удалить слой «$activeName»? Все плитки и объекты-триггеры на нем будут удалены."),
             onDismiss = { confirmDelete = false },
             onConfirm = {
                 confirmDelete = false
@@ -275,8 +275,8 @@ private fun RowScope.LayerActionBtn(
 private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(index)
     val isObj = (meta?.type ?: 0) == 1
-    val name = meta?.name?.ifBlank { i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}") }
-        ?: i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}")
+    val name = meta?.name?.ifBlank { i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}", "Слой ${index + 1}") }
+        ?: i18n("图层${index + 1}", "Layer ${index + 1}", "Lapisan ${index + 1}", "Слой ${index + 1}")
     val objects = meta?.objects ?: 0
     val visible = MapHub.layerVisible(index)
     val locked = MapHub.layerLocked(index)
@@ -305,8 +305,8 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
             Text(name, color = mainTint, fontSize = 9.5.sp, lineHeight = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(1.dp))
-            val kindLabel = if (isObj) i18n("触发", "Trigger", "Pemicu") else i18n("地块", "Tile", "Ubin")
-            Text(i18n("$kindLabel · $objects 个对象", "$kindLabel · $objects objects", "$kindLabel · $objects objek"),
+            val kindLabel = if (isObj) i18n("触发", "Trigger", "Pemicu", "Триггер") else i18n("地块", "Tile", "Ubin", "Плитка")
+            Text(i18n("$kindLabel · $objects 个对象", "$kindLabel · $objects objects", "$kindLabel · $objects objek", "$kindLabel · $objects объектов"),
                 color = subTint, fontSize = 7.sp, lineHeight = 8.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
@@ -315,8 +315,8 @@ private fun LayerRow(index: Int, selected: Boolean, onLongPress: () -> Unit) {
         if (showGroundFill) {
             val full = MapHub.groundMissing <= 0
             Text(
-                text = if (full) i18n("已满", "Full", "Penuh")
-                       else i18n("未满", "Not full", "Belum penuh"),
+                text = if (full) i18n("已满", "Full", "Penuh", "Полный")
+                       else i18n("未满", "Not full", "Belum penuh", "Не полный"),
                 color = if (full) Color(0xFF3FB950) else Ep.DangerSoft,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Medium,
@@ -414,7 +414,7 @@ private fun LayerListScrollbar(state: LazyListState, modifier: Modifier = Modifi
 private fun TriggerLabelSettings() {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Text(
-            i18n("触发器标签", "Trigger labels", "Label pemicu"),
+            i18n("触发器标签", "Trigger labels", "Label pemicu", "Триггерные ярлыки"),
             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1
         )
         Spacer(Modifier.height(3.dp))
@@ -423,7 +423,7 @@ private fun TriggerLabelSettings() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("显示标签", "Show labels", "Tampilkan label"),
+                i18n("显示标签", "Show labels", "Tampilkan label", "Показать ярлыки"),
                 color = Ep.Text, fontSize = 9.5.sp,
                 modifier = Modifier.weight(1f), maxLines = 1
             )
@@ -433,27 +433,27 @@ private fun TriggerLabelSettings() {
             }
         }
         val enabled = MapViewPrefs.trigLabelsOn
-        TriggerLabelFieldRow(i18n("名称", "Name", "Nama"),
+        TriggerLabelFieldRow(i18n("名称", "Name", "Nama", "Имя"),
             MapViewPrefs.trigShowName, enabled) {
             MapViewPrefs.trigShowName = !MapViewPrefs.trigShowName
             MapViewPrefs.pushLabels()
         }
-        TriggerLabelFieldRow(i18n("类型", "Type", "Tipe"),
+        TriggerLabelFieldRow(i18n("类型", "Type", "Tipe", "Тип"),
             MapViewPrefs.trigShowType, enabled) {
             MapViewPrefs.trigShowType = !MapViewPrefs.trigShowType
             MapViewPrefs.pushLabels()
         }
-        TriggerLabelFieldRow(i18n("属性", "Props", "Properti"),
+        TriggerLabelFieldRow(i18n("属性", "Props", "Properti", "Реквизит"),
             MapViewPrefs.trigShowProps, enabled) {
             MapViewPrefs.trigShowProps = !MapViewPrefs.trigShowProps
             MapViewPrefs.pushLabels()
         }
-        TriggerLabelFieldRow(i18n("地图XY", "Map XY", "Peta XY"),
+        TriggerLabelFieldRow(i18n("地图XY", "Map XY", "Peta XY", "Карта XY"),
             MapViewPrefs.trigShowXY, enabled) {
             MapViewPrefs.trigShowXY = !MapViewPrefs.trigShowXY
             MapViewPrefs.pushLabels()
         }
-        TriggerLabelFieldRow(i18n("地图位置", "Map pos", "Posisi peta"),
+        TriggerLabelFieldRow(i18n("地图位置", "Map pos", "Posisi peta", "Позиция на карте"),
             MapViewPrefs.trigShowPos, enabled) {
             MapViewPrefs.trigShowPos = !MapViewPrefs.trigShowPos
             MapViewPrefs.pushLabels()
@@ -497,8 +497,8 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
     val meta = MapHub.layerMeta.getOrNull(layer)
     var text by remember(layer) {
         mutableStateOf(
-            meta?.name?.ifBlank { i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}") }
-                ?: i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}")
+            meta?.name?.ifBlank { i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}", "Слой ${layer + 1}") }
+                ?: i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}", "Слой ${layer + 1}")
         )
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -539,7 +539,7 @@ private fun RenameLayerDialog(layer: Int, onClose: () -> Unit) {
                                 MapInput.layerRename?.invoke(
                                     layer,
                                     text.ifBlank {
-                                        i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}")
+                                        i18n("图层${layer + 1}", "Layer ${layer + 1}", "Lapisan ${layer + 1}", "Слой ${layer + 1}")
                                     }
                                 )
                                 onClose()

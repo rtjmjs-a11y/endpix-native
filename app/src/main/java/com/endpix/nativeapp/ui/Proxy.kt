@@ -120,7 +120,7 @@ object ProxyHub {
     private var vpnWatchStarted = false
     var busy by mutableStateOf(false)
         private set
-    var status by mutableStateOf(i18n("请导入代理文件", "Import a proxy file", "Impor file proksi"))
+    var status by mutableStateOf(i18n("请导入代理文件", "Import a proxy file", "Impor file proksi", "Импортировать прокси-файл"))
         private set
     var importedName by mutableStateOf("")
         private set
@@ -174,9 +174,10 @@ object ProxyHub {
             nodes.isNotEmpty() -> i18n(
                 "已导入 ${nodes.size} 个节点" + importedName.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty(),
                 "Imported ${nodes.size} nodes" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
-                "${nodes.size} node diimpor" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+                "${nodes.size} node diimpor" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
+                "Импортировано узлов: ${nodes.size}" + importedName.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
             )
-            else -> i18n("请导入代理文件", "Import a proxy file", "Impor file proksi")
+            else -> i18n("请导入代理文件", "Import a proxy file", "Impor file proksi", "Импортировать прокси-файл")
         }
     }
 
@@ -212,7 +213,7 @@ object ProxyHub {
         val f = onPickFile
         if (f != null) f()
         else status = i18n("无法打开文件选择器", "Unable to open the file picker",
-            "Tidak dapat membuka pemilih file")
+            "Tidak dapat membuka pemilih file", "Невозможно открыть средство выбора файлов")
     }
 
     /** 调试/清理: 删除已导入的代理文件缓存并停止代理. */
@@ -229,7 +230,7 @@ object ProxyHub {
         ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
             .remove("proxyImportName").putInt("proxySel", -1).apply()
         lastConnectFailed = false
-        status = i18n("请导入代理文件", "Import a proxy file", "Impor file proksi")
+        status = i18n("请导入代理文件", "Import a proxy file", "Impor file proksi", "Импортировать прокси-файл")
     }
 
     private fun readUriText(ctx: Context, uri: Uri): Pair<String, String> {
@@ -240,7 +241,7 @@ object ProxyHub {
             }
         } catch (_: Throwable) { }
         if (name.isBlank()) name = uri.lastPathSegment?.substringAfterLast('/') ?: "proxy.txt"
-        val ins = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
+        val ins = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException(i18n("无法读取文件", "Cannot read file", "Tidak dapat membaca file", "Не удалось прочитать файл"))
         val maxBytes = 8 * 1024 * 1024
         val out = java.io.ByteArrayOutputStream()
         ins.use { input ->
@@ -248,7 +249,7 @@ object ProxyHub {
             while (true) {
                 val r = input.read(buf)
                 if (r < 0) break
-                if (out.size() + r > maxBytes) throw IllegalStateException("文件过大（>8MB）")
+                if (out.size() + r > maxBytes) throw IllegalStateException(i18n("文件过大（>8MB）", "File too large (>8MB)", "Berkas terlalu besar (>8MB)", "Файл слишком большой (>8 МБ)"))
                 out.write(buf, 0, r)
             }
         }
@@ -258,11 +259,11 @@ object ProxyHub {
     fun importFromUri(ctx: Context, uri: Uri) {
         if (busy) {
             status = i18n("正在处理，稍后再导入", "Busy; import again later",
-                "Sedang sibuk; impor lagi nanti")
+                "Sedang sibuk; impor lagi nanti", "Занятый; импортируйте еще раз позже")
             return
         }
         busy = true
-        status = i18n("正在读取代理文件…", "Reading proxy file…", "Membaca file proksi…")
+        status = i18n("正在读取代理文件…", "Reading proxy file…", "Membaca file proksi…", "Чтение прокси-файла…")
         Thread {
             try {
                 val (name, text) = readUriText(ctx, uri)
@@ -274,7 +275,7 @@ object ProxyHub {
                             "导入失败：未找到可用代理节点（支持 Xray/v2ray JSON、Clash YAML、vmess/vless/trojan/ss 节点或订阅文件）",
                             "Import failed: no usable proxy nodes (supports Xray/v2ray JSON, Clash YAML, vmess/vless/trojan/ss URI or subscription files)",
                             "Impor gagal: tidak ada node proksi yang bisa dipakai (mendukung Xray/v2ray JSON, Clash YAML, file node/langganan vmess/vless/trojan/ss)"
-                        ).take(180)
+                        , "Ошибка импорта: нет пригодных для использования прокси-узлов (поддерживает Xray/v2ray JSON, Clash YAML, vmess/vless/trojan/ss URI или файлы подписки)").take(180)
                     }
                     return@Thread
                 }
@@ -289,14 +290,14 @@ object ProxyHub {
                     busy = false
                     status = i18n("已导入 ${list.size} 个节点：$name",
                         "Imported ${list.size} nodes: $name",
-                        "${list.size} node diimpor: $name")
+                        "${list.size} node diimpor: $name", "Импортированные узлы ${list.size}: $name")
                     connectAuto(ctx)
                 }
             } catch (t: Throwable) {
                 mainExec.execute {
                     busy = false
                     status = i18n("导入失败：${t.message}", "Import failed: ${t.message}",
-                        "Impor gagal: ${t.message}").take(160)
+                        "Impor gagal: ${t.message}", "Не удалось импортировать: ${t.message}").take(160)
                 }
             }
         }.start()
@@ -794,7 +795,7 @@ object ProxyHub {
         persistAutoSources()
         status = i18n("已清空自动源（内置源仍保留）",
             "Auto sources cleared (built-in sources kept)",
-            "Sumber otomatis dihapus (sumber bawaan tetap ada)")
+            "Sumber otomatis dihapus (sumber bawaan tetap ada)", "Автоматические источники удалены (встроенные источники сохранены)")
     }
 
     private fun httpGetShort(u: String, ct: Int, rt: Int): String {
@@ -885,12 +886,12 @@ object ProxyHub {
         if (repos.isEmpty()) {
             statusCb(i18n("搜索不到新机场仓库（网络被拦？）",
                 "No new airport repositories found (network blocked?)",
-                "Tidak menemukan repositori airport baru (jaringan diblokir?)"))
+                "Tidak menemukan repositori airport baru (jaringan diblokir?)", "Новых репозиториев аэропортов не найдено (сеть заблокирована?)"))
             return 0
         }
         statusCb(i18n("找到 ${repos.size} 个候选仓库，检查订阅链接…",
             "Found ${repos.size} candidate repositories; checking subscription links…",
-            "Ditemukan ${repos.size} repositori kandidat; memeriksa tautan langganan…"))
+            "Ditemukan ${repos.size} repositori kandidat; memeriksa tautan langganan…", "Найдено ${repos.size} репозиториев-кандидатов; проверка ссылок на подписку…"))
         val cands = LinkedHashSet<String>()
         var checked = 0
         for ((full, br) in repos) {
@@ -914,12 +915,12 @@ object ProxyHub {
         }
         if (cands.isEmpty()) {
             statusCb(i18n("仓库里没有发现订阅链接", "No subscription links found in the repositories",
-                "Tidak ada tautan langganan di repositori"))
+                "Tidak ada tautan langganan di repositori", "В репозиториях не найдены ссылки на подписку"))
             return 0
         }
         statusCb(i18n("验证 ${cands.size} 个候选订阅…",
             "Verifying ${cands.size} candidate subscriptions…",
-            "Memverifikasi ${cands.size} langganan kandidat…"))
+            "Memverifikasi ${cands.size} langganan kandidat…", "Проверка подписок кандидатов ${cands.size}…"))
         val valid = ArrayList<Pair<String, Int>>()
         for (u in cands) {
             if (System.currentTimeMillis() > deadlineMs) break
@@ -951,7 +952,7 @@ object ProxyHub {
         if (added > 0) {
             statusCb(i18n("验证通过 ${valid.size} 个，取节点最多的 $added 个加入自动源",
                 "Verified ${valid.size}; adding the $added with the most nodes to auto sources",
-                "Terverifikasi ${valid.size}; menambahkan $added dengan node terbanyak ke sumber otomatis"))
+                "Terverifikasi ${valid.size}; menambahkan $added dengan node terbanyak ke sumber otomatis", "Проверено ${valid.size}; добавление $added с наибольшим количеством узлов в автоисточники"))
             persistAutoSources()
             lastDiscoveryMs = System.currentTimeMillis()
             host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)
@@ -966,7 +967,7 @@ object ProxyHub {
         busy = true
         discovering = true
         status = i18n("正在自动寻找新机场…", "Searching for new airports…",
-            "Mencari airport baru…")
+            "Mencari airport baru…", "Ищем новые аэропорты…")
         Thread {
             try {
                 val added = discoverSourcesBlocking(ctx, System.currentTimeMillis() + 150_000) { m ->
@@ -983,18 +984,18 @@ object ProxyHub {
                     status = when {
                         added > 0 -> i18n("自动找到 $added 个新机场，共 ${list.size} 个节点",
                             "Auto-found $added new airports, ${list.size} nodes total",
-                            "Otomatis menemukan $added airport baru, total ${list.size} node")
+                            "Otomatis menemukan $added airport baru, total ${list.size} node", "Автоматически найдено $added новых аэропортов, всего ${list.size} узлов.")
                         list.isNotEmpty() -> i18n("没找到新机场，订阅刷新为 ${list.size} 个节点",
                             "No new airports found; subscription refreshed with ${list.size} nodes",
-                            "Tidak ada airport baru; langganan diperbarui dengan ${list.size} node")
+                            "Tidak ada airport baru; langganan diperbarui dengan ${list.size} node", "Новых аэропортов не найдено; подписка обновлена ​​с добавлением ${list.size} узлов")
                         else -> i18n("自动寻找失败：网络不可达", "Auto-discovery failed: network unreachable",
-                            "Pencarian otomatis gagal: jaringan tidak terjangkau")
+                            "Pencarian otomatis gagal: jaringan tidak terjangkau", "Не удалось выполнить автоматическое обнаружение: сеть недоступна")
                     }
                 }
             } catch (t: Throwable) {
                 mainExec.execute { status = i18n("自动寻找失败：${t.message}",
                     "Auto-discovery failed: ${t.message}",
-                    "Pencarian otomatis gagal: ${t.message}").take(120) }
+                    "Pencarian otomatis gagal: ${t.message}", "Не удалось выполнить автоматическое обнаружение: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { discovering = false; busy = false }
             }
@@ -1008,7 +1009,7 @@ object ProxyHub {
         discovering = true
         mainExec.execute { status = i18n("没有可用节点，自动寻找新机场…",
             "No usable nodes; auto-searching for new airports…",
-            "Tidak ada node yang bisa dipakai; mencari airport baru…") }
+            "Tidak ada node yang bisa dipakai; mencari airport baru…", "Нет полезных узлов; автоматический поиск новых аэропортов…") }
         try {
             val added = discoverSourcesBlocking(ctx, System.currentTimeMillis() + 90_000) { m ->
                 mainExec.execute { status = m }
@@ -1024,18 +1025,18 @@ object ProxyHub {
                 status = when {
                     added > 0 -> i18n("自动补充 $added 个新机场，共 ${list.size} 个节点",
                         "Auto-added $added new airports, ${list.size} nodes total",
-                        "Otomatis menambahkan $added airport baru, total ${list.size} node")
+                        "Otomatis menambahkan $added airport baru, total ${list.size} node", "Автоматически добавлено $added новых аэропортов, всего ${list.size} узлов")
                     list.isNotEmpty() -> i18n("订阅已刷新 ${list.size} 个节点",
                         "Subscription refreshed: ${list.size} nodes",
-                        "Langganan diperbarui: ${list.size} node")
+                        "Langganan diperbarui: ${list.size} node", "Подписка обновлена: ${list.size} узлов.")
                     else -> i18n("自动寻找失败：网络不可达", "Auto-discovery failed: network unreachable",
-                        "Pencarian otomatis gagal: jaringan tidak terjangkau")
+                        "Pencarian otomatis gagal: jaringan tidak terjangkau", "Не удалось выполнить автоматическое обнаружение: сеть недоступна")
                 }
             }
         } catch (t: Throwable) {
                 mainExec.execute { status = i18n("自动寻找失败：${t.message}",
                     "Auto-discovery failed: ${t.message}",
-                    "Pencarian otomatis gagal: ${t.message}").take(120) }
+                    "Pencarian otomatis gagal: ${t.message}", "Не удалось выполнить автоматическое обнаружение: ${t.message}").take(120) }
         } finally {
             mainExec.execute { discovering = false; busy = false }
         }
@@ -1059,7 +1060,7 @@ object ProxyHub {
     fun fetchAll(ctx: Context) {
         if (busy) return
         busy = true
-        status = i18n("更新订阅中…", "Updating subscription…", "Memperbarui langganan…")
+        status = i18n("更新订阅中…", "Updating subscription…", "Memperbarui langganan…", "Обновление подписки…")
         Thread {
             val list = try { fetchSync(ctx, fresh = true) } catch (_: Throwable) { emptyList() }
             persistNodes(ctx, list)
@@ -1070,9 +1071,9 @@ object ProxyHub {
                 selected = -1
                 status = if (list.isEmpty()) i18n("订阅为空或网络不可达",
                     "Subscription empty or network unreachable",
-                    "Langganan kosong atau jaringan tidak terjangkau")
+                    "Langganan kosong atau jaringan tidak terjangkau", "Подписка пуста или сеть недоступна")
                 else i18n("已更新 ${list.size} 个节点", "Updated ${list.size} nodes",
-                    "Diperbarui ${list.size} node")
+                    "Diperbarui ${list.size} node", "Обновлены узлы ${list.size}")
                 busy = false
             }
         }.start()
@@ -1083,7 +1084,7 @@ object ProxyHub {
         if (unlocked) return
         unlocked = true
         unlockHoldMs = 0L
-        status = i18n("代理已解锁", "Proxy unlocked", "Proksi terbuka")
+        status = i18n("代理已解锁", "Proxy unlocked", "Proksi terbuka", "Прокси разблокирован")
         try {
             ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
                 .putBoolean("proxyUnlocked", true).apply()
@@ -1095,12 +1096,12 @@ object ProxyHub {
         if (target != null) pendingNav = target
         if (!unlocked) { status = i18n("请先长按「长按 10 秒解锁代理」",
             "Long-press “Hold 10s to unlock proxy” first",
-            "Tekan lama “Tekan 10 detik untuk membuka proksi” dulu"); return }
+            "Tekan lama “Tekan 10 detik untuk membuka proksi” dulu", "Сначала нажмите и удерживайте 10 секунд, чтобы разблокировать прокси."); return }
         if (busy) return
         val list = nodes
         if (list.isEmpty()) {
             status = i18n("请先导入代理文件", "Import a proxy file first",
-                "Impor file proksi terlebih dahulu")
+                "Impor file proksi terlebih dahulu", "Сначала импортируйте прокси-файл")
             dialogOpen = true
             return
         }
@@ -1108,7 +1109,7 @@ object ProxyHub {
         Thread {
             var connected = false
             try {
-                mainExec.execute { status = i18n("启动内核…", "Starting core…", "Menjalankan core…") }
+                mainExec.execute { status = i18n("启动内核…", "Starting core…", "Menjalankan core…", "Запускаем ядро…") }
                 if (startCore(ctx, list)) {
                     val usable = runTest(list, fast = false)
                     connected = usable > 0
@@ -1121,14 +1122,14 @@ object ProxyHub {
                     mainExec.execute {
                         status = i18n("导入的代理节点均不可用，请检查代理文件",
                             "No imported proxy node is usable; check the proxy file",
-                            "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi")
+                            "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi", "Ни один импортированный прокси-узел не может быть использован; проверьте файл прокси")
                         if (wasAuto) {
                             dialogOpen = false
                             try {
                                 android.widget.Toast.makeText(
                                     host, i18n("自动连接失败：导入的代理节点不可用",
                                         "Auto-connect failed: imported proxy nodes are unavailable",
-                                        "Sambung otomatis gagal: node proksi impor tidak tersedia"), android.widget.Toast.LENGTH_SHORT
+                                        "Sambung otomatis gagal: node proksi impor tidak tersedia", "Не удалось выполнить автоматическое подключение: импортированные прокси-узлы недоступны."), android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             } catch (_: Throwable) { }
                         }
@@ -1137,7 +1138,7 @@ object ProxyHub {
             } catch (t: Throwable) {
                 mainExec.execute { status = i18n("连接失败：${t.message}",
                     "Connection failed: ${t.message}",
-                    "Koneksi gagal: ${t.message}").take(120) }
+                    "Koneksi gagal: ${t.message}", "Соединение не удалось: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1463,7 +1464,7 @@ object ProxyHub {
         if (list.isEmpty()) return false
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) { mainExec.execute { status = i18n("缺少 Xray 内核", "Missing Xray core",
-            "Xray core tidak ada") }; return false }
+            "Xray core tidak ada", "Отсутствует рентгеновское ядро") }; return false }
         val cfg = File(ctx.filesDir, "xray_cfg.json")
         val working = list.toMutableList()
         var attempt = 0
@@ -1474,7 +1475,7 @@ object ProxyHub {
             } catch (t: Throwable) {
                 mainExec.execute { status = i18n("配置生成失败：${t.message}",
                     "Failed to generate config: ${t.message}",
-                    "Gagal membuat konfigurasi: ${t.message}").take(120) }
+                    "Gagal membuat konfigurasi: ${t.message}", "Не удалось создать конфигурацию: ${t.message}").take(120) }
                 return false
             }
             try {
@@ -1516,19 +1517,19 @@ object ProxyHub {
                     working.removeAt(bad)
                     mainExec.execute { status = i18n("跳过不兼容节点 #$bad，重试…",
                         "Skipping incompatible node #$bad; retrying…",
-                        "Melewati node tidak kompatibel #$bad; mencoba lagi…") }
+                        "Melewati node tidak kompatibel #$bad; mencoba lagi…", "Пропуск несовместимого узла №$bad; повторная попытка…") }
                     continue
                 }
                 val err = log.lines().firstOrNull { it.contains("Failed") || it.contains("failed") }
-                    ?: i18n("未知错误", "Unknown error", "Kesalahan tidak diketahui")
+                    ?: i18n("未知错误", "Unknown error", "Kesalahan tidak diketahui", "Неизвестная ошибка")
                 mainExec.execute { status = i18n("内核启动失败：" + err,
-                    "Core start failed: " + err, "Core gagal dijalankan: " + err).take(160); running = false }
+                    "Core start failed: " + err, "Core gagal dijalankan: " + err, "Ошибка запуска ядра: " + err).take(160); running = false }
                 return false
             } catch (t: Throwable) {
                 stopCore()
                 mainExec.execute { status = i18n("内核启动异常：${t.message}",
                     "Core start error: ${t.message}",
-                    "Error saat menjalankan core: ${t.message}") }
+                    "Error saat menjalankan core: ${t.message}", "Ошибка запуска ядра: ${t.message}") }
                 return false
             }
         }
@@ -1614,7 +1615,7 @@ object ProxyHub {
 
     fun testSpeed(ctx: Context, idx: Int) {
         if (busy) { status = i18n("正在连接，稍后再测速", "Connecting; test speed later",
-            "Sedang menyambung; uji kecepatan nanti"); return }
+            "Sedang menyambung; uji kecepatan nanti", "Подключение; скорость проверю позже"); return }
         val n = nodes.getOrNull(idx) ?: return
         if (speedTesting.contains(n.uri) || speedTesting.size >= 2) return
         Thread { testSpeedInternal(ctx, idx) }.start()
@@ -1628,7 +1629,7 @@ object ProxyHub {
         try {
             if (!running) {
                 mainExec.execute { status = i18n("启动内核测速…", "Starting core for speed test…",
-                    "Menjalankan core untuk uji kecepatan…") }
+                    "Menjalankan core untuk uji kecepatan…", "Запускаем ядро ​​для проверки скорости…") }
                 if (!startCore(ctx, nodes)) return
             }
             val port = BASE_PORT + idx
@@ -1719,9 +1720,9 @@ object ProxyHub {
         if (busy) return
         val list = nodes
         if (list.isEmpty()) { status = i18n("请先导入代理文件", "Import a proxy file first",
-            "Impor file proksi terlebih dahulu"); return }
+            "Impor file proksi terlebih dahulu", "Сначала импортируйте прокси-файл"); return }
         busy = true
-        status = i18n("启动内核…", "Starting core…", "Menjalankan core…")
+        status = i18n("启动内核…", "Starting core…", "Menjalankan core…", "Запускаем ядро…")
         Thread {
             try {
                 if (!startCore(ctx, list)) { mainExec.execute { busy = false }; return@Thread }
@@ -1729,7 +1730,7 @@ object ProxyHub {
             } catch (t: Throwable) {
                 mainExec.execute { status = i18n("测速异常：${t.message}",
                     "Speed test error: ${t.message}",
-                    "Error uji kecepatan: ${t.message}").take(120) }
+                    "Error uji kecepatan: ${t.message}", "Ошибка теста скорости: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1752,9 +1753,9 @@ object ProxyHub {
     private fun runTest(list: List<Node>, fast: Boolean = false): Int {
         mainExec.execute { status = if (fast) i18n("快速检测中 0/${list.size}",
             "Quick check 0/${list.size}",
-            "Pemeriksaan cepat 0/${list.size}") else i18n("测速中 0/${list.size}",
+            "Pemeriksaan cepat 0/${list.size}", "Быстрая проверка 0/${list.size}") else i18n("测速中 0/${list.size}",
             "Speed testing 0/${list.size}",
-            "Uji kecepatan 0/${list.size}") }
+            "Uji kecepatan 0/${list.size}", "Тестирование скорости 0/${list.size}") }
         val results = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         val queue = java.util.concurrent.ConcurrentLinkedQueue<Int>()
         for (i in list.indices) queue.add(i)
@@ -1778,10 +1779,10 @@ object ProxyHub {
                             pings = snapshot
                             status = if (fast) i18n("快速检测 $d/${list.size}（可用 $usable）",
                                 "Quick check $d/${list.size} ($usable usable)",
-                                "Pemeriksaan cepat $d/${list.size} ($usable tersedia)")
+                                "Pemeriksaan cepat $d/${list.size} ($usable tersedia)", "Быстрая проверка $d/${list.size} ($usable можно использовать)")
                             else i18n("测速中 $d/${list.size}（可用 $usable）",
                                 "Speed testing $d/${list.size} ($usable usable)",
-                                "Uji kecepatan $d/${list.size} ($usable tersedia)")
+                                "Uji kecepatan $d/${list.size} ($usable tersedia)", "Тестирование скорости $d/${list.size} (можно использовать $usable)")
                         }
                     }
                 }
@@ -1807,7 +1808,7 @@ object ProxyHub {
                 pings = snapshot.filterKeys { it in goodSet }
                 status = i18n("可用 $usable 个（已保存），已选最快：${list[best].name}",
                     "Usable: $usable (saved); fastest selected: ${list[best].name}",
-                    "Tersedia $usable (tersimpan); tercepat dipilih: ${list[best].name}")
+                    "Tersedia $usable (tersimpan); tercepat dipilih: ${list[best].name}", "Можно использовать: $usable (сохранено); самый быстрый выбранный: ${list[best].name}")
             }
             applyBrowserProxy(true, BASE_PORT + best)
             // 自动测一次选中节点的实测上下行(结果缓存并显示在节点行)
@@ -1820,7 +1821,7 @@ object ProxyHub {
         } else {
             mainExec.execute { status = i18n("导入的代理节点均不可用，请检查代理文件",
                 "No imported proxy node is usable; check the proxy file",
-                "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi") }
+                "Tidak ada node proksi impor yang bisa dipakai; periksa file proksi", "Ни один импортированный прокси-узел не может быть использован; проверьте файл прокси") }
             applyBrowserProxy(false, 0)
             return 0
         }
@@ -1828,10 +1829,10 @@ object ProxyHub {
 
     fun selectAndUse(ctx: Context, idx: Int) {
         if (!unlocked) { status = i18n("请先长按解锁代理", "Long-press to unlock the proxy first",
-            "Tekan lama untuk membuka proksi dulu"); return }
+            "Tekan lama untuk membuka proksi dulu", "Нажмите и удерживайте, чтобы сначала разблокировать прокси"); return }
         if (idx !in nodes.indices) return
         if (busy) { status = i18n("正在处理，请稍候…", "Busy; please wait…",
-            "Sedang sibuk; mohon tunggu…"); return }
+            "Sedang sibuk; mohon tunggu…", "Занятый; пожалуйста, подождите…"); return }
         selected = idx
         host?.getSharedPreferences("endpix", Context.MODE_PRIVATE)?.edit()?.putInt("proxySel", idx)?.apply()
         if (!running) {
@@ -1839,7 +1840,7 @@ object ProxyHub {
             busy = true
             status = i18n("正在启动内核并连接 ${nodes[idx].name}…",
                 "Starting core and connecting ${nodes[idx].name}…",
-                "Menjalankan core dan menyambung ${nodes[idx].name}…")
+                "Menjalankan core dan menyambung ${nodes[idx].name}…", "Запускаем ядро ​​и подключаем ${nodes[idx].name}…")
             Thread {
                 try {
                     if (!startCore(ctx, nodes)) {
@@ -1854,18 +1855,18 @@ object ProxyHub {
                             applyBrowserProxy(true, BASE_PORT + idx)
                             status = i18n("已连接到 $nodeName（${ms}ms）",
                                 "Connected to $nodeName (${ms}ms)",
-                                "Tersambung ke $nodeName (${ms}ms)")
+                                "Tersambung ke $nodeName (${ms}ms)", "Подключено к $nodeName (${ms}мс)")
                         } else {
                             applyBrowserProxy(false, 0)
                             status = i18n("该节点不可用", "This node is unavailable",
-                                "Node ini tidak tersedia")
+                                "Node ini tidak tersedia", "Этот узел недоступен")
                         }
                     }
                 } catch (t: Throwable) {
                     mainExec.execute {
                         busy = false
                         status = i18n("连接失败：${t.message}", "Connection failed: ${t.message}",
-                            "Koneksi gagal: ${t.message}").take(160)
+                            "Koneksi gagal: ${t.message}", "Соединение не удалось: ${t.message}").take(160)
                     }
                 }
             }.start()
@@ -1877,10 +1878,10 @@ object ProxyHub {
             applyBrowserProxy(true, BASE_PORT + idx)
             status = i18n("已切换到 ${nodes[idx].name}（${ms}ms）",
                 "Switched to ${nodes[idx].name} (${ms}ms)",
-                "Beralih ke ${nodes[idx].name} (${ms}ms)")
+                "Beralih ke ${nodes[idx].name} (${ms}ms)", "Переключено на ${nodes[idx].name} (${ms}мс)")
         } else {
             applyBrowserProxy(false, 0)
-            status = i18n("该节点不可用", "This node is unavailable", "Node ini tidak tersedia")
+            status = i18n("该节点不可用", "This node is unavailable", "Node ini tidak tersedia", "Этот узел недоступен")
         }
     }
 
@@ -1919,14 +1920,14 @@ object ProxyHub {
                                 stop(app)
                                 status = i18n("系统 VPN 已连通，代理订阅已自动关闭",
                                     "System VPN connected; subscription proxy turned off automatically",
-                                    "VPN sistem tersambung; proksi langganan otomatis dimatikan")
+                                    "VPN sistem tersambung; proksi langganan otomatis dimatikan", "Системный VPN подключен; прокси-сервер по подписке отключается автоматически")
                             }
                         } else if (changed && BrowserHub.visible && !isProxyActive() &&
                             BrowserHub.url.isNotBlank() && BrowserHub.currentUrlNeedsProxy()
                         ) {
                             status = i18n("系统 VPN 已断开，自动开启代理订阅…",
                                 "System VPN disconnected; turning subscription proxy on…",
-                                "VPN sistem terputus; menyalakan proksi langganan…")
+                                "VPN sistem terputus; menyalakan proksi langganan…", "Системный VPN отключен; включение прокси-сервера по подписке…")
                             connectAuto(app, BrowserHub.url)
                         }
                     }
@@ -1939,7 +1940,7 @@ object ProxyHub {
     fun stop(ctx: Context) {
         applyBrowserProxy(false, 0)
         stopCore()
-        status = i18n("已停止", "Stopped", "Dihentikan")
+        status = i18n("已停止", "Stopped", "Dihentikan", "Остановлено")
     }
 
     fun testAgain(ctx: Context) {
@@ -1952,7 +1953,7 @@ object ProxyHub {
             } catch (t: Throwable) {
                 mainExec.execute { status = i18n("测速异常：${t.message}",
                     "Speed test error: ${t.message}",
-                    "Error uji kecepatan: ${t.message}").take(120) }
+                    "Error uji kecepatan: ${t.message}", "Ошибка теста скорости: ${t.message}").take(120) }
             } finally {
                 mainExec.execute { busy = false }
             }
@@ -1965,7 +1966,7 @@ object ProxyHub {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             status = i18n("当前 WebView 不支持代理覆盖",
                 "The current WebView does not support proxy override",
-                "WebView saat ini tidak mendukung override proksi")
+                "WebView saat ini tidak mendukung override proksi", "Текущий WebView не поддерживает переопределение прокси-сервера.")
             return
         }
         try {
@@ -1977,7 +1978,7 @@ object ProxyHub {
                     enabled = true
                     status = i18n("浏览器已走代理 127.0.0.1:$port",
                         "Browser now uses proxy 127.0.0.1:$port",
-                        "Browser kini memakai proksi 127.0.0.1:$port")
+                        "Browser kini memakai proksi 127.0.0.1:$port", "Браузер теперь использует прокси 127.0.0.1:$port")
                     val t = pendingNav
                     pendingNav = null
                     if (t != null) dialogOpen = false   // 自动连接不占着窗口
@@ -1990,7 +1991,7 @@ object ProxyHub {
             }
         } catch (t: Throwable) {
             status = i18n("设置代理失败：${t.message}", "Failed to set proxy: ${t.message}",
-                "Gagal mengatur proksi: ${t.message}")
+                "Gagal mengatur proksi: ${t.message}", "Не удалось установить прокси: ${t.message}")
         }
     }
 
@@ -2014,10 +2015,10 @@ fun ProxyDialog(ctx: Context) {
                 .padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(i18n("Pinterest 代理", "Pinterest Proxy", "Proksi Pinterest"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("Pinterest 代理", "Pinterest Proxy", "Proksi Pinterest", "Прокси-сервер Pinterest"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (ProxyHub.running) i18n("内核运行中", "Core running", "Core berjalan") else i18n("未启动", "Not started", "Belum dimulai"),
+                    if (ProxyHub.running) i18n("内核运行中", "Core running", "Core berjalan", "Основной бег") else i18n("未启动", "Not started", "Belum dimulai", "Не запущено"),
                     color = if (ProxyHub.running) Ep.Accent else Ep.Sub, fontSize = 10.sp
                 )
                 Spacer(Modifier.weight(1f))
@@ -2070,16 +2071,16 @@ fun ProxyDialog(ctx: Context) {
                         if (ProxyHub.unlockHoldMs > 0L)
                             i18n("继续长按解锁 ${(frac * 100).toInt()}%",
                                 "Keep holding to unlock ${(frac * 100).toInt()}%",
-                                "Terus tekan untuk membuka ${(frac * 100).toInt()}%")
+                                "Terus tekan untuk membuka ${(frac * 100).toInt()}%", "Продолжайте удерживать, чтобы разблокировать ${(frac * 100).toInt()}%")
                         else i18n("长按 10 秒解锁代理", "Hold 10s to unlock proxy",
-                            "Tekan 10 detik untuk membuka proksi"),
+                            "Tekan 10 detik untuk membuka proksi", "Удерживайте 10 секунд, чтобы разблокировать прокси"),
                         color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(i18n("首次使用需解锁；解锁后可导入代理文件并使用节点",
                     "Unlock on first use; after unlocking you can import a proxy file and use nodes",
-                    "Buka kunci saat pertama dipakai; setelah itu impor file proksi dan gunakan node"),
+                    "Buka kunci saat pertama dipakai; setelah itu impor file proksi dan gunakan node", "Разблокировка при первом использовании; после разблокировки вы можете импортировать прокси-файл и использовать узлы"),
                     color = Ep.Sub, fontSize = 8.5.sp)
             } else Column(Modifier.fillMaxWidth()) {
                 Box(
@@ -2092,8 +2093,8 @@ fun ProxyDialog(ctx: Context) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (ProxyHub.busy) i18n("正在处理…", "Processing…", "Memproses…")
-                        else i18n("导入代理文件", "Import proxy file", "Impor file proksi"),
+                        if (ProxyHub.busy) i18n("正在处理…", "Processing…", "Memproses…", "Обработка…")
+                        else i18n("导入代理文件", "Import proxy file", "Impor file proksi", "Импортировать прокси-файл"),
                         color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
                     )
                 }
@@ -2102,23 +2103,23 @@ fun ProxyDialog(ctx: Context) {
                     if (ProxyHub.importedName.isNotBlank())
                         i18n("当前文件：${ProxyHub.importedName}（${ProxyHub.nodes.size} 个节点）",
                             "Current file: ${ProxyHub.importedName} (${ProxyHub.nodes.size} nodes)",
-                            "File saat ini: ${ProxyHub.importedName} (${ProxyHub.nodes.size} node)")
-                    else i18n("尚未导入代理文件", "No proxy file imported", "Belum ada file proksi diimpor"),
+                            "File saat ini: ${ProxyHub.importedName} (${ProxyHub.nodes.size} node)", "Текущий файл: ${ProxyHub.importedName} (${ProxyHub.nodes.size} узлов)")
+                    else i18n("尚未导入代理文件", "No proxy file imported", "Belum ada file proksi diimpor", "Не импортирован прокси-файл"),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 2
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     i18n("支持 Xray/v2ray JSON、Clash YAML、vmess/vless/trojan/ss 节点或订阅文件（文本/Base64）；导入后自动测速并连接最快节点，点下方节点可切换",
                         "Supports Xray/v2ray JSON, Clash YAML, vmess/vless/trojan/ss nodes or subscription files (text/Base64); after import it speed-tests and connects to the fastest node automatically; tap a node below to switch",
-                        "Mendukung Xray/v2ray JSON, Clash YAML, node vmess/vless/trojan/ss atau file langganan (teks/Base64); setelah diimpor, kecepatan diuji otomatis dan terhubung ke node tercepat; ketuk node di bawah untuk beralih"),
+                        "Mendukung Xray/v2ray JSON, Clash YAML, node vmess/vless/trojan/ss atau file langganan (teks/Base64); setelah diimpor, kecepatan diuji otomatis dan terhubung ke node tercepat; ketuk node di bawah untuk beralih", "Поддерживает узлы Xray/v2ray JSON, Clash YAML, узлы vmess/vless/trojan/ss или файлы подписки (текст/Base64); после импорта он тестирует скорость и автоматически подключается к самому быстрому узлу; коснитесь узла ниже, чтобы переключиться"),
                     color = Ep.Sub, fontSize = 8.5.sp, maxLines = 3
                 )
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(i18n("节点（${vis.size}）", "Nodes (${vis.size})", "Node (${vis.size})"), color = Ep.Text, fontSize = 11.sp)
+                Text(i18n("节点（${vis.size}）", "Nodes (${vis.size})", "Node (${vis.size})", "Узлы (${vis.size})"), color = Ep.Text, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
-                Text(i18n("延迟 / 实测 ↓↑", "Latency / speed ↓↑", "Latensi / kecepatan ↓↑"), color = Ep.Sub, fontSize = 9.sp)
+                Text(i18n("延迟 / 实测 ↓↑", "Latency / speed ↓↑", "Latensi / kecepatan ↓↑", "Задержка/скорость ↓↑"), color = Ep.Sub, fontSize = 9.sp)
             }
             Spacer(Modifier.height(5.dp))
             LazyColumn(
@@ -2132,7 +2133,7 @@ fun ProxyDialog(ctx: Context) {
                         Text(
                             i18n("尚未导入代理文件，点上方「导入代理文件」",
                                 "No proxy file imported. Tap “Import proxy file” above.",
-                                "Belum ada file proksi diimpor. Ketuk “Impor file proksi” di atas."),
+                                "Belum ada file proksi diimpor. Ketuk “Impor file proksi” di atas.", "Не импортирован прокси-файл. Нажмите «Импортировать прокси-файл» выше."),
                             color = Ep.Sub, fontSize = 9.sp,
                             modifier = Modifier.fillMaxWidth().padding(10.dp)
                         )
@@ -2166,9 +2167,9 @@ fun ProxyDialog(ctx: Context) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     when {
-                                        ms == null -> i18n("延迟 —", "Latency —", "Latensi —")
-                                        ms > 0 -> i18n("延迟 ${ms}ms", "Latency ${ms}ms", "Latensi ${ms}ms")
-                                        else -> i18n("延迟 超时", "Latency timeout", "Latensi timeout")
+                                        ms == null -> i18n("延迟 —", "Latency —", "Latensi —", "Задержка —")
+                                        ms > 0 -> i18n("延迟 ${ms}ms", "Latency ${ms}ms", "Latensi ${ms}ms", "Задержка ${ms}мс")
+                                        else -> i18n("延迟 超时", "Latency timeout", "Latensi timeout", "Тайм-аут задержки")
                                     },
                                     color = when {
                                         ms != null && ms > 0 -> Ep.Accent
@@ -2187,7 +2188,7 @@ fun ProxyDialog(ctx: Context) {
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (testing) i18n("测速中…", "Testing…", "Menguji…") else i18n("测速", "Test", "Uji"),
+                            if (testing) i18n("测速中…", "Testing…", "Menguji…", "Тестирование…") else i18n("测速", "Test", "Uji", "Тест"),
                             color = if (testing) Ep.Sub else Ep.Accent,
                             fontSize = 9.sp,
                             modifier = Modifier.epClickable(
@@ -2199,9 +2200,9 @@ fun ProxyDialog(ctx: Context) {
                         Spacer(Modifier.width(9.dp))
                         Text(
                             when {
-                                !ProxyHub.unlocked -> i18n("未解锁", "Locked", "Terkunci")
-                                sel -> i18n("使用中", "In use", "Dipakai")
-                                else -> i18n("连接", "Connect", "Sambung")
+                                !ProxyHub.unlocked -> i18n("未解锁", "Locked", "Terkunci", "Заблокировано")
+                                sel -> i18n("使用中", "In use", "Dipakai", "В использовании")
+                                else -> i18n("连接", "Connect", "Sambung", "Соединять")
                             },
                             color = if (sel) Color.Black else Ep.Sub,
                             fontSize = 9.sp

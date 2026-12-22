@@ -66,7 +66,7 @@ object GameApkCache {
                 out.fd.sync()
             }
             if (tmp.length() <= 0L) throw IllegalStateException(
-                i18n("安装包为空", "Package is empty", "Paket kosong")
+                i18n("安装包为空", "Package is empty", "Paket kosong", "Пакет пуст")
             )
             val hash = md.digest().joinToString("") { "%02x".format(it) }.take(12)
             val dst = File(dir, "${safeBase(displayName)}_${hash}.$ext")
@@ -95,7 +95,7 @@ object GameApkCache {
             ctx.contentResolver.openInputStream(uri)?.use { ins ->
                 copyWithDigest(ins, out, md)
             } ?: throw IllegalStateException(
-                i18n("无法读取 APK", "Cannot read APK", "Tidak bisa membaca APK")
+                i18n("无法读取 APK", "Cannot read APK", "Tidak bisa membaca APK", "Не могу прочитать APK")
             )
         }
     }
@@ -103,7 +103,7 @@ object GameApkCache {
     /** 从已有本地文件（如 doLoadFile 的临时副本）保存游戏安装包持久副本. */
     fun saveFile(ctx: Context, src: File, displayName: String = "", markLatest: Boolean = true): File {
         if (!src.isFile || src.length() <= 0L) throw IllegalStateException(
-            i18n("无法读取 APK", "Cannot read APK", "Tidak bisa membaca APK")
+            i18n("无法读取 APK", "Cannot read APK", "Tidak bisa membaca APK", "Не могу прочитать APK")
         )
         val ext = extOf(displayName)
         return finalizeCopy(ctx, displayName, markLatest, ext) { out, md ->

@@ -417,9 +417,9 @@ fun MapEditorScreen(
                     ) {
                         Text(
                             if (MapHub.draftKind == 2)
-                                i18n("组装块 · 分层", "Assembly blocks · Layers", "Blok rakitan · Lapisan")
+                                i18n("组装块 · 分层", "Assembly blocks · Layers", "Blok rakitan · Lapisan", "Сборочные блоки · Слои")
                             else
-                                i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)"),
+                                i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)", "Чертеж плитки (отдельный размер · один слой · сохраняется отдельно)"),
                             color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
@@ -432,7 +432,7 @@ fun MapEditorScreen(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            i18n("印章 ${MapHub.stampW}×${MapHub.stampH}"),
+                            i18n("印章 ${MapHub.stampW}×${MapHub.stampH}", "Seal ${MapHub.stampW}×${MapHub.stampH}", "Segel ${MapHub.stampW}×${MapHub.stampH}", "Печать ${MapHub.stampW}×${MapHub.stampH}"),
                             color = Ep.Accent, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
                         )
                     }
@@ -525,7 +525,7 @@ fun MapEditorScreen(
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(i18n("触发器 ${o.name}", "Trigger ${o.name}", "Pemicu ${o.name}"),
+                    Text(i18n("触发器 ${o.name}", "Trigger ${o.name}", "Pemicu ${o.name}", "Триггер ${o.name}"),
                         color = Ep.Text, fontSize = 9.sp, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     MapTextBtn(i18n("编辑"), true) { editObj = true }
@@ -539,12 +539,12 @@ fun MapEditorScreen(
         if (confirmDelTrigger) {
             val obj = MapHub.selectedObject
             EpConfirmDialog(
-                title = i18n("确认删除触发器", "Delete trigger?", "Hapus pemicu?"),
+                title = i18n("确认删除触发器", "Delete trigger?", "Hapus pemicu?", "Удалить триггер?"),
                 message = i18n(
                     "确定删除触发器「${obj?.name ?: ""}」？",
                     "Delete trigger “${obj?.name ?: ""}”?",
                     "Hapus pemicu “${obj?.name ?: ""}”?"
-                ),
+                , "Удалить триггер «${obj?.name ?: ""}»?"),
                 onDismiss = { confirmDelTrigger = false },
                 onConfirm = {
                     confirmDelTrigger = false
@@ -560,7 +560,7 @@ fun MapEditorScreen(
                     if (lay >= 0 && lay < MapHub.layerCount) {
                         MapInput.layerRename?.invoke(lay, raw)
                         android.widget.Toast.makeText(
-                            chromeCtx, i18n("已设为图层名：$raw"), android.widget.Toast.LENGTH_SHORT
+                            chromeCtx, i18n("已设为图层名：$raw", "Already set as layer name: $raw", "Sudah ditetapkan sebagai nama lapisan: $raw", "Уже задано как имя слоя: $raw"), android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
                 },
@@ -592,9 +592,9 @@ fun MapEditorScreen(
             } else null
         }
         val resizeTitle = when (dk) {
-            1 -> i18n("调整平铺化尺寸", "Resize tiling draft", "Ubah ukuran draf penataan")
-            2 -> i18n("调整组装块尺寸", "Resize assembly blocks", "Ubah ukuran blok rakitan")
-            else -> i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta")
+            1 -> i18n("调整平铺化尺寸", "Resize tiling draft", "Ubah ukuran draf penataan", "Изменение размера эскиза плитки")
+            2 -> i18n("调整组装块尺寸", "Resize assembly blocks", "Ubah ukuran blok rakitan", "Изменение размера сборочных блоков")
+            else -> i18n("调整地图尺寸", "Resize map", "Ubah ukuran peta", "Изменить размер карты")
         }
         MapDialogFrame(
             resizeTitle,
@@ -605,11 +605,11 @@ fun MapEditorScreen(
                     if (dk == 0)
                         i18n("当前 ${curW} × ${curH} 格 · 调整不可撤销",
                             "Current ${curW} × ${curH} tiles · Cannot be undone",
-                            "Saat ini ${curW} × ${curH} ubin · Tidak dapat dibatalkan")
+                            "Saat ini ${curW} × ${curH} ubin · Tidak dapat dibatalkan", "Текущие плитки ${curW} × ${curH} · Невозможно отменить действие.")
                     else
                         i18n("当前草稿 ${curW} × ${curH} 格 · 独立尺寸，与地图/其他草稿互不影响 · 调整不可撤销",
                             "Draft ${curW} × ${curH} tiles · Independent size, does not affect map/other drafts · Cannot be undone",
-                            "Draf ${curW} × ${curH} ubin · Ukuran independen, tidak memengaruhi peta/draf lain · Tidak dapat dibatalkan"),
+                            "Draf ${curW} × ${curH} ubin · Ukuran independen, tidak memengaruhi peta/draf lain · Tidak dapat dibatalkan", "Черновые плитки ${curW} × ${curH} · Независимый размер, не влияет на карту/другие черновики · Невозможно отменить"),
                     color = Ep.Sub, fontSize = 8.5.sp
                 )
                 Spacer(Modifier.height(6.dp))
@@ -636,7 +636,7 @@ fun MapEditorScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(i18n("清空版面"), color = Ep.Danger, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                        Text(i18n("清空当前${wsName}画布上的全部内容"), color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
+                        Text(i18n("清空当前${wsName}画布上的全部内容", "Clear all content on the current ${wsName}canvas", "Hapus semua konten di ${wsName}kanvas saat ini", "Очистить все содержимое текущего холста ${wsName}."), color = Ep.Sub, fontSize = 8.sp, maxLines = 1)
                     }
                     Spacer(Modifier.width(8.dp))
                     DlgBtn(i18n("清空版面"), danger = true, width = 72.dp) { clearConfirm = true }
@@ -709,8 +709,8 @@ private fun TriggerEditDialog(o: com.endpix.nativeapp.ui.MapObjMeta, onClose: ()
     MapDialogFrame(i18n("触发器属性"), onClose) {
         DialogField(i18n("名称"), name) { name = it }
         Spacer(Modifier.height(4.dp))
-        val typeShown = type.ifBlank { i18n("未设置", "Not set", "Belum diatur") }
-        Text(i18n("当前类型：$typeShown", "Current type: $typeShown", "Tipe saat ini: $typeShown"),
+        val typeShown = type.ifBlank { i18n("未设置", "Not set", "Belum diatur", "Не установлено") }
+        Text(i18n("当前类型：$typeShown", "Current type: $typeShown", "Tipe saat ini: $typeShown", "Текущий тип: $typeShown"),
             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
         Spacer(Modifier.height(3.dp))
         DialogField(i18n("类型"), type) { type = it }
@@ -1153,7 +1153,7 @@ private fun MapBase64Dialog() {
                 "粘贴 base64 图片文本（可带 data:image/png;base64, 前缀），或从以下来源直接导入",
                 "Paste base64 image text (data:image/png;base64, prefix optional), or import directly from a source below",
                 "Tempel teks gambar base64 (awalan data:image/png;base64, opsional), atau impor langsung dari sumber di bawah"
-            ),
+            , "Вставьте текст изображения в формате Base64 (data:image/png;base64, префикс не обязателен) или импортируйте непосредственно из источника ниже."),
             color = Ep.Sub, fontSize = 8.5.sp
         )
         Spacer(Modifier.height(4.dp))
@@ -1177,25 +1177,25 @@ private fun MapBase64Dialog() {
             Spacer(Modifier.width(6.dp))
             MapTextBtn(i18n("清空"), text.isNotEmpty(), danger = true) { MapHub.base64Text = "" }
             Spacer(Modifier.weight(1f))
-            Text(i18n("共 ${text.length} 字符", "${text.length} characters", "Total ${text.length} karakter"),
+            Text(i18n("共 ${text.length} 字符", "${text.length} characters", "Total ${text.length} karakter", "${text.length} символов"),
                 color = Ep.Sub, fontSize = 8.sp)
         }
         // 其它图片来源: 直接走各自的导入流程并关闭 Base64 弹窗
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MapTextBtn(i18n("从画布", "From canvas", "Dari kanvas"), true) {
+            MapTextBtn(i18n("从画布", "From canvas", "Dari kanvas", "С холста"), true) {
                 MapHub.tilesetImportReplace = false
                 MapHub.showBase64 = false
                 MapHub.onPickTilesetFromCanvas?.invoke()
             }
-            MapTextBtn(i18n("上次裁剪", "Last crop", "Pangkasan terakhir"), true) {
+            MapTextBtn(i18n("上次裁剪", "Last crop", "Pangkasan terakhir", "Последняя обрезка"), true) {
                 // 主代理把裁剪图转成 base64 文本填入 base64Text; 保持 Base64 弹窗打开
                 MapHub.onPickTilesetFromLastCut?.invoke()
             }
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MapTextBtn(i18n("选择文件", "Choose file", "Pilih berkas"), true) {
+            MapTextBtn(i18n("选择文件", "Choose file", "Pilih berkas", "Выбрать файл"), true) {
                 MapHub.tilesetImportReplace = false
                 MapHub.showBase64 = false
                 MapHub.onPickTileset?.invoke()
@@ -1225,7 +1225,7 @@ private fun MapBase64Dialog() {
                             busy = false
                             if (bmp != null) {
                                 MapHub.tilesetImportReplace = false
-                                MapHub.pendingTilesetName = i18n("Base64", "Base64", "Base64")
+                                MapHub.pendingTilesetName = i18n("Base64", "Base64", "Base64", "База64")
                                 MapHub.showBase64 = false
                                 MapHub.pendingTileset = bmp
                                 MapHub.showTileset = true
@@ -1260,7 +1260,7 @@ private fun MapTilesetDialog() {
     var spacing by remember(bmp) { mutableStateOf("0") }
     val adding = !MapHub.tilesetImportReplace && MapHub.tileset != null
     MapDialogFrame(
-        if (adding) i18n("添加地块集", "Add tileset", "Tambah set ubin") else i18n("导入地块集"),
+        if (adding) i18n("添加地块集", "Add tileset", "Tambah set ubin", "Добавить набор плиток") else i18n("导入地块集"),
         { MapHub.showTileset = false; MapHub.pendingTileset = null }
     ) {
         if (adding) {
@@ -1269,7 +1269,7 @@ private fun MapTilesetDialog() {
                     "作为独立地块集追加到现有图集，不覆盖原 RW 地块集",
                     "Appended as a separate tileset; existing RW tilesets are kept",
                     "Ditambahkan sebagai set ubin terpisah; set ubin RW yang ada dipertahankan"
-                ),
+                , "Добавлен как отдельный набор тайлов; существующие наборы тайлов RW сохраняются."),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1296,7 +1296,7 @@ private fun MapTilesetDialog() {
         Spacer(Modifier.height(4.dp))
         Text(i18n("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）",
             "Tile size ${fixedTw}×${fixedTh}px (same as map)",
-            "Ukuran ubin ${fixedTw}×${fixedTh}px (sama dengan peta)"),
+            "Ukuran ubin ${fixedTw}×${fixedTh}px (sama dengan peta)", "Размер плитки ${fixedTw}×${fixedTh}px (такой же, как на карте)"),
             color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(3.dp))
         MapNumField(i18n("外边距"), margin) { margin = it }
@@ -1317,7 +1317,7 @@ private fun MapTilesetDialog() {
                         MapHub.pendingTileset = null
                     },
                 contentAlignment = Alignment.Center
-            ) { Text(if (adding) i18n("添加", "Add", "Tambah") else i18n("使用"), color = Ep.Bg, fontSize = 11.sp) }
+            ) { Text(if (adding) i18n("添加", "Add", "Tambah", "Добавлять") else i18n("使用"), color = Ep.Bg, fontSize = 11.sp) }
             Box(
                 Modifier.weight(1f).height(30.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))

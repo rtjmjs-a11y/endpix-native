@@ -178,7 +178,7 @@ internal val I18nEnPart6: Map<String, String> = mapOf(
     "直线" to "Line",
     "多边形套索" to "Polygonal lasso",
     "方框选择" to "Rectangle select",
-    "复原变换" to "Reset transform",
+    "复原变换" to "Reset",
     "透明叠加" to "Alpha overlay",
     "上下翻" to "Flip vertical",
     "参考图" to "Reference image",

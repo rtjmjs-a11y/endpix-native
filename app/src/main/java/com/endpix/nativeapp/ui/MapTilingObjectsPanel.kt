@@ -119,7 +119,7 @@ fun MapTilingObjectsPanel(
         // 源地块集 + 新建
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (sourceBlock != null) i18n("源地块集：${sourceBlock.name}")
+                if (sourceBlock != null) i18n("源地块集：${sourceBlock.name}", "Source tileset: ${sourceBlock.name}", "Kumpulan paket sumber: ${sourceBlock.name}", "Исходный набор тайлов: ${sourceBlock.name}")
                 else i18n("未识别到源地块集整块"),
                 color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, softWrap = false,
@@ -156,7 +156,7 @@ fun MapTilingObjectsPanel(
 
         // ---- 按使用层分类显示: 每个可平铺图层(平铺层位)下面列出归属的平铺对象 ----
         for ((idx, m) in layerMeta.withIndex()) {
-            val layerName = m.name.ifBlank { i18n("图层${idx + 1}") }
+            val layerName = m.name.ifBlank { i18n("图层${idx + 1}", "Layer${idx + 1}", "Lapisan${idx + 1}", "Слой${idx + 1}") }
             val assigned = objs.filter { it.layerIndex == idx }
             TilingLayerHeader(layerName, assigned.size)
             if (assigned.isEmpty()) {
@@ -280,7 +280,7 @@ fun MapTilingObjectsPanel(
     if (editObj != null) {
         TilingObjectEditDialog(
             obj = editObj,
-            layerNames = layerMeta.mapIndexed { i, m -> m.name.ifBlank { i18n("图层${i + 1}") } },
+            layerNames = layerMeta.mapIndexed { i, m -> m.name.ifBlank { i18n("图层${i + 1}", "Layer${i + 1}", "Lapisan${i + 1}", "Слой${i + 1}") } },
             onClose = { editingId = null }
         )
     }
@@ -417,10 +417,10 @@ private fun TilingObjectRow(
             val outerName = MapHub.centerTypes.firstOrNull { it.id == o.outerType }?.name
             val innerName = MapHub.centerTypes.firstOrNull { it.id == o.innerType }?.name
             val typeInfo = buildString {
-                if (outerName != null) append(i18n("外：$outerName"))
+                if (outerName != null) append(i18n("外：$outerName", "Outside:$outerName", "Di luar:$outerName", "Снаружи:$outerName"))
                 if (innerName != null) {
                     if (isNotEmpty()) append(" · ")
-                    append(i18n("内：$innerName"))
+                    append(i18n("内：$innerName", "Inside:$innerName", "Di dalam:$innerName", "Внутри:$innerName"))
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -458,7 +458,7 @@ private fun TilingObjectRow(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    i18n("编辑", "Edit", "Edit"),
+                    i18n("编辑", "Edit", "Edit", "Редактировать"),
                     color = Ep.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, softWrap = false
                 )
@@ -521,7 +521,7 @@ private fun TilingObjectEditDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     val choices = listOf(-1) + layerNames.indices.toList()
                     for (ci in choices) {
-                        val label = if (ci < 0) i18n("未分类") else layerNames.getOrElse(ci) { i18n("图层${ci + 1}") }
+                        val label = if (ci < 0) i18n("未分类") else layerNames.getOrElse(ci) { i18n("图层${ci + 1}", "Layer${ci + 1}", "Lapisan${ci + 1}", "Слой${ci + 1}") }
                         val on = layerIdx == ci
                         Row(
                             Modifier.fillMaxWidth().height(28.dp)
@@ -567,12 +567,12 @@ private fun TilingObjectEditDialog(
     }
     if (confirmDelete) {
         EpConfirmDialog(
-            title = i18n("确认删除平铺对象", "Delete tiling object?", "Hapus objek penataan?"),
+            title = i18n("确认删除平铺对象", "Delete tiling object?", "Hapus objek penataan?", "Удалить объект мозаики?"),
             message = i18n(
                 "确定删除平铺对象「${obj.name.ifBlank { i18n("未命名") }}」？",
                 "Delete tiling object “${obj.name.ifBlank { i18n("Unnamed") }}”?",
                 "Hapus objek penataan “${obj.name.ifBlank { i18n("Tanpa nama") }}”?"
-            ),
+            , "Удалить объект мозаики «${obj.name.ifBlank { i18n("Unnamed") }}»?"),
             onDismiss = { confirmDelete = false },
             onConfirm = {
                 confirmDelete = false
@@ -596,8 +596,8 @@ private fun CenterTypeListChooser(selected: Int, onSelect: (Int) -> Unit) {
         for (ct in MapHub.centerTypes) {
             CenterTypeListRow(
                 ct = ct,
-                name = ct.name.ifBlank { i18n("类型${ct.id}") },
-                sub = i18n("${ct.tileIds.size} 个地块"),
+                name = ct.name.ifBlank { i18n("类型${ct.id}", "Type${ct.id}", "Ketik${ct.id}", "Введите${ct.id}") },
+                sub = i18n("${ct.tileIds.size} 个地块", "${ct.tileIds.size} tiles", "${ct.tileIds.size} parsel", "${ct.tileIds.size} посылки"),
                 on = selected == ct.id
             ) { onSelect(ct.id) }
         }
@@ -755,14 +755,14 @@ private fun CenterTypeRow(
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Text(
-                    ct.name.ifBlank { i18n("类型${ct.id}") },
+                    ct.name.ifBlank { i18n("类型${ct.id}", "Type${ct.id}", "Ketik${ct.id}", "Введите${ct.id}") },
                     color = if (selected) Color.Black else Ep.Text,
                     fontSize = 10.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    i18n("${ct.tileIds.size} 个地块"),
+                    i18n("${ct.tileIds.size} 个地块", "${ct.tileIds.size} tiles", "${ct.tileIds.size} parsel", "${ct.tileIds.size} посылки"),
                     color = if (selected) Color.Black.copy(alpha = 0.75f) else Ep.Sub,
                     fontSize = 7.sp, maxLines = 1, softWrap = false,
                     modifier = Modifier.fillMaxWidth()
@@ -780,7 +780,7 @@ private fun CenterTypeRow(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    i18n("编辑", "Edit", "Edit"),
+                    i18n("编辑", "Edit", "Edit", "Редактировать"),
                     color = Ep.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, softWrap = false
                 )
@@ -905,7 +905,7 @@ private fun CenterTypeEditDialog(
                     CenterTilesPreview(ct)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        i18n("${ct.tileIds.size} 个地块"),
+                        i18n("${ct.tileIds.size} 个地块", "${ct.tileIds.size} tiles", "${ct.tileIds.size} parsel", "${ct.tileIds.size} посылки"),
                         color = Ep.Text, fontSize = 9.5.sp, maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
@@ -941,11 +941,12 @@ private fun CenterTypeEditDialog(
     }
     if (confirmDelete) {
         EpConfirmDialog(
-            title = i18n("确认删除中心地块类型", "Delete center tile type?", "Hapus tipe ubin tengah?"),
+            title = i18n("确认删除中心地块类型", "Delete center tile type?", "Hapus tipe ubin tengah?", "Удалить тип центральной плитки?"),
             message = i18n(
-                "确定删除中心地块类型「${ct.name.ifBlank { i18n("类型${ct.id}") }}」？",
-                "Delete center tile type “${ct.name.ifBlank { i18n("Type ${ct.id}") }}”?",
-                "Hapus tipe ubin tengah “${ct.name.ifBlank { i18n("Tipe ${ct.id}") }}”?"
+                "确定删除中心地块类型「${ct.name.ifBlank { i18n("类型${ct.id}", "Type ${ct.id}", "Tipe ${ct.id}", "Тип ${ct.id}") }}」？",
+                "Delete center tile type “${ct.name.ifBlank { i18n("类型${ct.id}", "Type ${ct.id}", "Tipe ${ct.id}", "Тип ${ct.id}") }}”?",
+                "Hapus tipe ubin tengah “${ct.name.ifBlank { i18n("类型${ct.id}", "Type ${ct.id}", "Tipe ${ct.id}", "Тип ${ct.id}") }}”?",
+                "Удалить тип центрального тайла «${ct.name.ifBlank { i18n("类型${ct.id}", "Type ${ct.id}", "Tipe ${ct.id}", "Тип ${ct.id}") }}»?"
             ),
             onDismiss = { confirmDelete = false },
             onConfirm = {

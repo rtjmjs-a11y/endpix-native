@@ -135,9 +135,9 @@ fun TsTilePropDialog(
             ) {
                 // ---- 标题行: 主视图显示地块属性 #id; 挑选视图显示标题 + 返回 ----
                 val pickerTitle = when (view) {
-                    PanelView.PICK_PROP -> i18n("选择属性", "Choose property", "Pilih properti")
-                    PanelView.PICK_UNIT -> i18n("选择单位", "Choose unit", "Pilih unit")
-                    PanelView.PICK_TEAM -> i18n("选择队伍", "Choose team", "Pilih tim")
+                    PanelView.PICK_PROP -> i18n("选择属性", "Choose property", "Pilih properti", "Выбрать свойство")
+                    PanelView.PICK_UNIT -> i18n("选择单位", "Choose unit", "Pilih unit", "Выберите единицу измерения")
+                    PanelView.PICK_TEAM -> i18n("选择队伍", "Choose team", "Pilih tim", "Выбрать команду")
                     PanelView.MAIN -> ""
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -153,7 +153,7 @@ fun TsTilePropDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                i18n("返回", "Back", "Kembali"),
+                                i18n("返回", "Back", "Kembali", "Назад"),
                                 color = Ep.Text,
                                 fontSize = 9.5.sp
                             )
@@ -162,7 +162,7 @@ fun TsTilePropDialog(
                     }
                     Text(
                         if (view == PanelView.MAIN) {
-                            i18n("地块属性 #$tileId", "Tile Properties #$tileId", "Properti Ubin #$tileId")
+                            i18n("地块属性 #$tileId", "Tile Properties #$tileId", "Properti Ubin #$tileId", "Свойства плитки #$tileId")
                         } else {
                             pickerTitle
                         },
@@ -192,12 +192,12 @@ fun TsTilePropDialog(
                         ) {
                             // ===== 原版 TSX 属性(只读) =====
                             SectionHeader(
-                                title = i18n("原版 TSX 属性", "Original TSX Properties", "Properti TSX Asli"),
+                                title = i18n("原版 TSX 属性", "Original TSX Properties", "Properti TSX Asli", "Исходные свойства TSX"),
                                 subtitle = i18n(
                                     "固定不可修改",
                                     "Fixed, read-only",
                                     "Tetap, tidak dapat diubah"
-                                )
+                                , "Исправлено, только для чтения")
                             )
                             Spacer(Modifier.height(5.dp))
                             if (originalProps.isEmpty()) {
@@ -213,7 +213,7 @@ fun TsTilePropDialog(
                                             "无原版 TSX 属性",
                                             "No original TSX properties",
                                             "Tidak ada properti TSX asli"
-                                        ),
+                                        , "Нет оригинальных свойств TSX"),
                                         color = Ep.Sub,
                                         fontSize = 9.5.sp
                                     )
@@ -230,12 +230,12 @@ fun TsTilePropDialog(
 
                             // ===== 自定义属性(可编辑) =====
                             SectionHeader(
-                                title = i18n("自定义属性", "Custom Properties", "Properti Kustom"),
+                                title = i18n("自定义属性", "Custom Properties", "Properti Kustom", "Пользовательские свойства"),
                                 subtitle = i18n(
                                     "可编辑",
                                     "Editable",
                                     "Dapat diedit"
-                                )
+                                , "Редактируемый")
                             )
                             Spacer(Modifier.height(5.dp))
                             if (rows.isEmpty()) {
@@ -247,7 +247,7 @@ fun TsTilePropDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        i18n("暂无自定义属性", "No custom properties yet", "Belum ada properti kustom"),
+                                        i18n("暂无自定义属性", "No custom properties yet", "Belum ada properti kustom", "Пользовательских свойств пока нет"),
                                         color = Ep.Sub,
                                         fontSize = 9.sp
                                     )
@@ -266,7 +266,7 @@ fun TsTilePropDialog(
                                                         "选择属性",
                                                         "Choose property",
                                                         "Pilih properti"
-                                                    ),
+                                                    , "Выбрать свойство"),
                                                     error = err,
                                                     modifier = Modifier.weight(0.85f),
                                                     onClick = {
@@ -281,13 +281,13 @@ fun TsTilePropDialog(
                                                             "无需填写",
                                                             "Not required",
                                                             "Tidak perlu diisi"
-                                                        ),
+                                                        , "Не требуется"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     TilePropCatalog.VAL_UNIT -> PropSelectBox(
                                                         text = TilePropCatalog.valueLabel(row.code, row.value),
-                                                        placeholder = i18n("选择单位", "Choose unit", "Pilih unit"),
+                                                        placeholder = i18n("选择单位", "Choose unit", "Pilih unit", "Выберите единицу измерения"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f),
                                                         onClick = {
@@ -298,7 +298,7 @@ fun TsTilePropDialog(
                                                     )
                                                     TilePropCatalog.VAL_TEAM -> PropSelectBox(
                                                         text = TilePropCatalog.valueLabel(row.code, row.value),
-                                                        placeholder = i18n("选择队伍", "Choose team", "Pilih tim"),
+                                                        placeholder = i18n("选择队伍", "Choose team", "Pilih tim", "Выбрать команду"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f),
                                                         onClick = {
@@ -308,7 +308,7 @@ fun TsTilePropDialog(
                                                     )
                                                     TilePropCatalog.VAL_INT -> PropInput(
                                                         value = row.value,
-                                                        placeholder = i18n("整数", "Integer", "Bilangan bulat"),
+                                                        placeholder = i18n("整数", "Integer", "Bilangan bulat", "Целое число"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f),
                                                         onChange = { t ->
@@ -319,7 +319,7 @@ fun TsTilePropDialog(
                                                     )
                                                     TilePropCatalog.VAL_FLOAT -> PropInput(
                                                         value = row.value,
-                                                        placeholder = i18n("小数", "Decimal", "Desimal"),
+                                                        placeholder = i18n("小数", "Decimal", "Desimal", "десятичный"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f),
                                                         onChange = { t ->
@@ -330,7 +330,7 @@ fun TsTilePropDialog(
                                                     )
                                                     else -> PropInput(
                                                         value = row.value,
-                                                        placeholder = i18n("值", "Value", "Nilai"),
+                                                        placeholder = i18n("值", "Value", "Nilai", "Ценить"),
                                                         error = err,
                                                         modifier = Modifier.weight(1f),
                                                         onChange = { t ->
@@ -358,7 +358,7 @@ fun TsTilePropDialog(
                                                         "原版属性固定，不可修改",
                                                         "Original property is fixed",
                                                         "Properti asli tetap"
-                                                    ),
+                                                    , "Исходное свойство зафиксировано"),
                                                     color = Ep.Danger,
                                                     fontSize = 8.5.sp,
                                                     lineHeight = 11.sp
@@ -380,7 +380,7 @@ fun TsTilePropDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    i18n("＋ 添加属性", "+ Add property", "+ Tambah properti"),
+                                    i18n("＋ 添加属性", "+ Add property", "+ Tambah properti", "+ Добавить свойство"),
                                     color = Ep.Text,
                                     fontSize = 10.sp
                                 )
@@ -399,7 +399,7 @@ fun TsTilePropDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    i18n("取消", "Cancel", "Batal"),
+                                    i18n("取消", "Cancel", "Batal", "Отмена"),
                                     color = Ep.Text,
                                     fontSize = 11.sp
                                 )
@@ -412,7 +412,7 @@ fun TsTilePropDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    i18n("保存", "Save", "Simpan"),
+                                    i18n("保存", "Save", "Simpan", "Сохранять"),
                                     color = Ep.Bg,
                                     fontSize = 11.sp
                                 )
@@ -428,16 +428,16 @@ fun TsTilePropDialog(
                         val groupDefs = listOf(
                             TilePropCatalog.CAT_TERRAIN to i18n(
                                 "地块类型", "Terrain Type", "Jenis Medan"
-                            ),
+                            , "Тип местности"),
                             TilePropCatalog.CAT_RESOURCE to i18n(
                                 "资源", "Resource", "Sumber Daya"
-                            ),
+                            , "Ресурс"),
                             TilePropCatalog.CAT_UNIT to i18n(
                                 "单位 · 队伍 · 迷雾", "Units · Teams · Fog", "Unit · Tim · Kabut"
-                            ),
+                            , "Юниты · Команды · Туман"),
                             TilePropCatalog.CAT_CUSTOM to i18n(
                                 "自定义", "Custom", "Kustom"
-                            ),
+                            , "Обычай"),
                         )
                         Column(
                             Modifier.fillMaxWidth().weight(1f, fill = false)
@@ -462,8 +462,8 @@ fun TsTilePropDialog(
                                             val added = !fixed && meta.code in addedCodes
                                             val enabled = !fixed && !added
                                             val tag = when {
-                                                fixed -> i18n("固定", "Fixed", "Tetap")
-                                                added -> i18n("已添加", "Added", "Ditambahkan")
+                                                fixed -> i18n("固定", "Fixed", "Tetap", "Зафиксированный")
+                                                added -> i18n("已添加", "Added", "Ditambahkan", "Добавлен")
                                                 else -> null
                                             }
                                             PropPickItem(
@@ -504,12 +504,13 @@ fun TsTilePropDialog(
                             TilePropCatalog.unitOptions
                         } else {
                             TilePropCatalog.unitOptions.filter { (code, name) ->
-                                name.lowercase().contains(q) || code.lowercase().contains(q)
+                                val ln = i18n(name)
+                                ln.lowercase().contains(q) || name.lowercase().contains(q) || code.lowercase().contains(q)
                             }
                         }
                         PropInput(
                             value = unitQuery,
-                            placeholder = i18n("筛选单位", "Filter units", "Saring unit"),
+                            placeholder = i18n("筛选单位", "Filter units", "Saring unit", "Фильтрующие блоки"),
                             error = false,
                             modifier = Modifier.fillMaxWidth(),
                             onChange = { unitQuery = it }
@@ -532,7 +533,7 @@ fun TsTilePropDialog(
                                             "无匹配单位",
                                             "No matching units",
                                             "Tidak ada unit yang cocok"
-                                        ),
+                                        , "Нет подходящих единиц"),
                                         color = Ep.Sub,
                                         fontSize = 9.sp
                                     )
@@ -566,7 +567,7 @@ fun TsTilePropDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                name,
+                                                i18n(name),
                                                 color = Ep.Text,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
@@ -605,7 +606,7 @@ fun TsTilePropDialog(
                                     chunk.forEach { opt ->
                                         val selected = opt.equals(current, ignoreCase = true)
                                         val label = if (opt == "none") {
-                                            i18n("无", "None", "Tidak ada")
+                                            i18n("无", "None", "Tidak ada", "Никто")
                                         } else {
                                             opt
                                         }

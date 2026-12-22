@@ -81,7 +81,7 @@ fun CanvasStudioDialog(
             "当前 ${currentW} × ${currentH} · 调整不可撤销",
             "Current ${currentW} × ${currentH} · Cannot be undone",
             "Saat ini ${currentW} × ${currentH} · Tidak dapat dibatalkan"
-        )
+        , "Текущее ${currentW} × ${currentH} · Невозможно отменить")
         StudioMode.TEMPLATES -> i18n("点击模板创建画布 · 支持导入 / 导出 / 删除")
         StudioMode.CACHE -> i18n("点击打开缓存项目 · 含画布状态与步骤 · 可删除")
         StudioMode.MAP -> i18n("地块地图 · 空格不占内存 · 最多 8 层")
@@ -313,7 +313,7 @@ fun TemplateGalleryPanel(
                 ) { Text(i18n("恢复内置"), color = Ep.Sub, fontSize = 9.sp) }
             }
             Spacer(Modifier.weight(1f))
-            Text(i18n("${items.size} 个", "${items.size} templates", "${items.size} templat"), color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("${items.size} 个", "${items.size} templates", "${items.size} templat", "${items.size} шаблоны"), color = Ep.Sub, fontSize = 8.5.sp)
         }
         }
     }
@@ -331,12 +331,12 @@ fun TemplateGalleryPanel(
                         "「${t.name}」是内置模板，删除后可用「恢复内置」找回。",
                         "“${t.name}” is a built-in template. Use “Restore built-in” to recover it.",
                         "“${t.name}” adalah templat bawaan. Gunakan “Pulihkan bawaan” untuk memulihkannya."
-                    )
+                    , "«${t.name}» — встроенный шаблон. Используйте «Восстановить встроенное», чтобы восстановить его.")
                     else i18n(
                         "确定删除「${t.name}」？文件会从模板库移除。",
                         "Delete “${t.name}”? The file will be removed from the template library.",
                         "Hapus “${t.name}”? File akan dihapus dari pustaka templat."
-                    ),
+                    , "Удалить «${t.name}»? Файл будет удален из библиотеки шаблонов."),
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
                 Spacer(Modifier.height(14.dp))
@@ -356,7 +356,7 @@ fun TemplateGalleryPanel(
 
     pendingExport?.let { t ->
         ExportModeDialog(
-            title = i18n("导出「${t.name}」", "Export “${t.name}”", "Ekspor “${t.name}”"),
+            title = i18n("导出「${t.name}」", "Export “${t.name}”", "Ekspor “${t.name}”", "Экспортировать «${t.name}»"),
             exportText = i18n("导出模板文件"),
             onExport = {
                 pendingExport = null
@@ -470,7 +470,7 @@ private fun RwMapTemplateContent() {
             Modifier.fillMaxWidth().heightIn(max = 356.dp).verticalScroll(rememberScrollState())
         ) {
             if (myTemplates.isNotEmpty()) {
-                Text(i18n("我的地图模板", "My map templates", "Templat peta saya"),
+                Text(i18n("我的地图模板", "My map templates", "Templat peta saya", "Мои шаблоны карт"),
                     color = Ep.Sub, fontSize = 8.5.sp,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 myTemplates.chunked(2).forEach { row ->
@@ -489,7 +489,7 @@ private fun RwMapTemplateContent() {
                 }
             }
             if (maps.isNotEmpty()) {
-                Text(i18n("安装包地图（Rusted Warfare）", "APK maps (Rusted Warfare)", "Peta APK (Rusted Warfare)"),
+                Text(i18n("安装包地图（Rusted Warfare）", "APK maps (Rusted Warfare)", "Peta APK (Rusted Warfare)", "APK карты (Rusted Warfare)"),
                     color = Ep.Sub, fontSize = 8.5.sp,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
             }
@@ -509,11 +509,11 @@ private fun RwMapTemplateContent() {
                 Text(
                     if (hasApk) i18n("安装包里没有找到地图（assets/maps/*.tmx）",
                         "No maps found in the APK (assets/maps/*.tmx)",
-                        "Tidak ada peta di APK (assets/maps/*.tmx)")
+                        "Tidak ada peta di APK (assets/maps/*.tmx)", "В APK (assets/maps/*.tmx) не найдены карты.")
                     else i18n(
                         "地图模板只使用 Rusted Warfare 的地图格式（TMX/TSX/PNG）。选择游戏安装包后直接读取里面的地图；地图编辑器 ⚙→存为模板 也会出现在这里。",
                         "Map templates use the Rusted Warfare map format only (TMX/TSX/PNG). Pick the game APK to read its maps; maps saved via ⚙→Save as template appear here.",
-                        "Templat peta hanya memakai format Rusted Warfare (TMX/TSX/PNG). Pilih APK game untuk membaca petanya; peta dari ⚙→Simpan sebagai templat muncul di sini."),
+                        "Templat peta hanya memakai format Rusted Warfare (TMX/TSX/PNG). Pilih APK game untuk membaca petanya; peta dari ⚙→Simpan sebagai templat muncul di sini.", "Шаблоны карт используют только формат карт Rusted Warfare (TMX/TSX/PNG). Выберите APK-файл игры, чтобы прочитать карты; Здесь отображаются карты, сохраненные с помощью ⚙→Сохранить как шаблон."),
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                 )
@@ -532,8 +532,8 @@ private fun RwMapTemplateContent() {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (hasApk) i18n("更换安装包", "Change APK", "Ganti APK")
-                    else i18n("选择 RW 安装包", "Pick RW APK", "Pilih APK RW"),
+                    if (hasApk) i18n("更换安装包", "Change APK", "Ganti APK", "Изменить АПК")
+                    else i18n("选择 RW 安装包", "Pick RW APK", "Pilih APK RW", "Выберите RW APK"),
                     color = Ep.Text, fontSize = 10.sp
                 )
             }
@@ -549,11 +549,11 @@ private fun RwMapTemplateContent() {
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(i18n("空地图模板", "Blank map template", "Templat peta kosong"),
+                Text(i18n("空地图模板", "Blank map template", "Templat peta kosong", "Пустой шаблон карты"),
                     color = Ep.Text, fontSize = 10.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text("${myTemplates.size + maps.size} 个", color = Ep.Sub, fontSize = 8.5.sp)
+            Text(i18n("${myTemplates.size + maps.size} 个", "${myTemplates.size + maps.size} items", "${myTemplates.size + maps.size} item", "${myTemplates.size + maps.size} шт."), color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
 }
@@ -651,7 +651,7 @@ private fun loadTemplates(ctx: android.content.Context, hidden: Set<String>): Li
             }
             bmp = ctx.assets.open(path).use { android.graphics.BitmapFactory.decodeStream(it, null, o2) }
         } catch (_: Throwable) { }
-        out += TemplateEntry(id, i18n("模板$i", "Template $i", "Templat $i"), w, h, true, bmp?.asImageBitmap())
+        out += TemplateEntry(id, i18n("模板$i", "Template $i", "Templat $i", "Шаблон $i"), w, h, true, bmp?.asImageBitmap())
     }
     val dir = File(ctx.filesDir, "templates")
     dir.listFiles()?.filter { it.isFile && it.name.startsWith("u_") && it.name.endsWith(".webp") }
@@ -773,7 +773,7 @@ private fun CacheGalleryPanel() {
                     "${items.size} 个 · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
                     "${items.size} items · ${formatCacheSize(items.sumOf { it.sizeBytes })}",
                     "${items.size} item · ${formatCacheSize(items.sumOf { it.sizeBytes })}"
-                ),
+                , "${items.size} предметов · ${formatCacheSize(items.sumOf { it.sizeBytes })}"),
                 color = Ep.Sub, fontSize = 8.5.sp
             )
             Spacer(Modifier.weight(1f))
@@ -793,17 +793,17 @@ private fun CacheGalleryPanel() {
                             "确定删除「${c.name}」？地图文件；如果它仍在标签栏，会一并关闭该地图标签。",
                             "Delete “${c.name}”? This deletes the map file and closes its tab if it is still open.",
                             "Hapus “${c.name}”? File peta; jika tabnya masih terbuka, tab peta itu ikut ditutup."
-                        )
+                        , "Удалить «${c.name}»? Это удалит файл карты и закроет его вкладку, если она все еще открыта.")
                         c.isReplay -> i18n(
                             "确定删除「${c.name}」？回放文件和缩略图会一起删除。",
                             "Delete “${c.name}”? The replay file and thumbnail will be deleted too.",
                             "Hapus “${c.name}”? File putar ulang dan miniaturnya ikut dihapus."
-                        )
+                        , "Удалить «${c.name}»? Файл записи и миниатюра также будут удалены.")
                         else -> i18n(
                             "确定删除「${c.name}」？缓存快照和缩略图会一起删除。",
                             "Delete “${c.name}”? The cache snapshot and thumbnail will be deleted too.",
                             "Hapus “${c.name}”? Snapshot cache dan miniaturnya ikut dihapus."
-                        )
+                        , "Удалить «${c.name}»? Снимок кэша и миниатюра также будут удалены.")
                     },
                     color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
                 )
@@ -823,7 +823,7 @@ private fun CacheGalleryPanel() {
     }
     pendingExport?.let { c ->
         ExportModeDialog(
-            title = i18n("导出「${c.name}」", "Export “${c.name}”", "Ekspor “${c.name}”"),
+            title = i18n("导出「${c.name}」", "Export “${c.name}”", "Ekspor “${c.name}”", "Экспортировать «${c.name}»"),
             exportText = when {
                 c.isMap -> i18n("导出地图文件")
                 c.isReplay -> i18n("导出回放文件")
@@ -905,7 +905,7 @@ private fun CacheDlgBtn(text: String, danger: Boolean = false, onClick: () -> Un
 @Composable
 private fun CacheSectionTitle(text: String, count: Int) {
     Text(
-        i18n("$text（$count）", "$text ($count)", "$text ($count)"), color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+        i18n("$text（$count）", "$text ($count)", "$text ($count)", "$text ($count)"), color = Ep.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
     )
 }
@@ -987,7 +987,7 @@ private fun CacheCard(
                     "回放 · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
                     "Replay · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}",
                     "Putar ulang · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}"
-                ),
+                , "Воспроизведение · ${c.extra.ifBlank { "${c.w}×${c.h}" }} · ${formatCacheSize(c.sizeBytes)}"),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
         } else if (c.isMap) {
@@ -996,7 +996,7 @@ private fun CacheCard(
                     "地图 · ${c.w}×${c.h} · ${c.extra.ifBlank { "地图" }} · ${formatCacheSize(c.sizeBytes)}",
                     "Map · ${c.w}×${c.h} · ${c.extra.ifBlank { "Map" }} · ${formatCacheSize(c.sizeBytes)}",
                     "Peta · ${c.w}×${c.h} · ${c.extra.ifBlank { "Peta" }} · ${formatCacheSize(c.sizeBytes)}"
-                ),
+                , "Карта · ${c.w}×${c.h} · ${c.extra.ifBlank { "Map" }} · ${formatCacheSize(c.sizeBytes)}"),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1
             )
         } else {

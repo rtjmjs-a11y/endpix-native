@@ -58,10 +58,10 @@ fun MapAdjustDialog(onClose: () -> Unit) {
             "pn"
         }
     }
-    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language", "Bahasa"))
+    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language", "Bahasa", "Язык"))
     val catIcons = listOf(71, 44, 88)
     val catDescs = listOf(i18n("背景、棋盘格、网格线与边界"), i18n("版本、权限与免责声明"),
-        i18n("中文 / English / Indonesia / 跟随设备", "Chinese / English / Indonesian / follow device", "Mandarin / English / Indonesia / ikuti perangkat"))
+        i18n("ZH / EN / ID / RU · 跟随设备", "ZH / EN / ID / RU · Follow device", "ZH / EN / ID / RU · Ikuti perangkat", "ZH / EN / ID / RU · По устройству"))
 
     Dialog(
         onDismissRequest = { },
@@ -187,7 +187,7 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                i18n("关闭", "Close", "Tutup"), color = Color.White, fontSize = 11.sp,
+                                i18n("关闭", "Close", "Tutup", "Закрывать"), color = Color.White, fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -279,17 +279,17 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
 
     // 画笔/橡皮方块大小(1..8 格) + 油漆桶说明
     MapAdjustDivider()
-    MapAdjustSection(i18n("工具", "Tools", "Alat"))
+    MapAdjustSection(i18n("工具", "Tools", "Alat", "Инструменты"))
     MapAdjustToggleRow(
-        i18n("长按撤销/重做连续执行", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang"),
+        i18n("长按撤销/重做连续执行", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang", "Удерживайте кнопку «Отменить/Повторить», чтобы повторить"),
         UndoRepeatPrefs.on
     ) { UndoRepeatPrefs.set(!UndoRepeatPrefs.on) }
     MapToolSizeRow(
-        i18n("画笔大小", "Brush size", "Ukuran kuas"),
+        i18n("画笔大小", "Brush size", "Ukuran kuas", "Размер кисти"),
         MapHub.brushSize
     ) { MapHub.changeBrushSize(it) }
     MapToolSizeRow(
-        i18n("橡皮大小", "Eraser size", "Ukuran penghapus"),
+        i18n("橡皮大小", "Eraser size", "Ukuran penghapus", "Размер ластика"),
         MapHub.eraseSize
     ) { MapHub.changeEraseSize(it) }
     Text(
@@ -297,7 +297,7 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
             "油漆桶：点按将连通的同种地块区域填充为当前选中地块",
             "Bucket: tap to fill a connected region of the same tile with the selected tile.",
             "Ember: ketuk untuk mengisi area ubin sejenis yang terhubung dengan ubin terpilih."
-        ),
+        , "Ведро: коснитесь, чтобы заполнить соединенную область той же плитки выбранной плиткой."),
         color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
         modifier = Modifier.padding(top = 2.dp)
     )
@@ -433,7 +433,7 @@ private fun MapToolSizeRow(label: String, value: Int, onStep: (Int) -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                i18n("$v 格", "$v tiles", "$v ubin"),
+                i18n("$v 格", "$v tiles", "$v ubin", "$v плитки"),
                 color = Ep.Text, fontSize = 9.sp, maxLines = 1
             )
         }

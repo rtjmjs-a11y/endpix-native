@@ -178,7 +178,7 @@ internal val I18nIdPart6: Map<String, String> = mapOf(
     "直线" to "Garis lurus",
     "多边形套索" to "Lasso poligon",
     "方框选择" to "Seleksi persegi",
-    "复原变换" to "Atur ulang transformasi",
+    "复原变换" to "Atur ulang",
     "透明叠加" to "Overlay alfa",
     "上下翻" to "Balik vertikal",
     "参考图" to "Gambar referensi",

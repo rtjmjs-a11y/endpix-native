@@ -336,7 +336,7 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
                 val trigLayer = if (cur in MapHub.layerMeta.indices && MapHub.layerMeta[cur].type == 1) cur
                     else MapHub.layerMeta.indexOfFirst { it.type == 1 }
                 if (trigLayer < 0) {
-                    Toast.makeText(ctx, i18n("未创建触发器", "No trigger layer created", "Pemicu belum dibuat"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, i18n("未创建触发器", "No trigger layer created", "Pemicu belum dibuat", "Триггерный слой не создан"), Toast.LENGTH_SHORT).show()
                 } else {
                     // 点击触发器立即切换到触发器层
                     if (MapHub.activeLayer != trigLayer) MapHub.chooseLayer(trigLayer)

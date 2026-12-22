@@ -103,14 +103,14 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(8.dp))
                 // 选区模式: 切换后保持子菜单打开, 方便继续框选
                 SquareGrid(listOf(
-                    MenuBtn(5, i18n("基础框选", "Basic marquee", "Seleksi kotak dasar"), 0, selected = MapHub.selMode == 0),
-                    MenuBtn(4, i18n("套索框选", "Lasso marquee", "Seleksi laso"), 1, selected = MapHub.selMode == 1),
+                    MenuBtn(5, i18n("基础框选", "Basic marquee", "Seleksi kotak dasar", "Базовый шатер"), 0, selected = MapHub.selMode == 0),
+                    MenuBtn(4, i18n("套索框选", "Lasso marquee", "Seleksi laso", "Лассо шатер"), 1, selected = MapHub.selMode == 1),
                 )) { id -> MapHub.changeSelMode(id) }
                 Spacer(Modifier.height(6.dp))
                 // 作用层: 当前地块层 / 全部地块层(只作用于地块层, 跳过触发器层)
                 SquareGrid(listOf(
-                    MenuBtn(101, i18n("当前层", "Current layer", "Lapisan saat ini"), 0, selected = !MapHub.selAllLayers),
-                    MenuBtn(58, i18n("全部层", "All layers", "Semua lapisan"), 1, selected = MapHub.selAllLayers),
+                    MenuBtn(101, i18n("当前层", "Current layer", "Lapisan saat ini", "Текущий слой"), 0, selected = !MapHub.selAllLayers),
+                    MenuBtn(58, i18n("全部层", "All layers", "Semua lapisan", "Все слои"), 1, selected = MapHub.selAllLayers),
                 )) { id -> MapHub.changeSelAllLayers(id == 1) }
                 Spacer(Modifier.height(6.dp))
                 // 裁剪/复制/确认/取消/删除已移到选区右下角的悬浮操控面板(与画布同款);
@@ -125,7 +125,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                                     "拖动后点确认粘贴",
                                     "Drag then tap confirm to paste",
                                     "Seret lalu ketuk konfirmasi untuk menempel"
-                                ),
+                                , "Перетащите, затем нажмите «Подтвердить», чтобы вставить"),
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
@@ -135,7 +135,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                                     "裁剪目标为空（先裁剪或复制一次）",
                                     "Crop target is empty (crop or copy once first)",
                                     "Target pangkas kosong (pangkas atau salin sekali dulu)"
-                                ),
+                                , "Цель обрезки пуста (сначала обрежьте или скопируйте один раз)"),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -174,7 +174,7 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         .padding(12.dp)
                 ) {
                     Text(
-                        i18n("确认清空整层", "Clear entire layer?", "Hapus seluruh lapisan?"),
+                        i18n("确认清空整层", "Clear entire layer?", "Hapus seluruh lapisan?", "Очистить весь слой?"),
                         color = Ep.Danger, fontSize = 14.sp, fontWeight = FontWeight.Medium
                     )
                     Spacer(Modifier.height(8.dp))
@@ -183,16 +183,16 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                             "将清空当前图层的全部地块，且不可撤销。",
                             "This will clear all tiles on the current layer. It cannot be undone.",
                             "Ini akan menghapus semua ubin pada lapisan saat ini dan tidak dapat dibatalkan."
-                        ),
+                        , "Это очистит все плитки на текущем слое. Это невозможно отменить."),
                         color = Ep.Text, fontSize = 9.sp, lineHeight = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        MapToolDialogBtn(i18n("取消", "Cancel", "Batal"), danger = false) {
+                        MapToolDialogBtn(i18n("取消", "Cancel", "Batal", "Отмена"), danger = false) {
                             confirmClearLayer = false
                         }
                         Spacer(Modifier.width(8.dp))
-                        MapToolDialogBtn(i18n("确认清空", "Clear", "Hapus"), danger = true) {
+                        MapToolDialogBtn(i18n("确认清空", "Clear", "Hapus", "Прозрачный"), danger = true) {
                             confirmClearLayer = false
                             val tab = MapHub.activeTab()
                             if (tab != null && tab.wTiles > 0 && tab.hTiles > 0) {
@@ -321,7 +321,10 @@ private fun TilingRoleToolSubmenu(mode: Int) {
     if (enabledObj != null) {
         Spacer(Modifier.height(6.dp))
         Text(
-            i18n("当前平铺对象：${enabledObj.name}；点按地图地块按${if (outer) "外八角" else "内四角"}处理并显示标记"),
+            i18n("当前平铺对象：${enabledObj.name}；点按地图地块按${if (outer) "外八角" else "内四角"}处理并显示标记",
+            "Current tiling object: ${enabledObj.name}; tap map tiles to process and mark them as ${if (outer) "Outer 8" else "Inner 4"}",
+            "Objek ubin saat ini: ${enabledObj.name}; ketuk ubin peta untuk memproses dan menandainya sebagai ${if (outer) "Luar 8" else "Dalam 4"}",
+            "Текущий объект мощения: ${enabledObj.name}; нажмите на тайлы карты, чтобы обработать и отметить их как ${if (outer) "Внешние 8" else "Внутренние 4"}"),
             color = Ep.Sub, fontSize = 8.sp, maxLines = 2
         )
     }

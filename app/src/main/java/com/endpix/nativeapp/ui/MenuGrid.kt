@@ -50,10 +50,15 @@ fun SquareBtn(
             else EpIcon(icon, tint, size = 17.dp, enabled = !dim)
         }
         Spacer(Modifier.height(1.dp))
+        val compact = !I18n.isChinese()
         Text(
             label,
             color = if (selected) Color.Black else if (dim) Ep.Sub else Ep.Text,
-            fontSize = 8.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
+            fontSize = if (compact) 6.2.sp else 8.sp,
+            lineHeight = if (compact) 6.6.sp else 8.sp,
+            maxLines = if (compact) 2 else 1,
+            softWrap = compact,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }

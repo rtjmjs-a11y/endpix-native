@@ -175,9 +175,9 @@ private fun hex8(c: Int): String =
 
 // 预设名是持久化数据(存储保持中文): "当前色板"/"预设N" 只在显示时翻译
 private fun presetDisplayName(name: String): String {
-    if (name == "当前色板") return i18n("当前色板", "Current palette", "Palet saat ini")
+    if (name == "当前色板") return i18n("当前色板", "Current palette", "Palet saat ini", "Текущая палитра")
     val m = Regex("^预设(\\d+)$").matchEntire(name) ?: return name
-    return i18n("预设${m.groupValues[1]}", "Preset ${m.groupValues[1]}", "Preset ${m.groupValues[1]}")
+    return i18n("预设${m.groupValues[1]}", "Preset ${m.groupValues[1]}", "Preset ${m.groupValues[1]}", "Предустановка ${m.groupValues[1]}")
 }
 
 // 中间色算法已移到 MixPick.kt(mixMidpointColor)，由色板子菜单的两色混合使用
@@ -262,7 +262,7 @@ fun PaletteDialog(
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
-                ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 9.sp) }
+                ) { Text(i18n("关闭", "Close", "Tutup", "Закрывать"), color = Ep.DangerSoft, fontSize = 9.sp) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
 
@@ -327,7 +327,7 @@ fun PaletteDialog(
 
                 // ---- 当前色板: 点格取色; 编辑模式下点格=用当前画笔色覆盖 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(i18n("当前色板 · ${palette.size} 色", "Current palette · ${palette.size} colors", "Palet saat ini · ${palette.size} warna"), color = Ep.Sub, fontSize = 10.sp,
+                    Text(i18n("当前色板 · ${palette.size} 色", "Current palette · ${palette.size} colors", "Palet saat ini · ${palette.size} warna", "Текущая палитра · ${palette.size} цветов"), color = Ep.Sub, fontSize = 10.sp,
                         modifier = Modifier.weight(1f))
                     PalEditSwitch(editing) {
                         editing = !editing
@@ -354,7 +354,7 @@ fun PaletteDialog(
                             .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(i18n("当前画笔色 #${hex8(brushColor)}", "Current brush #${hex8(brushColor)}", "Kuas saat ini #${hex8(brushColor)}"), color = Ep.Text, fontSize = 9.sp,
+                    Text(i18n("当前画笔色 #${hex8(brushColor)}", "Current brush #${hex8(brushColor)}", "Kuas saat ini #${hex8(brushColor)}", "Текущая кисть №${hex8(brushColor)}"), color = Ep.Text, fontSize = 9.sp,
                         modifier = Modifier.weight(1f))
                     PalBtn(i18n("填入选中"), true) { setSlot(selectedIdx) }
                 }
@@ -411,7 +411,7 @@ fun PaletteDialog(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(i18n("${p.name} · ${p.colors.size} 色",
                                         "${presetDisplayName(p.name)} · ${p.colors.size} colors",
-                                        "${presetDisplayName(p.name)} · ${p.colors.size} warna"),
+                                        "${presetDisplayName(p.name)} · ${p.colors.size} warna", "${presetDisplayName(p.name)} · ${p.colors.size} цвета"),
                                     color = Ep.Text, fontSize = 10.sp, maxLines = 1,
                                     modifier = Modifier.weight(1f))
                                 PalBtn(i18n("应用"), true) { onPresetApply(i) }
@@ -455,12 +455,12 @@ fun PaletteDialog(
         val pp = presets.getOrNull(confirmDelPreset)
         val pname = pp?.name ?: ""
         EpConfirmDialog(
-            title = i18n("确认删除预设", "Delete preset?", "Hapus preset?"),
+            title = i18n("确认删除预设", "Delete preset?", "Hapus preset?", "Удалить пресет?"),
             message = i18n(
                 "确定删除调色板预设「$pname」？",
                 "Delete palette preset “$pname”?",
                 "Hapus preset palet “$pname”?"
-            ),
+            , "Удалить предустановку палитры «$pname»?"),
             onDismiss = { confirmDelPreset = -1 },
             onConfirm = {
                 val idx = confirmDelPreset

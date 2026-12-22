@@ -137,14 +137,14 @@ object AudioConvert {
         }
         if (!opened) throw IllegalStateException(i18n("无法打开音频（文件可能已损坏）",
             "Cannot open audio (the file may be corrupted)",
-            "Tidak bisa membuka audio (file mungkin rusak)"))
+            "Tidak bisa membuka audio (file mungkin rusak)", "Невозможно открыть аудио (возможно, файл поврежден)"))
         var track = -1
         for (i in 0 until ex.trackCount) {
             val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
             if (m.startsWith("audio/")) { track = i; break }
         }
         if (track < 0) { ex.release(); throw IllegalStateException(i18n("文件里没有音频轨道",
-            "No audio track in the file", "Tidak ada trek audio di file")) }
+            "No audio track in the file", "Tidak ada trek audio di file", "В файле нет звуковой дорожки")) }
         ex.selectTrack(track)
         return ex to track
     }
@@ -229,14 +229,14 @@ object AudioConvert {
         val srcFmt = ex.getTrackFormat(track)
         val mime = srcFmt.getString(MediaFormat.KEY_MIME)
             ?: throw IllegalStateException(i18n("无法识别音频编码", "Unrecognized audio codec",
-                "Codec audio tidak dikenali"))
+                "Codec audio tidak dikenali", "Неопознанный аудиокодек"))
         val durationUs = srcFmt.getLongOr(MediaFormat.KEY_DURATION, 0L)
         val decoder = try {
             MediaCodec.createDecoderByType(mime)
         } catch (e: Throwable) {
             ex.release()
             throw IllegalStateException(i18n("设备不支持解码 $mime", "Device cannot decode $mime",
-                "Perangkat tidak bisa mendekode $mime"))
+                "Perangkat tidak bisa mendekode $mime", "Устройство не может декодировать $mime"))
         }
         var outCh = srcFmt.getIntOr(MediaFormat.KEY_CHANNEL_COUNT, 2).coerceAtLeast(1)
         var outRate = srcFmt.getIntOr(MediaFormat.KEY_SAMPLE_RATE, 44100).coerceAtLeast(1)
@@ -370,7 +370,7 @@ object AudioConvert {
             }
             val os = ctx.contentResolver.openOutputStream(outUri)
                 ?: throw IllegalStateException(i18n("无法写入目标文件", "Cannot write target file",
-                    "Tidak bisa menulis file tujuan"))
+                    "Tidak bisa menulis file tujuan", "Невозможно записать целевой файл"))
             os.use { out ->
                 out.write(wavHeader(dataBytes, outRate, outCh))
                 FileInputStream(tmp).use { ins -> ins.copyTo(out, 1 shl 16) }
@@ -438,7 +438,7 @@ object AudioConvert {
                             trackIndex = mux.addTrack(e.outputFormat)
                             if (trackIndex < 0) throw IllegalStateException(i18n(
                                 "OGG 封装不支持 Opus 轨道", "OGG muxer does not support Opus tracks",
-                                "Muxer OGG tidak mendukung trek Opus"))
+                                "Muxer OGG tidak mendukung trek Opus", "Мультиплексор OGG не поддерживает треки Opus."))
                             mux.start()
                             muxStarted = true
                         }
@@ -472,10 +472,10 @@ object AudioConvert {
                         if (ii < 0) drainEncoder(false)
                     }
                     if (ii < 0) throw IllegalStateException(i18n("Opus 编码器输入超时",
-                        "Opus encoder input timed out", "Input encoder Opus timeout"))
+                        "Opus encoder input timed out", "Input encoder Opus timeout", "Тайм-аут ввода кодировщика Opus истек"))
                     val ib = e.getInputBuffer(ii)
                     if (ib == null) throw IllegalStateException(i18n("Opus 编码器输入缓冲为空",
-                        "Opus encoder input buffer is empty", "Buffer input encoder Opus kosong"))
+                        "Opus encoder input buffer is empty", "Buffer input encoder Opus kosong", "Входной буфер кодера Opus пуст."))
                     ib.clear()
                     ib.order(ByteOrder.LITTLE_ENDIAN)
                     val sb = ib.asShortBuffer()
@@ -536,7 +536,7 @@ object AudioConvert {
                 true
             }
             val e = enc ?: throw IllegalStateException(i18n("没有可解码的音频数据",
-                "No decodable audio data", "Tidak ada data audio yang bisa didekode"))
+                "No decodable audio data", "Tidak ada data audio yang bisa didekode", "Нет декодируемых аудиоданных"))
             resampler.flush()
             if (pendingN > 0) {
                 // 最后不足 20ms 的部分补静音成整帧再送编码器(部分编码器只收整帧)
@@ -559,7 +559,7 @@ object AudioConvert {
                 drainEncoder(true)
             }
             if (!muxStarted) throw IllegalStateException(i18n("Opus 编码无输出",
-                "Opus encoder produced no output", "Encoder Opus tidak menghasilkan output"))
+                "Opus encoder produced no output", "Encoder Opus tidak menghasilkan output", "Кодер Opus не выдал выходных данных"))
 
             mux.stop()
             mux.release()
@@ -567,7 +567,7 @@ object AudioConvert {
 
             val os = ctx.contentResolver.openOutputStream(outUri)
                 ?: throw IllegalStateException(i18n("无法写入目标文件", "Cannot write target file",
-                    "Tidak bisa menulis file tujuan"))
+                    "Tidak bisa menulis file tujuan", "Невозможно записать целевой файл"))
             os.use { out ->
                 FileInputStream(tmp).use { ins -> ins.copyTo(out, 1 shl 16) }
                 out.flush()

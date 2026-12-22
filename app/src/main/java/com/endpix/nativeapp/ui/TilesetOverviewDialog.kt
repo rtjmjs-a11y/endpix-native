@@ -446,15 +446,15 @@ fun TilesetOverviewDialog() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset"), !boardMode && !mergeMode) {
+                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset", "Тайлсеты"), !boardMode && !mergeMode) {
                             boardMode = false
                             mergeMode = false
                         }
-                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan"), boardMode) {
+                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan", "Сборка"), boardMode) {
                             boardMode = true
                             mergeMode = false
                         }
-                        ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan"), mergeMode) {
+                        ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan", "Объединено"), mergeMode) {
                             boardMode = false
                             mergeMode = true
                         }
@@ -476,26 +476,26 @@ fun TilesetOverviewDialog() {
                     if (boardMode) {
                         val ft = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                         val text = if (asmLoading) {
-                            i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…")
+                            i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…", "Загрузка собранных наборов тайлов…")
                         } else if (ft != null) {
                             val g = asmGrids[ft.id] ?: intArrayOf(ft.cols, ft.rows, 0)
                             val gw = g.getOrNull(0) ?: ft.cols
                             val gh = g.getOrNull(1) ?: ft.rows
                             val gc = g.getOrNull(2) ?: 0
                             val toolHint = when (asmTool) {
-                                1 -> i18n("外八：点地块绑定当前平铺对象", "Outer: tap a tile to bind current tiling object", "Luar: ketuk ubin untuk mengikat objek pemataan saat ini")
-                                2 -> i18n("内四：点地块绑定当前平铺对象", "Inner: tap a tile to bind current tiling object", "Dalam: ketuk ubin untuk mengikat objek pemataan saat ini")
-                                3 -> i18n("中心：点选地块后保存类型", "Center: tap tiles then save type", "Tengah: ketuk ubin lalu simpan tipe")
-                                else -> i18n("点地块选用 / 长按拖选印章", "tap to use / long-press to stamp", "ketuk untuk pakai / tekan lama untuk stempel")
+                                1 -> i18n("外八：点地块绑定当前平铺对象", "Outer: tap a tile to bind current tiling object", "Luar: ketuk ubin untuk mengikat objek pemataan saat ini", "Внешний: коснитесь плитки, чтобы связать текущий объект плитки.")
+                                2 -> i18n("内四：点地块绑定当前平铺对象", "Inner: tap a tile to bind current tiling object", "Dalam: ketuk ubin untuk mengikat objek pemataan saat ini", "Внутренний: коснитесь плитки, чтобы связать текущий объект плитки.")
+                                3 -> i18n("中心：点选地块后保存类型", "Center: tap tiles then save type", "Tengah: ketuk ubin lalu simpan tipe", "В центре: коснитесь плиток, затем сохраните тип.")
+                                else -> i18n("点地块选用 / 长按拖选印章", "tap to use / long-press to stamp", "ketuk untuk pakai / tekan lama untuk stempel", "нажмите, чтобы использовать / нажмите и удерживайте, чтобы поставить штамп")
                             }
                             val setTitle = MapHub.assembleSetTitle(ft)
                             i18n("$setTitle · ${gw}×${gh} 格 · ${gc} 块 · $toolHint",
                                 "$setTitle · ${gw}×${gh} tiles · $gc tiles · $toolHint",
-                                "$setTitle · ${gw}×${gh} ubin · $gc ubin · $toolHint")
+                                "$setTitle · ${gw}×${gh} ubin · $gc ubin · $toolHint", "$setTitle · ${gw}×${gh} плитки · $gc плитки · $toolHint")
                         } else {
                             i18n("组装块 · ${boardList.size} 个 · 点块查看/选用",
                                 "Assemblies · ${boardList.size} · tap a block to view/use",
-                                "Rakitan · ${boardList.size} · ketuk blok untuk lihat/pakai")
+                                "Rakitan · ${boardList.size} · ketuk blok untuk lihat/pakai", "Сборки · ${boardList.size} · коснитесь блока, чтобы просмотреть/использовать")
                         }
                         Text(
                             text,
@@ -509,7 +509,7 @@ fun TilesetOverviewDialog() {
                             if (lay == null) i18n("无地块集")
                             else i18n("合并集 · ${lay.cols}×${lay.rows} 格 · ${blocks.size} 块 · 点选地块选用",
                                 "Merged · ${lay.cols}×${lay.rows} tiles · ${blocks.size} blocks · tap to use",
-                                "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk untuk pakai"),
+                                "Gabungan · ${lay.cols}×${lay.rows} ubin · ${blocks.size} blok · ketuk untuk pakai", "Объединено · ${lay.cols}×${lay.rows} плиток · ${blocks.size} блоков · коснитесь, чтобы использовать"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -528,7 +528,7 @@ fun TilesetOverviewDialog() {
                                 i18n("组装块选片：先点一个地块集块 → 在放大块里点选要放入的地块")
                             else i18n("${blocks.size} 块 · ${cols}×${rows} 格 · ${bmp.width}×${bmp.height}px",
                                 "${blocks.size} blocks · ${cols}×${rows} · ${bmp.width}×${bmp.height}px",
-                                "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
+                                "${blocks.size} blok · ${cols}×${rows} · ${bmp.width}×${bmp.height}px", "${blocks.size} блоков · ${cols}×${rows} · ${bmp.width}×${bmp.height}px"),
                             color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -560,12 +560,12 @@ fun TilesetOverviewDialog() {
                     val focusTs = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                     if (asmLoading) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…"),
+                            Text(i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…", "Загрузка собранных наборов тайлов…"),
                                 color = Ep.Sub, fontSize = 11.sp)
                         }
                     } else if (boardList.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan"),
+                            Text(i18n("还没有组装地块集", "No assembled tilesets yet", "Belum ada tileset rakitan", "Собранных тайлсетов пока нет."),
                                 color = Ep.Sub, fontSize = 11.sp)
                         }
                     } else if (focusTs != null) {
@@ -695,7 +695,7 @@ fun TilesetOverviewDialog() {
                                     } else {
                                         android.widget.Toast.makeText(
                                             ctx,
-                                            i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
+                                            i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia", "Нет доступных плиток"),
                                             android.widget.Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -709,12 +709,12 @@ fun TilesetOverviewDialog() {
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     horizontalAlignment = Alignment.Start
                                 ) {
-                                    MergeToolBtn(i18n("中心", "Center", "Tengah"), 95, asmTool == 3) {
+                                    MergeToolBtn(i18n("中心", "Center", "Tengah", "Центр"), 95, asmTool == 3) {
                                         asmTool = 3
                                         asmLastEditTool = 3
                                         asmEditingCenterId = 0
                                     }
-                                    MergeToolBtn(i18n("外八", "Outer", "Luar"), 96, asmTool == 1) {
+                                    MergeToolBtn(i18n("外八", "Outer", "Luar", "Внешний"), 96, asmTool == 1) {
                                         if (asmTool == 3) {
                                             asmEditingCenterId = 0
                                             asmCenterSelected = emptySet()
@@ -722,7 +722,7 @@ fun TilesetOverviewDialog() {
                                         asmTool = 1
                                         asmLastEditTool = 1
                                     }
-                                    MergeToolBtn(i18n("内四", "Inner", "Dalam"), 97, asmTool == 2) {
+                                    MergeToolBtn(i18n("内四", "Inner", "Dalam", "Внутренний"), 97, asmTool == 2) {
                                         if (asmTool == 3) {
                                             asmEditingCenterId = 0
                                             asmCenterSelected = emptySet()
@@ -733,9 +733,9 @@ fun TilesetOverviewDialog() {
                                     if (asmTool == 2) {
                                         MergeToolBtn(
                                             if (asmInnerOnlyView)
-                                                i18n("四格内四", "4-cell inner", "Dalam 4 sel")
+                                                i18n("四格内四", "4-cell inner", "Dalam 4 sel", "4-ячеечный внутренний")
                                             else
-                                                i18n("九格内四", "9-cell inner", "Dalam 9 sel"),
+                                                i18n("九格内四", "9-cell inner", "Dalam 9 sel", "9-ячеечный внутренний"),
                                             -1, asmInnerOnlyView
                                         ) {
                                             asmInnerOnlyView = !asmInnerOnlyView
@@ -743,12 +743,12 @@ fun TilesetOverviewDialog() {
                                         }
                                     }
                                     if (asmTool == 3) {
-                                        MergeToolBtn(i18n("自动同类", "Auto same", "Otomatis sama"), -1, false) {
+                                        MergeToolBtn(i18n("自动同类", "Auto same", "Otomatis sama", "Авто то же самое"), -1, false) {
                                             val ref = if (asmCenterLastPick > 0) asmCenterLastPick else MapHub.selectedTile
                                             if (ref <= 0) {
                                                 android.widget.Toast.makeText(
                                                     ctx,
-                                                    i18n("先点选一个参考地块", "Tap a reference tile first", "Ketuk ubin referensi terlebih dahulu"),
+                                                    i18n("先点选一个参考地块", "Tap a reference tile first", "Ketuk ubin referensi terlebih dahulu", "Сначала коснитесь контрольной плитки"),
                                                     android.widget.Toast.LENGTH_SHORT
                                                 ).show()
                                             } else {
@@ -765,13 +765,13 @@ fun TilesetOverviewDialog() {
                                                         asmCenterLastPick = ref
                                                         android.widget.Toast.makeText(
                                                             ctx,
-                                                            i18n("已自动选取 ${same.size} 个同像素类型地块", "Auto-selected ${same.size} same-pixel tiles", "Otomatis memilih ${same.size} ubin bertipe piksel sama"),
+                                                            i18n("已自动选取 ${same.size} 个同像素类型地块", "Auto-selected ${same.size} same-pixel tiles", "Otomatis memilih ${same.size} ubin bertipe piksel sama", "Автоматически выбранные плитки с одинаковым пикселем ${same.size}"),
                                                             android.widget.Toast.LENGTH_SHORT
                                                         ).show()
                                                     } else {
                                                         android.widget.Toast.makeText(
                                                             ctx,
-                                                            i18n("未找到同像素类型的地块", "No same-pixel tiles found", "Tidak ditemukan ubin bertipe piksel sama"),
+                                                            i18n("未找到同像素类型的地块", "No same-pixel tiles found", "Tidak ditemukan ubin bertipe piksel sama", "Однопиксельные плитки не найдены"),
                                                             android.widget.Toast.LENGTH_SHORT
                                                         ).show()
                                                     }
@@ -779,7 +779,7 @@ fun TilesetOverviewDialog() {
                                             }
                                         }
                                     }
-                                    MergeToolBtn(i18n("自动生成平铺", "Auto tiling", "Buat pemataan otomatis"), -1, false) {
+                                    MergeToolBtn(i18n("自动生成平铺", "Auto tiling", "Buat pemataan otomatis", "Автоматическая укладка плитки"), -1, false) {
                                         scope.launch {
                                             val res = withContext(Dispatchers.Default) {
                                                 try {
@@ -793,13 +793,13 @@ fun TilesetOverviewDialog() {
                                                     ctx,
                                                     i18n("已根据全部地块集生成平铺：${res.objects} 个对象（新建 ${res.createdObjects}）· ${res.types} 种地块类型（新建 ${res.createdTypes}）",
                                                         "Generated tiling from all tilesets: ${res.objects} objects (${res.createdObjects} new) · ${res.types} tile types (${res.createdTypes} new)",
-                                                        "Pemataan dibuat dari semua tileset: ${res.objects} objek (${res.createdObjects} baru) · ${res.types} tipe ubin (${res.createdTypes} baru)"),
+                                                        "Pemataan dibuat dari semua tileset: ${res.objects} objek (${res.createdObjects} baru) · ${res.types} tipe ubin (${res.createdTypes} baru)", "Сгенерированные тайлы из всех наборов тайлов: ${res.objects} объекты (${res.createdObjects} новые) · ${res.types} типы тайлов (${res.createdTypes} новые)"),
                                                     android.widget.Toast.LENGTH_LONG
                                                 ).show()
                                             } else {
                                                 android.widget.Toast.makeText(
                                                     ctx,
-                                                    i18n("自动生成平铺失败", "Auto tiling failed", "Gagal membuat pemataan otomatis"),
+                                                    i18n("自动生成平铺失败", "Auto tiling failed", "Gagal membuat pemataan otomatis", "Не удалось выполнить автоматическое разбиение"),
                                                     android.widget.Toast.LENGTH_SHORT
                                                 ).show()
                                             }
@@ -815,7 +815,7 @@ fun TilesetOverviewDialog() {
                                 horizontalAlignment = Alignment.End
                             ) {
                                 if (asmTool in 1..3) {
-                                    MergeToolBtn(i18n("平铺对象", "Tiling objects", "Objek pemataan"), 98, asmTilingPanel) {
+                                    MergeToolBtn(i18n("平铺对象", "Tiling objects", "Objek pemataan", "Мозаичное размещение объектов"), 98, asmTilingPanel) {
                                         asmTilingPanel = !asmTilingPanel
                                     }
                                 }
@@ -838,9 +838,9 @@ fun TilesetOverviewDialog() {
                                 if (asmTool == 3) {
                                     MergeToolBtn(
                                         if (asmEditingCenterId > 0)
-                                            i18n("保存修改(${asmCenterSelected.size})", "Save changes (${asmCenterSelected.size})", "Simpan perubahan (${asmCenterSelected.size})")
+                                            i18n("保存修改(${asmCenterSelected.size})", "Save changes (${asmCenterSelected.size})", "Simpan perubahan (${asmCenterSelected.size})", "Сохранить изменения (${asmCenterSelected.size})")
                                         else
-                                            i18n("保存类型(${asmCenterSelected.size})", "Save type (${asmCenterSelected.size})", "Simpan tipe (${asmCenterSelected.size})"),
+                                            i18n("保存类型(${asmCenterSelected.size})", "Save type (${asmCenterSelected.size})", "Simpan tipe (${asmCenterSelected.size})", "Тип сохранения (${asmCenterSelected.size})"),
                                         -1, false
                                     ) {
                                         if (asmCenterSelected.isNotEmpty()) {
@@ -855,7 +855,7 @@ fun TilesetOverviewDialog() {
                                                         ctx,
                                                         i18n("已更新地块类型：${ct.name}（${ct.tileIds.size} 个地块）",
                                                             "Updated tile type: ${ct.name} (${ct.tileIds.size} tiles)",
-                                                            "Tipe ubin diperbarui: ${ct.name} (${ct.tileIds.size} ubin)"),
+                                                            "Tipe ubin diperbarui: ${ct.name} (${ct.tileIds.size} ubin)", "Обновлен тип плитки: ${ct.name} (${ct.tileIds.size} плитки)"),
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -867,7 +867,7 @@ fun TilesetOverviewDialog() {
                                                         ctx,
                                                         i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）",
                                                             "Saved tile type: ${ct.name} (${ct.tileIds.size} tiles)",
-                                                            "Tipe ubin disimpan: ${ct.name} (${ct.tileIds.size} ubin)"),
+                                                            "Tipe ubin disimpan: ${ct.name} (${ct.tileIds.size} ubin)", "Тип сохраненной плитки: ${ct.name} (${ct.tileIds.size} плитки)"),
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -875,12 +875,12 @@ fun TilesetOverviewDialog() {
                                         } else {
                                             android.widget.Toast.makeText(
                                                 ctx,
-                                                i18n("先点选至少一个地块", "Select at least one tile first", "Pilih setidaknya satu ubin terlebih dahulu"),
+                                                i18n("先点选至少一个地块", "Select at least one tile first", "Pilih setidaknya satu ubin terlebih dahulu", "Сначала выберите хотя бы одну плитку"),
                                                 android.widget.Toast.LENGTH_SHORT
                                             ).show()
                                         }
                                     }
-                                    MergeToolBtn(i18n("清空", "Clear", "Kosongkan"), -1, false) {
+                                    MergeToolBtn(i18n("清空", "Clear", "Kosongkan", "Прозрачный"), -1, false) {
                                         asmCenterSelected = emptySet()
                                     }
                                 }
@@ -889,9 +889,9 @@ fun TilesetOverviewDialog() {
                             if (asmTool in 1..3) {
                                 Text(
                                     if (asmEnabledObj != null)
-                                        i18n("当前：${asmEnabledObj.name}", "Current: ${asmEnabledObj.name}", "Saat ini: ${asmEnabledObj.name}")
+                                        i18n("当前：${asmEnabledObj.name}", "Current: ${asmEnabledObj.name}", "Saat ini: ${asmEnabledObj.name}", "Текущий: ${asmEnabledObj.name}")
                                     else
-                                        i18n("未选择平铺对象", "No tiling object selected", "Belum ada objek pemataan dipilih"),
+                                        i18n("未选择平铺对象", "No tiling object selected", "Belum ada objek pemataan dipilih", "Объект мозаики не выбран"),
                                     color = if (asmEnabledObj != null) Ep.Text else Ep.Sub,
                                     fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -1133,7 +1133,7 @@ fun TilesetOverviewDialog() {
                                         } else {
                                             android.widget.Toast.makeText(
                                                 ctx,
-                                                i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia"),
+                                                i18n("没有可用地块", "No tiles available", "Tidak ada ubin tersedia", "Нет доступных плиток"),
                                                 android.widget.Toast.LENGTH_SHORT
                                             ).show()
                                         }
@@ -1200,7 +1200,7 @@ fun TilesetOverviewDialog() {
                                                         centerLastPick = ref
                                                         android.widget.Toast.makeText(
                                                             ctx,
-                                                            i18n("已自动选取 ${same.size} 个同像素类型地块"),
+                                                            i18n("已自动选取 ${same.size} 个同像素类型地块", "${same.size} tiles of the same pixel type have been automatically selected", "${same.size} paket dengan jenis piksel yang sama telah dipilih secara otomatis", "${same.size} автоматически выбраны тайлы одного типа пикселей"),
                                                             android.widget.Toast.LENGTH_SHORT
                                                         ).show()
                                                     } else {
@@ -1226,7 +1226,7 @@ fun TilesetOverviewDialog() {
                                                 if (res != null) {
                                                     android.widget.Toast.makeText(
                                                         ctx,
-                                                        i18n("已根据全部地块集生成平铺：${res.objects} 个对象（新建 ${res.createdObjects}）· ${res.types} 种地块类型（新建 ${res.createdTypes}）"),
+                                                        i18n("已根据全部地块集生成平铺：${res.objects} 个对象（新建 ${res.createdObjects}）· ${res.types} 种地块类型（新建 ${res.createdTypes}）", "Tiles generated from all tilesets: ${res.objects} objects (new ${res.createdObjects}) · ${res.types} tile types (new ${res.createdTypes})", "Ubin yang dihasilkan dari semua kumpulan parsel: ${res.objects} objek (baru ${res.createdObjects}) · ${res.types} jenis parsel (baru ${res.createdTypes})", "Тайлы, созданные из всех наборов тайлов: ${res.objects} объекты (новый ${res.createdObjects}) · ${res.types} типы тайлов (новый ${res.createdTypes})"),
                                                         android.widget.Toast.LENGTH_LONG
                                                     ).show()
                                                 } else {
@@ -1293,9 +1293,9 @@ fun TilesetOverviewDialog() {
                                 if (mergeTool == 3) {
                                     MergeToolBtn(
                                         if (editingCenterId > 0)
-                                            i18n("保存修改(${centerSelected.size})")
+                                            i18n("保存修改(${centerSelected.size})", "Save changes(${centerSelected.size})", "Simpan perubahan (${centerSelected.size})", "Сохранить изменения(${centerSelected.size})")
                                         else
-                                            i18n("保存类型(${centerSelected.size})"),
+                                            i18n("保存类型(${centerSelected.size})", "Save type(${centerSelected.size})", "Simpan jenis (${centerSelected.size})", "Тип сохранения(${centerSelected.size})"),
                                         -1, false
                                     ) {
                                         if (centerSelected.isNotEmpty()) {
@@ -1308,7 +1308,7 @@ fun TilesetOverviewDialog() {
                                                 if (ct != null) {
                                                     android.widget.Toast.makeText(
                                                         ctx,
-                                                        i18n("已更新地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                        i18n("已更新地块类型：${ct.name}（${ct.tileIds.size} 个地块）", "Updated tile type: ${ct.name} (${ct.tileIds.size} tiles)", "Jenis paket yang diperbarui: ${ct.name} (${ct.tileIds.size} paket)", "Обновлен тип посылки: ${ct.name} (${ct.tileIds.size} посылки)"),
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -1318,7 +1318,7 @@ fun TilesetOverviewDialog() {
                                                 if (ct != null) {
                                                     android.widget.Toast.makeText(
                                                         ctx,
-                                                        i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）"),
+                                                        i18n("已保存地块类型：${ct.name}（${ct.tileIds.size} 个地块）", "Saved tile types: ${ct.name} (${ct.tileIds.size} tiles)", "Jenis paket yang disimpan: ${ct.name} (${ct.tileIds.size} paket)", "Сохраненные типы посылок: ${ct.name} (${ct.tileIds.size} посылки)"),
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -1336,7 +1336,7 @@ fun TilesetOverviewDialog() {
                             // 底部居中: 仅在平铺编辑模式显示当前平铺对象名
                             if (mergeTool == 1 || mergeTool == 2 || mergeTool == 3) {
                                 Text(
-                                    if (enabledObj != null) i18n("当前：${enabledObj.name}") else i18n("未选择平铺对象"),
+                                    if (enabledObj != null) i18n("当前：${enabledObj.name}", "Current:${enabledObj.name}", "Saat ini: ${enabledObj.name}", "Текущий:${enabledObj.name}") else i18n("未选择平铺对象"),
                                     color = if (enabledObj != null) Ep.Text else Ep.Sub,
                                     fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -2548,7 +2548,7 @@ private fun buildTilePropItems(
             "带 TSX 属性的地块",
             "Tiles with TSX properties",
             "Ubin dengan properti TSX"
-        ),
+        , "Плитки со свойствами TSX"),
         valueType = "",
     ))
     // 原版 TSX 的每个 property(name, value) 逐项列出, 按 代码表分类→代码表顺序→属性值 排序
@@ -2586,7 +2586,7 @@ private fun buildTilePropItems(
         count = total,
         kind = TilePropCatalog.KIND_ALL_TILES,
         code = "",
-        description = i18n("合并集全部地块", "All merged tiles", "Semua ubin gabungan"),
+        description = i18n("合并集全部地块", "All merged tiles", "Semua ubin gabungan", "Все объединенные плитки"),
         valueType = "",
     ))
     items.add(TilePropListItem(
@@ -2599,7 +2599,7 @@ private fun buildTilePropItems(
             "没有任何属性的地块",
             "Tiles without properties",
             "Ubin tanpa properti"
-        ),
+        , "Плитки без свойств"),
         valueType = "",
     ))
     return items
@@ -2673,7 +2673,7 @@ private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> U
                 }
             }
             Text(
-                i18n("选取整个", "Select all", "Pilih semua"),
+                i18n("选取整个", "Select all", "Pilih semua", "Выбрать все"),
                 color = Ep.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
             )
@@ -3443,7 +3443,7 @@ private fun AssembledBoardView(
         Spacer(Modifier.height(2.dp))
         Text(
             if (swapMode) {
-                if (swapFirst >= 0) i18n("交换：再点另一格与第 ${swapFirst + 1} 格互换")
+                if (swapFirst >= 0) i18n("交换：再点另一格与第 ${swapFirst + 1} 格互换", "Exchange: Click another cell to exchange with the ${swapFirst + 1} cell", "Pertukaran: Klik sel lain untuk bertukar dengan sel ${swapFirst + 1}", "Обмен: щелкните другую ячейку, чтобы обменять ее на ячейку ${swapFirst + 1}.")
                 else i18n("交换：点两格互换位置")
             } else {
                 i18n("点一格选中，再选片 / 交换 / 清空 / 选用")

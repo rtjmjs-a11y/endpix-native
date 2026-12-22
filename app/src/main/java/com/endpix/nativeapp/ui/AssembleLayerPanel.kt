@@ -142,13 +142,13 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         // ---- 头部 ----
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                i18n("组装块图层", "Assembly layers", "Lapisan rakitan"),
+                i18n("组装块图层", "Assembly layers", "Lapisan rakitan", "Слои сборки"),
                 color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, softWrap = false
             )
             Spacer(Modifier.weight(1f))
             Text(
-                i18n("${items.size} 集", "${items.size} sets", "${items.size} set"),
+                i18n("${items.size} 集", "${items.size} sets", "${items.size} set", "${items.size} наборов"),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
             )
             Spacer(Modifier.width(8.dp))
@@ -167,7 +167,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                i18n("+ 创建组装块", "+ Create assembly", "+ Buat rakitan"),
+                i18n("+ 创建组装块", "+ Create assembly", "+ Buat rakitan", "+ Создать сборку"),
                 color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
             )
@@ -176,7 +176,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         // ---- 创建集列表 ----
         Spacer(Modifier.height(10.dp))
         Text(
-            i18n("创建集", "Creation sets", "Set pembuatan"),
+            i18n("创建集", "Creation sets", "Set pembuatan", "Наборы для создания"),
             color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, softWrap = false
         )
@@ -187,7 +187,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     "还没有创建集：点「+ 创建组装块」创建",
                     "No creation sets yet: tap “+ Create assembly” to create one",
                     "Belum ada set pembuatan: ketuk “+ Buat rakitan” untuk membuatnya"
-                ),
+                , "Наборов для создания пока нет: нажмите «+ Создать сборку», чтобы создать его."),
                 color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
                 modifier = Modifier.padding(vertical = 6.dp)
             )
@@ -198,8 +198,8 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     val layerCount = MapHub.setLayerIndices(o).size
                     val singleOnly = layerCount <= 1
                     val assignText = if (singleOnly)
-                        i18n("单层", "Single-layer", "Satu lapisan")
-                    else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
+                        i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
+                    else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
                     val createdText = if (o.createdAt > 0) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
@@ -208,13 +208,13 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             "${o.cols}×${o.rows} 格 · $assignText$createdText",
                             "${o.cols}×${o.rows} tiles · $assignText$createdText",
                             "${o.cols}×${o.rows} ubin · $assignText$createdText"
-                        )
+                        , "${o.cols}×${o.rows} плитки · $assignText$createdText")
                     } else {
                         i18n(
                             "${o.cols}×${o.rows} 格 · $assignText · $layerCount 层$createdText",
                             "${o.cols}×${o.rows} tiles · $assignText · $layerCount layers$createdText",
                             "${o.cols}×${o.rows} ubin · $assignText · $layerCount lapisan$createdText"
-                        )
+                        , "${o.cols}×${o.rows} плитки · $assignText · $layerCount слои$createdText")
                     }
                     AssembleSetRow(
                         o = o,
@@ -234,8 +234,8 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(10.dp))
             Text(
                 if (layerList.size <= 1)
-                    i18n("地图地块层 · 单层", "Map tile layer · Single-layer", "Lapisan ubin peta · Satu lapisan")
-                else i18n("地图地块层", "Map tile layers", "Lapisan ubin peta"),
+                    i18n("地图地块层 · 单层", "Map tile layer · Single-layer", "Lapisan ubin peta · Satu lapisan", "Слой тайлов карты · Однослойный")
+                else i18n("地图地块层", "Map tile layers", "Lapisan ubin peta", "Слои тайлов карты"),
                 color = Ep.Sub, fontSize = 8.5.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
             )
@@ -246,7 +246,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                         "当前地图没有地块层（触发器层不参与组装块）",
                         "The current map has no tile layers (trigger layers do not participate in assembly).",
                         "Peta saat ini tidak memiliki lapisan ubin (lapisan pemicu tidak ikut dalam rakitan)."
-                    ),
+                    , "На текущей карте нет слоёв тайлов (слои триггеров не участвуют в сборке)."),
                     color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
                     modifier = Modifier.padding(vertical = 6.dp)
                 )
@@ -260,7 +260,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                                 "${activeSet.cols}×${activeSet.rows} 格",
                                 "${activeSet.cols}×${activeSet.rows} tiles",
                                 "${activeSet.cols}×${activeSet.rows} ubin"
-                            ),
+                            , "${activeSet.cols}×${activeSet.rows} плитки"),
                             selected = idx == assembleActiveLayer,
                             onTap = { MapHub.selectAssembleLayer(idx) }
                         )
@@ -277,7 +277,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         val defSize = remember { MapHub.activeAssembleLayerSize() }
         var name by remember {
             mutableStateOf(
-                i18n("组装块$nextId", "Assembly $nextId", "Rakitan $nextId")
+                i18n("组装块$nextId", "Assembly $nextId", "Rakitan $nextId", "Сборка $nextId")
             )
         }
         var cols by remember { mutableStateOf(defSize.first.toString()) }
@@ -286,40 +286,40 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         var viewMode by remember { mutableStateOf(2) }
         AssembleDialogFrame(onDismiss = { creating = false }) {
             AssembleDialogHeader(
-                title = i18n("创建组装块", "Create assembly", "Buat rakitan"),
+                title = i18n("创建组装块", "Create assembly", "Buat rakitan", "Создать сборку"),
                 onClose = { creating = false }
             )
             Spacer(Modifier.height(8.dp))
-            AssembleTextField(i18n("名称", "Name", "Nama"), name) { name = it.take(24) }
+            AssembleTextField(i18n("名称", "Name", "Nama", "Имя"), name) { name = it.take(24) }
             Spacer(Modifier.height(5.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) {
                     AssembleNumField(
-                        i18n("宽（格）", "Width (tiles)", "Lebar (ubin)"),
+                        i18n("宽（格）", "Width (tiles)", "Lebar (ubin)", "Ширина (плитки)"),
                         cols
                     ) { cols = it }
                 }
                 Box(Modifier.weight(1f)) {
                     AssembleNumField(
-                        i18n("高（格）", "Height (tiles)", "Tinggi (ubin)"),
+                        i18n("高（格）", "Height (tiles)", "Tinggi (ubin)", "Высота (плитки)"),
                         rows
                     ) { rows = it }
                 }
             }
             Spacer(Modifier.height(7.dp))
             Text(
-                i18n("层类型", "Layer type", "Tipe lapisan"),
+                i18n("层类型", "Layer type", "Tipe lapisan", "Тип слоя"),
                 color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
             )
             Spacer(Modifier.height(3.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssembleModeOption(
-                    label = i18n("单层", "Single-layer", "Satu lapisan"),
+                    label = i18n("单层", "Single-layer", "Satu lapisan", "Однослойный"),
                     selected = viewMode == 2,
                     modifier = Modifier.weight(1f)
                 ) { viewMode = 2 }
                 AssembleModeOption(
-                    label = i18n("多层", "Multi-layer", "Multi-lapisan"),
+                    label = i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный"),
                     selected = viewMode == 0,
                     modifier = Modifier.weight(1f)
                 ) { viewMode = 0 }
@@ -330,17 +330,17 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     "单层=只创建当前地图地块层；多层=默认自动分配层：按地图全部地块层自动映射（不含触发器层），地块已分层只需映射属性。",
                     "Single-layer = create with only the active map tile layer; Multi-layer = defaults to auto-assigned layers: automatically mapped to all map tile layers (excluding trigger layers); tiles are already layered, only properties need mapping.",
                     "Satu lapisan = buat hanya dengan lapisan ubin peta aktif; Multi-lapisan = default lapisan otomatis: dipetakan otomatis ke semua lapisan ubin peta (tanpa lapisan pemicu); ubin sudah berlapis, hanya properti yang perlu dipetakan."
-                ),
+                , "Однослойный = создать только с активным слоем тайлов карты; Многослойный = по умолчанию автоматически назначаются слои: автоматически сопоставляются со всеми слоями тайлов карты (исключая триггерные слои); плитки уже многослойные, требуется сопоставление только свойств."),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                AssembleDialogBtn(i18n("取消", "Cancel", "Batal"), primary = false) {
+                AssembleDialogBtn(i18n("取消", "Cancel", "Batal", "Отмена"), primary = false) {
                     creating = false
                 }
                 Spacer(Modifier.width(5.dp))
-                AssembleDialogBtn(i18n("创建", "Create", "Buat"), primary = true) {
+                AssembleDialogBtn(i18n("创建", "Create", "Buat", "Создавать"), primary = true) {
                     val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: defSize.first
                     val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: defSize.second
                     MapHub.createAndSelectExtraTileset(c, r, name, viewMode)
@@ -359,22 +359,22 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         var confirmDelete by remember(editSet.id) { mutableStateOf(false) }
         AssembleDialogFrame(onDismiss = { editingSetId = null }) {
             AssembleDialogHeader(
-                title = i18n("编辑创建集", "Edit creation set", "Edit set pembuatan"),
+                title = i18n("编辑创建集", "Edit creation set", "Edit set pembuatan", "Изменить набор создания"),
                 onClose = { editingSetId = null }
             )
             Spacer(Modifier.height(8.dp))
-            AssembleTextField(i18n("名称", "Name", "Nama"), name) { name = it.take(24) }
+            AssembleTextField(i18n("名称", "Name", "Nama", "Имя"), name) { name = it.take(24) }
             Spacer(Modifier.height(5.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) {
                     AssembleNumField(
-                        i18n("宽（格）", "Width (tiles)", "Lebar (ubin)"),
+                        i18n("宽（格）", "Width (tiles)", "Lebar (ubin)", "Ширина (плитки)"),
                         cols
                     ) { cols = it }
                 }
                 Box(Modifier.weight(1f)) {
                     AssembleNumField(
-                        i18n("高（格）", "Height (tiles)", "Tinggi (ubin)"),
+                        i18n("高（格）", "Height (tiles)", "Tinggi (ubin)", "Высота (плитки)"),
                         rows
                     ) { rows = it }
                 }
@@ -383,34 +383,34 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             val editLayerCount = MapHub.setLayerIndices(editSet).size
             val editSingle = editLayerCount <= 1
             AssembleInfoRow(
-                i18n("层类型", "Layer type", "Tipe lapisan"),
+                i18n("层类型", "Layer type", "Tipe lapisan", "Тип слоя"),
                 if (editSingle)
-                    i18n("单层", "Single-layer", "Satu lapisan")
-                else i18n("多层", "Multi-layer", "Multi-lapisan")
+                    i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
+                else i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный")
             )
             AssembleInfoRow(
-                i18n("显示模式", "Display mode", "Mode tampilan"),
+                i18n("显示模式", "Display mode", "Mode tampilan", "Режим отображения"),
                 if (editSingle)
-                    i18n("单层", "Single", "Tunggal")
+                    i18n("单层", "Single", "Tunggal", "Одинокий")
                 else MapHub.assembleViewModeLong(editSet.viewMode)
             )
             if (!editSingle) {
                 AssembleInfoRow(
-                    i18n("层分配", "Layer assignment", "Penugasan lapisan"),
-                    i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis")
+                    i18n("层分配", "Layer assignment", "Penugasan lapisan", "Назначение слоев"),
+                    i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
                 )
             }
             AssembleInfoRow(
-                i18n("创建时间", "Created", "Dibuat"),
+                i18n("创建时间", "Created", "Dibuat", "Созданный"),
                 if (editSet.createdAt > 0) dateFmt.format(Date(editSet.createdAt)) else "—"
             )
             AssembleInfoRow(
-                i18n("图层数", "Layers", "Jumlah lapisan"),
+                i18n("图层数", "Layers", "Jumlah lapisan", "Слои"),
                 i18n(
                     "$editLayerCount 层",
                     "$editLayerCount layers",
                     "$editLayerCount lapisan"
-                )
+                , "$editLayerCount слоев")
             )
             Spacer(Modifier.height(5.dp))
             Text(
@@ -418,24 +418,24 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     "修改尺寸按左上角保留已有地块，并同步到该集全部地图地块层。",
                     "Resizing keeps existing tiles anchored at the top-left and applies to every map tile layer of this set.",
                     "Ubah ukuran mempertahankan ubin yang ada dari kiri atas dan diterapkan ke semua lapisan ubin peta set ini."
-                ),
+                , "При изменении размера существующие фрагменты остаются закрепленными в верхнем левом углу и применяются к каждому слою фрагментов карты в этом наборе."),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AssembleDialogBtn(
-                    i18n("删除", "Delete", "Hapus"),
+                    i18n("删除", "Delete", "Hapus", "Удалить"),
                     primary = false,
                     danger = true
                 ) {
                     confirmDelete = true
                 }
                 Spacer(Modifier.weight(1f))
-                AssembleDialogBtn(i18n("取消", "Cancel", "Batal"), primary = false) {
+                AssembleDialogBtn(i18n("取消", "Cancel", "Batal", "Отмена"), primary = false) {
                     editingSetId = null
                 }
                 Spacer(Modifier.width(5.dp))
-                AssembleDialogBtn(i18n("保存", "Save", "Simpan"), primary = true) {
+                AssembleDialogBtn(i18n("保存", "Save", "Simpan", "Сохранять"), primary = true) {
                     val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editSet.cols
                     val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: editSet.rows
                     MapHub.updateExtraTileset(editSet.id, name, c, r)
@@ -445,14 +445,14 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         if (confirmDelete) {
             EpConfirmDialog(
-                title = i18n("确认删除创建集", "Delete creation set?", "Hapus set pembuatan?"),
+                title = i18n("确认删除创建集", "Delete creation set?", "Hapus set pembuatan?", "Удалить набор для создания?"),
                 message = run {
                     val delTitle = MapHub.assembleSetTitle(editSet)
                     i18n(
                         "确定删除创建集「$delTitle」？该创建集的全部图层与地块数据将被删除且不可恢复。",
                         "Delete creation set “$delTitle”? All layers and tile data in this set will be permanently removed.",
                         "Hapus set pembuatan “$delTitle”? Semua lapisan dan data ubin dalam set ini akan dihapus permanen."
-                    )
+                    , "Удалить набор создания «$delTitle»? Все слои и данные тайлов в этом наборе будут безвозвратно удалены.")
                 },
                 onDismiss = { confirmDelete = false },
                 onConfirm = {
@@ -503,7 +503,7 @@ private fun AssembleSetRow(
                 if (selected) {
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        i18n("当前", "Active", "Aktif"),
+                        i18n("当前", "Active", "Aktif", "Активный"),
                         color = Color.Black, fontSize = 7.5.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, softWrap = false
                     )
@@ -557,7 +557,7 @@ private fun AssembleTileLayerRow(
         if (selected) {
             Spacer(Modifier.width(4.dp))
             Text(
-                i18n("当前层", "Active layer", "Lapisan aktif"),
+                i18n("当前层", "Active layer", "Lapisan aktif", "Активный слой"),
                 color = Color.Black, fontSize = 7.5.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false
             )

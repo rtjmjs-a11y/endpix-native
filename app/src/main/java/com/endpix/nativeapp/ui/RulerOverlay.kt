@@ -314,11 +314,11 @@ fun RulerSettingsRows(isMap: Boolean) {
     val on = RulerPrefs.on(isMap)
     val step = RulerPrefs.step(isMap)
     val out = RulerPrefs.outward(isMap)
-    val unit = if (isMap) i18n("格", "tiles", "ubin") else i18n("像素", "px", "piksel")
+    val unit = if (isMap) i18n("格", "tiles", "ubin", "плитка") else i18n("像素", "px", "piksel", "пикселей")
 
     Column(Modifier.fillMaxWidth()) {
         Text(
-            i18n("坐标标尺", "Coordinate ruler", "Penggaris koordinat"),
+            i18n("坐标标尺", "Coordinate ruler", "Penggaris koordinat", "Координатная линейка"),
             color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
         )
@@ -329,7 +329,7 @@ fun RulerSettingsRows(isMap: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("显示标尺", "Show ruler", "Tampilkan penggaris"),
+                i18n("显示标尺", "Show ruler", "Tampilkan penggaris", "Показать линейку"),
                 color = Ep.Text, fontSize = 10.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
@@ -341,7 +341,7 @@ fun RulerSettingsRows(isMap: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("间隔", "Interval", "Interval"),
+                i18n("间隔", "Interval", "Interval", "Интервал"),
                 color = if (on) Ep.Text else Ep.Sub, fontSize = 10.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
@@ -355,22 +355,22 @@ fun RulerSettingsRows(isMap: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                i18n("方向", "Direction", "Arah"),
+                i18n("方向", "Direction", "Arah", "Направление"),
                 color = if (on) Ep.Text else Ep.Sub, fontSize = 10.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-            RulerDirChip(i18n("向内", "Inside", "Dalam"), !out, on) {
+            RulerDirChip(i18n("向内", "Inside", "Dalam", "Внутри"), !out, on) {
                 RulerPrefs.changeOutward(isMap, false)
             }
             Spacer(Modifier.width(4.dp))
-            RulerDirChip(i18n("向外", "Outside", "Luar"), out, on) {
+            RulerDirChip(i18n("向外", "Outside", "Luar", "Снаружи"), out, on) {
                 RulerPrefs.changeOutward(isMap, true)
             }
         }
         Text(
             i18n("从左上角 0 点起算；间隔可直接输入 1–100000。",
                 "Origin at top-left (0); interval can be typed (1–100000).",
-                "Titik asal kiri atas (0); interval dapat diketik (1–100000)."),
+                "Titik asal kiri atas (0); interval dapat diketik (1–100000).", "Начало координат вверху слева (0); интервал можно ввести (1–100000)."),
             color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.5.sp,
             modifier = Modifier.padding(top = 2.dp)
         )

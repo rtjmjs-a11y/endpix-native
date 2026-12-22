@@ -71,12 +71,12 @@ private data class TilePropSection(
 private fun buildTilePropSections(items: List<TilePropListItem>): List<TilePropSection> {
     if (items.isEmpty()) return emptyList()
     val defs: List<Pair<Int, String>> = listOf(
-        TCAT_OVERVIEW to i18n("总览", "Overview", "Ringkasan"),
-        TCAT_TERRAIN to i18n("地块类型", "Terrain Type", "Jenis Medan"),
-        TCAT_RESOURCE to i18n("资源", "Resource", "Sumber Daya"),
-        TCAT_UNIT to i18n("单位 / 队伍 / 迷雾", "Units / Teams / Fog", "Unit / Tim / Kabut"),
-        TCAT_CUSTOM to i18n("自定义属性", "Custom Properties", "Properti Kustom"),
-        TCAT_RANGE to i18n("地块范围", "Tile Range", "Rentang Ubin"),
+        TCAT_OVERVIEW to i18n("总览", "Overview", "Ringkasan", "Обзор"),
+        TCAT_TERRAIN to i18n("地块类型", "Terrain Type", "Jenis Medan", "Тип местности"),
+        TCAT_RESOURCE to i18n("资源", "Resource", "Sumber Daya", "Ресурс"),
+        TCAT_UNIT to i18n("单位 / 队伍 / 迷雾", "Units / Teams / Fog", "Unit / Tim / Kabut", "Юниты/Команды/Туман"),
+        TCAT_CUSTOM to i18n("自定义属性", "Custom Properties", "Properti Kustom", "Пользовательские свойства"),
+        TCAT_RANGE to i18n("地块范围", "Tile Range", "Rentang Ubin", "Диапазон плитки"),
     )
     val grouped = LinkedHashMap<Int, MutableList<TilePropListItem>>()
     for (item in items) {
@@ -176,7 +176,7 @@ fun MapTilePropListPanel(
                 "点击属性标记对应地块",
                 "Tap a property to mark matching tiles",
                 "Ketuk properti untuk menandai ubin"
-            ),
+            , "Коснитесь свойства, чтобы отметить совпадающие плитки."),
             color = Ep.Sub,
             fontSize = 8.sp,
             lineHeight = 11.sp
@@ -228,7 +228,7 @@ fun MapTilePropListPanel(
                         "当前合并集中没有 TSX 地块属性",
                         "No TSX tile properties in this merged set",
                         "Tidak ada properti ubin TSX di set gabungan ini"
-                    ),
+                    , "В этом объединенном наборе нет свойств плитки TSX."),
                     color = Ep.Text,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -241,7 +241,7 @@ fun MapTilePropListPanel(
                         "请在地块集中导入带 <properties> 的 TSX 属性",
                         "Import TSX properties with <properties> in the tileset",
                         "Impor properti TSX dengan <properties> di tileset"
-                    ),
+                    , "Импортируйте свойства TSX с помощью <properties> в наборе плиток."),
                     color = Ep.Sub,
                     fontSize = 8.sp,
                     lineHeight = 11.sp,
@@ -327,7 +327,7 @@ private fun TilePropSectionHeader(title: String, count: Int) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            i18n("$count 项", "$count items", "$count item"),
+            i18n("$count 项", "$count items", "$count item", "$count предметов"),
             color = Ep.Sub,
             fontSize = 7.5.sp,
             maxLines = 1,
@@ -422,7 +422,7 @@ private fun TilePropCountPill(count: Int, selected: Boolean) {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            i18n("$count 块", "$count tiles", "$count ubin"),
+            i18n("$count 块", "$count tiles", "$count ubin", "$count плитки"),
             color = if (selected) Color.Black else Ep.Text,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Medium,

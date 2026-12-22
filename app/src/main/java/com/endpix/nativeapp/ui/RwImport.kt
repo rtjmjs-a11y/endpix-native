@@ -254,17 +254,17 @@ object RwImport {
         if (rawLayers.size > 8) {
             warnings.add(i18n("地块层 ${rawLayers.size} 个，只导入前 8 层",
                 "${rawLayers.size} tile layers, only the first 8 were imported",
-                "${rawLayers.size} lapisan ubin, hanya 8 pertama diimpor"))
+                "${rawLayers.size} lapisan ubin, hanya 8 pertama diimpor", "${rawLayers.size} слоев тайлов, импортированы только первые 8"))
             while (rawLayers.size > 8) rawLayers.removeAt(rawLayers.size - 1)
         }
         if (flips > 0) warnings.add(
             i18n("$flips 个翻转地块按未翻转导入", "$flips flipped tiles imported unflipped",
-                "$flips ubin terbalik diimpor tanpa dibalik"))
+                "$flips ubin terbalik diimpor tanpa dibalik", "$flips перевернутые плитки импортированы в неперевернутом виде"))
         rawLayers.forEach {
             if (it.opacity < 0.99f) warnings.add(
                 i18n("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略",
                     "Layer ${it.name} opacity ${(it.opacity * 100).toInt()}% ignored",
-                    "Opasitas lapisan ${it.name} ${(it.opacity * 100).toInt()}% diabaikan"))
+                    "Opasitas lapisan ${it.name} ${(it.opacity * 100).toInt()}% diabaikan", "Слой ${it.name} непрозрачность ${(it.opacity * 100).toInt()}% i игнорируется"))
         }
 
         // 只保留用到的 gid 范围, 拼图集; 全空地图(如空地图模板)没有用到的 gid 时保留全部地块集
@@ -289,14 +289,14 @@ object RwImport {
             val src = loadTilesetBitmap(apk, ts)
             if (src == null) {
                 warnings.add(i18n("缺少图集图片 ${ts.image}",
-                    "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan"))
+                    "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan", "Отсутствует изображение атласа ${ts.image}"))
                 continue
             }
             if (ts.tw != tileW || ts.th != tileH) {
                 warnings.add(i18n(
                     "图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与地图 ${tileW}x${tileH} 不一致，已跳过",
                     "Atlas ${ts.name} size ${ts.tw}x${ts.th} does not match map ${tileW}x${tileH}, skipped",
-                    "Ukuran atlas ${ts.name} ${ts.tw}x${ts.th} tidak cocok dengan peta ${tileW}x${tileH}, dilewati"))
+                    "Ukuran atlas ${ts.name} ${ts.tw}x${ts.th} tidak cocok dengan peta ${tileW}x${tileH}, dilewati", "Размер ${ts.tw}x${ts.th} атласа ${ts.name} не соответствует карте ${tileW}x${tileH}, пропущено"))
                 src.recycle()
                 continue
             }
@@ -316,7 +316,7 @@ object RwImport {
             throw IllegalStateException(
                 i18n("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限",
                     "Stitched atlas ${atlasW}x${atlasH} exceeds the texture limit",
-                    "Atlas gabungan ${atlasW}x${atlasH} melebihi batas tekstur"))
+                    "Atlas gabungan ${atlasW}x${atlasH} melebihi batas tekstur", "Сшитый атлас ${atlasW}x${atlasH} превышает лимит текстур"))
         }
         // 每张源地块集在拼好的 atlas 里保留一整块像素矩形(含最后一行/列, 不裁剪)
         val rwBlocks = blocks.mapIndexed { i, b ->
@@ -443,7 +443,7 @@ object RwImport {
         if (tsxNames.isEmpty()) throw IllegalStateException(
             i18n("安装包里没有地块集(assets/tilesets/*.tsx)",
                 "No tilesets in the APK (assets/tilesets/*.tsx)",
-                "Tidak ada tileset di APK (assets/tilesets/*.tsx)"))
+                "Tidak ada tileset di APK (assets/tilesets/*.tsx)", "В APK нет наборов тайлов (assets/tilesets/*.tsx)."))
 
         // 全部 TSX 定义(保持文件名顺序, 图集布局稳定)
         val defs = ArrayList<TsDef>()
@@ -481,13 +481,13 @@ object RwImport {
             val src = loadTilesetBitmap(apk, ts)
             if (src == null) {
                 warnings.add(i18n("缺少图集图片 ${ts.image}",
-                    "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan"))
+                    "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan", "Отсутствует изображение атласа ${ts.image}"))
                 continue
             }
             if (ts.tw != tileW || ts.th != tileH) {
                 warnings.add(i18n("图集 ${ts.name} 尺寸 ${ts.tw}x${ts.th} 与 $tileW x $tileH 不一致，已跳过",
                     "Tileset ${ts.name} size ${ts.tw}x${ts.th} != $tileW x $tileH, skipped",
-                    "Tileset ${ts.name} ${ts.tw}x${ts.th} != $tileW x $tileH, dilewati"))
+                    "Tileset ${ts.name} ${ts.tw}x${ts.th} != $tileW x $tileH, dilewati", "Размер тайла ${ts.name} ${ts.tw}x${ts.th} != $tileW x $tileH, пропущено"))
                 src.recycle()
                 continue
             }
@@ -507,7 +507,7 @@ object RwImport {
             throw IllegalStateException(
                 i18n("拼出的图集 ${atlasW}x${atlasH} 超过纹理上限",
                     "Stitched atlas ${atlasW}x${atlasH} exceeds the texture limit",
-                    "Atlas gabungan ${atlasW}x${atlasH} melebihi batas tekstur"))
+                    "Atlas gabungan ${atlasW}x${atlasH} melebihi batas tekstur", "Сшитый атлас ${atlasW}x${atlasH} превышает лимит текстур"))
         }
         val rwBlocks = blocks.mapIndexed { i, b ->
             RwTilesetBlock(

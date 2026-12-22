@@ -386,7 +386,7 @@ object BrowserHub {
     fun newTab(ctx: Context): Boolean {
         if (host == null) init(ctx)
         if (tabs.size >= MAX_TABS) {
-            try { Toast.makeText(ctx, i18n("最多 $MAX_TABS 个浏览器标签", "At most $MAX_TABS browser tabs", "Maksimal $MAX_TABS tab peramban"), Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
+            try { Toast.makeText(ctx, i18n("最多 $MAX_TABS 个浏览器标签", "At most $MAX_TABS browser tabs", "Maksimal $MAX_TABS tab peramban", "Не более $MAX_TABS вкладок браузера."), Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
             return false
         }
         val t = BrowserTab(nextTabId++)
@@ -521,7 +521,7 @@ object BrowserHub {
         Thread {
             val body = fetchImageBytes(m, ua, cookie, port)
             val name = if (body != null) saveImageToDownloads(ctx, body, m.url) else null
-            toast(ctx, if (name != null) i18n("已下载：$name", "Downloaded: $name", "Diunduh: $name") else i18n("图片下载失败"))
+            toast(ctx, if (name != null) i18n("已下载：$name", "Downloaded: $name", "Diunduh: $name", "Скачано: $name") else i18n("图片下载失败"))
         }.start()
     }
 
@@ -556,7 +556,7 @@ object BrowserHub {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)
             } catch (e: Throwable) {
-                toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}", "Gagal membagikan: ${e.message ?: "Tidak bisa membuka aplikasi"}"))
+                toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}", "Gagal membagikan: ${e.message ?: "Tidak bisa membuka aplikasi"}", "Не удалось поделиться: ${e.message ?: "Cannot open app"}"))
             }
         }.start()
     }
@@ -573,7 +573,7 @@ object BrowserHub {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(chooser)
         } catch (e: Throwable) {
-            toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}", "Gagal membagikan: ${e.message ?: "Tidak bisa membuka aplikasi"}"))
+            toast(ctx, i18n("分享失败：${e.message ?: "无法打开应用"}", "Share failed: ${e.message ?: "Cannot open app"}", "Gagal membagikan: ${e.message ?: "Tidak bisa membuka aplikasi"}", "Не удалось поделиться: ${e.message ?: "Cannot open app"}"))
         }
     }
 
@@ -736,7 +736,7 @@ object BrowserHub {
         imageMode = true
         url = ""
         wv.loadDataWithBaseURL(null, sb.toString(), "text/html", "utf-8", null)
-        statusToast(i18n("已生成看图页：${list.size} 张", "Image page created: ${list.size} images", "Halaman gambar dibuat: ${list.size} gambar"))
+        statusToast(i18n("已生成看图页：${list.size} 张", "Image page created: ${list.size} images", "Halaman gambar dibuat: ${list.size} gambar", "Создана страница изображения: ${list.size} изображений"))
     }
 
     private val GALLERY_PREP_JS = """
@@ -958,19 +958,19 @@ p{color:#8b93a1;font-size:12px;margin:0 0 12px;line-height:1.5}
 a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;border:1px solid #2a3038;
   border-radius:8px;color:#e6e6e6;text-decoration:none;font-size:14px}
 </style></head><body>
-<h1>${i18n("浏览器", "Browser", "Peramban")}</h1>
+<h1>${i18n("浏览器", "Browser", "Peramban", "Браузер")}</h1>
 <a href="https://cn.bing.com">Bing</a>
 <a href="https://www.google.com/ncr">Google</a>
 <a href="https://github.com">GitHub</a>
-<h2>${i18n("常用", "Common", "Umum")}</h2>
-<a href="https://mail.tm/">${i18n("Mail.tm 注册邮箱", "Mail.tm sign-up email", "Email pendaftaran Mail.tm")}</a>
-<a href="https://www.pinterest.com/">${i18n("Pinterest（需代理）", "Pinterest (proxy required)", "Pinterest (perlu proxy)")}</a>
-<a href="https://x.com/i/flow/login">${i18n("X / Twitter 登录（需代理）", "X / Twitter login (proxy required)", "Masuk X / Twitter (perlu proxy)")}</a>
-<a href="https://sam-tts.com/">${i18n("SAM TTS 复古语音", "SAM TTS retro voice", "Suara retro SAM TTS")}</a>
-<a href="https://wormhole.app">${i18n("Wormhole 文件传输（电脑版）", "Wormhole file transfer (desktop)", "Wormhole transfer file (desktop)")}</a>
+<h2>${i18n("常用", "Common", "Umum", "Общий")}</h2>
+<a href="https://mail.tm/">${i18n("Mail.tm 注册邮箱", "Mail.tm sign-up email", "Email pendaftaran Mail.tm", "Электронная почта для регистрации на Mail.tm")}</a>
+<a href="https://www.pinterest.com/">${i18n("Pinterest（需代理）", "Pinterest (proxy required)", "Pinterest (perlu proxy)", "Pinterest (требуется прокси)")}</a>
+<a href="https://x.com/i/flow/login">${i18n("X / Twitter 登录（需代理）", "X / Twitter login (proxy required)", "Masuk X / Twitter (perlu proxy)", "Вход в X/Twitter (требуется прокси)")}</a>
+<a href="https://sam-tts.com/">${i18n("SAM TTS 复古语音", "SAM TTS retro voice", "Suara retro SAM TTS", "Ретро-голос SAM TTS")}</a>
+<a href="https://wormhole.app">${i18n("Wormhole 文件传输（电脑版）", "Wormhole file transfer (desktop)", "Wormhole transfer file (desktop)", "Передача файлов через червоточину (рабочий стол)")}</a>
 <a href="http://pixelgif.cn/">PixelGIF</a>
-<a href="https://www.slynyrd.com/pixelblog-catalogue">${i18n("Slynyrd 像素教程", "Slynyrd pixel tutorials", "Tutorial piksel Slynyrd")}</a>
-<a href="https://wwd.lanzouq.com/iiwWj1tmfung">${i18n("蓝奏云", "Lanzou Cloud", "Lanzou Cloud")}</a>
+<a href="https://www.slynyrd.com/pixelblog-catalogue">${i18n("Slynyrd 像素教程", "Slynyrd pixel tutorials", "Tutorial piksel Slynyrd", "Уроки по пикселям Slynyrd")}</a>
+<a href="https://wwd.lanzouq.com/iiwWj1tmfung">${i18n("蓝奏云", "Lanzou Cloud", "Lanzou Cloud", "Ланьзоу Облако")}</a>
 </body></html>""".trimIndent()
         wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
@@ -1345,7 +1345,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                         }
                         return
                     }
-                    error = i18n("无法打开网页（${err.description}）", "Cannot open page (${err.description})", "Tidak bisa membuka halaman (${err.description})")
+                    error = i18n("无法打开网页（${err.description}）", "Cannot open page (${err.description})", "Tidak bisa membuka halaman (${err.description})", "Невозможно открыть страницу (${err.description})")
                 }
             }
 
@@ -1436,7 +1436,7 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                 req.setTitle(fn)
                 req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                Toast.makeText(ctx, i18n("已开始下载：$fn", "Download started: $fn", "Unduhan dimulai: $fn"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, i18n("已开始下载：$fn", "Download started: $fn", "Unduhan dimulai: $fn", "Загрузка началась: $fn"), Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) {
                 Toast.makeText(ctx, i18n("下载失败"), Toast.LENGTH_SHORT).show()
             }
@@ -1692,7 +1692,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
                 Text(
                     i18n("已拦截 ${AdBlockHub.blockedCount} · 规则 ${AdBlockHub.ruleCount}",
                         "Blocked ${AdBlockHub.blockedCount} · Rules ${AdBlockHub.ruleCount}",
-                        "Diblokir ${AdBlockHub.blockedCount} · Aturan ${AdBlockHub.ruleCount}"),
+                        "Diblokir ${AdBlockHub.blockedCount} · Aturan ${AdBlockHub.ruleCount}", "Заблокировано ${AdBlockHub.blockedCount} · Правила ${AdBlockHub.ruleCount}"),
                     color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1730,7 +1730,7 @@ private fun BrowserPanel(ctx: Context, onClose: () -> Unit, onPinSearch: () -> U
             PanelRow(
                 if (ProxyHub.isProxyActive()) i18n("代理：开 127.0.0.1:${ProxyHub.activePort()}",
                     "Proxy: on 127.0.0.1:${ProxyHub.activePort()}",
-                    "Proxy: aktif 127.0.0.1:${ProxyHub.activePort()}") else i18n("代理（Xray）…"),
+                    "Proxy: aktif 127.0.0.1:${ProxyHub.activePort()}", "Прокси: на 127.0.0.1:${ProxyHub.activePort()}") else i18n("代理（Xray）…"),
                 accent = true
             ) {
                 ProxyHub.init(ctx)
@@ -1822,7 +1822,7 @@ private fun PinSearchDialog(
         ) {
             Text(i18n("Pinterest 搜图（免翻墙）"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
-            Text(i18n("经镜像 $host 抓取，图片走镜像代理", "Fetched via mirror $host; images use the mirror proxy", "Diambil lewat mirror $host; gambar memakai proxy mirror"), color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("经镜像 $host 抓取，图片走镜像代理", "Fetched via mirror $host; images use the mirror proxy", "Diambil lewat mirror $host; gambar memakai proxy mirror", "Получено через зеркало $host; изображения используют зеркальный прокси"), color = Ep.Sub, fontSize = 10.sp)
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.fillMaxWidth().height(34.dp)

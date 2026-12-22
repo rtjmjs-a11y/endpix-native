@@ -70,7 +70,7 @@ fun AudioDialog() {
                             Text(
                                 i18n("实际格式 $srcContainerText · $srcCodecText",
                                     "Actual format $srcContainerText · $srcCodecText",
-                                    "Format aktual $srcContainerText · $srcCodecText"),
+                                    "Format aktual $srcContainerText · $srcCodecText", "Фактический формат $srcContainerText · $srcCodecText"),
                                 color = Ep.Accent, fontSize = 9.sp
                             )
                             Text(AudioHub.describeSource(), color = Ep.Sub, fontSize = 8.5.sp)
@@ -79,7 +79,7 @@ fun AudioDialog() {
                                 Text(
                                     i18n("扩展名 .${AudioHub.srcExt} 与实际格式不符，将按 $srcContainerText 纠正转换",
                                         "Extension .${AudioHub.srcExt} does not match the actual format; converting as $srcContainerText",
-                                        "Ekstensi .${AudioHub.srcExt} tidak sesuai format aktual; mengonversi sebagai $srcContainerText"),
+                                        "Ekstensi .${AudioHub.srcExt} tidak sesuai format aktual; mengonversi sebagai $srcContainerText", "Расширение .${AudioHub.srcExt} не соответствует фактическому формату; конвертация как $srcContainerText"),
                                     color = Color(0xFFE0A050), fontSize = 8.sp
                                 )
                             }
@@ -138,14 +138,14 @@ fun AudioDialog() {
                     Spacer(Modifier.height(3.dp))
                     val chTxt = if (AudioHub.oggMono) i18n("单声道") else i18n("保持源声道")
                     Text(
-                        i18n("Opus ${AudioHub.oggKbps}kbps · $chTxt · 48kHz · OGG 容器"),
+                        i18n("Opus ${AudioHub.oggKbps}kbps · $chTxt · 48kHz · OGG 容器", "Opus ${AudioHub.oggKbps}kbps · $chTxt · 48kHz · OGG container", "Opus ${AudioHub.oggKbps}kbps · $chTxt · 48kHz · wadah OGG", "Opus ${AudioHub.oggKbps}кбит/с · $chTxt · 48кГц · контейнер OGG"),
                         color = Ep.Sub, fontSize = 8.sp
                     )
                     if (AudioHub.hasSrc && AudioHub.durationMs > 0) {
                         val kb = AudioHub.durationMs * AudioHub.oggKbps / 8.0 / 1024.0
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            i18n("预计 OGG 大小约 ${"%.1f".format(kb)} KB"),
+                            i18n("预计 OGG 大小约 ${"%.1f".format(kb)} KB", "Estimated OGG size is approximately ${"%.1f".format(kb)} KB", "Perkiraan ukuran OGG kira-kira ${"%.1f".format(kb)} KB", "Предполагаемый размер OGG составляет примерно ${"%.1f".format(kb)} КБ."),
                             color = Ep.Accent, fontSize = 8.sp
                         )
                     }
@@ -172,7 +172,7 @@ fun AudioDialog() {
                         )
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text(i18n("转换中 $p%", "Converting $p%", "Mengonversi $p%"), color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("转换中 $p%", "Converting $p%", "Mengonversi $p%", "Конвертация $p%"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 if (AudioHub.error.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -189,7 +189,7 @@ fun AudioDialog() {
                                 if (!AudioHub.busy) AudioHub.open = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 11.sp) }
+                    ) { Text(i18n("关闭", "Close", "Tutup", "Закрывать"), color = Ep.DangerSoft, fontSize = 11.sp) }
                     Box(
                         Modifier.weight(1f).height(32.dp)
                             .background(

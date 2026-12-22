@@ -60,9 +60,9 @@ fun MapSettingsMenu(
                     .padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                MapSettingsSubItem(i18n("导出（保存）", "Export (save)", "Ekspor (simpan)"), onExportSave)
-                MapSettingsSubItem(i18n("存模板", "Save template", "Simpan templat"), onTemplate)
-                MapSettingsSubItem(i18n("存缓存", "Save cache", "Simpan cache"), onSaveCache)
+                MapSettingsSubItem(i18n("导出（保存）", "Export (save)", "Ekspor (simpan)", "Экспортировать (сохранить)"), onExportSave)
+                MapSettingsSubItem(i18n("存模板", "Save template", "Simpan templat", "Сохранить шаблон"), onTemplate)
+                MapSettingsSubItem(i18n("存缓存", "Save cache", "Simpan cache", "Сохранить кеш"), onSaveCache)
             }
         }
     }
@@ -175,13 +175,13 @@ fun MapMoreToolsPanel(
             SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
         }
         Spacer(Modifier.height(6.dp))
-        Text(i18n("绘制", "Draw", "Gambar"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
+        Text(i18n("绘制", "Draw", "Gambar", "Рисовать"), color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1)
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // 对称绘制: 入口按钮; 点击收起更多工具并打开 MapSymmetryDialog
             SquareBtn(
                 38,
-                i18n("对称绘制", "Symmetry", "Simetri"),
+                i18n("对称绘制", "Symmetry", "Simetri", "Симметрия"),
                 {
                     MapSymmetryHub.showPanel = true
                     onClose()
@@ -198,6 +198,7 @@ fun MapMoreToolsPanel(
                     "${MapSymmetryHub.mode}对称 · ${deg}°",
                     "${MapSymmetryHub.mode}-way · ${deg}°",
                     "Simetri ${MapSymmetryHub.mode} · ${deg}°",
+                    "${MapSymmetryHub.mode}-путь · ${deg}°",
                 ),
                 color = Ep.Sub, fontSize = 7.5.sp, maxLines = 1, softWrap = false
             )

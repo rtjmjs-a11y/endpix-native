@@ -106,7 +106,7 @@ fun MapSymmetryDialog() {
                 // ---- 标题行: 标题 + 红色 ✕ 关闭 ----
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        i18n("对称绘制", "Symmetry drawing", "Gambar simetri"),
+                        i18n("对称绘制", "Symmetry drawing", "Gambar simetri", "Симметричный рисунок"),
                         color = Ep.Text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -127,6 +127,7 @@ fun MapSymmetryDialog() {
                         "一次落笔同时镜像到对称位置",
                         "Each stroke is mirrored to its symmetric position",
                         "Setiap sapuan dicerminkan ke posisi simetris",
+                        "Каждый штрих отражается в своем симметричном положении.",
                     ),
                     color = Ep.Sub,
                     fontSize = 8.5.sp,
@@ -152,7 +153,7 @@ fun MapSymmetryDialog() {
                     ) {
                         // ---- 模式选择 ----
                         Text(
-                            i18n("对称模式", "Symmetry mode", "Mode simetri"),
+                            i18n("对称模式", "Symmetry mode", "Mode simetri", "Режим симметрии"),
                             color = Ep.Text,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
@@ -163,21 +164,23 @@ fun MapSymmetryDialog() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SymModeCard(
-                                title = i18n("2对称", "2-way", "Simetri 2"),
+                                title = i18n("2对称", "2-way", "Simetri 2", "2-сторонний"),
                                 subtitle = i18n(
                                     "1 条对称轴 · 左右镜像",
                                     "1 axis · left-right mirror",
                                     "1 sumbu · cermin kiri-kanan",
+                                    "1 ось · зеркало левое-правое",
                                 ),
                                 selected = MapSymmetryHub.mode != 4,
                                 modifier = Modifier.weight(1f),
                             ) { MapSymmetryHub.setMode(2) }
                             SymModeCard(
-                                title = i18n("4对称", "4-way", "Simetri 4"),
+                                title = i18n("4对称", "4-way", "Simetri 4", "4-сторонний"),
                                 subtitle = i18n(
                                     "2 条垂直对称轴 · 四象限镜像",
                                     "2 perpendicular axes · 4 quadrants",
                                     "2 sumbu tegak lurus · 4 kuadran",
+                                    "2 перпендикулярные оси · 4 квадранта",
                                 ),
                                 selected = MapSymmetryHub.mode == 4,
                                 modifier = Modifier.weight(1f),
@@ -189,7 +192,7 @@ fun MapSymmetryDialog() {
                         val angle = MapSymmetryHub.angle
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                i18n("对称角度", "Symmetry angle", "Sudut simetri"),
+                                i18n("对称角度", "Symmetry angle", "Sudut simetri", "Угол симметрии"),
                                 color = Ep.Text,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
@@ -220,6 +223,7 @@ fun MapSymmetryDialog() {
                                 "0°=竖直对称轴(左右镜像) · 45°=斜线对称 · 90°=水平对称轴(上下镜像)",
                                 "0°=vertical axis (left/right) · 45°=diagonal · 90°=horizontal axis (up/down)",
                                 "0°=sumbu vertikal (kiri/kanan) · 45°=diagonal · 90°=sumbu horizontal (atas/bawah)",
+                                "0°=вертикальная ось (влево/вправо) · 45°=диагональ · 90°=горизонтальная ось (вверх/вниз)",
                             ),
                             color = Ep.Sub,
                             fontSize = 7.5.sp,
@@ -254,12 +258,12 @@ fun MapSymmetryDialog() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SymDialogBtn(
-                        label = i18n("关闭", "Close", "Tutup"),
+                        label = i18n("关闭", "Close", "Tutup", "Закрывать"),
                         primary = false,
                         modifier = Modifier.weight(1f),
                     ) { MapSymmetryHub.showPanel = false }
                     SymDialogBtn(
-                        label = i18n("完成", "Done", "Selesai"),
+                        label = i18n("完成", "Done", "Selesai", "Сделанный"),
                         primary = true,
                         modifier = Modifier.weight(1f),
                     ) { MapSymmetryHub.showPanel = false }
@@ -285,7 +289,7 @@ private fun SymEnableCard() {
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
-                i18n("启用对称绘制", "Enable symmetry drawing", "Aktifkan gambar simetri"),
+                i18n("启用对称绘制", "Enable symmetry drawing", "Aktifkan gambar simetri", "Включить симметричное рисование"),
                 color = Ep.Text,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -300,6 +304,7 @@ private fun SymEnableCard() {
                     "画笔/橡皮/油漆桶/图形/中心块落笔都会对称",
                     "Brush/eraser/bucket/shape/center-block strokes all mirror",
                     "Kuas/penghapus/ember/bentuk/blok tengah semuanya dicerminkan",
+                    "Мазки кистью/ластиком/ведром/формой/центральным блоком – все зеркально",
                 ),
                 color = Ep.Sub,
                 fontSize = 8.sp,

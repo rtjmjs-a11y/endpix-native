@@ -70,23 +70,23 @@ fun CloseTabDialogHost() {
                         "「${CloseTabHub.pendingName}」关闭会删除地图文件；可以先导出 .emap，或选「保留缓存」只关标签并保留文件（可随时重新打开）。",
                         "Closing “${CloseTabHub.pendingName}” deletes the map file. Export the .emap first, or use “Keep cache” to close the tab but keep the file (reopen anytime).",
                         "Menutup “${CloseTabHub.pendingName}” menghapus file peta. Ekspor .emap dulu, atau pilih “Simpan cache” untuk menutup tab tapi tetap menyimpan file."
-                    )
+                    , "Закрытие «${CloseTabHub.pendingName}» удаляет файл карты. Сначала экспортируйте .emap или используйте «Сохранить кеш», чтобы закрыть вкладку, но сохранить файл (открыть снова в любое время).")
                 else
                     i18n(
                         "「${CloseTabHub.pendingName}」关闭后内容会删除。可以先导出项目，或保留到缓存列表（含全部画布状态与步骤）。",
                         "“${CloseTabHub.pendingName}” will be deleted when closed. Export the project first, or keep it in the cache list (with all canvas state and steps).",
                         "“${CloseTabHub.pendingName}” akan dihapus saat ditutup. Ekspor proyek dulu, atau simpan ke daftar cache (beserta seluruh status kanvas dan langkah)."
-                    ),
+                    , "«${CloseTabHub.pendingName}» будет удалено при закрытии. Сначала экспортируйте проект или сохраните его в списке кеша (со всем состоянием холста и шагами)."),
                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp
             )
             Spacer(Modifier.height(12.dp))
             // 四个选项重新排列: 上排 导出 / 保留缓存, 下排 取消 / 关闭(两两等宽)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CloseTabBtn(i18n("导出", "Export", "Ekspor"), modifier = Modifier.weight(1f)) {
+                CloseTabBtn(i18n("导出", "Export", "Ekspor", "Экспорт"), modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.mapExport?.invoke(id) else CloseTabHub.export()
                 }
-                CloseTabBtn(i18n("保留缓存", "Keep cache", "Simpan cache"),
+                CloseTabBtn(i18n("保留缓存", "Keep cache", "Simpan cache", "Сохранить кеш"),
                     accent = true, modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.mapKeep?.invoke(id) else CloseTabHub.keep(id)
@@ -94,10 +94,10 @@ fun CloseTabDialogHost() {
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CloseTabBtn(i18n("取消", "Cancel", "Batal"), modifier = Modifier.weight(1f)) {
+                CloseTabBtn(i18n("取消", "Cancel", "Batal", "Отмена"), modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                 }
-                CloseTabBtn(i18n("关闭", "Close", "Tutup"), danger = true, modifier = Modifier.weight(1f)) {
+                CloseTabBtn(i18n("关闭", "Close", "Tutup", "Закрывать"), danger = true, modifier = Modifier.weight(1f)) {
                     CloseTabHub.pendingId = -1
                     if (isMap) CloseTabHub.mapDelete?.invoke(id) else CloseTabHub.close(id)
                 }

@@ -123,7 +123,7 @@ private fun MapCenterTypeRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            ct.name.ifBlank { i18n("类型${ct.id}") },
+            ct.name.ifBlank { i18n("类型${ct.id}", "Type${ct.id}", "Ketik${ct.id}", "Введите${ct.id}") },
             color = if (selected) fgSelected else Ep.Text,
             fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -146,7 +146,7 @@ private fun MapCenterTypeRow(
         }
         Spacer(Modifier.width(5.dp))
         Text(
-            i18n("${ct.tileIds.size} 块"),
+            i18n("${ct.tileIds.size} 块", "${ct.tileIds.size} blocks", "${ct.tileIds.size} blok", "${ct.tileIds.size} блоков"),
             color = if (selected) Color.Black.copy(alpha = 0.7f) else Ep.Sub,
             fontSize = 8.sp, maxLines = 1, softWrap = false
         )

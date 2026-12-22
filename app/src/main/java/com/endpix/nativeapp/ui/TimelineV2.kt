@@ -325,7 +325,7 @@ fun TimelinePanel2(
                     "帧 ${frameNow + 1}/$frameCount · 层 ${layerNow + 1}/$layers",
                     "Frame ${frameNow + 1}/$frameCount · Layer ${layerNow + 1}/$layers",
                     "Bingkai ${frameNow + 1}/$frameCount · Lapisan ${layerNow + 1}/$layers"
-                ),
+                , "Кадр ${frameNow + 1}/$frameCount · Слой ${layerNow + 1}/$layers"),
                     color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f),
                     maxLines = 1, softWrap = false)
                 if (playingNow) Text(i18n("播放中"), color = Ep.Accent, fontSize = 9.sp)
@@ -489,7 +489,7 @@ fun TimelinePanel2(
                                                             val lNow = layersLatest.value - 1 -
                                                                 (winLLatest.value + r)
                                                             if (lNow in 0 until layersLatest.value)
-                                                                beginDrag(2, lNow, i18n("图层 ${lNow + 1}", "Layer ${lNow + 1}", "Lapisan ${lNow + 1}"),
+                                                                beginDrag(2, lNow, i18n("图层 ${lNow + 1}", "Layer ${lNow + 1}", "Lapisan ${lNow + 1}", "Слой ${lNow + 1}"),
                                                                     "row:$lNow", p)
                                                         }
                                                     },
@@ -533,8 +533,8 @@ fun TimelinePanel2(
                                         verticalArrangement = Arrangement.Top
                                     ) {
                                         val meta = layerMeta.getOrNull(l)
-                                        val nm = meta?.first?.ifBlank { i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}") }
-                                            ?: i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}")
+                                        val nm = meta?.first?.ifBlank { i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}", "Слой ${l + 1}") }
+                                            ?: i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}", "Слой ${l + 1}")
                                         val op = meta?.second ?: 1000
                                         // 名称行整体上移一点, 状态行放在下面, 全部落在当前图层的框内
                                         Row(
@@ -642,7 +642,7 @@ fun TimelinePanel2(
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { p ->
                                                         total = Offset.Zero
-                                                        beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}"), "head:$f", p)
+                                                        beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}", "Кадр ${f + 1}"), "head:$f", p)
                                                     },
                                                     onDrag = { ch, delta ->
                                                         if (dragKind == 1) {
@@ -693,7 +693,7 @@ fun TimelinePanel2(
                                                     onFrameOp(3, f); onLayerOp(2, l)
                                                 },
                                                 onDragStart = { p ->
-                                                    beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}"), "cell:$f:$l", p)
+                                                    beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}", "Кадр ${f + 1}"), "cell:$f:$l", p)
                                                 },
                                                 onDrag = { dx, dy ->
                                                     if (dragKind == 1) {
@@ -791,8 +791,8 @@ fun TimelinePanel2(
             val meta = layerMeta.getOrNull(sl)
             LayerSettingsOverlay(
                 layer = sl,
-                initialName = meta?.first?.ifBlank { i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}") }
-                    ?: i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}"),
+                initialName = meta?.first?.ifBlank { i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}", "Слой ${sl + 1}") }
+                    ?: i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}", "Слой ${sl + 1}"),
                 initialOpacity = settingsLayerOp0,
                 onRename = onRenameLayer,
                 onOpacity = onLayerOpacity,
@@ -802,12 +802,12 @@ fun TimelinePanel2(
     }
     if (confirmDelFrame) {
         EpConfirmDialog(
-            title = i18n("确认删除帧", "Delete frame?", "Hapus bingkai?"),
+            title = i18n("确认删除帧", "Delete frame?", "Hapus bingkai?", "Удалить кадр?"),
             message = i18n(
                 "将删除当前帧在所有图层上的像素。",
                 "All pixels on the current frame across every layer will be deleted.",
                 "Semua piksel pada bingkai saat ini di semua lapisan akan dihapus."
-            ),
+            , "Все пиксели текущего кадра на каждом слое будут удалены."),
             onDismiss = { confirmDelFrame = false },
             onConfirm = {
                 confirmDelFrame = false
@@ -817,12 +817,12 @@ fun TimelinePanel2(
     }
     if (confirmDelLayer) {
         EpConfirmDialog(
-            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?"),
+            title = i18n("确认删除图层", "Delete layer?", "Hapus lapisan?", "Удалить слой?"),
             message = i18n(
                 "将删除当前图层在所有帧上的像素。",
                 "All pixels on the current layer across every frame will be deleted.",
                 "Semua piksel pada lapisan saat ini di semua bingkai akan dihapus."
-            ),
+            , "Все пиксели текущего слоя в каждом кадре будут удалены."),
             onDismiss = { confirmDelLayer = false },
             onConfirm = {
                 confirmDelLayer = false
@@ -902,7 +902,7 @@ private fun LayerSettingsOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text(i18n("不透明度 ${(op * 100).roundToInt()}%", "Opacity ${(op * 100).roundToInt()}%", "Opasitas ${(op * 100).roundToInt()}%"), color = Ep.Sub, fontSize = 10.sp)
+            Text(i18n("不透明度 ${(op * 100).roundToInt()}%", "Opacity ${(op * 100).roundToInt()}%", "Opasitas ${(op * 100).roundToInt()}%", "Непрозрачность ${(op * 100).roundToInt()}%"), color = Ep.Sub, fontSize = 10.sp)
             EpSlider(
                 value = op,
                 onChange = {
@@ -994,7 +994,7 @@ private fun LayerSettingsOverlay(
             }
             if (on25 && !tooBig25) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(i18n("叠层高度 $dep25", "Stack height $dep25", "Tinggi tumpukan $dep25"), color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
+                    Text(i18n("叠层高度 $dep25", "Stack height $dep25", "Tinggi tumpukan $dep25", "Высота стека $dep25"), color = Ep.Text, fontSize = 10.sp, modifier = Modifier.width(74.dp))
                     EpSlider(
                         value = dep25.toFloat(),
                         onChange = { dep25 = it.roundToInt().coerceIn(1, 20) },
@@ -1355,8 +1355,8 @@ private fun TlLoopMenu(
                 val value = if (isStart) loopA else loopB
                 Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (isStart) i18n("起点 ${value + 1}", "Start ${value + 1}", "Awal ${value + 1}")
-                        else i18n("终点 ${value + 1}", "End ${value + 1}", "Akhir ${value + 1}"),
+                        if (isStart) i18n("起点 ${value + 1}", "Start ${value + 1}", "Awal ${value + 1}", "Начало ${value + 1}")
+                        else i18n("终点 ${value + 1}", "End ${value + 1}", "Akhir ${value + 1}", "Конец ${value + 1}"),
                         color = Ep.Text, fontSize = 11.sp, modifier = Modifier.weight(1f)
                     )
                     TlSmall("−") {

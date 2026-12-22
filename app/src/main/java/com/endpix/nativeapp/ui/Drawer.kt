@@ -268,10 +268,10 @@ private fun AdjustTab(selH: Int) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line.copy(alpha = 0.4f)))
         Spacer(Modifier.height(3.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(i18n("分离", "Separation", "Pemisahan"), color = Ep.Sub, fontSize = 8.5.sp,
+            Text(i18n("分离", "Separation", "Pemisahan", "Разделение"), color = Ep.Sub, fontSize = 8.5.sp,
                 modifier = Modifier.weight(1f))
             MiniChip(
-                if (sepOn) i18n("已启用", "On", "Aktif") else i18n("启用", "Enable", "Aktifkan"),
+                if (sepOn) i18n("已启用", "On", "Aktif", "На") else i18n("启用", "Enable", "Aktifkan", "Давать возможность"),
                 sepOn
             ) {
                 touched = true
@@ -282,18 +282,18 @@ private fun AdjustTab(selH: Int) {
         if (sepOn) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    SliderRow(i18n("Y轴", "Y axis", "Sumbu Y"), sepY, -60f, 60f,
+                    SliderRow(i18n("Y轴", "Y axis", "Sumbu Y", "ось Y"), sepY, -60f, 60f,
                         "${sepY.roundToInt()}px") {
                         touched = true; sepY = it; preview(sepY2 = it)
                     }
-                    SliderRow(i18n("角度", "Angle", "Sudut"), sepAngle, -180f, 180f,
+                    SliderRow(i18n("角度", "Angle", "Sudut", "Угол"), sepAngle, -180f, 180f,
                         "${sepAngle.roundToInt()}°") {
                         touched = true; sepAngle = it; preview(sepAng2 = it)
                     }
                 }
                 Spacer(Modifier.width(4.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(i18n("环绕位置", "Orbit", "Posisi orbit"),
+                    Text(i18n("环绕位置", "Orbit", "Posisi orbit", "Орбита"),
                         color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false)
                     OrbitDial(sepOrbit) {
                         touched = true; sepOrbit = it; preview(sepOrbit2 = it)
@@ -382,7 +382,7 @@ private fun StrokeTab(brushColor: Int) {
         StrokeModeCard(i18n("彩色"), 2, mode == 2, size, color, Modifier.weight(1f)) {
             mode = 2; push(m = 2)
         }
-        StrokeModeCard(i18n("发光", "Glow", "Cahaya"), 3, mode == 3, size, color, Modifier.weight(1f)) {
+        StrokeModeCard(i18n("发光", "Glow", "Cahaya", "Светиться"), 3, mode == 3, size, color, Modifier.weight(1f)) {
             mode = 3; push(m = 3)
         }
     }
@@ -398,7 +398,7 @@ private fun StrokeTab(brushColor: Int) {
                 Spacer(Modifier.height(8.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(if (mode == 3) i18n("发光范围", "Glow radius", "Radius cahaya")
+                SectionLabel(if (mode == 3) i18n("发光范围", "Glow radius", "Radius cahaya", "Радиус свечения")
                              else i18n("线宽"), Modifier.weight(1f))
                 ValuePill("$size")
             }
@@ -420,7 +420,7 @@ private fun StrokeTab(brushColor: Int) {
         Divider()
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(if (mode == 3) i18n("发光颜色", "Glow color", "Warna cahaya")
+            SectionLabel(if (mode == 3) i18n("发光颜色", "Glow color", "Warna cahaya", "Цвет свечения")
                          else i18n("描边颜色"), Modifier.weight(1f))
             BrushColorChip(brushColor, color == brushColor) { selectColor(brushColor) }
             Spacer(Modifier.width(5.dp))
@@ -460,7 +460,7 @@ private fun StrokeTab(brushColor: Int) {
         ) {
             Text(i18n("选择通用、彩色或发光后，效果沿内容边缘生成",
                     "Pick Solid, Color or Glow to generate the effect along content edges.",
-                    "Pilih Solid, Warna, atau Cahaya untuk membuat efek di tepi konten."),
+                    "Pilih Solid, Warna, atau Cahaya untuk membuat efek di tepi konten.", "Выберите «Сплошной», «Цвет» или «Свечение», чтобы создать эффект по краям содержимого."),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
     }
@@ -801,7 +801,7 @@ private fun TextTab(
         Text(
             i18n("输出字号 ${TextTool.FONTS[fontIdx].basePx * mult}px",
                 "Output size ${TextTool.FONTS[fontIdx].basePx * mult}px",
-                "Ukuran keluaran ${TextTool.FONTS[fontIdx].basePx * mult}px") +
+                "Ukuran keluaran ${TextTool.FONTS[fontIdx].basePx * mult}px", "Выходной размер ${TextTool.FONTS[fontIdx].basePx * mult}px") +
                 (preview?.let { " · ${it.width}×${it.height}px" } ?: ""),
             color = Ep.Sub, fontSize = 8.5.sp, modifier = Modifier.weight(1f)
         )

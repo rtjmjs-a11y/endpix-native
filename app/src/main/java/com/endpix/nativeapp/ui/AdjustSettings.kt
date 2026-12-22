@@ -140,7 +140,7 @@ fun CanvasTabBar(
                                 fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false
                             )
                             Text(
-                                if (on && NetPing.ms >= 0) i18n("延迟 ${NetPing.ms}ms", "Latency ${NetPing.ms}ms", "Latensi ${NetPing.ms}ms") else i18n("网页"),
+                                if (on && NetPing.ms >= 0) i18n("延迟 ${NetPing.ms}ms", "Latency ${NetPing.ms}ms", "Latensi ${NetPing.ms}ms", "Задержка ${NetPing.ms}мс") else i18n("网页"),
                                 color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub,
                                 fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
                             )
@@ -292,7 +292,7 @@ fun CanvasTabBar(
                             modifier = Modifier.padding(start = 5.dp, end = 2.dp)
                                 .pointerInput(tab.id) {
                                     detectTapGestures(onTap = {
-                                        ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}"))
+                                        ReplayHub.log(i18n("关闭标签 ${tab.id}", "Close tab ${tab.id}", "Tutup tab ${tab.id}", "Закрыть вкладку ${tab.id}"))
                                         CloseTabHub.request(tab.id, tab.name)
                                     })
                                 },
@@ -738,7 +738,7 @@ fun AdjustSettingsDialog(
     fun cancelColors() { restoreColors(); onClose() }
     val cats = listOf(i18n("导出与保存"), i18n("绘画与操作"), i18n("文件与抽屉"), i18n("画布外观"), i18n("水印与横屏"), i18n("软件声明")) +
         (if (showMapCategory) listOf(i18n("地图")) else emptyList()) +
-        listOf(i18n("语言", "Language", "Bahasa"))
+        listOf(i18n("语言", "Language", "Bahasa", "Язык"))
     val catIcons = listOf(41, 0, 31, 13, 37, 44) +
         (if (showMapCategory) listOf(71) else emptyList()) + listOf(88)
     val catDescs = listOf(
@@ -749,7 +749,7 @@ fun AdjustSettingsDialog(
         i18n("横屏水印、方向与画布签名"),
         i18n("版本、权限与免责声明")
     ) + (if (showMapCategory) listOf(i18n("地图背景与地图边界")) else emptyList()) +
-        listOf(i18n("中文 / English / Indonesia / 跟随设备", "Chinese / English / Indonesian / follow device", "Mandarin / English / Indonesia / ikuti perangkat"))
+        listOf(i18n("ZH / EN / ID / RU · 跟随设备", "ZH / EN / ID / RU · Follow device", "ZH / EN / ID / RU · Ikuti perangkat", "ZH / EN / ID / RU · По устройству"))
     // 画布保留原五个功能大纲; 地图模式作为额外大纲; 语言始终排在最后
     // 索引: 无地图=0..5, 6=语言; 有地图=0..5, 6=地图, 7=语言
     val langCat = cats.lastIndex
@@ -826,7 +826,7 @@ fun AdjustSettingsDialog(
                                 if (projectFolder.isBlank()) i18n("默认（系统上次位置）")
                                 else i18n("加载/导出项目时直接打开：$projectFolder",
                                     "Open directly when loading/exporting projects: $projectFolder",
-                                    "Langsung buka saat memuat/mengekspor proyek: $projectFolder")) {
+                                    "Langsung buka saat memuat/mengekspor proyek: $projectFolder", "Открыть напрямую при загрузке/экспорте проектов: $projectFolder")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     SetAction(i18n("选择")) { onPickProjectFolder() }
                                     if (projectFolder.isNotBlank()) {
@@ -844,7 +844,7 @@ fun AdjustSettingsDialog(
                                 i18n("快捷键"),
                                 i18n("短按 ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · 长按 ${ShortcutPrefs.label(ShortcutPrefs.longId)}",
                                     "Tap ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · Hold ${ShortcutPrefs.label(ShortcutPrefs.longId)}",
-                                    "Ketuk ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · Tahan ${ShortcutPrefs.label(ShortcutPrefs.longId)}")
+                                    "Ketuk ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · Tahan ${ShortcutPrefs.label(ShortcutPrefs.longId)}", "Нажмите ${ShortcutPrefs.label(ShortcutPrefs.shortId)} · Удерживайте ${ShortcutPrefs.label(ShortcutPrefs.longId)}")
                             ) {
                                 SetAction(i18n("更改")) { ShortcutPrefs.dialogOpen = true }
                             }
@@ -881,8 +881,8 @@ fun AdjustSettingsDialog(
                                 Text(
                                     when {
                                         toolYOffset == 0 -> i18n("居中")
-                                        toolYOffset > 0 -> i18n("下移${toolYOffset}%", "Down ${toolYOffset}%", "Turun ${toolYOffset}%")
-                                        else -> i18n("上移${-toolYOffset}%", "Up ${-toolYOffset}%", "Naik ${-toolYOffset}%")
+                                        toolYOffset > 0 -> i18n("下移${toolYOffset}%", "Down ${toolYOffset}%", "Turun ${toolYOffset}%", "Вниз ${toolYOffset}%")
+                                        else -> i18n("上移${-toolYOffset}%", "Up ${-toolYOffset}%", "Naik ${-toolYOffset}%", "Рост ${-toolYOffset}%")
                                     },
                                     color = Ep.Accent, fontSize = 10.sp
                                 )
@@ -972,23 +972,23 @@ fun AdjustSettingsDialog(
                             Spacer(Modifier.height(6.dp))
                             Text(i18n("输入与反馈"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold)
-                            SetRow(i18n("按钮音效", "Button feedback", "Umpan balik tombol"),
+                            SetRow(i18n("按钮音效", "Button feedback", "Umpan balik tombol", "Кнопка обратной связи"),
                                 i18n("按钮/子菜单点击震动；滑动条渐进震动（由小到大）",
                                     "Vibrate on button/submenu taps; sliders vibrate progressively (weak to strong)",
-                                    "Bergetar saat tombol/submenu diketuk; penggeser bergetar bertahap (lemah ke kuat)")) {
+                                    "Bergetar saat tombol/submenu diketuk; penggeser bergetar bertahap (lemah ke kuat)", "Вибрация при нажатии кнопок/подменю; ползунки постепенно вибрируют (от слабой до сильной)")) {
                                 SetToggle(sfxOn) { onSfxOn(!sfxOn) }
                             }
                             SetRow(
-                                i18n("长按连续撤销/重做", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang"),
+                                i18n("长按连续撤销/重做", "Hold undo/redo to repeat", "Tahan urungkan/ulangi untuk berulang", "Удерживайте кнопку «Отменить/Повторить», чтобы повторить"),
                                 i18n("长按撤销/重做按钮连续执行；关闭后长按等同单次点击",
                                     "Holding undo/redo repeats continuously; when off, holding acts as a single tap",
-                                    "Menahan urungkan/ulangi berulang terus; jika mati, menahan sama dengan satu ketukan")
+                                    "Menahan urungkan/ulangi berulang terus; jika mati, menahan sama dengan satu ketukan", "Удержание отмены/повтора повторяется постоянно; в выключенном состоянии удерживание действует как одно касание")
                             ) {
                                 SetToggle(UndoRepeatPrefs.on) { UndoRepeatPrefs.set(!UndoRepeatPrefs.on) }
                             }
                             SetRow(i18n("双指回滚"), i18n("第二指落下时回滚首指笔画的时限")) {
                                 val label = if (pinchUndoMs <= 0) i18n("关闭")
-                                    else i18n("${pinchUndoMs / 1000}秒", "${pinchUndoMs / 1000}s", "${pinchUndoMs / 1000} dtk")
+                                    else i18n("${pinchUndoMs / 1000}秒", "${pinchUndoMs / 1000}s", "${pinchUndoMs / 1000} dtk", "${pinchUndoMs / 1000}с")
                                 SetCycle(label) {
                                     val opts = listOf(0, 1000, 2000, 3000, 5000)
                                     val i = opts.indexOf(pinchUndoMs).coerceAtLeast(0)
@@ -1007,7 +1007,7 @@ fun AdjustSettingsDialog(
                             }
                             val holdOpts = listOf(200, 300, 500, 800, 1000, 1500, 2000, 3000)
                             val holdMs = SelectionPrefs.holdMs
-                            val holdLabel = if (holdMs % 1000 == 0) i18n("${holdMs / 1000}秒", "${holdMs / 1000}s", "${holdMs / 1000} dtk")
+                            val holdLabel = if (holdMs % 1000 == 0) i18n("${holdMs / 1000}秒", "${holdMs / 1000}s", "${holdMs / 1000} dtk", "${holdMs / 1000}с")
                                             else String.format(Locale.US, i18n("%.1f秒"), holdMs / 1000f)
                             SetRow(i18n("长按裁剪"), i18n("选区内按住多久浮起裁剪（0.2–3 秒）")) {
                                 SetCycle(holdLabel) {
@@ -1022,7 +1022,7 @@ fun AdjustSettingsDialog(
                             Spacer(Modifier.height(4.dp))
                             Text(i18n("选取手势：选区内长按 $holdLabel 裁剪拖动（上方可调）；选区外长按 1 秒瞬移；双指缩放会取消未完成框选。",
                                     "Selection gestures: hold inside the selection for $holdLabel to lift and drag the crop (adjustable above); hold outside for 1 s to jump the cursor; pinch-zoom cancels an unfinished marquee.",
-                                    "Gestur seleksi: tahan di dalam seleksi selama $holdLabel untuk mengangkat dan menyeret hasil pangkas (bisa diatur di atas); tahan di luar selama 1 dtk untuk memindahkan kursor seketika; cubit membatalkan seleksi yang belum selesai."),
+                                    "Gestur seleksi: tahan di dalam seleksi selama $holdLabel untuk mengangkat dan menyeret hasil pangkas (bisa diatur di atas); tahan di luar selama 1 dtk untuk memindahkan kursor seketika; cubit membatalkan seleksi yang belum selesai.", "Жесты выделения: удерживайте внутри выделения $holdLabel, чтобы поднять и перетащить обрезку (регулируется выше); удерживайте снаружи в течение 1 секунды, чтобы курсор переместился; Пинч-зум отменяет незавершенную область выделения."),
                                 color = Ep.Sub, fontSize = 9.sp, lineHeight = 13.sp)
                         }
                         2 -> {
@@ -1103,7 +1103,7 @@ fun AdjustSettingsDialog(
                                 fontWeight = FontWeight.Bold)
                             SetRow(i18n("水印名称"), i18n("横屏铺满水印文字（当前: ${wm.wmText.replace("\n", " / ").take(16)}）",
                                 "Full-screen watermark text (current: ${wm.wmText.replace("\n", " / ").take(16)})",
-                                "Teks tanda air layar penuh (saat ini: ${wm.wmText.replace("\n", " / ").take(16)})")) {
+                                "Teks tanda air layar penuh (saat ini: ${wm.wmText.replace("\n", " / ").take(16)})", "Полноэкранный текст водяного знака (текущий: ${wm.wmText.replace("\n", " / ").take(16)})")) {
                                 SetAction(i18n("编辑")) { editWmText = true }
                             }
                             SetRow(i18n("水印透明度"), "5% – 30%") {
@@ -1150,7 +1150,7 @@ fun AdjustSettingsDialog(
                             }
                                         val sigLineCount = if (wm.sigText.isEmpty()) 1 else
                                 wm.sigText.replace("\r", "").split("\n").count { it.isNotEmpty() }.coerceIn(1, 2)
-                            SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)", "Maksimal dua baris (saat ini $sigLineCount baris)")) {
+                            SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)", "Maksimal dua baris (saat ini $sigLineCount baris)", "До двух строк (сейчас $sigLineCount)")) {
                                 SetAction(i18n("编辑")) { editSigText = true }
                             }
                             Spacer(Modifier.height(6.dp))
@@ -1179,8 +1179,9 @@ fun AdjustSettingsDialog(
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
             Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(i18n("颜色实时预览；点保存后保留"), color = Ep.Sub, fontSize = 8.5.sp)
-                Spacer(Modifier.weight(1f))
+                Text(i18n("颜色实时预览；点保存后保留"), color = Ep.Sub, fontSize = 8.5.sp,
+                    modifier = Modifier.weight(1f), maxLines = 2, lineHeight = 10.sp)
+                Spacer(Modifier.width(8.dp))
                 Box(Modifier.width(112.dp).height(30.dp)
                     .background(Ep.Accent, RoundedCornerShape(4.dp))
                     .epClickable(interactionSource = null, indication = null) { onClose() },
@@ -1555,7 +1556,7 @@ private fun TextEditDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(i18n("最多 $maxLen 字", "Up to $maxLen characters", "Maksimal $maxLen karakter"), color = Ep.Sub, fontSize = 8.5.sp)
+                    Text(i18n("最多 $maxLen 字", "Up to $maxLen characters", "Maksimal $maxLen karakter", "До $maxLen символов"), color = Ep.Sub, fontSize = 8.5.sp)
                 }
                 DlgClose(onDismiss)
             }
@@ -1579,18 +1580,19 @@ private fun autoSaveLabel(min: Int): String = when (min) {
     5 -> i18n("5分钟")
     10 -> i18n("10分钟")
     30 -> i18n("30分钟")
-    else -> i18n("${min}分钟", "$min min", "$min menit")
+    else -> i18n("${min}分钟", "$min min", "$min menit", "$min мин.")
 }
 
-// 语言分类(画布调整设置/地图调整设置共用): 三行扁平选项, 当前项高亮+对勾; 切换立即生效并持久化
+// 语言分类(画布调整设置/地图调整设置共用): 四行扁平选项, 当前项高亮+对勾; 切换立即生效并持久化
 @Composable
 internal fun LanguageSettingsCategory(ctx: android.content.Context) {
     val cur = I18n.language
-    Text(i18n("界面语言", "Interface language", "Bahasa antarmuka"),
+    Text(i18n("界面语言", "Interface language", "Bahasa antarmuka", "Язык интерфейса"),
         color = Color(0xFF8CA6D9), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
     Text(i18n("切换后界面立即更新，并自动记住选择。",
             "The interface updates immediately and your choice is remembered.",
-            "Antarmuka langsung diperbarui dan pilihan Anda diingat."),
+            "Antarmuka langsung diperbarui dan pilihan Anda diingat.",
+            "Интерфейс обновляется сразу, а выбор запоминается."),
         color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp,
         modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
     LangPickRow(AppLanguage.AUTO, cur == AppLanguage.AUTO) { I18n.set(ctx, AppLanguage.AUTO) }
@@ -1600,10 +1602,13 @@ internal fun LanguageSettingsCategory(ctx: android.content.Context) {
     LangPickRow(AppLanguage.EN, cur == AppLanguage.EN) { I18n.set(ctx, AppLanguage.EN) }
     Spacer(Modifier.height(5.dp))
     LangPickRow(AppLanguage.ID, cur == AppLanguage.ID) { I18n.set(ctx, AppLanguage.ID) }
+    Spacer(Modifier.height(5.dp))
+    LangPickRow(AppLanguage.RU, cur == AppLanguage.RU) { I18n.set(ctx, AppLanguage.RU) }
     Spacer(Modifier.height(8.dp))
-    Text(i18n("「自动匹配设备」按系统语言选择中文、英文或印尼语；中文 / English / Bahasa Indonesia 可强制切换。",
+    Text(i18n("「自动匹配设备」按系统语言选择中文、英文、印尼语或俄语；中文 / English / Bahasa Indonesia / Русский 可强制切换。",
             "\"Follow device\" picks the language from the system; the other options force a language.",
-            "\"Ikuti perangkat\" memilih bahasa sesuai sistem; pilihan lain memaksa bahasa tertentu."),
+            "\"Ikuti perangkat\" memilih bahasa sesuai sistem; pilihan lain memaksa bahasa tertentu.",
+            "«По языку устройства» выбирает язык по системе; остальные варианты задают язык принудительно."),
         color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 12.sp)
 }
 
@@ -1620,7 +1625,7 @@ private fun LangPickRow(lang: AppLanguage, selected: Boolean, onClick: () -> Uni
     ) {
         Column(Modifier.weight(1f)) {
             Text(I18n.label(lang), color = if (selected) Color.Black else Ep.Text, fontSize = 12.sp)
-            Text(I18n.desc(lang), color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp)
+            Text(I18n.desc(lang), color = if (selected) Color.Black.copy(alpha = 0.62f) else Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp)
         }
         Spacer(Modifier.width(8.dp))
         // 自绘选中标记: 扁平方框 + 对勾
@@ -1837,7 +1842,7 @@ fun SignatureSettingsDialog(
                 }
                 val sigLineCount = if (wm.sigText.isEmpty()) 1 else
                     wm.sigText.replace("\r", "").split("\n").count { it.isNotEmpty() }.coerceIn(1, 2)
-                SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)", "Maksimal dua baris (saat ini $sigLineCount baris)")) {
+                SetRow(i18n("签名文字"), i18n("最多两行（当前 $sigLineCount 行）", "Up to two lines (currently $sigLineCount)", "Maksimal dua baris (saat ini $sigLineCount baris)", "До двух строк (сейчас $sigLineCount)")) {
                     SetAction(i18n("编辑")) { editText = true }
                 }
             }
@@ -1900,9 +1905,9 @@ fun TemplateGalleryDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
                 val bmp = ctx.assets.open(path).use {
                     android.graphics.BitmapFactory.decodeStream(it, null, o2)
                 }
-                TemplateItem(i, i18n("模板$i", "Template $i", "Templat $i"), w, h, bmp?.asImageBitmap())
+                TemplateItem(i, i18n("模板$i", "Template $i", "Templat $i", "Шаблон $i"), w, h, bmp?.asImageBitmap())
             } catch (_: Throwable) {
-                TemplateItem(i, i18n("模板$i", "Template $i", "Templat $i"), 0, 0, null)
+                TemplateItem(i, i18n("模板$i", "Template $i", "Templat $i", "Шаблон $i"), 0, 0, null)
             }
         }
     }

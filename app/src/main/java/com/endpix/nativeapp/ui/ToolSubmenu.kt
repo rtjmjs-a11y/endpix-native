@@ -478,9 +478,9 @@ fun SelectSubmenu(
             // 透明叠加(默认关): 关=半透明像素落定直接覆盖; 开=over 混合
             MenuBtn(82, i18n("透明叠加"), 5, selected = SelectionBlendHub.alphaOverlay),
             // 放大镜(默认开): 选区时在选区旁显示放大镜窗口(原生绘制, 置位 selFlag bit64)
-            MenuBtn(84, i18n("放大镜", "Magnifier", "Kaca pembesar"), 6, selected = SelectionPrefs.magnifier),
+            MenuBtn(84, i18n("放大镜", "Magnifier", "Kaca pembesar", "Лупа"), 6, selected = SelectionPrefs.magnifier),
             // 选区抓取(开关): 开启后每次拉出选区松手自动收紧到选区内像素最大范围
-            MenuBtn(85, i18n("选区抓取", "Selection grab", "Ambil seleksi"), 7,
+            MenuBtn(85, i18n("选区抓取", "Selection grab", "Ambil seleksi", "Захват выбора"), 7,
                 selected = SelectionPrefs.autoGrab),
         )) { id ->
             when (id) {
@@ -541,10 +541,15 @@ private fun SelectGridBtn(btn: MenuBtn, onClick: (Int) -> Unit) {
             else EpIcon(btn.icon, tint, size = 17.dp, enabled = !btn.dim)
         }
         Spacer(Modifier.height(1.dp))
+        val compact = !I18n.isChinese()
         Text(
             btn.label,
             color = if (btn.selected) Color.Black else if (btn.dim) Ep.Sub else Ep.Text,
-            fontSize = 8.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
+            fontSize = if (compact) 6.2.sp else 8.sp,
+            lineHeight = if (compact) 6.6.sp else 8.sp,
+            maxLines = if (compact) 2 else 1,
+            softWrap = compact,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }

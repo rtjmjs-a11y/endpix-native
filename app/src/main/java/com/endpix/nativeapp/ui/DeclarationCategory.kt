@@ -69,6 +69,16 @@ private val disclaimerId = listOf(
     "Pengembang memiliki semua hak interpretasi atas segala masalah.",
 ).joinToString("\n\n")
 
+private val disclaimerRu = listOf(
+    "Это приложение (endpix) было самостоятельно создано отдельным разработчиком с помощью инструментов искусственного интеллекта. Он предназначен только для личного обучения, исследований и технического обмена и не может использоваться в каких-либо коммерческих целях. Все сторонние компоненты с открытым исходным кодом, шрифты, ресурсы и услуги остаются собственностью их соответствующих владельцев; если вы считаете, что что-либо нарушает ваши права, свяжитесь с разработчиком.",
+    "Это приложение предоставляется «как есть», без каких-либо явных или подразумеваемых гарантий, включая, помимо прочего, гарантии доступности, стабильности, точности, полноты, товарной пригодности, пригодности для определенной цели и ненарушения прав. Разработчик не гарантирует, что приложение будет работать без ошибок, бесперебойно, своевременно, без повреждения данных или совместимо со всеми устройствами.",
+    "Все риски, возникающие при использовании данного приложения, несет пользователь. Пожалуйста, сделайте резервную копию важных данных и работ перед использованием. Разработчик не несет ответственности за любые прямые или косвенные убытки (включая, помимо прочего, потерю работ или данных, сбой устройства, упущенную выгоду или время, претензии третьих лиц и т. д.), вызванные использованием или невозможностью использования данного приложения.",
+    "Пользователи должны соблюдать законы и правила своей страны или региона, а также применимые правила платформы и не должны использовать это приложение в каких-либо незаконных, незаконных, нарушающих права или общественный порядок целях. Все последствия и юридическая ответственность, возникающие в результате собственных действий пользователя (включая, помимо прочего, импорт, редактирование, экспорт или публикацию контента, а также использование сторонних веб-сайтов или сервисов), несут исключительно пользователь и не связаны с разработчиком.",
+    "Это приложение может содержать функции, которые ссылаются на сторонние веб-сайты или вызывают сторонние службы. За содержание, безопасность и доступность таких веб-сайтов и услуг отвечают третьи стороны; разработчик не дает никаких гарантий и не несет за них никакой ответственности.",
+    "Этот отказ от ответственности может быть изменен с помощью обновлений программного обеспечения, и обновленная версия вступит в силу после выпуска. Если вы не согласны с какой-либо частью данного заявления об отказе от ответственности, немедленно прекратите использование и удалите это приложение. Продолжение использования этого приложения означает, что вы прочитали, поняли и согласились со всем отказом от ответственности.",
+    "Разработчик оставляет за собой все права на интерпретацию любого вопроса.",
+).joinToString("\n\n")
+
 /**
  * 软件声明页(画布设置 / 地图设置共用, 内容完全一致):
  * 版本 + 自动检查更新 + 应用内更新 + 引擎 + 权限 + 免责声明.
@@ -105,7 +115,7 @@ fun DeclarationCategory(versionName: String) {
                     UpdateHub.pausedPartial -> i18n("更新下载已中断")
                     UpdateHub.hasUpdate -> i18n("发现新版本 ${UpdateHub.latestTag}",
                         "New version ${UpdateHub.latestTag} found",
-                        "Versi baru ${UpdateHub.latestTag} ditemukan")
+                        "Versi baru ${UpdateHub.latestTag} ditemukan", "Найдена новая версия ${UpdateHub.latestTag}")
                     else -> i18n("软件更新")
                 },
                 color = Ep.Text, fontSize = 12.sp
@@ -169,7 +179,7 @@ fun DeclarationCategory(versionName: String) {
             modifier = Modifier.weight(1f))
         Text("v2", color = Ep.Accent, fontSize = 11.sp)
     }
-    Text(i18n("项目链接", "Project link", "Tautan proyek"),
+    Text(i18n("项目链接", "Project link", "Tautan proyek", "Ссылка на проект"),
         color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
@@ -181,23 +191,23 @@ fun DeclarationCategory(versionName: String) {
         },
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(i18n("GitHub 开源项目", "GitHub open-source project", "Proyek sumber terbuka GitHub"),
+            Text(i18n("GitHub 开源项目", "GitHub open-source project", "Proyek sumber terbuka GitHub", "GitHub проект с открытым исходным кодом"),
                 color = Ep.Text, fontSize = 12.sp)
             Text("https://github.com/rtjmjs-a11y/endpix-native",
                 color = Ep.Accent, fontSize = 8.5.sp, lineHeight = 11.sp)
         }
-        Text(i18n("打开", "Open", "Buka"), color = Ep.Accent, fontSize = 10.sp)
+        Text(i18n("打开", "Open", "Buka", "Открыть"), color = Ep.Accent, fontSize = 10.sp)
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
         .epClickable(interactionSource = null, indication = null) { showThanks = true },
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(i18n("致谢名单", "Credits", "Daftar terima kasih"),
+            Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
                 color = Ep.Text, fontSize = 12.sp)
-            Text(i18n("制作者与赞助致谢", "Creator & sponsor thanks", "Pembuat & terima kasih sponsor"),
+            Text(i18n("制作者与赞助致谢", "Creator & sponsor thanks", "Pembuat & terima kasih sponsor", "Спасибо создателю и спонсору"),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
-        Text(i18n("查看", "View", "Lihat"), color = Ep.Accent, fontSize = 10.sp)
+        Text(i18n("查看", "View", "Lihat", "Вид"), color = Ep.Accent, fontSize = 10.sp)
     }
     Text(i18n("权限"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
@@ -207,7 +217,7 @@ fun DeclarationCategory(versionName: String) {
     Spacer(Modifier.height(10.dp))
     Text(i18n("免责声明"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
-    Text(i18n(disclaimerZh, disclaimerEn, disclaimerId),
+    Text(i18n(disclaimerZh, disclaimerEn, disclaimerId, disclaimerRu),
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
         modifier = Modifier.padding(top = 5.dp))
     if (showThanks) {
@@ -245,24 +255,24 @@ fun DeclarationCategory(versionName: String) {
                         .padding(14.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(i18n("致谢名单", "Credits", "Daftar terima kasih"),
+                        Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
                             color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)"),
+                    Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)", "Создатель: ANE^3(析夜雨)"),
                         color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost"),
+                    Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost", "Благодарность спонсору: cost"),
                         color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(i18n("额外参考：Nottiled（原作者：WandsMire（万德斯.米尔））",
                         "Additional reference: Nottiled (original author: WandsMire (万德斯.米尔))",
-                        "Referensi tambahan: Nottiled (penulis asli: WandsMire (万德斯.米尔))"),
+                        "Referensi tambahan: Nottiled (penulis asli: WandsMire (万德斯.米尔))", "Дополнительная ссылка: Nottiled (автор оригинала: WandsMire (万德斯.米尔))"),
                         color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(i18n("非贡献仅列名：屑路人（XLRmmp）",
                         "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
-                        "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)"),
+                        "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)", "Указано только по имени (не участник): 屑路人 (XLRmmp)"),
                         color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(14.dp))
                     Box(
@@ -273,7 +283,7 @@ fun DeclarationCategory(versionName: String) {
                                 showThanks = false
                             },
                         contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text(i18n("关闭", "Close", "Tutup", "Закрывать"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
                 }
                 // 数码相机受核辐射屏幕特效: 最上层覆盖, 不拦截点击
                 CreditsRadiationEffect(Modifier.fillMaxSize())

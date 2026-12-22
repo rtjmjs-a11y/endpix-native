@@ -24,8 +24,8 @@ import androidx.compose.ui.window.DialogProperties
 fun EpConfirmDialog(
     title: String,
     message: String,
-    confirmLabel: String = i18n("确认删除", "Delete", "Hapus"),
-    cancelLabel: String = i18n("取消", "Cancel", "Batal"),
+    confirmLabel: String = i18n("确认删除", "Delete", "Hapus", "Удалить"),
+    cancelLabel: String = i18n("取消", "Cancel", "Batal", "Отмена"),
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
