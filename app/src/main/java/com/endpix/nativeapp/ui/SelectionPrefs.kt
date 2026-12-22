@@ -18,6 +18,10 @@ object SelectionPrefs {
     var magnifier by mutableStateOf(true)
     var onMagnifier: (Boolean) -> Unit = {}
 
+    // 选区抓取(自动框选): 开启后每次框选/套索松手自动收紧到选区内像素最大范围
+    var autoGrab by mutableStateOf(false)
+    var onAutoGrab: (Boolean) -> Unit = {}
+
     fun set(ms: Int) {
         val v = ms.coerceIn(200, 3000)
         holdMs = v
@@ -30,5 +34,12 @@ object SelectionPrefs {
         if (magnifier == on) return
         magnifier = on
         onMagnifier(on)
+    }
+
+    @JvmName("applyAutoGrab")
+    fun setAutoGrab(on: Boolean) {
+        if (autoGrab == on) return
+        autoGrab = on
+        onAutoGrab(on)
     }
 }

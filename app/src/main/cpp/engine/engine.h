@@ -541,6 +541,7 @@ public:
     void setSelectionAlphaOverlay(bool on) { sel_.setAlphaOverlay(on); }
     void setSelectionHoldMs(int ms) { sel_.setHoldMs(ms); }   // 选区内长按裁剪触发时长
     void setSelectionMagnifier(bool on) { sel_.setMagnifier(on); }   // 框选拖曳3秒放大镜开关
+    void setSelectionAutoGrab(bool on) { sel_.setAutoGrab(on); }     // 选区松手自动抓取像素范围
     void requestSetLayerName(int idx, std::string name);
     void requestSetLayerOpacity(int idx, float o);
     std::string layerMetaJoined();   // UI 线程: namepermille...

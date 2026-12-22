@@ -1215,6 +1215,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeSetSelMagnifier(JNIEnv*, jobject, j
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetSelAutoGrab(JNIEnv*, jobject, jint on) {
+    if (gEngine) gEngine->setSelectionAutoGrab(on != 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetShape(JNIEnv*, jobject, jint type, jint filled) {
     if (gEngine) gEngine->setShape((int)type, filled != 0);
 }

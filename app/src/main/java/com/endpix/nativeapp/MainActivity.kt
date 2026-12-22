@@ -7049,6 +7049,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
         nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs)
         nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0)
+        nativeSetSelAutoGrab(if (com.endpix.nativeapp.ui.SelectionPrefs.autoGrab) 1 else 0)
         nativeSetSelAllLayers(if (selAllLayersState.value) 1 else 0)
         nativeSetStretch(if (stretchModeState.value) 1 else 0)
         nativeSetPerspective(if (SelectionPerspectiveHub.on) 1 else 0)
@@ -7506,6 +7507,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 prefs?.edit()?.putBoolean("selMagnifier", on)?.apply()
                 if (started) {
                     try { nativeSetSelMagnifier(if (on) 1 else 0) } catch (_: Throwable) { }
+                }
+            }
+            com.endpix.nativeapp.ui.SelectionPrefs.autoGrab =
+                p.getBoolean("selAutoGrab", false)
+            com.endpix.nativeapp.ui.SelectionPrefs.onAutoGrab = { on ->
+                prefs?.edit()?.putBoolean("selAutoGrab", on)?.apply()
+                if (started) {
+                    try { nativeSetSelAutoGrab(if (on) 1 else 0) } catch (_: Throwable) { }
                 }
             }
             pngCompressState.intValue = p.getInt("pngCompress", 1).coerceIn(0, 2)
@@ -8565,7 +8574,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.SelOps.restore = { nativeSelRestore() }
         com.endpix.nativeapp.ui.SelOps.cancelPreview = { nativeSelCancelPreview() }
-        com.endpix.nativeapp.ui.SelOps.quickGrab = { nativeQuickGrab() }
         com.endpix.nativeapp.ui.TextOps.create = { text, fontIdx, mult, color ->
             val bmp = com.endpix.nativeapp.ui.TextTool.render(this, text, fontIdx, mult, color)
             if (bmp == null) {
@@ -10109,6 +10117,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             try { nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0) } catch (_: Throwable) { }
+            try { nativeSetSelAutoGrab(if (com.endpix.nativeapp.ui.SelectionPrefs.autoGrab) 1 else 0) } catch (_: Throwable) { }
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
@@ -10222,6 +10231,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
             try { nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0) } catch (_: Throwable) { }
+            try { nativeSetSelAutoGrab(if (com.endpix.nativeapp.ui.SelectionPrefs.autoGrab) 1 else 0) } catch (_: Throwable) { }
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
@@ -10796,6 +10806,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetSelectionAlphaOverlay(on: Int)
     private external fun nativeSetSelHoldMs(ms: Int)
     private external fun nativeSetSelMagnifier(on: Int)
+    private external fun nativeSetSelAutoGrab(on: Int)
     private external fun nativePasteLastCut()
     private external fun nativeSelRect(): IntArray
     private external fun nativeMeasUi(): IntArray

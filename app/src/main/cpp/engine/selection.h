@@ -29,6 +29,9 @@ public:
     void setMagnifier(bool on) { selMagOn_.store(on); }
     bool magnifierOn() const { return selMagOn_.load(); }
     bool magnifierShown() const { return magShown_; }
+    // 选区抓取(自动框选): 开启后每次拉出选区松手自动收紧到选区内像素最大范围
+    void setAutoGrab(bool on) { selAutoGrab_.store(on); }
+    bool autoGrabOn() const { return selAutoGrab_.load(); }
     // 选择形状: 0=方框 1=套索 2=魔棒(掩码)
     void setSelShape(int s) { selShape_ = s; if (s != 1) lassoPts_.clear(); if (s == 0) clearMask(); }
     // 调试/回归接口(画布坐标)
@@ -247,6 +250,7 @@ private:
     // 框选放大镜(3秒拖曳不动): magDown_=手指按下; magGesture_=当前是拖曳类手势;
     // 只有指针相对上次显著移动超过4屏幕px才重置计时并隐藏放大镜
     std::atomic<bool> selMagOn_{true};
+    std::atomic<bool> selAutoGrab_{false};
     bool magDown_ = false, magGesture_ = false, magShown_ = false;
     int magX_ = 0, magY_ = 0;
     std::chrono::steady_clock::time_point magT_{};

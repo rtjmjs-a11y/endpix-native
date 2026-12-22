@@ -823,7 +823,8 @@ fun MainScreen(
         // 选区操作面板(旧 RefreshSelectionUI): 位置来自 60Hz 轻量轮询, offset 只做布局位移
         // 旧 UpdateSelSizeLabel: 蚂蚁线裁剪左下角外侧尺寸标签(宽×高/角度)
         SelectionSizeLabel(selRect = selRect, selFlag = selFlag)
-        SelectionOpsPanel(
+        // 框选子菜单打开时让位: 小选区在左侧时操控面板会压住子菜单(如「选区抓取」按钮)
+        if (toolMenu != 1) SelectionOpsPanel(
             selRect = selRect, selFlag = selFlag,
             onCopy = { ReplayHub.log(i18n("复制选区")); onCopySel(); subToast = i18n("已复制选区，拖动可放置副本") },
             onCut = { ReplayHub.log(i18n("裁剪选区")); onCrop() },
@@ -3481,14 +3482,6 @@ private fun SelectOverlay(
         },
         onStretch = { onClose(); onStretch() },
         onMore = onMore,
-        onQuickGrab = {
-            if (!selActive) onToast(i18n("当前没有选区"))
-            else {
-                ReplayHub.log(i18n("快速抓取"))
-                com.endpix.nativeapp.ui.SelOps.quickGrab?.invoke()
-                onClose()
-            }
-        },
         cropReady = cropReady,
         onCropExport = {
             if (!cropReady) onToast(i18n("需要正在框选且已裁剪的目标"))

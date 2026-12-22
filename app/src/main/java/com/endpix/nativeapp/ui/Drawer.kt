@@ -76,7 +76,6 @@ object SelOps {
     var stroke: ((Int, Int, Int, Boolean, Float, Int, Boolean) -> Unit)? = null
     var restore: (() -> Unit)? = null
     var cancelPreview: (() -> Unit)? = null
-    var quickGrab: (() -> Unit)? = null
 }
 
 fun closeDrawerRestore() {
