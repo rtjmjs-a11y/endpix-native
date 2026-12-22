@@ -99,6 +99,9 @@ public:
     void setSelection(int x0, int y0, int x1, int y1, bool active);
     // 套索/魔棒精确轮廓: 线段 x0,y0,x1,y1...(画布坐标); 空=回到 bbox 蚂蚁线
     void setSelectionOutline(const std::vector<int>& segs);
+    // 当前显示的蚂蚁线几何(归一化 [0,1] 顶点对 x0,y0,x1,y1...), 供放大镜内重绘蚂蚁线
+    bool selectionActive() const { return selActive_; }
+    const std::vector<float>& selectionAntsNorm() const { return antsNorm_; }
     void setOverlay(bool checker, bool grid);   // 棋盘格/网格开关
     // 捏合期间把棋盘格/网格线直接烘进屏幕缓冲: 与画布同一帧, 不会出现"跟不上画布/线条丢失"
     void setBakeChecker(bool on) {
@@ -341,6 +344,7 @@ private:
     bool selActive_ = false;
     int selX0_ = 0, selY0_ = 0, selX1_ = 0, selY1_ = 0;
     GLuint antsProg_ = 0, antsVbo_ = 0;
+    std::vector<float> antsNorm_;   // CPU 侧保存当前蚂蚁线归一化线段(GLES VBO 镜像)
     GLsizei antsVertCount_ = 8;
     GLint antsScale_ = -1, antsOffset_ = -1, antsPhase_ = -1;
     float phase_ = 0.0f;

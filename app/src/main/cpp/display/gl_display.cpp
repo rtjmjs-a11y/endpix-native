@@ -687,6 +687,7 @@ void GlDisplay::setSelection(int x0, int y0, int x1, int y1, bool active) {
         fx1, fy1, fx0, fy1,
         fx0, fy1, fx0, fy0
     };
+    antsNorm_.assign(v, v + 16);
     glBindBuffer(GL_ARRAY_BUFFER, antsVbo_);
     glBufferData(GL_ARRAY_BUFFER, sizeof v, v, GL_DYNAMIC_DRAW);
     antsVertCount_ = 8;
@@ -706,6 +707,7 @@ void GlDisplay::setSelectionOutline(const std::vector<int>& segs) {
         v.push_back((float)segs[i] / (float)cw_);
         v.push_back((float)segs[i + 1] / (float)ch_);
     }
+    antsNorm_ = v;
     glBindBuffer(GL_ARRAY_BUFFER, antsVbo_);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(float)), v.data(), GL_DYNAMIC_DRAW);
     antsVertCount_ = (GLsizei)(v.size() / 2);

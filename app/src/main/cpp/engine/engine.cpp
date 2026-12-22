@@ -12725,6 +12725,26 @@ void Engine::renderScreen() {
             // 2px 红线的一半(画布px); 镜内至少 2 输出px 宽, 保证"必须看得见"
             const double mHalf = std::max((double)sampPerOut,
                                           1.0 / (double)std::max(1e-3f, zoom));
+            // 框选放大镜: 镜内重绘放大的选区蚂蚁线(用当前显示中的 bbox/蒙版轮廓, 夹到 9x9 区域)
+            struct LensSeg { double ax, ay, bx, by; };
+            std::vector<LensSeg> lensAnts;
+            if (selLoupe && display_.selectionActive()) {
+                const auto& norm = display_.selectionAntsNorm();
+                const double limX0 = (double)pcx - 5.0, limX1 = (double)pcx + 6.0;
+                const double limY0 = (double)pcy - 5.0, limY1 = (double)pcy + 6.0;
+                for (size_t i = 0; i + 3 < norm.size(); i += 4) {
+                    const double ax = (double)norm[i] * cw, ay = (double)norm[i + 1] * ch;
+                    const double bx = (double)norm[i + 2] * cw, by = (double)norm[i + 3] * ch;
+                    if (std::max(ax, bx) < limX0 || std::min(ax, bx) > limX1 ||
+                        std::max(ay, by) < limY0 || std::min(ay, by) > limY1) continue;
+                    lensAnts.push_back({ax, ay, bx, by});
+                }
+            }
+            const double antHalf = std::max((double)sampPerOut,
+                                            0.5 / (double)std::max(1e-3f, zoom));
+            const float antPhase = (float)std::fmod(
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count(), 2.0);
             for (int yy = innerY; yy < innerY + innerW; yy++) {
                 if (yy < y0 || yy > y1) continue;
                 const int by = std::min(SN - 1, (yy - innerY) * SN / innerW);
@@ -12733,13 +12753,28 @@ void Engine::renderScreen() {
                     if (xx < x0 || xx > x1) continue;
                     const int bx = std::min(SN - 1, (xx - innerX) * SN / innerW);
                     uint32_t col = samples[by * SN + bx];
+                    const double cxL = (double)(pcx - 4) + ((double)(xx - innerX) + 0.5) * sampPerOut;
+                    const double cyL = (double)(pcy - 4) + ((double)(yy - innerY) + 0.5) * sampPerOut;
                     if (mLine) {
-                        const double cxL = (double)(pcx - 4) + ((double)(xx - innerX) + 0.5) * sampPerOut;
-                        const double cyL = (double)(pcy - 4) + ((double)(yy - innerY) + 0.5) * sampPerOut;
                         double u = (((cxL - mAx) * mDx) + ((cyL - mAy) * mDy)) / mL2;
                         u = std::max(0.0, std::min(1.0, u));
                         const double ex = mAx + mDx * u - cxL, ey = mAy + mDy * u - cyL;
                         if (ex * ex + ey * ey <= mHalf * mHalf) raster::overPixel(col, 0xF24D40F2);
+                    }
+                    if (!lensAnts.empty()) {
+                        bool onAnt = false;
+                        for (const auto& s : lensAnts) {
+                            const double dx = s.bx - s.ax, dy = s.by - s.ay;
+                            const double l2 = dx * dx + dy * dy;
+                            double t = l2 > 1e-9 ? (((cxL - s.ax) * dx + (cyL - s.ay) * dy) / l2) : 0.0;
+                            t = std::max(0.0, std::min(1.0, t));
+                            const double ex = s.ax + dx * t - cxL, ey = s.ay + dy * t - cyL;
+                            if (ex * ex + ey * ey <= antHalf * antHalf) { onAnt = true; break; }
+                        }
+                        if (onAnt) {
+                            const int d = (int)std::floor((float)(xx + yy) * 0.125f + antPhase);
+                            col = (d & 1) != 0 ? 0xFFFFFFFFu : 0xFF000000u;
+                        }
                     }
                     row[xx - x0] = col;
                 }

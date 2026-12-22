@@ -118,10 +118,13 @@ void SelectionTool::handle(int action, int cx, int cy) {
             magShown_ = false;
             magX_ = cx; magY_ = cy; magT_ = now;
         } else if (action == 1 && magDown_) {
-            const float dxs = (float)(cx - magX_) * zoom;
-            const float dys = (float)(cy - magY_) * zoom;
-            if (dxs * dxs + dys * dys > 16.f) {   // 4 屏幕px 视为仍在原地拖曳
-                magX_ = cx; magY_ = cy; magT_ = now; magShown_ = false;
+            // 放大镜一旦出现就一直显示到抬手; 尚未出现时移动超过4屏幕px才重新计时
+            if (!magShown_) {
+                const float dxs = (float)(cx - magX_) * zoom;
+                const float dys = (float)(cy - magY_) * zoom;
+                if (dxs * dxs + dys * dys > 16.f) {
+                    magX_ = cx; magY_ = cy; magT_ = now;
+                }
             }
         } else if (action == 2 || action == 3) {
             magDown_ = false; magGesture_ = false; magShown_ = false;
