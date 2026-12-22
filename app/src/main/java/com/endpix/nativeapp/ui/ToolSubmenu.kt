@@ -1,5 +1,7 @@
 package com.endpix.nativeapp.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -467,7 +469,7 @@ fun SelectSubmenu(
             }
         }
         Spacer(Modifier.height(6.dp))
-        SquareGrid(listOf(
+        SelectSquareGrid(listOf(
             MenuBtn(57, i18n("本层蒙版"), 0, selected = alphaLock),
             MenuBtn(60, i18n("拉伸旋转"), 1, selected = stretchMode),
             MenuBtn(83, i18n("透视变形"), 2, selected = perspectiveMode),
@@ -475,6 +477,8 @@ fun SelectSubmenu(
             MenuBtn(59, i18n("全部帧"), 4, selected = allFrames),
             // 透明叠加(默认关): 关=半透明像素落定直接覆盖; 开=over 混合
             MenuBtn(82, i18n("透明叠加"), 5, selected = SelectionBlendHub.alphaOverlay),
+            // 放大镜(默认开): 选区时在选区旁显示放大镜窗口(原生绘制, 置位 selFlag bit64)
+            MenuBtn(84, i18n("放大镜", "Magnifier", "Kaca pembesar"), 6, selected = SelectionPrefs.magnifier),
         )) { id ->
             when (id) {
                 0 -> onAlphaLock(!alphaLock)
@@ -486,12 +490,63 @@ fun SelectSubmenu(
                 2 -> onPerspectiveMode(!perspectiveMode)
                 3 -> onAllLayers(!allLayers)
                 4 -> onAllFrames(!allFrames)
-                else -> {
+                5 -> {
                     SelectionBlendHub.toggle()
                     ReplayHub.log(
                         if (SelectionBlendHub.alphaOverlay) i18n("透明叠加 开") else i18n("透明叠加 关")
                     )
                 }
+                else -> {
+                    val next = !SelectionPrefs.magnifier
+                    SelectionPrefs.setMagnifier(next)
+                    ReplayHub.log(if (next) i18n("放大镜 开") else i18n("放大镜 关"))
+                }
+            }
+        }
+    }
+}
+
+// 图标 84(放大镜)只定义在 EpIcon; 其余 >=50 的图标仍走 SubIcon,
+// 避免 SquareBtn 把 84 交给 SubIcon 兜底(圆环+圆点)而画不出放大镜。
+@Composable
+private fun SelectGridBtn(btn: MenuBtn, onClick: (Int) -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (btn.selected) Ep.HighlightSel else Ep.Panel2, tween(150), label = "sq-bg"
+    )
+    val line by animateColorAsState(
+        if (btn.selected) Ep.HighlightSel else Ep.Line, tween(150), label = "sq-line"
+    )
+    Column(
+        Modifier.size(38.dp)
+            .background(bg, RoundedCornerShape(4.dp))
+            .border(1.dp, line, RoundedCornerShape(4.dp))
+            .epClickable(interactionSource = src, indication = null) { onClick(btn.id) }
+            .pressScale(src, pressedScale = 0.92f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        val tint = if (btn.selected) Color.Black else if (btn.dim) Ep.Sub else Ep.Text
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            if (btn.icon == 84) EpIcon(84, tint, size = 17.dp, enabled = !btn.dim)
+            else if (btn.icon >= 50) SubIcon(btn.icon, tint, size = 17.dp)
+            else EpIcon(btn.icon, tint, size = 17.dp, enabled = !btn.dim)
+        }
+        Spacer(Modifier.height(1.dp))
+        Text(
+            btn.label,
+            color = if (btn.selected) Color.Black else if (btn.dim) Ep.Sub else Ep.Text,
+            fontSize = 8.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun SelectSquareGrid(items: List<MenuBtn>, onClick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { SelectGridBtn(it, onClick) }
             }
         }
     }

@@ -25,6 +25,10 @@ public:
         holdMs_.store(v);
     }
     int holdMs() const { return holdMs_.load(); }
+    // 框选放大镜: 拖曳停住3秒时在手指旁显示像素放大窗(子菜单开关控制)
+    void setMagnifier(bool on) { selMagOn_.store(on); }
+    bool magnifierOn() const { return selMagOn_.load(); }
+    bool magnifierShown() const { return magShown_; }
     // 选择形状: 0=方框 1=套索 2=魔棒(掩码)
     void setSelShape(int s) { selShape_ = s; if (s != 1) lassoPts_.clear(); if (s == 0) clearMask(); }
     // 调试/回归接口(画布坐标)
@@ -239,6 +243,12 @@ private:
     bool floating_ = false;
     std::atomic<bool> alphaOverlay_{false};   // 透明叠加: 落定时半透明像素 over 混合(默认 false=直接覆盖)
     std::atomic<int> holdMs_{1000};           // 选区内长按裁剪阈值(ms)
+    // 框选放大镜(3秒拖曳不动): magDown_=手指按下; magGesture_=当前是拖曳类手势;
+    // 只有指针相对上次显著移动超过4屏幕px才重置计时并隐藏放大镜
+    std::atomic<bool> selMagOn_{true};
+    bool magDown_ = false, magGesture_ = false, magShown_ = false;
+    int magX_ = 0, magY_ = 0;
+    std::chrono::steady_clock::time_point magT_{};
     int fx_ = 0, fy_ = 0, fw_ = 0, fh_ = 0;
     std::vector<uint32_t> buf_;
     double selMs_ = 0, moveMs_ = 0;

@@ -1516,6 +1516,8 @@ private fun SelectionOpsPanel(
 ) {
     if (ReplayHub.visible) return
     val flag = selFlag.value
+    // bit64: 原生正在显示选区放大镜窗口, 操作面板让位避免遮挡
+    if ((flag and 64) != 0) return
     if ((flag and 1) == 0) return
     val floating = (flag and 2) != 0
     val view = LocalView.current
@@ -1769,6 +1771,8 @@ private fun SelectionSizeLabel(
 ) {
     if (ReplayHub.visible) return
     if ((selFlag.value and 1) == 0) return
+    // bit64: 原生正在显示选区放大镜窗口, 尺寸标签让位避免遮挡
+    if ((selFlag.value and 64) != 0) return
     val v = selRect.value
     if (v.size < 18) return
     val cw = v[15]; val ch = v[16]
@@ -1819,6 +1823,8 @@ private fun SelectionHandles(
     if (ReplayHub.visible) return
     if (!stretch && !perspective) return
     val flag = selFlag.value
+    // bit64: 原生正在显示选区放大镜窗口, 手柄让位避免盖住放大镜
+    if ((flag and 64) != 0) return
     if ((flag and 3) != 3) return
     val v = selRect.value
     if (v.size < 15) return

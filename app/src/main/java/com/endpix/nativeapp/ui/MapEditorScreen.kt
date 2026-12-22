@@ -1148,8 +1148,14 @@ private fun MapBase64Dialog() {
     val text = MapHub.base64Text
     var busy by remember { mutableStateOf(false) }
     MapDialogFrame(i18n("Base64 导入地块集"), { if (!busy) MapHub.showBase64 = false }) {
-        Text(i18n("粘贴 base64 图片文本（可带 data:image/png;base64, 前缀）"),
-            color = Ep.Sub, fontSize = 8.5.sp)
+        Text(
+            i18n(
+                "粘贴 base64 图片文本（可带 data:image/png;base64, 前缀），或从以下来源直接导入",
+                "Paste base64 image text (data:image/png;base64, prefix optional), or import directly from a source below",
+                "Tempel teks gambar base64 (awalan data:image/png;base64, opsional), atau impor langsung dari sumber di bawah"
+            ),
+            color = Ep.Sub, fontSize = 8.5.sp
+        )
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier.fillMaxWidth().height(120.dp)
@@ -1173,6 +1179,25 @@ private fun MapBase64Dialog() {
             Spacer(Modifier.weight(1f))
             Text(i18n("共 ${text.length} 字符", "${text.length} characters", "Total ${text.length} karakter"),
                 color = Ep.Sub, fontSize = 8.sp)
+        }
+        // 其它图片来源: 直接走各自的导入流程并关闭 Base64 弹窗
+        Spacer(Modifier.height(5.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MapTextBtn(i18n("从画布", "From canvas", "Dari kanvas"), true) {
+                MapHub.showBase64 = false
+                MapHub.onPickTilesetFromCanvas?.invoke()
+            }
+            MapTextBtn(i18n("上次裁剪", "Last crop", "Pangkasan terakhir"), true) {
+                MapHub.showBase64 = false
+                MapHub.onPickTilesetFromLastCut?.invoke()
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MapTextBtn(i18n("选择文件", "Choose file", "Pilih berkas"), true) {
+                MapHub.showBase64 = false
+                MapHub.onPickTileset?.invoke()
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

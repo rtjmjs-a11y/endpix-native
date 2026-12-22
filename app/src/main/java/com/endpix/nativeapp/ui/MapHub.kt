@@ -447,6 +447,8 @@ object MapHub {
     var onPickTileset: (() -> Unit)? = null
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
     var onPickBase64File: (() -> Unit)? = null
+    var onPickTilesetFromCanvas: (() -> Unit)? = null
+    var onPickTilesetFromLastCut: (() -> Unit)? = null
     var onImportLdtk: (() -> Unit)? = null
     var onImportRw: (() -> Unit)? = null
     var onToolChanged: ((Int) -> Unit)? = null

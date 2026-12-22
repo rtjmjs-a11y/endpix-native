@@ -1028,7 +1028,7 @@ void GlDisplay::draw() {
 
     float sx, ox, sy, oy;
     computeFit(&sx, &ox, &sy, &oy);
-    if (selActive_ && antsProg_ && antsVbo_) {
+    if (selActive_ && antsProg_ && antsVbo_ && !loupeOn_) {
         phase_ += 0.035f;
         glUseProgram(antsProg_);
         glUniform2f(antsScale_, sx, sy);

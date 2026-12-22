@@ -540,6 +540,7 @@ public:
     // 裁剪工具栏「透明叠加」: false(默认)=半透明落定直接覆盖; true=over 混合
     void setSelectionAlphaOverlay(bool on) { sel_.setAlphaOverlay(on); }
     void setSelectionHoldMs(int ms) { sel_.setHoldMs(ms); }   // 选区内长按裁剪触发时长
+    void setSelectionMagnifier(bool on) { sel_.setMagnifier(on); }   // 框选拖曳3秒放大镜开关
     void requestSetLayerName(int idx, std::string name);
     void requestSetLayerOpacity(int idx, float o);
     std::string layerMetaJoined();   // UI 线程: namepermille...
@@ -904,6 +905,7 @@ private:
     std::atomic<bool> lvPending_{false};
     std::chrono::steady_clock::time_point measDownT_{};
     bool measMagShown_ = false;
+    bool selMagWasShown_ = false;   // 框选放大镜显隐变化→整屏重绘一次
     std::atomic<int> lvChannel_{0};
     std::mutex lvMu_;
     std::condition_variable lvCv_;

@@ -310,6 +310,10 @@ fun EpIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.
                 line(12f, 13f, 18f, 19f)
                 line(13f, 19f, 19f, 13f)
             }
+            84 -> { // 放大镜: 圆镜片 + 斜手柄
+                drawCircle(c, 5.2f * k, o(10.5f, 10.5f), style = st)
+                line(14.5f, 14.5f, 20.5f, 20.5f)
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)

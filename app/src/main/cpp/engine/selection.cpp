@@ -108,6 +108,26 @@ void SelectionTool::handle(int action, int cx, int cy) {
     const float zoom = display_ ? std::max(0.0001f, display_->zoom()) : 1.f;
     const int cw = canvas_->width(), ch = canvas_->height();
 
+    // 框选放大镜: 按下开始计时; 拖曳移动超过 4 屏幕像素则重新计时并隐藏;
+    // 抬手/取消立即隐藏。真正是否显示在 tick() 里按 3 秒静止判定。
+    {
+        const bool magOn = selMagOn_.load() && mode_ == 1;
+        if (action == 0) {
+            magDown_ = magOn;
+            magGesture_ = magOn;
+            magShown_ = false;
+            magX_ = cx; magY_ = cy; magT_ = now;
+        } else if (action == 1 && magDown_) {
+            const float dxs = (float)(cx - magX_) * zoom;
+            const float dys = (float)(cy - magY_) * zoom;
+            if (dxs * dxs + dys * dys > 16.f) {   // 4 屏幕px 视为仍在原地拖曳
+                magX_ = cx; magY_ = cy; magT_ = now; magShown_ = false;
+            }
+        } else if (action == 2 || action == 3) {
+            magDown_ = false; magGesture_ = false; magShown_ = false;
+        }
+    }
+
     // 变换手柄: 拉伸旋转=四角+四边中点+旋转; 透视=四角自由拖
     if (action == 0 && floating_ && (stretchMode_ || perspective_)) {
         int kind = -1, idx = 0;
@@ -137,7 +157,10 @@ void SelectionTool::handle(int action, int cx, int cy) {
 
     // 魔棒: 按下即按颜色连通域生成掩码
     if (selShape_ == 2 && !floating_) {
-        if (action == 0) wandSelect(cx, cy);
+        if (action == 0) {
+            wandSelect(cx, cy);
+            magDown_ = false; magGesture_ = false; magShown_ = false;
+        }
         return;
     }
     // 套索: 空白处起笔走折线; 已有选区内部仍是拖动
@@ -345,6 +368,13 @@ void SelectionTool::tick() {
             lastX_ = holdX_; lastY_ = holdY_;
         }
     }
+    if (mode_ != 1) { magDown_ = false; magGesture_ = false; magShown_ = false; }
+    if (!selMagOn_.load()) magShown_ = false;
+    if (!magDown_) {
+        magShown_ = false;
+    } else if (!magShown_ && magGesture_ && selMagOn_.load() && mode_ == 1) {
+        if (std::chrono::duration<double>(now - magT_).count() >= 3.0) magShown_ = true;
+    }
 }
 
 void SelectionTool::cancelGesture() {
@@ -352,6 +382,7 @@ void SelectionTool::cancelGesture() {
     floatGate_ = false;
     dragMove_ = false;
     handleMoved_ = false;
+    magDown_ = false; magGesture_ = false; magShown_ = false;
     if (dragSel_) {
         dragSel_ = false;
         active_ = false;
@@ -401,6 +432,7 @@ void SelectionTool::captureRect() {
 void SelectionTool::cancelFloat() {
     SEL_EDIT_GUARD
     if (!canvas_) return;
+    magDown_ = false; magGesture_ = false; magShown_ = false;
     if (bufFloat_) {
         // 蒙版/复制浮层还没落点: 剪切时像素原样写回源位置; 复制副本直接丢弃(源从未被清空)
         if (!copyFloat_) {
@@ -450,6 +482,7 @@ void SelectionTool::cancelFloat() {
 // 后台保存前: 已经确认的落定/粘贴先实体化; 未确认的浮层/选区保持原样
 void SelectionTool::clearState() {
     active_ = false;
+    magDown_ = false; magGesture_ = false; magShown_ = false;
     floating_ = false;
     bufFloat_ = false;
     gpuFloat_ = false;
@@ -1552,6 +1585,7 @@ void SelectionTool::selectAll() {
 void SelectionTool::deselect() {
     SEL_EDIT_GUARD
     if (!canvas_) return;
+    magDown_ = false; magGesture_ = false; magShown_ = false;
     if (floating_ || pendingMove_) finishCommit();
     if (!active_ && !canvas_->cutActive()) {
         display_->setSelection(0, 0, 0, 0, false);

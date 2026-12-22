@@ -2891,6 +2891,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onPickBase64File = {
             mapBase64Launcher?.launch(arrayOf("text/plain", "application/octet-stream"))
         }
+        hub.onPickTilesetFromCanvas = { importMapTilesetFromCanvas() }
+        hub.onPickTilesetFromLastCut = { importMapTilesetFromLastCut() }
         hub.onImportLdtk = {
             // .ldtk 是自定义扩展名, 单文件选择器在部分文件管理器里会隐藏它;
             // 改为选项目文件夹: 自动找 .ldtk 和同目录/子目录的地块集 PNG。
@@ -5289,6 +5291,88 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // 地图地块集来源: 画布当前画面 / 画布框选上次裁剪
+    private fun importMapTilesetFromCanvas() {
+        if (!canvasLoadedInEngine) {
+            android.widget.Toast.makeText(this,
+                i18n("画布尚未载入，请先切换到画布标签再试",
+                    "Canvas is not loaded; switch to a canvas tab and try again",
+                    "Kanvas belum dimuat; pindah ke tab kanvas lalu coba lagi"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hub = com.endpix.nativeapp.ui.MapHub
+        android.widget.Toast.makeText(this,
+            i18n("正在读取画布…", "Reading canvas…", "Membaca kanvas…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val tmp = java.io.File(cacheDir, "map_tileset_from_canvas.png")
+            var bmp: android.graphics.Bitmap? = null
+            var err = ""
+            try {
+                if (tmp.exists()) tmp.delete()
+                val r = try { nativeExportPng(tmp.absolutePath, 1) } catch (e: Throwable) { "err ${e.message}" }
+                if (tmp.exists() && tmp.length() > 0) {
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, o)
+                    if (o.outWidth <= 0 || o.outHeight <= 0) {
+                        err = i18n("尺寸无效")
+                    } else if (o.outWidth.toLong() * o.outHeight > 64_000_000L) {
+                        err = i18n("图像过大（${o.outWidth}×${o.outHeight}）")
+                    } else {
+                        bmp = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath)
+                        if (bmp == null) err = i18n("解码失败")
+                    }
+                } else {
+                    err = r
+                }
+            } catch (e: Throwable) {
+                err = e.message ?: "err"
+            }
+            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) { }
+            val out = bmp
+            runOnUiThread {
+                if (out != null && out.width > 0 && out.height > 0) {
+                    hub.pendingTileset = out
+                    hub.showBase64 = false
+                    hub.showTileset = true
+                } else {
+                    android.widget.Toast.makeText(this,
+                        i18n("读取画布失败：$err", "Failed to read canvas: $err", "Gagal membaca kanvas: $err"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun importMapTilesetFromLastCut() {
+        val d = lastCutData()
+        if (d == null) {
+            android.widget.Toast.makeText(this,
+                i18n("没有上次裁剪（先在画布框选并裁剪）",
+                    "No last crop (select and crop on a canvas first)",
+                    "Belum ada pangkasan terakhir (pilih dan pangkas di kanvas dulu)"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val (w, h, px) = d
+        val hub = com.endpix.nativeapp.ui.MapHub
+        Thread {
+            val bmp = try { cropPixelsToBitmap(px, w, h, 1) } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (bmp != null && bmp.width > 0 && bmp.height > 0) {
+                    hub.pendingTileset = bmp
+                    hub.showBase64 = false
+                    hub.showTileset = true
+                } else {
+                    android.widget.Toast.makeText(this,
+                        i18n("读取上次裁剪失败", "Failed to read last crop", "Gagal membaca pangkasan terakhir"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
     // ---- 音效转换器 ----
     private fun probeAudioFile(uri: android.net.Uri) {
         audioSrcUri = uri
@@ -6808,6 +6892,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         nativeSetSelectionAlphaOverlay(
             if (com.endpix.nativeapp.ui.SelectionBlendHub.alphaOverlay) 1 else 0
         )
+        nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs)
+        nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0)
         nativeSetSelAllLayers(if (selAllLayersState.value) 1 else 0)
         nativeSetStretch(if (stretchModeState.value) 1 else 0)
         nativeSetPerspective(if (SelectionPerspectiveHub.on) 1 else 0)
@@ -7255,6 +7341,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 prefs?.edit()?.putInt("selHoldMs", ms)?.apply()
                 if (started) {
                     try { nativeSetSelHoldMs(ms) } catch (_: Throwable) { }
+                }
+            }
+            com.endpix.nativeapp.ui.SelectionPrefs.magnifier =
+                p.getBoolean("selMagnifier", true)
+            com.endpix.nativeapp.ui.SelectionPrefs.onMagnifier = { on ->
+                prefs?.edit()?.putBoolean("selMagnifier", on)?.apply()
+                if (started) {
+                    try { nativeSetSelMagnifier(if (on) 1 else 0) } catch (_: Throwable) { }
                 }
             }
             pngCompressState.intValue = p.getInt("pngCompress", 1).coerceIn(0, 2)
@@ -9811,6 +9905,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
+            try { nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0) } catch (_: Throwable) { }
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
@@ -9923,6 +10018,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
+            try { nativeSetSelMagnifier(if (com.endpix.nativeapp.ui.SelectionPrefs.magnifier) 1 else 0) } catch (_: Throwable) { }
             try {
                 applyMapStyleNative()
             } catch (_: Throwable) { }
@@ -10496,6 +10592,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetAlphaLock(on: Int)
     private external fun nativeSetSelectionAlphaOverlay(on: Int)
     private external fun nativeSetSelHoldMs(ms: Int)
+    private external fun nativeSetSelMagnifier(on: Int)
     private external fun nativePasteLastCut()
     private external fun nativeSelRect(): IntArray
     private external fun nativeMeasUi(): IntArray

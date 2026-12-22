@@ -7507,11 +7507,17 @@ void Engine::runDebugScript() {
                     " float=" + std::to_string(sel_.floating() ? 1 : 0) +
                     " outline=" + std::to_string(sel_.maskOutline().size() / 4) +
                     " alphaoverlay=" + std::to_string(sel_.alphaOverlay() ? 1 : 0) +
-                    " hold=" + std::to_string(sel_.holdMs()));
+                    " hold=" + std::to_string(sel_.holdMs()) +
+                    " magnifier=" + std::to_string(sel_.magnifierOn() ? 1 : 0) +
+                    "/" + std::to_string(sel_.magnifierShown() ? 1 : 0));
         } else if (cmd == "selhold") {
             int ms = 1000; ls >> ms;
             setSelectionHoldMs(ms);
             logline("selhold " + std::to_string(sel_.holdMs()));
+        } else if (cmd == "selmagnifier") {
+            int on = 1; ls >> on;
+            sel_.setMagnifier(on != 0);
+            logline("selmagnifier " + std::to_string(sel_.magnifierOn() ? 1 : 0));
         } else if (cmd == "alphaoverlay") {
             int on = 0; ls >> on;
             sel_.setAlphaOverlay(on != 0);
@@ -8232,6 +8238,13 @@ void Engine::drainInput() {
         if (repaint) gradApplyPreview();
     }
     sel_.tick();
+    {
+        const bool sm = sel_.magnifierShown();
+        if (sm != selMagWasShown_) {
+            selMagWasShown_ = sm;
+            screenFull_ = true;
+        }
+    }
     closeSelMoveRecordIfDone();
     if (measOn_ && (tool_.load() != 4 || shapeType_.load() != 6)) {
         measOn_ = false;
@@ -9414,6 +9427,9 @@ void Engine::drainInput() {
                 else if (e.action == 1 || e.action == 2) recPtsAdd(cx, cy, evt);
                 else if (e.action == 3) recPtsClear();
             }
+            // 放大镜取手指屏幕坐标: 选区手势同样更新 lastRaw/lastAct
+            lastRawX_.store((int)e.x); lastRawY_.store((int)e.y);
+            lastCvX_.store(cx); lastCvY_.store(cy); lastAct_.store(e.action);
             sel_.handle(e.action, cx, cy);
             if (sel_.takeMaskSkipped()) wandSkip_.fetch_add(1);
             continue;
@@ -10032,7 +10048,8 @@ void Engine::loop() {
             ui[4] = 1 | ((sel_.floating() || sel_.holdFloat()) ? 2 : 0) |
                     (sel_.stretchMode() ? 4 : 0) | (sel_.xformActive() ? 8 : 0) |
                     ((sel_.hasCropTarget() && (sel_.floating() || sel_.holdFloat())) ? 16 : 0) |
-                    (sel_.perspectiveMode() ? 32 : 0);
+                    (sel_.perspectiveMode() ? 32 : 0) |
+                    (sel_.magnifierShown() ? 64 : 0);
             // 尺寸标签显示选区原始宽高(浮起时=裁剪内容大小); 旋转期间不跟着包围盒跳数字
             ui[15] = sel_.labelW();
             ui[16] = sel_.labelH();
@@ -10197,7 +10214,7 @@ void Engine::loop() {
         }
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
-                                sel_.active() || playing_.load() || viewAnimActive_ ||
+                                sel_.active() || sel_.magnifierShown() || playing_.load() || viewAnimActive_ ||
                                 measMagShown_ || gradActive_ || gradDragging_ ||
                                 (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map &&
                                  (mapViewDirty_ || mapDocDirty_ || mapSelObjId_.load() > 0));
@@ -11820,7 +11837,10 @@ void Engine::renderScreen() {
     const bool measLoupe = measMagShown_ && measOn_ &&
                            (lastAct_.load() == 0 || lastAct_.load() == 1) &&
                            tool_.load() == 4 && shapeType_.load() == 6;
-    if (measLoupe && magnifierOn_.load()) { x0 = 0; y0 = 0; x1 = vw - 1; y1 = vh - 1; }
+    const bool measLoupeOn = measLoupe && magnifierOn_.load();
+    const bool selLoupe = sel_.magnifierShown() && tool_.load() == 1;
+    const bool anyLoupe = measLoupeOn || selLoupe;
+    if (anyLoupe) { x0 = 0; y0 = 0; x1 = vw - 1; y1 = vh - 1; }
     // 屏幕网格不再盖到放大镜窗口上(镜内网格由下面 CPU 按放大后的位置画)
     display_.clearLoupeRect();
     const float zoom = display_.zoom();
@@ -12639,7 +12659,7 @@ void Engine::renderScreen() {
     }
     // 测距放大镜(旧 Measure.cs): 方形窗, 9×9 画布像素, 透明像素画棋盘格、画布外画布外背景,
     // 中心 1 画布像素空心标记(黑白渐变闪烁); 位置在手指上方, 到顶则放下方。
-    if (measLoupe) {
+    if (anyLoupe) {
         const int cxp = lastRawX_.load(), cyp = lastRawY_.load();
         int pcx = 0, pcy = 0;
         display_.screenToCanvas((float)cxp, (float)cyp, &pcx, &pcy);
@@ -12700,7 +12720,7 @@ void Engine::renderScreen() {
             const double mBx = (double)measX1_ + 0.5, mBy = (double)measY1_ + 0.5;
             const double mDx = mBx - mAx, mDy = mBy - mAy;
             const double mL2 = mDx * mDx + mDy * mDy;
-            const bool mLine = measOn_ && mL2 > 1e-9;
+            const bool mLine = measLoupeOn && measOn_ && mL2 > 1e-9;
             const float sampPerOut = (float)SN / (float)innerW;         // 输出像素→画布px
             // 2px 红线的一半(画布px); 镜内至少 2 输出px 宽, 保证"必须看得见"
             const double mHalf = std::max((double)sampPerOut,
