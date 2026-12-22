@@ -436,6 +436,7 @@ fun SelectSubmenu(
     allFrames: Boolean, onAllFrames: (Boolean) -> Unit,
     onReset: () -> Unit, onStretch: () -> Unit,
     onMore: () -> Unit = {},
+    onQuickGrab: () -> Unit = {},
     // 裁剪目标操作: 只有正在框选且已成功裁剪(浮起)时 cropReady=true 才可用
     cropReady: Boolean = false,
     onCropExport: () -> Unit = {}, onCropNewTab: () -> Unit = {},
@@ -479,6 +480,8 @@ fun SelectSubmenu(
             MenuBtn(82, i18n("透明叠加"), 5, selected = SelectionBlendHub.alphaOverlay),
             // 放大镜(默认开): 选区时在选区旁显示放大镜窗口(原生绘制, 置位 selFlag bit64)
             MenuBtn(84, i18n("放大镜", "Magnifier", "Kaca pembesar"), 6, selected = SelectionPrefs.magnifier),
+            // 快速抓取: 只扫描当前选区范围, 收紧到有像素的最大范围
+            MenuBtn(85, i18n("快速抓取", "Quick grab", "Ambil cepat"), 7, dim = !selActive),
         )) { id ->
             when (id) {
                 0 -> onAlphaLock(!alphaLock)
@@ -496,11 +499,12 @@ fun SelectSubmenu(
                         if (SelectionBlendHub.alphaOverlay) i18n("透明叠加 开") else i18n("透明叠加 关")
                     )
                 }
-                else -> {
+                6 -> {
                     val next = !SelectionPrefs.magnifier
                     SelectionPrefs.setMagnifier(next)
                     ReplayHub.log(if (next) i18n("放大镜 开") else i18n("放大镜 关"))
                 }
+                else -> onQuickGrab()
             }
         }
     }
@@ -528,7 +532,7 @@ private fun SelectGridBtn(btn: MenuBtn, onClick: (Int) -> Unit) {
     ) {
         val tint = if (btn.selected) Color.Black else if (btn.dim) Ep.Sub else Ep.Text
         Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-            if (btn.icon == 84) EpIcon(84, tint, size = 17.dp, enabled = !btn.dim)
+            if (btn.icon == 84 || btn.icon == 85) EpIcon(btn.icon, tint, size = 17.dp, enabled = !btn.dim)
             else if (btn.icon >= 50) SubIcon(btn.icon, tint, size = 17.dp)
             else EpIcon(btn.icon, tint, size = 17.dp, enabled = !btn.dim)
         }

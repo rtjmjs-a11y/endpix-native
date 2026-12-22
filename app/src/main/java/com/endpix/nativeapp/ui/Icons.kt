@@ -314,6 +314,18 @@ fun EpIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.
                 drawCircle(c, 5.2f * k, o(10.5f, 10.5f), style = st)
                 line(14.5f, 14.5f, 20.5f, 20.5f)
             }
+            85 -> { // 快速抓取: 取景四角 + 中心星芒
+                path({ moveTo(4f * k, 8f * k); lineTo(4f * k, 4f * k); lineTo(8f * k, 4f * k) })
+                path({ moveTo(16f * k, 4f * k); lineTo(20f * k, 4f * k); lineTo(20f * k, 8f * k) })
+                path({ moveTo(4f * k, 16f * k); lineTo(4f * k, 20f * k); lineTo(8f * k, 20f * k) })
+                path({ moveTo(16f * k, 20f * k); lineTo(20f * k, 20f * k); lineTo(20f * k, 16f * k) })
+                path({
+                    moveTo(12f * k, 7.5f * k); lineTo(13.4f * k, 10.6f * k)
+                    lineTo(16.5f * k, 12f * k); lineTo(13.4f * k, 13.4f * k)
+                    lineTo(12f * k, 16.5f * k); lineTo(10.6f * k, 13.4f * k)
+                    lineTo(7.5f * k, 12f * k); lineTo(10.6f * k, 10.6f * k)
+                }, close = true, fill = true)
+            }
             90 -> { // 扬声器(SAM 语音)
                 path({
                     moveTo(4f * k, 9f * k); lineTo(8f * k, 9f * k); lineTo(12f * k, 5f * k)

@@ -1585,6 +1585,131 @@ void SelectionTool::selectAll() {
     display_->setSelection(x0_, y0_, x1_, y1_, true);
 }
 
+// 快速抓取: 只抓取当前框选范围内的图像 —— 找出选区内存在像素(alpha>0)的
+// 左上/右下极值, 把选区收紧到该最大范围(变成方框选区)。默认看当前图层,
+// 开启「全部层」时合并所有图层; 套索/魔棒蒙版只统计蒙版内像素。
+bool SelectionTool::quickGrab() {
+    if (!canvas_ || !display_ || !active_) return false;
+    if (floating_ || pendingMove_ || dragSel_ || dragMove_ || commitPending_) return false;
+    const int cw = canvas_->width(), ch = canvas_->height();
+    int ax0 = std::max(0, std::min(x0_, x1_));
+    int ay0 = std::max(0, std::min(y0_, y1_));
+    int ax1 = std::min(cw - 1, std::max(x0_, x1_));
+    int ay1 = std::min(ch - 1, std::max(y0_, y1_));
+    if (ax1 < ax0 || ay1 < ay0) return false;
+    // 蒙版坐标相对 x0_/y0_: 先规范成排序后的选区原点
+    if (x0_ > x1_) std::swap(x0_, x1_);
+    if (y0_ > y1_) std::swap(y0_, y1_);
+    const int mBaseX = x0_, mBaseY = y0_;
+    const bool mk = !mask_.empty();
+    auto inMask = [&](int x, int y) -> bool {
+        if (!mk) return true;
+        const int mx = x - mBaseX, my = y - mBaseY;
+        if (mx < 0 || my < 0 || mx >= maskW_ || my >= maskH_) return false;
+        return mask_[(size_t)my * maskW_ + mx] != 0;
+    };
+    const int firstLayer = allLayers_ ? 0 : canvas_->active();
+    const int lastLayer = allLayers_ ? canvas_->layers() - 1 : canvas_->active();
+    int minX = INT_MAX, minY = INT_MAX, maxX = -1, maxY = -1;
+    const int txs = canvas_->tilesX();
+    const int t0x = ax0 >> Canvas::TILE_SHIFT, t1x = ax1 >> Canvas::TILE_SHIFT;
+    const int t0y = ay0 >> Canvas::TILE_SHIFT, t1y = ay1 >> Canvas::TILE_SHIFT;
+    bool full = false;
+    for (int layer = firstLayer; layer <= lastLayer && !full; ++layer) {
+        if (layer < 0 || layer >= canvas_->layers()) continue;
+        for (int ty = t0y; ty <= t1y && !full; ++ty) {
+            for (int tx = t0x; tx <= t1x && !full; ++tx) {
+                const int ti = ty * txs + tx;
+                const bool solid = canvas_->isSolidTile(layer, ti);
+                const uint32_t* tp = solid ? nullptr : canvas_->tile(layer, ti);
+                if (!solid && !tp) continue;
+                if (solid && !(canvas_->solidTileColor(layer, ti) >> 24)) continue;
+                const int baseX = tx << Canvas::TILE_SHIFT;
+                const int baseY = ty << Canvas::TILE_SHIFT;
+                const int bx0 = std::max(ax0, baseX);
+                const int bx1 = std::min(ax1, baseX + Canvas::TILE - 1);
+                const int by0 = std::max(ay0, baseY);
+                const int by1 = std::min(ay1, baseY + Canvas::TILE - 1);
+                for (int y = by0; y <= by1; ++y) {
+                    if (solid) {
+                        if (!mk) {
+                            if (bx0 < minX) minX = bx0;
+                            if (bx1 > maxX) maxX = bx1;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        } else {
+                            const int my = y - mBaseY;
+                            if (my < 0 || my >= maskH_) continue;
+                            const uint8_t* mr = mask_.data() + (size_t)my * maskW_;
+                            const int xa = std::max(bx0, mBaseX);
+                            const int xb = std::min(bx1, mBaseX + maskW_ - 1);
+                            for (int x = xa; x <= xb; ++x) {
+                                if (!mr[x - mBaseX]) continue;
+                                if (x < minX) minX = x;
+                                if (x > maxX) maxX = x;
+                                if (y < minY) minY = y;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    } else {
+                        const uint32_t* row = tp + ((size_t)(y & (Canvas::TILE - 1)) << Canvas::TILE_SHIFT);
+                        const int xa = bx0 - baseX, xb = bx1 - baseX;
+                        if (!mk) {
+                            int first = -1, last = -1;
+                            for (int xx = xa; xx <= xb; ++xx) {
+                                if (row[xx] >> 24) { if (first < 0) first = xx; last = xx; }
+                            }
+                            if (first >= 0) {
+                                const int gx0 = baseX + first, gx1 = baseX + last;
+                                if (gx0 < minX) minX = gx0;
+                                if (gx1 > maxX) maxX = gx1;
+                                if (y < minY) minY = y;
+                                if (y > maxY) maxY = y;
+                            }
+                        } else {
+                            for (int xx = xa; xx <= xb; ++xx) {
+                                if (!(row[xx] >> 24)) continue;
+                                const int gx = baseX + xx;
+                                if (!inMask(gx, y)) continue;
+                                if (gx < minX) minX = gx;
+                                if (gx > maxX) maxX = gx;
+                                if (y < minY) minY = y;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+                    if (minX == ax0 && minY == ay0 && maxX == ax1 && maxY == ay1) {
+                        full = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (maxX < minX || maxY < minY) {
+        LOGI_SEL("quickgrab empty %d,%d-%d,%d", ax0, ay0, ax1, ay1);
+        return false;
+    }
+    const int ow = ax1 - ax0 + 1, oh = ay1 - ay0 + 1;
+    x0_ = minX; y0_ = minY; x1_ = maxX; y1_ = maxY;
+    active_ = true;
+    floating_ = false;
+    dragSel_ = dragMove_ = false;
+    pendingMove_ = false;
+    pendingFloatCurrent_ = false;
+    lassoPts_.clear();
+    resetTransform();
+    clearMask();
+    canvas_->clearCutRect();
+    display_->setSelection(x0_, y0_, x1_, y1_, true);
+    fullDirty_ = true;
+    if (markScreen_) markScreen_(minX, minY, maxX, maxY);
+    LOGI_SEL("quickgrab %d,%d-%d,%d -> %d,%d-%d,%d (%dx%d -> %dx%d)",
+             ax0, ay0, ax1, ay1, minX, minY, maxX, maxY, ow, oh,
+             maxX - minX + 1, maxY - minY + 1);
+    return true;
+}
+
 void SelectionTool::deselect() {
     SEL_EDIT_GUARD
     if (!canvas_) return;

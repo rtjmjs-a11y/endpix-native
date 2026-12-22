@@ -705,6 +705,7 @@ public:
     void requestOverlay(bool checker, bool grid);   // 棋盘格/网格开关
     void requestDeselect();                          // 结束当前选区(操作上下文切换)
     void requestSelectAll();
+    void requestQuickGrab();                         // 快速抓取: 选区收紧到选区内像素最大范围
     void requestZoomFit();
     void requestPasteLastCut();
     void requestCopySel();

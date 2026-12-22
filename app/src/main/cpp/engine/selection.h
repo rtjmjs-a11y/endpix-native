@@ -169,6 +169,7 @@ public:
     void deleteRect();   // 移除: 清空选区像素(活动层/全部层)
     void deselect();     // 结束选区(有浮起/未搬完先落定), 撤蒙版+蚂蚁线
     void selectAll();    // 全选画布
+    bool quickGrab();    // 快速抓取: 只扫描当前选区内, 把选区收紧到有像素的最大范围
     // 上次裁剪 / 汇入图像: 像素缓存在选区工具里, 粘贴=立即写到活动层中心并选中该矩形
     void captureRect();                                  // 把当前选区矩形从活动层抓进 lastCut_
     void rect(int* x0, int* y0, int* x1, int* y1) const { *x0 = x0_; *y0 = y0_; *x1 = x1_; *y1 = y1_; }

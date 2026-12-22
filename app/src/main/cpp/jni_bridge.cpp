@@ -823,6 +823,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeSelReset(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeQuickGrab(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestQuickGrab();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeCopySel(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestCopySel();
 }

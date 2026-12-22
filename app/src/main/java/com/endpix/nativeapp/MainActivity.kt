@@ -8565,6 +8565,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.SelOps.restore = { nativeSelRestore() }
         com.endpix.nativeapp.ui.SelOps.cancelPreview = { nativeSelCancelPreview() }
+        com.endpix.nativeapp.ui.SelOps.quickGrab = { nativeQuickGrab() }
         com.endpix.nativeapp.ui.TextOps.create = { text, fontIdx, mult, color ->
             val bmp = com.endpix.nativeapp.ui.TextTool.render(this, text, fontIdx, mult, color)
             if (bmp == null) {
@@ -10831,6 +10832,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetPlayBrush(on: Int)
     private external fun nativeAnimateViewState(z: Float, px: Float, py: Float)
     private external fun nativeSelReset()
+    private external fun nativeQuickGrab()
     private external fun nativeCopySel()
     private external fun nativeDuplicateSel()
     private external fun nativeDeleteSel()

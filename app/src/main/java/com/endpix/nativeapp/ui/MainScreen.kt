@@ -3481,6 +3481,14 @@ private fun SelectOverlay(
         },
         onStretch = { onClose(); onStretch() },
         onMore = onMore,
+        onQuickGrab = {
+            if (!selActive) onToast(i18n("当前没有选区"))
+            else {
+                ReplayHub.log(i18n("快速抓取"))
+                com.endpix.nativeapp.ui.SelOps.quickGrab?.invoke()
+                onClose()
+            }
+        },
         cropReady = cropReady,
         onCropExport = {
             if (!cropReady) onToast(i18n("需要正在框选且已裁剪的目标"))

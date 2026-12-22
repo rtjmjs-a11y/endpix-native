@@ -7503,13 +7503,19 @@ void Engine::runDebugScript() {
         } else if (cmd == "cancel") {
             sel_.cancelFloat(); sel_.deselect(); logline("cancel");
         } else if (cmd == "selinfo") {
+            int sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
+            sel_.rect(&sx0, &sy0, &sx1, &sy1);
             logline("selinfo active=" + std::to_string(sel_.active() ? 1 : 0) +
                     " float=" + std::to_string(sel_.floating() ? 1 : 0) +
+                    " rect=" + std::to_string(sx0) + "," + std::to_string(sy0) + "-" +
+                    std::to_string(sx1) + "," + std::to_string(sy1) +
                     " outline=" + std::to_string(sel_.maskOutline().size() / 4) +
                     " alphaoverlay=" + std::to_string(sel_.alphaOverlay() ? 1 : 0) +
                     " hold=" + std::to_string(sel_.holdMs()) +
                     " magnifier=" + std::to_string(sel_.magnifierOn() ? 1 : 0) +
                     "/" + std::to_string(sel_.magnifierShown() ? 1 : 0));
+        } else if (cmd == "quickgrab") {
+            logline("quickgrab ok=" + std::to_string(sel_.quickGrab() ? 1 : 0));
         } else if (cmd == "selhold") {
             int ms = 1000; ls >> ms;
             setSelectionHoldMs(ms);
@@ -9307,6 +9313,10 @@ void Engine::drainInput() {
             continue;
         }
         if (e.action == 38) { sel_.resetTransform(); screenFull_ = true; continue; }
+        if (e.action == 39) {   // 快速抓取: 选区收紧到选区内非透明像素最大范围
+            if (sel_.quickGrab()) screenFull_ = true;
+            continue;
+        }
         if (e.action == 10) {   // 图层操作(必须在渲染线程)
             const int op = (int)e.x, arg = (int)e.y;
             if (op == 4) {
@@ -11521,6 +11531,11 @@ std::string Engine::doMultiExport(const std::string& path, int kind, int scale, 
 void Engine::requestSelectAll() {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({17, 0.0f, 0.0f, 0.0f});
+}
+
+void Engine::requestQuickGrab() {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({39, 0.0f, 0.0f, 0.0f});
 }
 
 void Engine::requestZoomFit() {
