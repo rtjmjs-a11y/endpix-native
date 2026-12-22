@@ -197,6 +197,48 @@ uint32_t composeLayersPixelEx(const Canvas& c, int x, int y, bool showGrid, bool
 
 // 2.5D 外溢/越界合成: 目标坐标可以越出画布, 只要某层的错位源点还在画布内就照常合成。
 // 主画布外溢区域和小地图的 pad 采样都用它(纯 yaw 旋转/depth=0 时也能用, 退化为普通合成)。
+uint32_t composeLayersPixelOverride(const Canvas& c, int x, int y,
+                                    int overrideLayer, uint32_t overridePixel) {
+    const int nl = c.layers();
+    if (x < 0 || y < 0 || x >= c.width() || y >= c.height()) return 0;
+    const Mode25D& g = mode25D();
+    const bool d25 = g.on && g.depth > 0 && nl > 1;
+    const int cw = c.width(), ch = c.height();
+    uint32_t acc = 0;
+    for (int l = 0; l < nl; l++) {
+        if (!c.layerVisible(l)) continue;
+        const int mode = c.layerMode(l);
+        if (mode == 2) continue;
+        const int off = d25 ? l * g.depth : 0;
+        const int ox = d25 ? (int)std::lround(g.offX * off) : 0;
+        const int oy = d25 ? (int)std::lround(g.offY * off) : 0;
+        const int sx = x - ox, sy = y - oy;
+        if (sx < 0 || sy < 0 || sx >= cw || sy >= ch) continue;
+        const int maskA = clipMaskAlpha(c, l, sx, sy);
+        if (maskA == 0) continue;
+        uint32_t v = (l == overrideLayer)
+            ? applyLayerOpacity(overridePixel, c.layerOpacity(l))
+            : applyLayerOpacity(c.getPixelL(l, sx, sy), c.layerOpacity(l));
+        if (v) {
+            v = scaleAlpha(v, maskA);
+            acc = blendPixel(acc, v, c.layerBlend(l));
+        }
+        if (mode == 1 && c.layerShowGrid(l)) {
+            const int tw = std::max(1, c.layerTileW(l));
+            const int th = std::max(1, c.layerTileH(l));
+            const int gox = c.layerTileOffX(l), goy = c.layerTileOffY(l);
+            const int mx = ((x - gox) % tw + tw) % tw;
+            const int my = ((y - goy) % th + th) % th;
+            if (mx == 0 || my == 0) {
+                uint32_t gc = c.layerGridColor(l);
+                if ((gc >> 24) == 0) gc |= 0x66000000u;
+                raster::overPixel(acc, gc);
+            }
+        }
+    }
+    return acc;
+}
+
 uint32_t composeLayersPixelEx25F(const Canvas& c, float x, float y, bool showGrid,
                                  bool applyCut) {
     const int nl = c.layers();

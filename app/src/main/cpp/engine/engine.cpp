@@ -12513,9 +12513,17 @@ void Engine::renderScreen() {
                     (sx >= fsx0 && sx <= fsx1 && sy >= fsy0 && sy <= fsy1);
                 if (inFloatBox && selExt && cx >= 0 && cy >= 0 && cx < cw && cy < ch) {
                     // 导入浮层只显示画布范围内的部分(出画布不显示, 数据仍保留)
-                    const uint32_t e = dimByLayerMask(sel_.extAtPre(selMap, (int)cx, (int)cy),
-                                                      (int)cx, (int)cy);
-                    if (e) raster::overPixel(v, e);
+                    const int dcx = (int)cx, dcy = (int)cy;
+                    const uint32_t e = dimByLayerMask(sel_.extAtPre(selMap, dcx, dcy), dcx, dcy);
+                    if (e) {
+                        if (sel_.isCorePixel(dcx, dcy)) {
+                            // 落定语义: 原选区/蒙版内直接替换活动层像素(非透明叠加), 预览保持一致
+                            v = raster::composeLayersPixelOverride(canvas_, dcx, dcy,
+                                                                   canvas_.active(), e);
+                        } else {
+                            raster::overPixel(v, e);
+                        }
+                    }
                 }
                 if (inFloatBox && !selExt && fv && fW > 0 && fH > 0) {
                     // 预览必须和落层同源同采样: 都以"目标画布像素中心"逆映射, 直接读画布像素,
@@ -12534,7 +12542,16 @@ void Engine::renderScreen() {
                     if (scx >= 0 && scy >= 0) {
                         const uint32_t f = dimByLayerMask(sel_.previewPixel(scx, scy, selXfAll),
                                                           dcx, dcy);
-                        if (f) raster::overPixel(v, f);
+                        if (f) {
+                            if (sel_.alphaOverlay()) {
+                                raster::overPixel(v, f);
+                            } else {
+                                // 透明叠加关: 落定是直接覆盖目标层像素(保留源 alpha),
+                                // 预览必须同语义: 用源像素替换活动层后重新合成, 不能 over 到旧目标上
+                                v = raster::composeLayersPixelOverride(canvas_, dcx, dcy,
+                                                                       canvas_.active(), f);
+                            }
+                        }
                     }
                 }
                 if (bakeChk) {

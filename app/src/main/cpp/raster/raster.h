@@ -41,6 +41,10 @@ uint32_t composeLayersPixel(const Canvas& c, int x, int y);
 // applyCut: 是否应用"剪切矩形只挖空被剪层"的蒙版(mip 构建必须 false, 否则浮层采样会读到空)
 uint32_t composeLayersPixelEx(const Canvas& c, int x, int y, bool showGrid, bool view25d,
                               bool applyCut = true);
+// 落定预览用: 与 composeLayersPixelEx(showGrid=true, view25d=true, applyCut=false) 同语义,
+// 但把 overrideLayer 在 (x,y) 的像素替换为 overridePixel(用于"透明叠加关"时预览直接覆盖落点)
+uint32_t composeLayersPixelOverride(const Canvas& c, int x, int y,
+                                    int overrideLayer, uint32_t overridePixel);
 // 2.5D 外溢显示: x/y 允许落在画布外(向上层错位后越出画布的部分也要画出来)。
 // 逐层采样仍检查源坐标是否在画布内; 画布外且没有层内容的像素返回 0。
 uint32_t composeLayersPixelExOut(const Canvas& c, int x, int y, bool showGrid);

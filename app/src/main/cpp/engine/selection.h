@@ -210,6 +210,13 @@ public:
     uint32_t extAt(int cx, int cy) const;
     // 变换/移动预览采样: 与落层用同一源(活动层; compositeAll=true时=可见层合成)
     uint32_t previewPixel(int sx, int sy, bool compositeAll) const;
+    // 预览落点是否属于原选区/蒙版核心(ext 落定直接覆盖 core，光晕部分才 over)
+    bool isCorePixel(int x, int y) const {
+        if (!active_) return false;
+        return mask_.empty()
+            ? (x >= x0_ && x <= x1_ && y >= y0_ && y <= y1_)
+            : maskAt(x, y);
+    }
     // 套索/魔棒精确轮廓(画布坐标线段 x0,y0,x1,y1...), 旧项目用蒙版边缘而非 bbox 蚂蚁线
     const std::vector<int>& maskOutline() const { return maskOutline_; }
     bool pastePending() const { return !pendingPaste_.empty(); }
