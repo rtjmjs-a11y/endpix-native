@@ -240,8 +240,13 @@ bool GlDisplay::init(ANativeWindow* win, int canvasW, int canvasH) {
         "#version 300 es\n"
         "precision mediump float;\n"
         "uniform float uPhase;\n"
+        "uniform vec4 uLoupeRect;\n"
+        "uniform float uLoupeOn;\n"
         "out vec4 o;\n"
         "void main(){\n"
+        "  if (uLoupeOn > 0.5 &&\n"
+        "      gl_FragCoord.x >= uLoupeRect.x && gl_FragCoord.x <= uLoupeRect.z &&\n"
+        "      gl_FragCoord.y >= uLoupeRect.y && gl_FragCoord.y <= uLoupeRect.w) discard;\n"
         "  float d = mod(floor((gl_FragCoord.x + gl_FragCoord.y) * 0.125 + uPhase), 2.0);\n"
         "  o = vec4(vec3(step(1.0, d)), 1.0);\n"
         "}\n";
@@ -253,6 +258,8 @@ bool GlDisplay::init(ANativeWindow* win, int canvasW, int canvasH) {
         antsScale_ = glGetUniformLocation(antsProg_, "uScale");
         antsOffset_ = glGetUniformLocation(antsProg_, "uOffset");
         antsPhase_ = glGetUniformLocation(antsProg_, "uPhase");
+        antsLoupeOn_ = glGetUniformLocation(antsProg_, "uLoupeOn");
+        antsLoupeRect_ = glGetUniformLocation(antsProg_, "uLoupeRect");
         glGenBuffers(1, &antsVbo_);
     }
 
@@ -1030,12 +1037,15 @@ void GlDisplay::draw() {
 
     float sx, ox, sy, oy;
     computeFit(&sx, &ox, &sy, &oy);
-    if (selActive_ && antsProg_ && antsVbo_ && !loupeOn_) {
+    if (selActive_ && antsProg_ && antsVbo_) {
         phase_ += 0.035f;
         glUseProgram(antsProg_);
         glUniform2f(antsScale_, sx, sy);
         glUniform2f(antsOffset_, ox, oy);
         glUniform1f(antsPhase_, phase_);
+        glUniform1f(antsLoupeOn_, loupeOn_ ? 1.0f : 0.0f);
+        glUniform4f(antsLoupeRect_, (float)loupeX0_, (float)(vh_ - loupeY1_),
+                    (float)loupeX1_, (float)(vh_ - loupeY0_));
         glBindBuffer(GL_ARRAY_BUFFER, antsVbo_);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);

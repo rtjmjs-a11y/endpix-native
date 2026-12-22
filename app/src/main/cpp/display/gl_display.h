@@ -102,6 +102,7 @@ public:
     // 当前显示的蚂蚁线几何(归一化 [0,1] 顶点对 x0,y0,x1,y1...), 供放大镜内重绘蚂蚁线
     bool selectionActive() const { return selActive_; }
     const std::vector<float>& selectionAntsNorm() const { return antsNorm_; }
+    float selectionAntsPhase() const { return phase_; }
     void setOverlay(bool checker, bool grid);   // 棋盘格/网格开关
     // 捏合期间把棋盘格/网格线直接烘进屏幕缓冲: 与画布同一帧, 不会出现"跟不上画布/线条丢失"
     void setBakeChecker(bool on) {
@@ -347,6 +348,7 @@ private:
     std::vector<float> antsNorm_;   // CPU 侧保存当前蚂蚁线归一化线段(GLES VBO 镜像)
     GLsizei antsVertCount_ = 8;
     GLint antsScale_ = -1, antsOffset_ = -1, antsPhase_ = -1;
+    GLint antsLoupeOn_ = -1, antsLoupeRect_ = -1;
     float phase_ = 0.0f;
     struct FloatTile { GLuint tex; int ox, oy, w, h; };
     std::vector<FloatTile> floatTiles_;   // 浮起内容按 1024² 分块

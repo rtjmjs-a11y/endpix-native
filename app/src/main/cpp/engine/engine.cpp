@@ -10256,7 +10256,8 @@ void Engine::loop() {
                 sdX0_ = 0; sdY0_ = 0; sdX1_ = -1; sdY1_ = -1;
                 if (fullBurst_ > 0) fullBurst_--;
             } else {
-                if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0) renderScreen();
+                if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
+                    sel_.magnifierShown() || measMagShown_) renderScreen();
                 display_.draw();
             }
             if (frames == 0) {   // 首帧落屏(用于量应用启动)
@@ -11828,18 +11829,18 @@ void Engine::clearReplayFrame() {
 void Engine::renderScreen() {
     const int vw = display_.viewW(), vh = display_.viewH();
     if (vw <= 0 || vh <= 0) return;
-    int x0 = 0, y0 = 0, x1 = vw - 1, y1 = vh - 1;
-    if (!screenFull_ && fullBurst_ <= 0) {
-        x0 = std::max(0, sdX0_); y0 = std::max(0, sdY0_);
-        x1 = std::min(vw - 1, sdX1_); y1 = std::min(vh - 1, sdY1_);
-        if (x0 > x1 || y0 > y1) { sdX1_ = sdX0_ - 1; return; }
-    }
     const bool measLoupe = measMagShown_ && measOn_ &&
                            (lastAct_.load() == 0 || lastAct_.load() == 1) &&
                            tool_.load() == 4 && shapeType_.load() == 6;
     const bool measLoupeOn = measLoupe && magnifierOn_.load();
     const bool selLoupe = sel_.magnifierShown() && tool_.load() == 1;
     const bool anyLoupe = measLoupeOn || selLoupe;
+    int x0 = 0, y0 = 0, x1 = vw - 1, y1 = vh - 1;
+    if (!screenFull_ && fullBurst_ <= 0 && !anyLoupe) {
+        x0 = std::max(0, sdX0_); y0 = std::max(0, sdY0_);
+        x1 = std::min(vw - 1, sdX1_); y1 = std::min(vh - 1, sdY1_);
+        if (x0 > x1 || y0 > y1) { sdX1_ = sdX0_ - 1; return; }
+    }
     if (anyLoupe) { x0 = 0; y0 = 0; x1 = vw - 1; y1 = vh - 1; }
     // 屏幕网格不再盖到放大镜窗口上(镜内网格由下面 CPU 按放大后的位置画)
     display_.clearLoupeRect();
@@ -12742,9 +12743,8 @@ void Engine::renderScreen() {
             }
             const double antHalf = std::max((double)sampPerOut,
                                             0.5 / (double)std::max(1e-3f, zoom));
-            const float antPhase = (float)std::fmod(
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now().time_since_epoch()).count(), 2.0);
+            // 与画布 GL 蚂蚁线同相位/同屏幕空间斜纹: 镜内把屏幕坐标放大后按同样公式画
+            const float antPhase = display_.selectionAntsPhase();
             for (int yy = innerY; yy < innerY + innerW; yy++) {
                 if (yy < y0 || yy > y1) continue;
                 const int by = std::min(SN - 1, (yy - innerY) * SN / innerW);
@@ -12772,7 +12772,11 @@ void Engine::renderScreen() {
                             if (ex * ex + ey * ey <= antHalf * antHalf) { onAnt = true; break; }
                         }
                         if (onAnt) {
-                            const int d = (int)std::floor((float)(xx + yy) * 0.125f + antPhase);
+                            float sxL = 0.f, syL = 0.f;
+                            display_.canvasToScreenF((float)cxL, (float)cyL, &sxL, &syL);
+                            // GL 画布蚂蚁线用 gl_FragCoord(x, y 自下而上): 斜纹 = (x + (vh - y)) * 0.125 + phase
+                            const float gsum = sxL + (float)vh - syL;
+                            const int d = (int)std::floor(gsum * 0.125f + antPhase);
                             col = (d & 1) != 0 ? 0xFFFFFFFFu : 0xFF000000u;
                         }
                     }
@@ -12862,7 +12866,8 @@ void Engine::renderScreen() {
 
 void Engine::flushDirty() {
     flushScreenDirty();
-    if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0) renderScreen();
+    if (screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||
+                    sel_.magnifierShown() || measMagShown_) renderScreen();
 }
 
 static long procKb(const char* key) {    FILE* f = fopen("/proc/self/status", "r");
