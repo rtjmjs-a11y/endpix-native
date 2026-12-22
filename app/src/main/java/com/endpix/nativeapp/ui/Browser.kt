@@ -16,6 +16,7 @@ import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -122,6 +123,38 @@ object BrowserHub {
     fun dismissImageMenu() { imageMenu = null }
     internal val webView: WebView? get() = activeTab?.wv
     private val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeId } ?: tabs.firstOrNull()
+    // 网页 <input type=file> 选文件: 回调保存在进程级 Hub, Activity 因系统文件选择器重建后仍可交付
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+    private var pendingFileChooserMulti = false
+    var fileChooserLauncher: ((List<String>, Boolean) -> Unit)? = null
+
+    fun hasPendingFileChooser(): Boolean = pendingFileChooser != null
+
+    fun onFileChooserResult(uris: List<Uri>?) {
+        val cb = pendingFileChooser
+        val multi = pendingFileChooserMulti
+        pendingFileChooser = null
+        pendingFileChooserMulti = false
+        if (cb == null) return
+        try {
+            if (uris.isNullOrEmpty()) cb.onReceiveValue(null)
+            else cb.onReceiveValue((if (multi) uris else uris.take(1)).toTypedArray())
+        } catch (_: Throwable) { }
+    }
+
+    /** Activity 非 finishing 销毁(如打开系统文件选择器): 保留 WebView/标签页与选文件回调, 重建后重新挂载。 */
+    fun onHostDestroyed() {
+        saveTabs(true)
+        tabs.forEach { t ->
+            try { (t.wv.parent as? ViewGroup)?.removeView(t.wv) } catch (_: Throwable) { }
+            try { t.wv.onPause() } catch (_: Throwable) { }
+        }
+        hostView = null
+        attachedTabId = 0
+        host = null
+        prefs = null
+        try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
+    }
     private var nextTabId = 1
     private var hostView: FrameLayout? = null
     private var attachedTabId = 0
@@ -617,6 +650,9 @@ object BrowserHub {
     }
 
     private fun destroyWebView() {
+        try { pendingFileChooser?.onReceiveValue(null) } catch (_: Throwable) { }
+        pendingFileChooser = null
+        pendingFileChooserMulti = false
         try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
         tabs.forEach { t ->
             (t.wv.parent as? ViewGroup)?.removeView(t.wv)
@@ -1083,7 +1119,9 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
         return null
     }
 
-    private fun create(ctx: Context): WebView {
+    private fun create(context: Context): WebView {
+        // 用进程级 applicationContext 创建 WebView: Activity 因系统文件选择器重建时页面可存活/重新挂载
+        val ctx = context.applicationContext ?: context
         val wv = WebView(ctx)
         // AndroidView 默认给子 View 套 WRAP_CONTENT; WebView 在 wrap_content 下
         // 对 CSS 视口高度形成循环依赖, Chromium 直接按 0 处理(100vh=0px, 见 loadWhenSized).
@@ -1338,6 +1376,35 @@ a{display:inline-block;margin:0 8px 8px 0;padding:10px 14px;background:#161b22;b
                 android.util.Log.e("endpixweb",
                     "${m.messageLevel()} ${m.message()} @${m.sourceId()}:${m.lineNumber()}")
                 return true
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: WebChromeClient.FileChooserParams?
+            ): Boolean {
+                if (filePathCallback == null) return false
+                try { pendingFileChooser?.onReceiveValue(null) } catch (_: Throwable) { }
+                pendingFileChooser = filePathCallback
+                pendingFileChooserMulti =
+                    fileChooserParams?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+                val accept = fileChooserParams?.acceptTypes?.toList() ?: emptyList()
+                val launch = fileChooserLauncher
+                if (launch == null) {
+                    pendingFileChooser = null
+                    pendingFileChooserMulti = false
+                    try { filePathCallback.onReceiveValue(null) } catch (_: Throwable) { }
+                    return false
+                }
+                return try {
+                    launch.invoke(accept, pendingFileChooserMulti)
+                    true
+                } catch (_: Throwable) {
+                    pendingFileChooser = null
+                    pendingFileChooserMulti = false
+                    try { filePathCallback.onReceiveValue(null) } catch (_: Throwable) { }
+                    false
+                }
             }
 
             override fun onPermissionRequest(request: PermissionRequest) { request.deny() }

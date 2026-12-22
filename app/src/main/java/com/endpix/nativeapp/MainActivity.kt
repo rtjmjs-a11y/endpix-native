@@ -5510,6 +5510,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    private fun browserChooserMimes(accept: List<String>): Array<String> {
+        val out = ArrayList<String>()
+        for (raw in accept) {
+            for (part in raw.split(',')) {
+                val a = part.trim().lowercase(java.util.Locale.ROOT)
+                if (a.isEmpty()) continue
+                if (a.contains('/')) { out.add(a); continue }
+                if (a.startsWith(".")) {
+                    val ext = a.substring(1)
+                    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    if (!mime.isNullOrBlank()) out.add(mime)
+                }
+            }
+        }
+        if (out.isEmpty()) return arrayOf("*/*")
+        return out.distinct().toTypedArray()
+    }
+
     // ---- 音效转换器 ----
     private fun probeAudioFile(uri: android.net.Uri) {
         audioSrcUri = uri
@@ -7169,6 +7187,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var presetExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var presetImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var proxyImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var browserFileLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var browserFilesLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var refImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var mapExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var mapExportId = -1
@@ -8206,6 +8226,40 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.ProxyHub.onPickFile = {
             proxyImportLauncher?.launch(arrayOf("*/*"))
+        }
+        // 浏览器网页 <input type=file>: 系统文件选择器; Activity 重建后把结果交回仍存活的 WebView
+        browserFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Throwable) { }
+            }
+            com.endpix.nativeapp.ui.BrowserHub.onFileChooserResult(if (uri != null) listOf(uri) else null)
+        }
+        browserFilesLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) {
+                for (u in uris) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Throwable) { }
+                }
+            }
+            com.endpix.nativeapp.ui.BrowserHub.onFileChooserResult(uris.ifEmpty { null })
+        }
+        com.endpix.nativeapp.ui.BrowserHub.fileChooserLauncher = { accept, multiple ->
+            val mimes = browserChooserMimes(accept)
+            val launcher = if (multiple) browserFilesLauncher else browserFileLauncher
+            if (launcher == null) {
+                com.endpix.nativeapp.ui.BrowserHub.onFileChooserResult(null)
+            } else {
+                try { launcher.launch(mimes) } catch (_: Throwable) {
+                    com.endpix.nativeapp.ui.BrowserHub.onFileChooserResult(null)
+                }
+            }
         }
         refImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) setReferenceImageFromUri(uri)
@@ -9885,8 +9939,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (_: Throwable) { }
         }
-        com.endpix.nativeapp.ui.BrowserHub.destroy()
-        com.endpix.nativeapp.ui.ProxyHub.stop(this)
+        val keepBrowserForPicker = !isFinishing &&
+            com.endpix.nativeapp.ui.BrowserHub.hasPendingFileChooser()
+        if (keepBrowserForPicker) {
+            // 系统文件选择器导致 Activity 重建: 保留浏览器 WebView/标签页/选文件回调
+            com.endpix.nativeapp.ui.BrowserHub.onHostDestroyed()
+        } else {
+            com.endpix.nativeapp.ui.BrowserHub.destroy()
+            com.endpix.nativeapp.ui.ProxyHub.stop(this)
+        }
         handler.removeCallbacksAndMessages(null)
         try { samExecutor.shutdownNow() } catch (_: Throwable) { }
         stopSamPlay()
