@@ -1262,6 +1262,434 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    // ---- 统一走「追加独立地块集块」流程: 新导入(Base64/地图/地块库)共用 ----
+    private data class ImportSourceBlock(
+        val name: String,
+        val bmp: android.graphics.Bitmap,
+        val srcMargin: Int,
+        val srcSpacing: Int,
+        val cols: Int,
+        val rows: Int,
+        val propsByLocal: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>>,
+        val customByLocal: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>>,
+    )
+
+    private fun tilePixelsSignature(bmp: android.graphics.Bitmap, x: Int, y: Int, tw: Int, th: Int): Long {
+        if (tw <= 0 || th <= 0) return 0L
+        if (x < 0 || y < 0 || x + tw > bmp.width || y + th > bmp.height) return 0L
+        val arr = IntArray(tw * th)
+        try { bmp.getPixels(arr, 0, tw, x, y, tw, th) } catch (_: Throwable) { return 0L }
+        var h = -3750763034362895579L
+        for (px in arr) h = (h xor (px.toLong() and 0xFFFFFFFFL)) * 1099511628211L
+        return h xor (tw.toLong() shl 32) xor th.toLong()
+    }
+
+    private fun currentAtlasSignatures(
+        bmp: android.graphics.Bitmap,
+        blocks: List<com.endpix.nativeapp.ui.MapTilesetBlock>,
+        tw: Int, th: Int, margin: Int, spacing: Int,
+    ): HashSet<Long> {
+        val out = HashSet<Long>()
+        val stepX = tw + spacing
+        val stepY = th + spacing
+        for (b in blocks) {
+            if (b.cols <= 0 || b.rows <= 0) continue
+            for (r in 0 until b.rows) for (c in 0 until b.cols) {
+                out.add(tilePixelsSignature(bmp, b.x + margin + c * stepX, b.y + margin + r * stepY, tw, th))
+            }
+        }
+        return out
+    }
+
+    private fun scaleBitmapMax(src: android.graphics.Bitmap, maxSide: Int): android.graphics.Bitmap {
+        val m = maxOf(src.width, src.height)
+        if (m <= maxSide || m <= 0) return src
+        val s = maxSide.toFloat() / m
+        val w = (src.width * s).toInt().coerceAtLeast(1)
+        val h = (src.height * s).toInt().coerceAtLeast(1)
+        return try { android.graphics.Bitmap.createScaledBitmap(src, w, h, false) } catch (_: Throwable) { src }
+    }
+
+    private fun importExternalTilesetDirect(name: String, bmp: android.graphics.Bitmap, margin: Int, spacing: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val tab = hub.activeTab()
+        val tw = tab?.tileW ?: hub.tsTileW
+        val th = tab?.tileH ?: hub.tsTileH
+        if (tw <= 0 || th <= 0 || bmp.width <= 0 || bmp.height <= 0) return
+        val m = margin.coerceIn(0, 256)
+        val sp = spacing.coerceIn(0, 256)
+        val cols = ((bmp.width - 2 * m + sp) / (tw + sp)).coerceAtLeast(1)
+        val rows = ((bmp.height - 2 * m + sp) / (th + sp)).coerceAtLeast(1)
+        val payload = ImportSourceBlock(
+            name = name.ifBlank { i18n("Base64", "Base64", "Base64", "База64") },
+            bmp = bmp, srcMargin = m, srcSpacing = sp, cols = cols, rows = rows,
+            propsByLocal = emptyMap(), customByLocal = emptyMap()
+        )
+        appendImportedBlocksAsync(listOf(payload), "Base64")
+    }
+
+    private fun appendImportedBlocksAsync(payloads: List<ImportSourceBlock>, sourceLabel: String) {
+        if (payloads.isEmpty()) return
+        Thread {
+            try { appendImportedBlocksSync(payloads, sourceLabel) } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("导入地块失败: ${e.message}", "Failed to import tiles: ${e.message}",
+                            "Gagal mengimpor ubin: ${e.message}", "Не удалось импортировать плитки: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun appendImportedBlocksSync(payloads: List<ImportSourceBlock>, sourceLabel: String) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val oldBmp = hub.tileset
+        val oldBlocks = hub.tilesetBlocks.toList()
+        val oldCols = hub.tsCols; val oldRows = hub.tsRows
+        val oldMargin = hub.tsMargin; val oldSpacing = hub.tsSpacing
+        val tw = hub.tsTileW; val th = hub.tsTileH
+        if (oldBmp == null || oldCols <= 0 || oldRows <= 0 || tw <= 0 || th <= 0) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this, i18n("当前地图没有可用图集"),
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val existing = currentAtlasSignatures(oldBmp, oldBlocks, tw, th, oldMargin, oldSpacing)
+        val accepted = ArrayList<ImportSourceBlock>()
+        var ignored = 0
+        for (p in payloads) {
+            if (p.bmp.width <= 0 || p.bmp.height <= 0 || p.cols <= 0 || p.rows <= 0) continue
+            var allDup = true
+            var checked = 0
+            for (r in 0 until p.rows) {
+                for (c in 0 until p.cols) {
+                    val sx = p.srcMargin + c * (tw + p.srcSpacing)
+                    val sy = p.srcMargin + r * (th + p.srcSpacing)
+                    val sig = tilePixelsSignature(p.bmp, sx, sy, tw, th)
+                    if (sig !in existing) { allDup = false; break }
+                    checked++
+                }
+                if (!allDup) break
+            }
+            if (allDup && checked > 0) ignored++ else accepted.add(p)
+        }
+        if (accepted.isEmpty()) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this,
+                    i18n("所选地块都已存在于当前地图，已忽略",
+                        "All selected tiles already exist in this map; ignored",
+                        "Semua ubin yang dipilih sudah ada di peta ini; diabaikan",
+                        "Все выбранные плитки уже существуют на этой карте; пропущено"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        val stepX = tw + oldSpacing
+        val stepY = th + oldSpacing
+        var curRows = oldRows
+        class Layout(val p: ImportSourceBlock, val blockCols: Int, val blockRows: Int, val atlasRow: Int)
+        val layouts = ArrayList<Layout>()
+        for (p in accepted) {
+            val srcCols = p.cols.coerceAtLeast(1)
+            val srcRows = p.rows.coerceAtLeast(1)
+            val bc = if (srcCols <= oldCols) srcCols else oldCols
+            val br = if (srcCols <= oldCols) srcRows else (srcCols * srcRows + oldCols - 1) / oldCols
+            layouts.add(Layout(p, bc, br, curRows))
+            curRows += br
+        }
+        val newRowsTotal = curRows
+        val newW = maxOf(oldBmp.width, oldMargin * 2 + oldCols * stepX - oldSpacing)
+        val newH = maxOf(oldBmp.height, oldMargin * 2 + newRowsTotal * stepY - oldSpacing)
+        if (newRowsTotal > 4096 || newW > 16383 || newH > 16383 || newW.toLong() * newH > 64_000_000L) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this,
+                    i18n("导入后图集过大（${newW}×${newH}），已取消",
+                        "Atlas too large after import (${newW}×${newH}); cancelled",
+                        "Atlas terlalu besar setelah impor (${newW}×${newH}); dibatalkan",
+                        "Атлас слишком велик после импорта (${newW}×${newH}); отменено"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        val out = android.graphics.Bitmap.createBitmap(newW, newH, android.graphics.Bitmap.Config.ARGB_8888)
+        val cvs = android.graphics.Canvas(out)
+        cvs.drawBitmap(oldBmp, 0f, 0f, null)
+        val paint = android.graphics.Paint().apply { isFilterBitmap = false }
+        val srcR = android.graphics.Rect()
+        val dstR = android.graphics.Rect()
+        val newBlocks = ArrayList<com.endpix.nativeapp.ui.MapTilesetBlock>()
+        val impOrig = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+        val impCustom = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+        for (lay in layouts) {
+            val p = lay.p
+            val srcCols = p.cols.coerceAtLeast(1)
+            val srcRows = p.rows.coerceAtLeast(1)
+            val blockCols = lay.blockCols
+            val blockRows = lay.blockRows
+            val atlasRow = lay.atlasRow
+            newBlocks.add(com.endpix.nativeapp.ui.MapTilesetBlock(
+                name = p.name,
+                x = 0, y = atlasRow * stepY,
+                w = (oldMargin + blockCols * stepX - oldSpacing).coerceAtLeast(1),
+                h = (oldMargin + blockRows * stepY - oldSpacing).coerceAtLeast(1),
+                cols = blockCols, rows = blockRows,
+                atlasCols = oldCols, atlasRow = atlasRow, external = true,
+            ))
+            val wrap = srcCols > oldCols
+            for (r in 0 until srcRows) {
+                for (c in 0 until srcCols) {
+                    val sx = p.srcMargin + c * (tw + p.srcSpacing)
+                    val sy = p.srcMargin + r * (th + p.srcSpacing)
+                    if (sx < 0 || sy < 0 || sx + tw > p.bmp.width || sy + th > p.bmp.height) continue
+                    val k = r * srcCols + c
+                    val dr = if (wrap) k / oldCols else r
+                    val dc = if (wrap) k % oldCols else c
+                    if (dr >= blockRows || dc >= blockCols) continue
+                    val dx = oldMargin + dc * stepX
+                    val dy = oldMargin + (atlasRow + dr) * stepY
+                    srcR.set(sx, sy, sx + tw, sy + th)
+                    dstR.set(dx, dy, dx + tw, dy + th)
+                    cvs.drawBitmap(p.bmp, srcR, dstR, paint)
+                    val localKey = k + 1
+                    val destId = (atlasRow + dr) * oldCols + dc + 1
+                    p.propsByLocal[localKey]?.let { impOrig[destId] = it }
+                    p.customByLocal[localKey]?.let { impCustom[destId] = it }
+                }
+            }
+        }
+        val outW = out.width
+        val outH = out.height
+        val argb = IntArray(outW * outH)
+        out.getPixels(argb, 0, outW, 0, 0, outW, outH)
+        val bos = java.io.ByteArrayOutputStream()
+        out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+        val png = bos.toByteArray()
+        runOnUiThread {
+            try {
+                nativeMapSetTileset(outW, outH, oldCols, newRowsTotal, oldMargin, oldSpacing, argb, png, true)
+                hub.tileset = out
+                hub.tsTileW = tw; hub.tsTileH = th
+                hub.tsCols = oldCols; hub.tsRows = newRowsTotal
+                hub.tsMargin = oldMargin; hub.tsSpacing = oldSpacing
+                hub.updateTilesetBlocks(oldBlocks + newBlocks)
+                if (impOrig.isNotEmpty()) {
+                    val m = LinkedHashMap(hub.tsTileProps)
+                    m.putAll(impOrig)
+                    hub.setTilePropsJson(com.endpix.nativeapp.ui.TileTsProps.toJson(m))
+                }
+                if (impCustom.isNotEmpty()) {
+                    val m = LinkedHashMap(hub.tsCustomTileProps)
+                    m.putAll(impCustom)
+                    hub.setCustomTilePropsJson(com.endpix.nativeapp.ui.TileTsProps.toJson(m))
+                }
+                hub.chooseTile(oldRows * oldCols + 1)
+                saveMapPrefs()
+                mapSaveActive()
+                val msg = if (ignored > 0)
+                    i18n("已导入 ${accepted.size} 个地块集，忽略 $ignored 个已存在的地块集",
+                        "Imported ${accepted.size} tilesets; ignored $ignored existing ones",
+                        "Mengimpor ${accepted.size} set ubin; $ignored yang sudah ada diabaikan",
+                        "Импортировано наборов плиток: ${accepted.size}; пропущено уже существующих: $ignored")
+                else i18n("已导入 ${accepted.size} 个地块集",
+                    "Imported ${accepted.size} tilesets", "Mengimpor ${accepted.size} set ubin",
+                    "Импортировано наборов плиток: ${accepted.size}")
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+            } catch (e: Throwable) {
+                android.widget.Toast.makeText(this,
+                    i18n("导入地块失败: ${e.message}", "Failed to import tiles: ${e.message}",
+                        "Gagal mengimpor ubin: ${e.message}", "Не удалось импортировать плитки: ${e.message}"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadMapTilesetSources(): List<com.endpix.nativeapp.ui.MapTilesetSource> {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val tabs = hub.tabs.toList()
+        val active = hub.activeId
+        val out = ArrayList<com.endpix.nativeapp.ui.MapTilesetSource>()
+        val curBmp = hub.tileset
+        val curBlocks = hub.tilesetBlocks.toList()
+        val curTw = hub.tsTileW; val curTh = hub.tsTileH
+        val curSigs = if (curBmp != null && curTw > 0 && curTh > 0)
+            currentAtlasSignatures(curBmp, curBlocks, curTw, curTh, hub.tsMargin, hub.tsSpacing)
+        else HashSet<Long>()
+        for (t in tabs) {
+            if (t.id == active) continue
+            val f = mapFile(t.id)
+            if (!f.exists()) continue
+            val png = try { nativeMapFileAtlasPng(f.absolutePath) } catch (_: Throwable) { ByteArray(0) }
+            if (png.isEmpty()) continue
+            val info = try { nativeMapFileTilesetInfo(f.absolutePath) } catch (_: Throwable) { null } ?: continue
+            if (info.size < 10 || info[0] <= 0 || info[1] <= 0) continue
+            val atlas = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size) ?: continue
+            val srcTw = info[6]; val srcTh = info[7]; val margin = info[4]; val spacing = info[5]
+            val tsCols = info[2]; val tsRows = info[3]
+            val blocks = hub.parseBlocksJson(t.blocksJson).ifEmpty {
+                listOf(hub.defaultTilesetBlock(info[0], info[1],
+                    if (tsCols > 0) tsCols else 1, if (tsRows > 0) tsRows else 1))
+            }
+            val list = ArrayList<com.endpix.nativeapp.ui.MapTilesetSourceBlock>()
+            for ((i, b) in blocks.withIndex()) {
+                if (b.w <= 0 || b.h <= 0 || b.cols <= 0 || b.rows <= 0) continue
+                val x = b.x.coerceIn(0, maxOf(0, atlas.width - 1))
+                val y = b.y.coerceIn(0, maxOf(0, atlas.height - 1))
+                val w = b.w.coerceAtMost(atlas.width - x)
+                val h = b.h.coerceAtMost(atlas.height - y)
+                var prev: android.graphics.Bitmap? = null
+                if (w > 0 && h > 0) {
+                    try {
+                        val crop = android.graphics.Bitmap.createBitmap(atlas, x, y, w, h)
+                        prev = scaleBitmapMax(crop, 200)
+                        if (prev !== crop) crop.recycle()
+                    } catch (_: Throwable) { }
+                }
+                // 与当前地图图集逐瓦片比对: 全部已存在则标记 duplicate
+                var dup = false
+                if (srcTw == curTw && srcTh == curTh && curSigs.isNotEmpty() && w > 0 && h > 0) {
+                    var all = true
+                    var n = 0
+                    for (r in 0 until b.rows) {
+                        for (c in 0 until b.cols) {
+                            val sx = b.x + margin + c * (srcTw + spacing)
+                            val sy = b.y + margin + r * (srcTh + spacing)
+                            val sig = tilePixelsSignature(atlas, sx, sy, srcTw, srcTh)
+                            if (sig !in curSigs) { all = false; break }
+                            n++
+                        }
+                        if (!all) break
+                    }
+                    dup = all && n > 0
+                }
+                list.add(com.endpix.nativeapp.ui.MapTilesetSourceBlock(
+                    index = i,
+                    name = b.name.ifBlank { i18n("地块集 ${i + 1}", "Tileset ${i + 1}", "Set ubin ${i + 1}", "Набор плиток ${i + 1}") },
+                    cols = b.cols, rows = b.rows, preview = prev, duplicate = dup
+                ))
+            }
+            out.add(com.endpix.nativeapp.ui.MapTilesetSource(t.id, t.name, srcTw, srcTh, list))
+        }
+        return out
+    }
+
+    private fun importMapTilesetBlocks(tabId: Int, indices: List<Int>) {
+        if (indices.isEmpty()) return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val tab = hub.tab(tabId) ?: return
+        val f = mapFile(tabId)
+        if (!f.exists()) return
+        Thread {
+            try {
+                val png = nativeMapFileAtlasPng(f.absolutePath)
+                val info = nativeMapFileTilesetInfo(f.absolutePath) ?: IntArray(0)
+                val atlas = if (png.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size) else null
+                if (atlas == null || info.size < 10) {
+                    runOnUiThread { android.widget.Toast.makeText(this, i18n("读取地图地块集失败"),
+                        android.widget.Toast.LENGTH_SHORT).show() }
+                    return@Thread
+                }
+                val dstTw = hub.activeTab()?.tileW ?: hub.tsTileW
+                val dstTh = hub.activeTab()?.tileH ?: hub.tsTileH
+                val srcTw = info[6]; val srcTh = info[7]
+                if (srcTw != dstTw || srcTh != dstTh) {
+                    runOnUiThread { android.widget.Toast.makeText(this,
+                        i18n("地块尺寸不一致，无法导入", "Tile size mismatch; cannot import",
+                            "Ukuran ubin tidak cocok; tidak dapat mengimpor", "Размер плитки не совпадает; невозможно импортировать"),
+                        android.widget.Toast.LENGTH_LONG).show() }
+                    return@Thread
+                }
+                val margin = info[4]; val spacing = info[5]
+                val blocks = hub.parseBlocksJson(tab.blocksJson).ifEmpty {
+                    listOf(hub.defaultTilesetBlock(info[0], info[1],
+                        if (info[2] > 0) info[2] else 1, if (info[3] > 0) info[3] else 1))
+                }
+                val srcProps = com.endpix.nativeapp.ui.TileTsProps.fromJson(tab.tilePropsJson)
+                val srcCustom = com.endpix.nativeapp.ui.TileTsProps.fromJson(tab.customTilePropsJson)
+                val payloads = ArrayList<ImportSourceBlock>()
+                for (idx in indices.distinct()) {
+                    val b = blocks.getOrNull(idx) ?: continue
+                    if (b.w <= 0 || b.h <= 0 || b.cols <= 0 || b.rows <= 0 ||
+                        b.x < 0 || b.y < 0 || b.x + b.w > atlas.width || b.y + b.h > atlas.height) continue
+                    val crop = try { android.graphics.Bitmap.createBitmap(atlas, b.x, b.y, b.w, b.h) } catch (_: Throwable) { continue }
+                    val pMap = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                    val cMap = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                    val colOff = b.x / maxOf(1, srcTw)
+                    for (r in 0 until b.rows) {
+                        for (c in 0 until b.cols) {
+                            val gid = (b.atlasRow + r) * b.atlasCols + (colOff + c) + 1
+                            val local = r * b.cols + c + 1
+                            srcProps[gid]?.let { pMap[local] = it }
+                            srcCustom[gid]?.let { cMap[local] = it }
+                        }
+                    }
+                    payloads.add(ImportSourceBlock(b.name, crop, margin, spacing, b.cols, b.rows, pMap, cMap))
+                }
+                if (payloads.isEmpty()) {
+                    runOnUiThread { android.widget.Toast.makeText(this, i18n("所选地图没有可导入的地块集"),
+                        android.widget.Toast.LENGTH_SHORT).show() }
+                    return@Thread
+                }
+                appendImportedBlocksSync(payloads, tab.name)
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("读取地图地块集失败: ${e.message}", "Failed to read map tilesets: ${e.message}",
+                            "Gagal membaca set ubin peta: ${e.message}", "Не удалось прочитать наборы плиток карты: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun importLibraryTilesets(entries: List<com.endpix.nativeapp.ui.LibraryTileset>) {
+        if (entries.isEmpty()) return
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val dstTw = hub.activeTab()?.tileW ?: hub.tsTileW
+        val dstTh = hub.activeTab()?.tileH ?: hub.tsTileH
+        Thread {
+            try {
+                val payloads = ArrayList<ImportSourceBlock>()
+                var sizeSkip = 0
+                for (e in entries) {
+                    if (e.tileW != dstTw || e.tileH != dstTh) { sizeSkip++; continue }
+                    val bmp = com.endpix.nativeapp.ui.TilesetLibrary.decode(this, e) ?: continue
+                    val pMap = com.endpix.nativeapp.ui.TileTsProps.fromJson(e.tilePropsJson)
+                    val cMap = com.endpix.nativeapp.ui.TileTsProps.fromJson(e.customTilePropsJson)
+                    payloads.add(ImportSourceBlock(
+                        name = e.name.ifBlank { i18n("地块库地块", "Library tiles", "Ubin pustaka", "Плитки библиотеки") },
+                        bmp = bmp, srcMargin = e.margin, srcSpacing = e.spacing,
+                        cols = e.cols, rows = e.rows, propsByLocal = pMap, customByLocal = cMap
+                    ))
+                }
+                if (payloads.isEmpty()) {
+                    runOnUiThread {
+                        val msg = if (sizeSkip > 0) i18n("地块尺寸不一致，无法导入", "Tile size mismatch; cannot import",
+                            "Ukuran ubin tidak cocok; tidak dapat mengimpor", "Размер плитки не совпадает; невозможно импортировать")
+                        else i18n("地块库文件读取失败")
+                        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+                appendImportedBlocksSync(payloads, "地块库")
+                if (sizeSkip > 0) runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("已跳过 $sizeSkip 个尺寸不一致的地块库地块", "Skipped $sizeSkip library tilesets with mismatched tile size",
+                            "Melewati $sizeSkip set ubin pustaka dengan ukuran ubin tidak cocok", "Пропущено наборов плиток библиотеки из-за несовпадения размера: $sizeSkip"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("导入地块库失败: ${e.message}", "Failed to import from library: ${e.message}",
+                            "Gagal mengimpor dari pustaka: ${e.message}", "Не удалось импортировать из библиотеки: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun confirmLdtkImport(bmp: android.graphics.Bitmap) {
         val lv = com.endpix.nativeapp.ui.LdtkImport.selected ?: return
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -3045,6 +3473,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
             importMapTileset(bmp, tw, th, margin, spacing, cols)
+        }
+        hub.onImportTilesetDirect = { name, bmp, margin, spacing ->
+            importExternalTilesetDirect(name, bmp, margin, spacing)
+        }
+        hub.onLoadMapTilesetSources = { loadMapTilesetSources() }
+        hub.onImportMapTilesetBlocks = { tabId, indices ->
+            importMapTilesetBlocks(tabId, indices)
+        }
+        hub.onImportLibraryTilesets = { entries ->
+            importLibraryTilesets(entries)
         }
         hub.onPickBase64File = {
             mapBase64Launcher?.launch(arrayOf("text/plain", "application/octet-stream"))
@@ -10699,6 +11137,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetTileset(w: Int, h: Int, cols: Int, rows: Int, margin: Int, spacing: Int,
                                             argb: IntArray, png: ByteArray, markDirty: Boolean)
     private external fun nativeMapTilesetInfo(): IntArray?
+    private external fun nativeMapFileAtlasPng(path: String): ByteArray
+    private external fun nativeMapFileTilesetInfo(path: String): IntArray?
     private external fun nativeMapAtlasPng(): ByteArray?
     private external fun nativeMapSetTool(tool: Int)
     private external fun nativeMapSetSymmetry(on: Int, mode: Int, angleDeg: Float)

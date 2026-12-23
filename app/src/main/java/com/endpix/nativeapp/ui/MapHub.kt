@@ -82,6 +82,25 @@ data class MapTilesetBlock(
     val external: Boolean = false,
 )
 
+/** 从其它地图读取的地块集块来源信息(供导入地块界面选择). */
+data class MapTilesetSourceBlock(
+    val index: Int,
+    val name: String,
+    val cols: Int,
+    val rows: Int,
+    val preview: Bitmap?,
+    val duplicate: Boolean = false,
+)
+
+/** 读取地图的地块集: 一张其它地图图集的源信息. */
+data class MapTilesetSource(
+    val tabId: Int,
+    val mapName: String,
+    val tileW: Int,
+    val tileH: Int,
+    val blocks: List<MapTilesetSourceBlock>,
+)
+
 /** 图层属性(名称/类型/透明度‰/对象数). */
 data class MapLayerMeta(val name: String, val type: Int, val opacity: Int, val objects: Int)
 
@@ -310,6 +329,8 @@ object MapHub {
     var showNew by mutableStateOf(false)
     var showTileset by mutableStateOf(false)
     var showBase64 by mutableStateOf(false)
+    var showTilesetImport by mutableStateOf(false)
+    var tilesetImportInitialTab by mutableIntStateOf(0)
     var showLdtkLevels by mutableStateOf(false)
     var showRwMaps by mutableStateOf(false)
     var showRwApks by mutableStateOf(false)
@@ -453,6 +474,11 @@ object MapHub {
     // 换图选图回调(替换整个图集)
     var onReplaceTileset: (() -> Unit)? = null
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
+    // 新导入地块界面: Base64 直接导入 / 读取其它地图地块集 / 内置地块库导出
+    var onImportTilesetDirect: ((String, Bitmap, Int, Int) -> Unit)? = null
+    var onLoadMapTilesetSources: (() -> List<MapTilesetSource>)? = null
+    var onImportMapTilesetBlocks: ((Int, List<Int>) -> Unit)? = null
+    var onImportLibraryTilesets: ((List<LibraryTileset>) -> Unit)? = null
     var onPickBase64File: (() -> Unit)? = null
     var onPickTilesetFromCanvas: (() -> Unit)? = null
     var onPickTilesetFromLastCut: (() -> Unit)? = null
@@ -1753,6 +1779,29 @@ object MapHub {
      * 合并集「地块属性·调整」模式点击地块: 当前选中属性不存在则添加, 已存在则取消.
      * 同属性名不同值视为替换为当前属性值; 原版 TSX 已有该属性时保持只读不重复添加.
      */
+    /** 删除当前地图的一个地块集块(仅移除总览块与对应属性, 不改图集像素与已绘制地块). */
+    fun deleteTilesetBlock(index: Int): Boolean {
+        if (index !in tilesetBlocks.indices || tilesetBlocks.size <= 1) return false
+        val b = tilesetBlocks[index]
+        val ids = tilingBlockIds(b).toHashSet()
+        val next = tilesetBlocks.filterIndexed { i, _ -> i != index }
+        updateTilesetBlocks(next)
+        if (tsTileProps.isNotEmpty()) {
+            val m = LinkedHashMap(tsTileProps)
+            var changed = false
+            for (id in ids) if (m.remove(id) != null) changed = true
+            if (changed) setTilePropsJson(TileTsProps.toJson(m))
+        }
+        if (tsCustomTileProps.isNotEmpty()) {
+            val m = LinkedHashMap(tsCustomTileProps)
+            var changed = false
+            for (id in ids) if (m.remove(id) != null) changed = true
+            if (changed) setCustomTilePropsJson(TileTsProps.toJson(m))
+        }
+        saveNow()
+        return true
+    }
+
     fun toggleCustomTileProp(tileId: Int, prop: TsTileProp) {
         if (tileId <= 0) return
         val cur = tsCustomTileProps[tileId].orEmpty().toMutableList()

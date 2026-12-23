@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -115,6 +117,8 @@ fun TilesetOverviewDialog() {
     var propAdjustMode by remember { mutableStateOf(false) }
     var propRev by remember { mutableIntStateOf(0) }
     var propEditTileId by remember { mutableIntStateOf(0) } // >0=正在查看/编辑该单个地块属性
+    var blockDeleteMode by remember { mutableStateOf(false) } // 删除地块: 点总览块删除该地块集
+    var deleteConfirmBlock by remember { mutableStateOf<MapTilesetBlock?>(null) }
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var centerLastPick by remember { mutableIntStateOf(0) } // 中心工具最近点选的地块(自动同类参考)
     var editingCenterId by remember { mutableIntStateOf(0) } // >0=正在重新选择该中心类型的地块
@@ -1425,7 +1429,8 @@ fun TilesetOverviewDialog() {
                                                             .coerceIn(0.5f, 3f)
                                                     )
                                                     .epClickable(interactionSource = null, indication = null) {
-                                                        enterFocus(block)
+                                                        if (blockDeleteMode) deleteConfirmBlock = block
+                                                        else enterFocus(block)
                                                     }
                                             ) {
                                                 TilesetBlockView(
@@ -1499,7 +1504,7 @@ fun TilesetOverviewDialog() {
                 }
             }
 
-            // 底部胶囊按钮: 总览态展开, 放大态收起; fade + 高度伸缩, 不瞬移
+            // 底部按钮简化: 仅「导入地块」「删除地块」(属性编辑留给合并集)
             AnimatedVisibility(
                 visible = focus == null && !boardMode && !mergeMode,
                 enter = fadeIn(tween(160)) + expandVertically(),
@@ -1507,24 +1512,39 @@ fun TilesetOverviewDialog() {
                 label = "tilesetTools"
             ) {
                 Column(Modifier.fillMaxWidth()) {
+                    if (blockDeleteMode) {
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            i18n("删除地块：点选要删除的地块集块", "Delete tiles: tap a tileset block to delete it",
+                                "Hapus ubin: ketuk blok set ubin untuk menghapus", "Удалить плитки: коснитесь блока набора плиток"),
+                            color = Ep.DangerSoft, fontSize = 8.5.sp, maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
-                    // 底部悬浮胶囊按钮条: 5 个按钮水平居中, 窄屏整行横向滚动, 不挤压/不截断
                     Box(
                         Modifier.fillMaxWidth().height(44.dp)
-                            // 按钮条吃点击, 避免点按钮间空隙误关总览
                             .clickable(interactionSource = null, indication = null) { },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OverviewToolBtn(i18n("导入"), 46) { MapHub.tilesetImportReplace = false; MapHub.onPickTileset?.invoke() }
-                            OverviewToolBtn("Base64", 42) { MapHub.showBase64 = true }
-                            OverviewToolBtn(i18n("＋地块"), 47) { MapInput.appendTiles?.invoke() }
-                            OverviewToolBtn(i18n("属性"), 44) { MapHub.showTileProp = true }
-                            OverviewToolBtn(i18n("换图"), 31) { MapHub.tilesetImportReplace = true; MapHub.onReplaceTileset?.invoke() }
+                            OverviewToolBtn(
+                                i18n("导入地块", "Import tiles", "Impor ubin", "Импорт плиток"), 46
+                            ) {
+                                blockDeleteMode = false
+                                MapHub.showTilesetImport = true
+                                MapHub.tilesetImportInitialTab = 0
+                                MapHub.showBase64 = false
+                            }
+                            OverviewToolBtn(
+                                i18n("删除地块", "Delete tiles", "Hapus ubin", "Удалить плитки"), 36,
+                                selected = blockDeleteMode, danger = true
+                            ) {
+                                blockDeleteMode = !blockDeleteMode
+                            }
                         }
                     }
                 }
@@ -1544,6 +1564,76 @@ fun TilesetOverviewDialog() {
                 onClose = { propEditTileId = 0 },
                 external = MapHub.isExternalTile(tid),
             )
+        }
+        // 删除地块集确认
+        val delB = deleteConfirmBlock
+        if (delB != null) {
+            Dialog(
+                onDismissRequest = { deleteConfirmBlock = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(6.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                            .clickable(interactionSource = null, indication = null) { }
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            i18n("删除地块集", "Delete tileset", "Hapus set ubin", "Удалить набор плиток"),
+                            color = Ep.DangerSoft, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            i18n(
+                                "确定从地块集总览删除「${delB.name.ifBlank { i18n("地块集", "Tileset", "Set ubin", "Набор плиток") }}」？仅移除该地块集块，地图上已绘制的地块保留。",
+                                "Remove \"${delB.name.ifBlank { "Tileset" }}\" from the tileset overview? Already painted map tiles are kept.",
+                                "Hapus \"${delB.name.ifBlank { "Set ubin" }}\" dari ringkasan set ubin? Ubin peta yang sudah dilukis tetap ada.",
+                                "Удалить «${delB.name.ifBlank { "Набор плиток" }}» из обзора наборов плиток? Уже нарисованные плитки карты сохранятся."
+                            ),
+                            color = Ep.Text, fontSize = 9.5.sp, lineHeight = 13.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Box(
+                                Modifier.height(28.dp)
+                                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                    .epClickable(interactionSource = null, indication = null) {
+                                        deleteConfirmBlock = null
+                                    }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(i18n("取消", "Cancel", "Batal", "Отмена"), color = Ep.Text, fontSize = 10.sp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier.height(28.dp)
+                                    .background(Ep.DangerSoft, RoundedCornerShape(4.dp))
+                                    .epClickable(interactionSource = null, indication = null) {
+                                        val idx = MapHub.tilesetBlocks.indexOf(delB)
+                                        val ok = if (idx >= 0) MapHub.deleteTilesetBlock(idx) else false
+                                        deleteConfirmBlock = null
+                                        blockDeleteMode = false
+                                        if (!ok) {
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                i18n("至少保留一个地块集", "At least one tileset must remain",
+                                                    "Setidaknya satu set ubin harus tersisa", "Должен остаться хотя бы один набор плиток"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(i18n("删除", "Delete", "Hapus", "Удалить"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2904,18 +2994,38 @@ private fun ViewSwitchSeg(label: String, selected: Boolean, onClick: () -> Unit)
 
 /** 底部条上的悬浮胶囊按钮: 半透明面板 + 1dp 细边, 64×36dp, 无阴影/渐变. */
 @Composable
-private fun OverviewToolBtn(label: String, icon: Int, onClick: () -> Unit) {
+private fun OverviewToolBtn(
+    label: String,
+    icon: Int,
+    selected: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val accent = when {
+        !selected -> Ep.Line
+        danger -> Ep.DangerSoft
+        else -> Ep.Accent
+    }
+    val tint = if (selected) accent else Color.White
     Box(
-        Modifier.size(width = 64.dp, height = 36.dp)
-            .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+        Modifier.size(width = 92.dp, height = 36.dp)
+            .background(
+                if (selected) (if (danger) Ep.DangerSoft else Ep.Accent).copy(alpha = 0.16f)
+                else Ep.Panel.copy(alpha = 0.88f),
+                RoundedCornerShape(6.dp)
+            )
+            .border(1.dp, accent, RoundedCornerShape(6.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            EpIcon(icon, Color.White, size = 14.dp)
-            Spacer(Modifier.width(3.dp))
-            Text(label, color = Ep.Text, fontSize = 8.5.sp, maxLines = 1, softWrap = false)
+            EpIcon(icon, tint, size = 14.dp)
+            Spacer(Modifier.width(4.dp))
+            Text(
+                label,
+                color = if (selected && danger) Ep.DangerSoft else Ep.Text,
+                fontSize = 9.sp, maxLines = 1, softWrap = false
+            )
         }
     }
 }

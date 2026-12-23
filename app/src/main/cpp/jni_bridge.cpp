@@ -2236,6 +2236,42 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapAtlasPng(JNIEnv* env, jobject) {
     return out;
 }
 
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFileAtlasPng(JNIEnv* env, jobject, jstring jpath) {
+    if (!jpath) return env->NewByteArray(0);
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    endpix::MapDoc d;
+    if (path.empty() || !d.load(path) || d.atlasPng.empty()) return env->NewByteArray(0);
+    jbyteArray out = env->NewByteArray((jsize)d.atlasPng.size());
+    if (out) env->SetByteArrayRegion(out, 0, (jsize)d.atlasPng.size(), (jbyte*)d.atlasPng.data());
+    return out;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFileTilesetInfo(JNIEnv* env, jobject, jstring jpath) {
+    jint v[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    if (jpath) {
+        const char* p = env->GetStringUTFChars(jpath, nullptr);
+        std::string path = p ? p : "";
+        if (p) env->ReleaseStringUTFChars(jpath, p);
+        if (!path.empty()) {
+            endpix::MapDoc d;
+            if (d.load(path)) {
+                v[0] = (jint)d.tsW; v[1] = (jint)d.tsH;
+                v[2] = (jint)d.tsCols; v[3] = (jint)d.tsRows;
+                v[4] = (jint)d.tsMargin; v[5] = (jint)d.tsSpacing;
+                v[6] = (jint)d.tileW; v[7] = (jint)d.tileH;
+                v[8] = (jint)d.wTiles; v[9] = (jint)d.hTiles;
+            }
+        }
+    }
+    jintArray arr = env->NewIntArray(10);
+    if (arr) env->SetIntArrayRegion(arr, 0, 10, v);
+    return arr;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapDirty(JNIEnv*, jobject) {
     return (gEngine && gEngine->mapUnsaved()) ? JNI_TRUE : JNI_FALSE;

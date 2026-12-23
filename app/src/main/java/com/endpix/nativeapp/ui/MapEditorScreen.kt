@@ -1052,7 +1052,7 @@ private fun MapTextBtn(label: String, enabled: Boolean, danger: Boolean = false,
 fun MapDialogs() {
     if (MapHub.showNew) MapNewDialog()
     if (MapHub.showTileset && MapHub.pendingTileset != null) MapTilesetDialog()
-    if (MapHub.showBase64) MapBase64Dialog()
+    if (MapHub.showBase64 || MapHub.showTilesetImport) TilesetImportDialog()
 }
 
 @Composable
