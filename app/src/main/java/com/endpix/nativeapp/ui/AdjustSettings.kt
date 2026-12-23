@@ -97,6 +97,7 @@ fun CanvasTabBar(
     }
     Row(
         modifier
+            .epSoftShadow(RoundedCornerShape(4.dp), elevation = 8.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0xE6161B22), RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)),
