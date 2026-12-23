@@ -320,8 +320,10 @@ fun CanvasTabBar(
                 val dens = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.ui.window.Popup(
                     alignment = Alignment.TopEnd,
-                    offset = IntOffset(-with(dens) { 2.dp.roundToPx() },
-                        with(dens) { 46.dp.roundToPx() }),
+                    // 外层多留 12dp 给面板投影(Popup 窗口按内容裁剪, 不留边阴影会被裁掉);
+                    // 偏移同步补偿, 保持菜单视觉位置不变
+                    offset = IntOffset(with(dens) { 10.dp.roundToPx() },
+                        with(dens) { 34.dp.roundToPx() }),
                     onDismissRequest = { addMenu = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = true)
                 ) {
@@ -333,13 +335,13 @@ fun CanvasTabBar(
                             al.animateTo(1f, androidx.compose.animation.core.tween(100))
                         }
                     }
+                    Box(Modifier.padding(12.dp)) {
                     Column(
                         Modifier.width(172.dp)
                             .graphicsLayer {
                                 scaleX = sc.value; scaleY = sc.value; alpha = al.value
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
                             }
-                            .shadow(10.dp, RoundedCornerShape(7.dp))
                             .epMenuBackground(RoundedCornerShape(7.dp))
                             .border(1.dp, Ep.Line, RoundedCornerShape(7.dp))
                             .padding(4.dp)
@@ -367,6 +369,7 @@ fun CanvasTabBar(
                         TabMenuRow(42, i18n("缓存列表"), i18n("已保留的完整画布与步骤")) {
                             addMenu = false; StudioHub.mode = 3
                         }
+                    }
                     }
                 }
             }
