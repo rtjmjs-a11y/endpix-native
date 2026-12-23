@@ -1,6 +1,7 @@
 package com.endpix.nativeapp
 
 import com.endpix.nativeapp.ui.i18n
+import com.endpix.nativeapp.ui.isBase64Block
 
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
@@ -950,6 +951,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             ?.commit()
     }
 
+    private fun saveBase64Links() {
+        prefs?.edit()
+            ?.putString("base64CanvasLinks", com.endpix.nativeapp.ui.Base64EditHub.toJson())
+            ?.commit()
+    }
+
     // 把当前地图视口记到活动标签; 切前后台/切标签/重建 Surface 后恢复
     private fun captureMapView() {
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -1272,6 +1279,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val rows: Int,
         val propsByLocal: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>>,
         val customByLocal: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>>,
+        val base64: Boolean = false,
     )
 
     private fun tilePixelsSignature(bmp: android.graphics.Bitmap, x: Int, y: Int, tw: Int, th: Int): Long {
@@ -1323,9 +1331,404 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val payload = ImportSourceBlock(
             name = name.ifBlank { i18n("Base64", "Base64", "Base64", "База64") },
             bmp = bmp, srcMargin = m, srcSpacing = sp, cols = cols, rows = rows,
-            propsByLocal = emptyMap(), customByLocal = emptyMap()
+            propsByLocal = emptyMap(), customByLocal = emptyMap(), base64 = true
         )
         appendImportedBlocksAsync(listOf(payload), "Base64")
+    }
+
+    // ---- Base64 地块集「画布编辑」: 新画布标签打开 Base64 块图像, 编辑后重新导入回地图 ----
+    private fun openBase64BlockInCanvas(blockIndex: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val mapId = hub.activeId
+        val tab = hub.tab(mapId)
+        val atlas = hub.tileset
+        val b = hub.tilesetBlocks.getOrNull(blockIndex)
+        if (mapId <= 0 || tab == null || atlas == null || b == null ||
+            !b.isBase64Block) {
+            android.widget.Toast.makeText(this,
+                i18n("仅 Base64 地块集支持画布编辑",
+                    "Only Base64 tilesets support canvas editing",
+                    "Hanya set ubin Base64 yang mendukung pengeditan kanvas",
+                    "Редактирование на холсте поддерживается только для наборов плиток Base64"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (b.w <= 0 || b.h <= 0 || b.x < 0 || b.y < 0 ||
+            b.x + b.w > atlas.width || b.y + b.h > atlas.height) {
+            android.widget.Toast.makeText(this,
+                i18n("Base64 地块集区域无效，无法编辑",
+                    "Base64 tileset area is invalid; cannot edit",
+                    "Area set ubin Base64 tidak valid; tidak dapat diedit",
+                    "Область набора плиток Base64 недействительна; редактирование невозможно"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 同一地图同一块已有关联画布标签: 直接切回继续编辑, 不重复新建
+        val existing = com.endpix.nativeapp.ui.Base64EditHub.linkForMapBlock(mapId, blockIndex)
+        if (existing != null && tabsState.value.any { it.id == existing.canvasTabId }) {
+            mapExit()
+            selectTab(existing.canvasTabId)
+            android.widget.Toast.makeText(this,
+                i18n("已切回该 Base64 地块的编辑画布",
+                    "Switched back to this Base64 block's editing canvas",
+                    "Kembali ke kanvas pengeditan blok Base64 ini",
+                    "Возврат к холсту редактирования этого блока Base64"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val w = b.w
+        val h = b.h
+        val crop = try {
+            android.graphics.Bitmap.createBitmap(atlas, b.x, b.y, w, h)
+        } catch (_: Throwable) { null }
+        if (crop == null) {
+            android.widget.Toast.makeText(this,
+                i18n("读取 Base64 地块图像失败", "Failed to read Base64 tileset image",
+                    "Gagal membaca gambar set ubin Base64", "Не удалось прочитать изображение набора плиток Base64"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 旧数据由名称推断的 Base64 块: 补写 b64 标记后保存
+        if (!b.base64) {
+            val mb = hub.tilesetBlocks.toMutableList()
+            if (blockIndex in mb.indices) {
+                mb[blockIndex] = mb[blockIndex].copy(external = true, base64 = true)
+                hub.updateTilesetBlocks(mb)
+            }
+            saveMapPrefs()
+        }
+        val argb = IntArray(w * h)
+        try { crop.getPixels(argb, 0, w, 0, 0, w, h) } catch (_: Throwable) { }
+        crop.recycle()
+        for (i in argb.indices) {
+            val c = argb[i]
+            argb[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0xFF) shl 16) or ((c ushr 16) and 0xFF)
+        }
+        mapExit()
+        if (!addTab(w, h)) return
+        val tabId = activeTabState.intValue
+        val tn = (b.name.trim().ifBlank { "Base64" }).take(12)
+        renameTab(tabId, tn)
+        noteTabSize(tabId, w, h)
+        nativeImportImage(w, h, argb)
+        nativeConfirmSel()
+        handler.postDelayed({ saveActiveTab() }, 450)
+        com.endpix.nativeapp.ui.Base64EditHub.addOrUpdate(
+            com.endpix.nativeapp.ui.Base64CanvasLink(
+                canvasTabId = tabId, mapTabId = mapId, blockIndex = blockIndex,
+                blockName = b.name, bx = b.x, by = b.y, bw = w, bh = h,
+                cols = b.cols, rows = b.rows
+            )
+        )
+        android.widget.Toast.makeText(this,
+            i18n("已在画布新标签打开 Base64 地块（${w}×${h}），编辑后可在设置菜单重新导入至地图",
+                "Opened Base64 tileset in a new canvas tab (${w}×${h}); edit then re-import to map from Settings",
+                "Set ubin Base64 dibuka di tab kanvas baru (${w}×${h}); setelah diedit, impor ulang ke peta dari Pengaturan",
+                "Набор плиток Base64 открыт на новом холсте (${w}×${h}); после правки импортируйте обратно на карту через Настройки"),
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun resolveBase64LinkBlock(
+        blocks: List<com.endpix.nativeapp.ui.MapTilesetBlock>,
+        link: com.endpix.nativeapp.ui.Base64CanvasLink
+    ): Pair<Int, com.endpix.nativeapp.ui.MapTilesetBlock>? {
+        blocks.getOrNull(link.blockIndex)?.let { b ->
+            if (b.x == link.bx && b.y == link.by && b.w == link.bw && b.h == link.bh &&
+                b.cols == link.cols && b.rows == link.rows) return link.blockIndex to b
+        }
+        val exact = blocks.indexOfFirst {
+            it.x == link.bx && it.y == link.by && it.w == link.bw && it.h == link.bh &&
+                it.cols == link.cols && it.rows == link.rows
+        }
+        if (exact >= 0) return exact to blocks[exact]
+        val byName = blocks.indexOfFirst {
+            it.isBase64Block && it.name == link.blockName
+        }
+        if (byName >= 0) return byName to blocks[byName]
+        val b64 = blocks.indexOfFirst { it.isBase64Block }
+        if (b64 >= 0) return b64 to blocks[b64]
+        return null
+    }
+
+    private fun reimportBase64CanvasToMap(link: com.endpix.nativeapp.ui.Base64CanvasLink) {
+        if (link.canvasTabId != activeTabState.intValue) {
+            android.widget.Toast.makeText(this,
+                i18n("请先切换到对应的编辑画布标签",
+                    "Switch to the linked editing canvas tab first",
+                    "Beralih ke tab kanvas pengeditan terkait dulu",
+                    "Сначала переключитесь на связанную вкладку холста редактирования"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val mapTab = hub.tab(link.mapTabId)
+        val mapF = mapFile(link.mapTabId)
+        if (mapTab == null || !mapF.exists()) {
+            android.widget.Toast.makeText(this,
+                i18n("找不到来源地图标签或地图文件，无法重新导入",
+                    "Source map tab or map file not found; cannot re-import",
+                    "Tab peta sumber atau file peta tidak ditemukan; tidak dapat mengimpor ulang",
+                    "Вкладка исходной карты или файл карты не найдены; повторный импорт невозможен"),
+                android.widget.Toast.LENGTH_LONG).show()
+            com.endpix.nativeapp.ui.Base64EditHub.removeCanvas(link.canvasTabId)
+            return
+        }
+        val blocksRaw = mapTab.blocksJson
+        android.widget.Toast.makeText(this,
+            i18n("正在重新导入至地图…", "Re-importing to map...", "Mengimpor ulang ke peta...", "Повторный импорт на карту..."),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val tmp = java.io.File(cacheDir, "endpix_b64_reimport.png")
+            var err = ""
+            var ok = false
+            var newBlocksJson: String? = null
+            var newPropsJson: String? = null
+            var newCustomJson: String? = null
+            var newLink: com.endpix.nativeapp.ui.Base64CanvasLink? = null
+            var removedLink = false
+            try {
+                if (tmp.exists()) tmp.delete()
+                val r = try { nativeExportPng(tmp.absolutePath, 1) } catch (e: Throwable) { "err ${e.message}" }
+                val edited = if (tmp.exists() && tmp.length() > 0)
+                    android.graphics.BitmapFactory.decodeFile(tmp.absolutePath) else null
+                if (edited == null) {
+                    err = r.ifBlank { i18n("导出画布失败", "Failed to export canvas", "Gagal mengekspor kanvas", "Не удалось экспортировать холст") }
+                } else {
+                    val blocks = hub.parseBlocksJson(blocksRaw)
+                    val found = resolveBase64LinkBlock(blocks, link)
+                    if (found == null) {
+                        err = i18n("来源 Base64 地块集已不存在",
+                            "The source Base64 tileset no longer exists",
+                            "Set ubin Base64 sumber sudah tidak ada",
+                            "Исходный набор плиток Base64 больше не существует")
+                        removedLink = true
+                    } else {
+                        val (idx, b) = found
+                        val png = nativeMapFileAtlasPng(mapF.absolutePath)
+                        val info = nativeMapFileTilesetInfo(mapF.absolutePath) ?: IntArray(0)
+                        val atlasBmp = if (png.isNotEmpty())
+                            android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size) else null
+                        if (atlasBmp == null || info.size < 10) {
+                            err = i18n("读取地图图集失败", "Failed to read map atlas",
+                                "Gagal membaca atlas peta", "Не удалось прочитать атлас карты")
+                        } else if (b.x < 0 || b.y < 0 || b.x + b.w > atlasBmp.width ||
+                            b.y + b.h > atlasBmp.height) {
+                            err = i18n("来源 Base64 地块集区域已变化",
+                                "The source Base64 tileset area has changed",
+                                "Area set ubin Base64 sumber telah berubah",
+                                "Область исходного набора плиток Base64 изменилась")
+                        } else if (b.x != 0) {
+                            err = i18n("该 Base64 地块集位置不支持重新导入",
+                                "This Base64 tileset position does not support re-import",
+                                "Posisi set ubin Base64 ini tidak mendukung impor ulang",
+                                "Это положение набора плиток Base64 не поддерживает повторный импорт")
+                        } else {
+                            val oldW = atlasBmp.width
+                            val oldH = atlasBmp.height
+                            val oldCols = info[2]
+                            val oldRows = info[3]
+                            val margin = info[4]
+                            val spacing = info[5]
+                            val tw = info[6]
+                            val th = info[7]
+                            val stepX = tw + spacing
+                            val stepY = th + spacing
+                            if (oldCols <= 0 || oldRows <= 0 || tw <= 0 || th <= 0 || stepX <= 0 || stepY <= 0) {
+                                err = i18n("地图地块集参数无效", "Invalid map tileset parameters",
+                                    "Parameter set ubin peta tidak valid", "Недопустимые параметры набора плиток карты")
+                            } else if (edited.width == b.w && edited.height == b.h) {
+                                // 尺寸不变: 原位替换 Base64 块像素, 所有引用该块的地块自动更新
+                                val ew = edited.width
+                                val eh = edited.height
+                                val atlasPx = IntArray(oldW * oldH)
+                                val editPx = IntArray(ew * eh)
+                                atlasBmp.getPixels(atlasPx, 0, oldW, 0, 0, oldW, oldH)
+                                edited.getPixels(editPx, 0, ew, 0, 0, ew, eh)
+                                for (y in 0 until eh) {
+                                    val dy = b.y + y
+                                    if (dy < 0 || dy >= oldH) continue
+                                    val src = y * ew
+                                    val dst = dy * oldW + b.x
+                                    val n = minOf(ew, oldW - b.x)
+                                    if (n > 0) System.arraycopy(editPx, src, atlasPx, dst, n)
+                                }
+                                val outBmp = android.graphics.Bitmap.createBitmap(oldW, oldH,
+                                    android.graphics.Bitmap.Config.ARGB_8888)
+                                outBmp.setPixels(atlasPx, 0, oldW, 0, 0, oldW, oldH)
+                                val bos = java.io.ByteArrayOutputStream()
+                                outBmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                                val outPng = bos.toByteArray()
+                                outBmp.recycle()
+                                val newBlocks = blocks.toMutableList()
+                                val nb = blocks[idx].copy(external = true, base64 = true)
+                                newBlocks[idx] = nb
+                                val okNative = nativeMapFileReplaceAtlas(mapF.absolutePath,
+                                    oldW, oldH, oldCols, oldRows, margin, spacing,
+                                    atlasPx, outPng, IntArray(0), IntArray(0))
+                                if (okNative) {
+                                    ok = true
+                                    newBlocksJson = hub.encodeBlocksJson(newBlocks)
+                                    newLink = link.copy(blockIndex = idx)
+                                } else {
+                                    err = i18n("写入地图文件失败", "Failed to write map file",
+                                        "Gagal menulis file peta", "Не удалось записать файл карты")
+                                }
+                            } else {
+                                // 尺寸变化: 追加新 Base64 块区域到图集底部, 并把地图上旧块的全部地块重映射到新块
+                                val ew = edited.width
+                                val eh = edited.height
+                                val newCols = ((ew - margin + spacing) / stepX).coerceAtLeast(1)
+                                val newRows = ((eh - margin + spacing) / stepY).coerceAtLeast(1)
+                                val newAtlasRow = oldRows
+                                val newTotalRows = oldRows + newRows
+                                val newW = maxOf(oldW, margin * 2 + oldCols * stepX - spacing)
+                                val newH = maxOf(oldH, margin * 2 + newTotalRows * stepY - spacing)
+                                if (newCols > oldCols) {
+                                    err = i18n("画布宽度超过地图图集列数（最多 ${oldCols} 格），无法重新导入",
+                                        "Canvas width exceeds map atlas columns (max ${oldCols} tiles); cannot re-import",
+                                        "Lebar kanvas melebihi kolom atlas peta (maks ${oldCols} ubin); tidak dapat mengimpor ulang",
+                                        "Ширина холста превышает число столбцов атласа карты (макс. ${oldCols} плиток); повторный импорт невозможен")
+                                } else if (newTotalRows > 4096 || newW > 16383 || newH > 16383 ||
+                                    newW.toLong() * newH > 64_000_000L) {
+                                    err = i18n("重新导入后图集过大（${newW}×${newH}），已取消",
+                                        "Atlas too large after re-import (${newW}×${newH}); cancelled",
+                                        "Atlas terlalu besar setelah impor ulang (${newW}×${newH}); dibatalkan",
+                                        "Атлас слишком велик после повторного импорта (${newW}×${newH}); отменено")
+                                } else if (oldCols != b.atlasCols) {
+                                    err = i18n("图集列数不一致，无法重新导入", "Atlas column mismatch; cannot re-import",
+                                        "Kolom atlas tidak cocok; tidak dapat mengimpor ulang",
+                                        "Несовпадение столбцов атласа; повторный импорт невозможен")
+                                } else {
+                                    val oldPx = IntArray(oldW * oldH)
+                                    val editPx = IntArray(ew * eh)
+                                    atlasBmp.getPixels(oldPx, 0, oldW, 0, 0, oldW, oldH)
+                                    edited.getPixels(editPx, 0, ew, 0, 0, ew, eh)
+                                    val newPx = IntArray(newW * newH)
+                                    for (y in 0 until oldH) System.arraycopy(oldPx, y * oldW, newPx, y * newW, oldW)
+                                    var copied = 0
+                                    for (r0 in 0 until newRows) {
+                                        for (c0 in 0 until newCols) {
+                                            val sx = margin + c0 * stepX
+                                            val sy = margin + r0 * stepY
+                                            val dx = margin + c0 * stepX
+                                            val dy = margin + (newAtlasRow + r0) * stepY
+                                            if (sx < 0 || sy < 0 || sx + tw > ew || sy + th > eh ||
+                                                dx + tw > newW || dy + th > newH) continue
+                                            for (yy in 0 until th) {
+                                                System.arraycopy(editPx, (sy + yy) * ew + sx,
+                                                    newPx, (dy + yy) * newW + dx, tw)
+                                            }
+                                            copied++
+                                        }
+                                    }
+                                    if (copied <= 0) {
+                                        err = i18n("画布中没有可导入的地块", "No tiles to import from the canvas",
+                                            "Tidak ada ubin untuk diimpor dari kanvas",
+                                            "На холсте нет плиток для импорта")
+                                    } else {
+                                        val outBmp = android.graphics.Bitmap.createBitmap(newW, newH,
+                                            android.graphics.Bitmap.Config.ARGB_8888)
+                                        outBmp.setPixels(newPx, 0, newW, 0, 0, newW, newH)
+                                        val bos = java.io.ByteArrayOutputStream()
+                                        outBmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                                        val outPng = bos.toByteArray()
+                                        outBmp.recycle()
+                                        val n = b.cols * b.rows
+                                        val oldIds = IntArray(n)
+                                        val newIds = IntArray(n)
+                                        var k = 0
+                                        for (r0 in 0 until b.rows) {
+                                            val nr = ((r0.toLong() * newRows) / b.rows).toInt().coerceIn(0, newRows - 1)
+                                            for (c0 in 0 until b.cols) {
+                                                val nc = ((c0.toLong() * newCols) / b.cols).toInt().coerceIn(0, newCols - 1)
+                                                oldIds[k] = (b.atlasRow + r0) * b.atlasCols + c0 + 1
+                                                newIds[k] = (newAtlasRow + nr) * oldCols + nc + 1
+                                                k++
+                                            }
+                                        }
+                                        val nb = com.endpix.nativeapp.ui.MapTilesetBlock(
+                                            name = b.name, x = 0, y = newAtlasRow * stepY,
+                                            w = margin + newCols * stepX - spacing,
+                                            h = margin + newRows * stepY - spacing,
+                                            cols = newCols, rows = newRows,
+                                            atlasCols = oldCols, atlasRow = newAtlasRow,
+                                            external = true, base64 = true
+                                        )
+                                        val okNative = nativeMapFileReplaceAtlas(mapF.absolutePath,
+                                            newW, newH, oldCols, newTotalRows, margin, spacing,
+                                            newPx, outPng, oldIds, newIds)
+                                        if (okNative) {
+                                            ok = true
+                                            val newBlocks = blocks.toMutableList()
+                                            newBlocks[idx] = nb
+                                            newBlocksJson = hub.encodeBlocksJson(newBlocks)
+                                            newLink = link.copy(
+                                                blockIndex = idx,
+                                                bx = nb.x, by = nb.y, bw = nb.w, bh = nb.h,
+                                                cols = nb.cols, rows = nb.rows
+                                            )
+                                            val mp = HashMap<Int, Int>(n)
+                                            for (i in 0 until n) mp[oldIds[i]] = newIds[i]
+                                            fun remapProps(raw: String): String {
+                                                if (raw.isBlank()) return raw
+                                                val oldMap = com.endpix.nativeapp.ui.TileTsProps.fromJson(raw)
+                                                if (oldMap.isEmpty()) return raw
+                                                val outMap = LinkedHashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                                                for ((id, props) in oldMap) outMap[mp[id] ?: id] = props
+                                                return com.endpix.nativeapp.ui.TileTsProps.toJson(outMap)
+                                            }
+                                            newPropsJson = remapProps(mapTab.tilePropsJson)
+                                            newCustomJson = remapProps(mapTab.customTilePropsJson)
+                                        } else {
+                                            err = i18n("写入地图文件失败", "Failed to write map file",
+                                                "Gagal menulis file peta", "Не удалось записать файл карты")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (atlasBmp != null) try { atlasBmp.recycle() } catch (_: Throwable) { }
+                    }
+                    edited.recycle()
+                }
+            } catch (e: Throwable) {
+                err = e.message ?: i18n("重新导入失败", "Re-import failed", "Impor ulang gagal", "Повторный импорт не выполнен")
+            }
+            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) { }
+            val resOk = ok
+            val resErr = err
+            val resBlocks = newBlocksJson
+            val resProps = newPropsJson
+            val resCustom = newCustomJson
+            val resLink = newLink
+            val resRemoved = removedLink
+            runOnUiThread {
+                if (resRemoved) com.endpix.nativeapp.ui.Base64EditHub.removeCanvas(link.canvasTabId)
+                if (!resOk) {
+                    android.widget.Toast.makeText(this,
+                        i18n("重新导入失败：$resErr", "Re-import failed: $resErr",
+                            "Impor ulang gagal: $resErr", "Повторный импорт не выполнен: $resErr"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val tabNow = hub.tab(link.mapTabId)
+                if (tabNow != null) {
+                    if (resBlocks != null) tabNow.blocksJson = resBlocks
+                    if (resProps != null) tabNow.tilePropsJson = resProps
+                    if (resCustom != null) tabNow.customTilePropsJson = resCustom
+                }
+                saveMapPrefs()
+                if (mapEngineId == link.mapTabId) mapEngineId = -1   // 下次进入地图从已更新的 .emap 重新加载
+                if (resLink != null) com.endpix.nativeapp.ui.Base64EditHub.addOrUpdate(resLink)
+                android.widget.Toast.makeText(this,
+                    i18n("已重新导入至地图：已更新 Base64 地块集及地图全部地块",
+                        "Re-imported to map: Base64 tileset and all map tiles updated",
+                        "Diimpor ulang ke peta: set ubin Base64 dan semua ubin peta diperbarui",
+                        "Повторно импортировано на карту: набор плиток Base64 и все плитки карты обновлены"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     private fun appendImportedBlocksAsync(payloads: List<ImportSourceBlock>, sourceLabel: String) {
@@ -1436,6 +1839,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 h = (oldMargin + blockRows * stepY - oldSpacing).coerceAtLeast(1),
                 cols = blockCols, rows = blockRows,
                 atlasCols = oldCols, atlasRow = atlasRow, external = true,
+                base64 = p.base64,
             ))
             val wrap = srcCols > oldCols
             for (r in 0 until srcRows) {
@@ -1566,7 +1970,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 list.add(com.endpix.nativeapp.ui.MapTilesetSourceBlock(
                     index = i,
                     name = b.name.ifBlank { i18n("地块集 ${i + 1}", "Tileset ${i + 1}", "Set ubin ${i + 1}", "Набор плиток ${i + 1}") },
-                    cols = b.cols, rows = b.rows, preview = prev, duplicate = dup
+                    cols = b.cols, rows = b.rows, preview = prev, duplicate = dup,
+                    base64 = b.isBase64Block
                 ))
             }
             out.add(com.endpix.nativeapp.ui.MapTilesetSource(t.id, t.name, srcTw, srcTh, list))
@@ -1624,7 +2029,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             srcCustom[gid]?.let { cMap[local] = it }
                         }
                     }
-                    payloads.add(ImportSourceBlock(b.name, crop, margin, spacing, b.cols, b.rows, pMap, cMap))
+                    payloads.add(ImportSourceBlock(b.name, crop, margin, spacing, b.cols, b.rows, pMap, cMap,
+                        base64 = b.isBase64Block))
                 }
                 if (payloads.isEmpty()) {
                     runOnUiThread { android.widget.Toast.makeText(this, i18n("所选地图没有可导入的地块集"),
@@ -1660,7 +2066,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     payloads.add(ImportSourceBlock(
                         name = e.name.ifBlank { i18n("地块库地块", "Library tiles", "Ubin pustaka", "Плитки библиотеки") },
                         bmp = bmp, srcMargin = e.margin, srcSpacing = e.spacing,
-                        cols = e.cols, rows = e.rows, propsByLocal = pMap, customByLocal = cMap
+                        cols = e.cols, rows = e.rows, propsByLocal = pMap, customByLocal = cMap,
+                        base64 = e.base64
                     ))
                 }
                 if (payloads.isEmpty()) {
@@ -2974,6 +3381,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val wasActive = hub.activeId == id && hub.visible
         if (wasActive && !deleteFiles) mapSaveActive()
         if (mapEngineId == id) mapEngineId = -1
+        com.endpix.nativeapp.ui.Base64EditHub.removeMap(id)
         val idx = hub.tabs.indexOfFirst { it.id == id }.coerceAtLeast(0)
         hub.tabs.removeAll { it.id == id }
         if (hub.tabs.isEmpty()) {
@@ -3501,6 +3909,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onImportLibraryTilesets = { entries ->
             importLibraryTilesets(entries)
         }
+        hub.onBase64CanvasEdit = { idx -> openBase64BlockInCanvas(idx) }
         hub.onPickBase64File = {
             mapBase64Launcher?.launch(arrayOf("text/plain", "application/octet-stream"))
         }
@@ -4348,6 +4757,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try { recordDir(id).deleteRecursively() } catch (_: Throwable) { }
         prefs?.edit()?.remove(tabViewKey(id))?.remove("tabCreated_$id")?.remove("tabUsage_$id")?.apply()
         tabSizesState.remove(id)
+        com.endpix.nativeapp.ui.Base64EditHub.removeCanvas(id)
         val rest = tabsState.value.filterNot { it.id == id }
         tabsState.value = rest
         if (!wasActive) { saveTabPrefs(); return }
@@ -7941,6 +8351,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         recordedFramesState.intValue = countRecordedFrames()
         loadTabPrefs()
         loadMapPrefs()
+        // Base64 地块「画布编辑」关联: 恢复并清理已不存在的画布/地图标签
+        com.endpix.nativeapp.ui.Base64EditHub.restore(prefs?.getString("base64CanvasLinks", null))
+        com.endpix.nativeapp.ui.Base64EditHub.prune(
+            tabsState.value.map { it.id }.toSet(),
+            com.endpix.nativeapp.ui.MapHub.tabs.map { it.id }.toSet()
+        )
+        com.endpix.nativeapp.ui.Base64EditHub.onChange = { saveBase64Links() }
+        com.endpix.nativeapp.ui.Base64EditHub.onOpenCanvasEdit = { idx -> openBase64BlockInCanvas(idx) }
+        com.endpix.nativeapp.ui.Base64EditHub.onReimportToMap = { link -> reimportBase64CanvasToMap(link) }
         refreshTabSizesAsync()
         com.endpix.nativeapp.ui.TabInfoHub.provider = { id -> buildTabInfo(id) }
         installMapHooks()
@@ -11156,6 +11575,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapTilesetInfo(): IntArray?
     private external fun nativeMapFileAtlasPng(path: String): ByteArray
     private external fun nativeMapFileTilesetInfo(path: String): IntArray?
+    private external fun nativeMapFileReplaceAtlas(path: String, w: Int, h: Int, cols: Int, rows: Int,
+                                                   margin: Int, spacing: Int, argb: IntArray, png: ByteArray,
+                                                   oldIds: IntArray, newIds: IntArray): Boolean
     private external fun nativeMapAtlasPng(): ByteArray?
     private external fun nativeMapSetTool(tool: Int)
     private external fun nativeMapSetSymmetry(on: Int, mode: Int, angleDeg: Float)

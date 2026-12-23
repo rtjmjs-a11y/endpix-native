@@ -80,7 +80,13 @@ data class MapTilesetBlock(
     val atlasCols: Int = 0,
     val atlasRow: Int = 0,
     val external: Boolean = false,
+    /** 来自 Base64 导入(可在地块集总览用「画布编辑」打开编辑, 并在画布重新导入回地图). */
+    val base64: Boolean = false,
 )
+
+/** 当前块是否可作为 Base64 画布编辑对象(新数据直接标记, 旧数据按常见名称推断). */
+val MapTilesetBlock.isBase64Block: Boolean
+    get() = base64 || (external && name.trim().lowercase().let { it == "base64" || it == "база64" })
 
 /** 从其它地图读取的地块集块来源信息(供导入地块界面选择). */
 data class MapTilesetSourceBlock(
@@ -90,6 +96,7 @@ data class MapTilesetSourceBlock(
     val rows: Int,
     val preview: Bitmap?,
     val duplicate: Boolean = false,
+    val base64: Boolean = false,
 )
 
 /** 读取地图的地块集: 一张其它地图图集的源信息. */
@@ -479,6 +486,8 @@ object MapHub {
     var onLoadMapTilesetSources: (() -> List<MapTilesetSource>)? = null
     var onImportMapTilesetBlocks: ((Int, List<Int>) -> Unit)? = null
     var onImportLibraryTilesets: ((List<LibraryTileset>) -> Unit)? = null
+    // Base64 地块集总览「画布编辑」: 参数为地块集块下标
+    var onBase64CanvasEdit: ((Int) -> Unit)? = null
     var onPickBase64File: (() -> Unit)? = null
     var onPickTilesetFromCanvas: (() -> Unit)? = null
     var onPickTilesetFromLastCut: (() -> Unit)? = null
@@ -1786,6 +1795,7 @@ object MapHub {
         val ids = tilingBlockIds(b).toHashSet()
         val next = tilesetBlocks.filterIndexed { i, _ -> i != index }
         updateTilesetBlocks(next)
+        Base64EditHub.removeBlock(activeId, index)
         if (tsTileProps.isNotEmpty()) {
             val m = LinkedHashMap(tsTileProps)
             var changed = false
@@ -2801,7 +2811,7 @@ object MapHub {
 
     /** 手工 PNG/base64/LDtk/追加地块没有分块时, 用一块覆盖整张 atlas. */
     fun defaultTilesetBlock(atlasW: Int, atlasH: Int, cols: Int, rows: Int,
-                            external: Boolean = false): MapTilesetBlock {
+                            external: Boolean = false, base64: Boolean = false): MapTilesetBlock {
         val c = cols.coerceAtLeast(1)
         val r = rows.coerceAtLeast(1)
         return MapTilesetBlock(
@@ -2809,7 +2819,7 @@ object MapHub {
             x = 0, y = 0,
             w = atlasW.coerceAtLeast(1), h = atlasH.coerceAtLeast(1),
             cols = c, rows = r, atlasCols = c, atlasRow = 0,
-            external = external,
+            external = external, base64 = base64,
         )
     }
 
@@ -2843,6 +2853,9 @@ object MapHub {
     /** 当前图集分块 JSON(导出地图模板时写进 TMX, 重开模板时恢复分块总览). */
     fun currentBlocksJson(): String = tilesetBlocksToJson(tilesetBlocks)
 
+    /** 将地块集块列表序列化为 blocksJson(供 Base64 重新导入更新块几何时写回标签). */
+    fun encodeBlocksJson(blocks: List<MapTilesetBlock>): String = tilesetBlocksToJson(blocks)
+
     /** 解析 blocksJson(来自标签持久化或模板 TMX 的 endpix_blocks 属性). */
     fun parseBlocksJson(raw: String?): List<MapTilesetBlock> = tilesetBlocksFromJson(raw)
 
@@ -2856,6 +2869,7 @@ object MapHub {
                 put("cols", b.cols); put("rows", b.rows)
                 put("atlasCols", b.atlasCols); put("atlasRow", b.atlasRow)
                 if (b.external) put("ext", true)
+                if (b.isBase64Block) put("b64", true)
             })
         }
         return arr.toString()
@@ -2881,12 +2895,15 @@ object MapHub {
                     lname == "base64" || lname == "база64" || lname == "画布" ||
                     lname == "холст" || lname == "canvas" || lname == "kanvas"
                 )
+                val b64 = if (j.has("b64")) j.optBoolean("b64", false) else (
+                    lname == "base64" || lname == "база64"
+                )
                 out.add(MapTilesetBlock(
                     name = rawName,
                     x = j.optInt("x", 0), y = j.optInt("y", 0),
                     w = w, h = h, cols = cols, rows = rows,
                     atlasCols = atlasCols, atlasRow = j.optInt("atlasRow", 0),
-                    external = ext,
+                    external = ext || b64, base64 = b64,
                 ))
             }
             out

@@ -21,6 +21,7 @@ data class LibraryTileset(
     val tilePropsJson: String = "",
     val customTilePropsJson: String = "",
     val createdAt: Long = 0L,
+    val base64: Boolean = false,
 )
 
 /** 全局地块库存储: filesDir/tileset_library/library.json + lib_<id>.png. */
@@ -58,6 +59,7 @@ object TilesetLibrary {
                     tilePropsJson = j.optString("props", ""),
                     customTilePropsJson = j.optString("cprops", ""),
                     createdAt = j.optLong("at", 0L),
+                    base64 = j.optBoolean("b64", false),
                 ))
             }
             out
@@ -77,6 +79,7 @@ object TilesetLibrary {
                 put("props", e.tilePropsJson)
                 put("cprops", e.customTilePropsJson)
                 put("at", e.createdAt)
+                if (e.base64) put("b64", true)
             })
         }
         try { metaFile(ctx).writeText(arr.toString(), Charsets.UTF_8) } catch (_: Throwable) { }
@@ -91,6 +94,7 @@ object TilesetLibrary {
         pngBytes: ByteArray,
         tilePropsJson: String = "",
         customTilePropsJson: String = "",
+        base64: Boolean = false,
     ): LibraryTileset? {
         return try {
             val list = load(ctx).toMutableList()
@@ -106,6 +110,7 @@ object TilesetLibrary {
                 tilePropsJson = tilePropsJson,
                 customTilePropsJson = customTilePropsJson,
                 createdAt = System.currentTimeMillis(),
+                base64 = base64,
             )
             list.add(0, e)
             saveList(ctx, list)
@@ -152,7 +157,7 @@ object TilesetLibrary {
             }
             val e = add(
                 ctx, name, tw, th, margin, spacing, b.cols, b.rows, bos.toByteArray(),
-                TileTsProps.toJson(pMap), TileTsProps.toJson(cMap)
+                TileTsProps.toJson(pMap), TileTsProps.toJson(cMap), b.isBase64Block
             )
             if (e != null) saved++
         }

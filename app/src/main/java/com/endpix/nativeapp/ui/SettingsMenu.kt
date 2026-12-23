@@ -34,6 +34,7 @@ fun SettingsMenu(
     onCreateCanvas: () -> Unit,
     onResizeCanvas: () -> Unit,
     onAdjustSettings: () -> Unit,
+    onReimportToMap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出 2=加载
@@ -46,6 +47,11 @@ fun SettingsMenu(
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             SettingsMenuRow(41, i18n("保存项目")) { onSaveProject() }
+            if (onReimportToMap != null) {
+                SettingsMenuRow(105, i18n("重新导入至地图", "Re-import to map", "Impor ulang ke peta", "Импорт на карту")) {
+                    onReimportToMap()
+                }
+            }
             SettingsMenuRow(42, i18n("导出项目"), arrow = true) { sub = if (sub == 1) 0 else 1 }
             SettingsMenuRow(31, i18n("加载文件")) { onLoadFile() }
             SettingsMenuRow(17, i18n("创建画布")) { onCreateCanvas() }

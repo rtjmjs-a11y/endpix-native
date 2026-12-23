@@ -2277,6 +2277,68 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFileTilesetInfo(JNIEnv* env, job
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapFileReplaceAtlas(JNIEnv* env, jobject,
+        jstring jpath, jint w, jint h, jint cols, jint rows, jint margin, jint spacing,
+        jintArray argb, jbyteArray png, jintArray oldIds, jintArray newIds) {
+    if (!jpath || !argb || !png) return JNI_FALSE;
+    const char* p = env->GetStringUTFChars(jpath, nullptr);
+    std::string path = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(jpath, p);
+    if (path.empty()) return JNI_FALSE;
+    endpix::MapDoc d;
+    if (!d.load(path)) return JNI_FALSE;
+    std::vector<uint32_t> px;
+    const jsize n = env->GetArrayLength(argb);
+    if (n > 0) {
+        px.resize((size_t)n);
+        env->GetIntArrayRegion(argb, 0, n, (jint*)px.data());
+    }
+    std::vector<uint8_t> pb;
+    const jsize pn = env->GetArrayLength(png);
+    if (pn > 0) {
+        pb.resize((size_t)pn);
+        env->GetByteArrayRegion(png, 0, pn, (jbyte*)pb.data());
+    }
+    std::unordered_map<uint32_t, uint32_t> remap;
+    if (oldIds && newIds) {
+        const jsize on = env->GetArrayLength(oldIds);
+        const jsize nn = env->GetArrayLength(newIds);
+        if (on > 0 && on == nn) {
+            std::vector<jint> ov((size_t)on), nv((size_t)nn);
+            env->GetIntArrayRegion(oldIds, 0, on, ov.data());
+            env->GetIntArrayRegion(newIds, 0, nn, nv.data());
+            for (jsize i = 0; i < on; i++) {
+                if (ov[(size_t)i] > 0 && nv[(size_t)i] > 0 &&
+                    ov[(size_t)i] != nv[(size_t)i]) {
+                    remap[(uint32_t)ov[(size_t)i]] = (uint32_t)nv[(size_t)i];
+                }
+            }
+        }
+    }
+    d.setTileset(w, h, cols, rows, margin, spacing,
+                 px.empty() ? nullptr : px.data(), px.size(),
+                 pb.empty() ? nullptr : pb.data(), pb.size());
+    if (!remap.empty()) {
+        for (auto& lay : d.layers) {
+            for (auto& kv : lay.chunks) {
+                for (auto& v : kv.second) {
+                    auto it = remap.find(v);
+                    if (it != remap.end()) v = it->second;
+                }
+            }
+        }
+        std::unordered_map<uint32_t, endpix::MapDoc::TileProp> np;
+        for (auto& kv : d.tileProps) {
+            auto it = remap.find(kv.first);
+            np[it != remap.end() ? it->second : kv.first] = kv.second;
+        }
+        d.tileProps.swap(np);
+        d.rev++;   // 瓦片 id 已变化: 旧撤销历史不再适用, rev 递增使 .hist 自动失效
+    }
+    return d.save(path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapDirty(JNIEnv*, jobject) {
     return (gEngine && gEngine->mapUnsaved()) ? JNI_TRUE : JNI_FALSE;
 }

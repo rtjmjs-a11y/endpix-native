@@ -954,6 +954,7 @@ fun MainScreen(
 
         MotionPanel(showSettingsMenu, Modifier.align(Alignment.BottomStart)
             .padding(start = EpLayout.edge + EpLayout.btn + 6.dp, bottom = EpLayout.bottomY2), side = 0) {
+            val b64EditLink = Base64EditHub.linkForCanvas(activeTab)
             SettingsMenu(
                 onSaveProject = { showSettingsMenu = false; onSaveNow() },
                 onExportPng = { showSettingsMenu = false; showExportPngDialog = true },
@@ -970,6 +971,12 @@ fun MainScreen(
                     showSettingsMenu = false
                     settingsStartCat = 0
                     showSettings = true
+                },
+                onReimportToMap = b64EditLink?.let { link ->
+                    {
+                        showSettingsMenu = false
+                        Base64EditHub.onReimportToMap?.invoke(link)
+                    }
                 },
                 modifier = Modifier
             )

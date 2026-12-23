@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -401,6 +402,38 @@ fun EpIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.
                 drawArc(c, -60f, 280f, false, topLeft = o(4.5f, 4.5f),
                     size = Size(15f * k, 15f * k), style = Stroke(1.8f * k, cap = StrokeCap.Round))
                 line(17f, 3.5f, 19.5f, 8f); line(19.5f, 8f, 14.8f, 8.6f)
+            }
+            104 -> { // 画布编辑(子AI图标): 开口画框 + 斜铅笔 + 画面圆点
+                path({
+                    moveTo(11f * k, 3f * k)
+                    lineTo(5f * k, 3f * k)
+                    quadraticBezierTo(3f * k, 3f * k, 3f * k, 5f * k)
+                    lineTo(3f * k, 19f * k)
+                    quadraticBezierTo(3f * k, 21f * k, 5f * k, 21f * k)
+                    lineTo(19f * k, 21f * k)
+                    quadraticBezierTo(21f * k, 21f * k, 21f * k, 19f * k)
+                    lineTo(21f * k, 11f * k)
+                })
+                path({
+                    moveTo(8.5f * k, 15.5f * k)
+                    lineTo(10.2f * k, 11.2f * k)
+                    lineTo(17.7f * k, 3.7f * k)
+                    lineTo(20.3f * k, 6.3f * k)
+                    lineTo(12.8f * k, 13.8f * k)
+                }, close = true)
+                line(10.2f, 11.2f, 12.8f, 13.8f)
+                drawCircle(c, 1.2f * k, o(7f, 8f))
+            }
+            105 -> { // 重新导入至地图(子AI图标): 2×2地块网格 + 进入箭头 + 内容圆点
+                drawRoundRect(c, topLeft = o(3f, 3f), size = Size(6.5f * k, 6.5f * k),
+                    cornerRadius = CornerRadius(1.6f * k), style = st)
+                drawRoundRect(c, topLeft = o(3f, 14.5f), size = Size(6.5f * k, 6.5f * k),
+                    cornerRadius = CornerRadius(1.6f * k), style = st)
+                drawRoundRect(c, topLeft = o(14.5f, 14.5f), size = Size(6.5f * k, 6.5f * k),
+                    cornerRadius = CornerRadius(1.6f * k), style = st)
+                line(20.6f, 3.4f, 14.2f, 9.8f)
+                path({ moveTo(14.2f * k, 5.6f * k); lineTo(14.2f * k, 9.8f * k); lineTo(18.4f * k, 9.8f * k) })
+                drawCircle(c, 1.2f * k, o(6.25f, 17.75f))
             }
             else -> gear() // 未定义编号兜底: 设置齿轮
         }
