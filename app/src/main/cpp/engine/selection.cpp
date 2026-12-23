@@ -163,8 +163,6 @@ void SelectionTool::handle(int action, int cx, int cy) {
         if (action == 0) {
             wandSelect(cx, cy);
             magDown_ = false; magGesture_ = false; magShown_ = false;
-        } else if (action == 2 && selAutoGrab_.load() && active_) {
-            quickGrab();
         }
         return;
     }
@@ -176,7 +174,6 @@ void SelectionTool::handle(int action, int cx, int cy) {
             if (action == 1 && !lassoPts_.empty()) { lassoAdd(cx, cy); return; }
             if ((action == 2 || action == 3) && !lassoPts_.empty()) {
                 lassoFinish();
-                if (action == 2 && active_ && selAutoGrab_.load()) quickGrab();
                 return;
             }
         }
@@ -345,8 +342,8 @@ void SelectionTool::handle(int action, int cx, int cy) {
             }
         }
         dragMove_ = false;
-        // 选区抓取: 框选结束后松手 → 自动收紧到选区内有像素的最大范围
-        if (wasDragSel && action == 2 && active_ && selAutoGrab_.load()) quickGrab();
+        // 选区抓取: 仅方框选择结束后松手 → 自动收紧到选区内有像素的最大范围
+        if (selShape_ == 0 && wasDragSel && action == 2 && active_ && selAutoGrab_.load()) quickGrab();
     }
 }
 

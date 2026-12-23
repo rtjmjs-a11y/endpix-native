@@ -449,7 +449,14 @@ fun SelectSubmenu(
             MenuBtn(5, i18n("方框选择"), 0, selected = mode == 0),
             MenuBtn(4, i18n("套索选择"), 1, selected = mode == 1),
             MenuBtn(3, i18n("魔棒选择"), 2, selected = mode == 2),
-        )) { onMode(it) }
+        )) { newMode ->
+            // 选区抓取仅对方框选择有效; 切到套索/魔棒时自动关闭
+            if (newMode != 0 && SelectionPrefs.autoGrab) {
+                SelectionPrefs.setAutoGrab(false)
+                ReplayHub.log(i18n("选区抓取 关"))
+            }
+            onMode(newMode)
+        }
         Spacer(Modifier.height(6.dp))
         SquareGrid(listOf(
             MenuBtn(30, i18n("框选画布"), 0),
@@ -479,9 +486,9 @@ fun SelectSubmenu(
             MenuBtn(82, i18n("透明叠加"), 5, selected = SelectionBlendHub.alphaOverlay),
             // 放大镜(默认开): 选区时在选区旁显示放大镜窗口(原生绘制, 置位 selFlag bit64)
             MenuBtn(84, i18n("放大镜", "Magnifier", "Kaca pembesar", "Лупа"), 6, selected = SelectionPrefs.magnifier),
-            // 选区抓取(开关): 开启后每次拉出选区松手自动收紧到选区内像素最大范围
+            // 选区抓取(开关, 仅方框选择): 开启后拉出方框选区松手自动收紧到选区内像素最大范围
             MenuBtn(85, i18n("选区抓取", "Selection grab", "Ambil seleksi", "Захват выбора"), 7,
-                selected = SelectionPrefs.autoGrab),
+                selected = SelectionPrefs.autoGrab && mode == 0, dim = mode != 0),
         )) { id ->
             when (id) {
                 0 -> onAlphaLock(!alphaLock)
@@ -505,9 +512,11 @@ fun SelectSubmenu(
                     ReplayHub.log(if (next) i18n("放大镜 开") else i18n("放大镜 关"))
                 }
                 else -> {
-                    val next = !SelectionPrefs.autoGrab
-                    SelectionPrefs.setAutoGrab(next)
-                    ReplayHub.log(if (next) i18n("选区抓取 开") else i18n("选区抓取 关"))
+                    if (mode == 0) {
+                        val next = !SelectionPrefs.autoGrab
+                        SelectionPrefs.setAutoGrab(next)
+                        ReplayHub.log(if (next) i18n("选区抓取 开") else i18n("选区抓取 关"))
+                    }
                 }
             }
         }
