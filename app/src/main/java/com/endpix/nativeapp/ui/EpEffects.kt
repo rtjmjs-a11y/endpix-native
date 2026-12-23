@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -16,21 +15,67 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 子菜单/按钮统一的渐变与阴影效果:
- * - 按钮/子菜单正下方有黑色渐变投影(底部最深、向下渐隐到透明);
- * - 叠加轻微 elevation 软阴影, 让投影边缘更柔和;
+ * - 标准 UI 下方柔和黑色投影(多层轮廓叠加模拟高斯渐隐, 向下偏移, 可见于任何画布背景);
  * - 按钮底色用纵向三段渐变(顶部微亮 → 本体 → 底部压暗), 保持扁平轮廓但有体积感.
  */
 fun Modifier.epSoftShadow(
     shape: Shape = RoundedCornerShape(4.dp),
     elevation: Dp = 6.dp,
     strong: Boolean = false,
-): Modifier = this.shadow(
-    elevation = elevation,
-    shape = shape,
-    clip = false,
-    ambientColor = Color.Black.copy(alpha = if (strong) 0.88f else 0.72f),
-    spotColor = Color.Black.copy(alpha = if (strong) 1f else 0.9f),
-)
+): Modifier = this.drawBehind {
+    // 用 elevation 推出投影半径和向下偏移: 按钮小、面板大, 光从上方来
+    val radius = elevation.toPx() * 0.78f
+    val dy = elevation.toPx() * 0.36f
+    val maxAlpha = if (strong) 0.82f else 0.68f
+    if (radius <= 0f) return@drawBehind
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val n = 12
+    // 逐层外扩轮廓, 用望远镜式 alpha 叠加出 C(t)=maxAlpha*(1-t)^2 的平滑衰减
+    for (k in n downTo 1) {
+        val tPrev = (k - 1).toFloat() / n
+        val tCur = k.toFloat() / n
+        val cPrev = maxAlpha * (1f - tPrev) * (1f - tPrev)
+        val cCur = maxAlpha * (1f - tCur) * (1f - tCur)
+        val a = (1f - (1f - cPrev) / (1f - cCur)).coerceIn(0f, 1f)
+        if (a <= 0.0005f) continue
+        val spread = radius * tCur
+        val path = Path()
+        when (outline) {
+            is Outline.Rounded -> {
+                val r = outline.roundRect
+                path.addRoundRect(
+                    RoundRect(
+                        left = r.left - spread, top = r.top - spread + dy,
+                        right = r.right + spread, bottom = r.bottom + spread + dy,
+                        topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                            (r.topLeftCornerRadius.x + spread).coerceAtLeast(0f),
+                            (r.topLeftCornerRadius.y + spread).coerceAtLeast(0f)),
+                        topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                            (r.topRightCornerRadius.x + spread).coerceAtLeast(0f),
+                            (r.topRightCornerRadius.y + spread).coerceAtLeast(0f)),
+                        bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                            (r.bottomRightCornerRadius.x + spread).coerceAtLeast(0f),
+                            (r.bottomRightCornerRadius.y + spread).coerceAtLeast(0f)),
+                        bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                            (r.bottomLeftCornerRadius.x + spread).coerceAtLeast(0f),
+                            (r.bottomLeftCornerRadius.y + spread).coerceAtLeast(0f)),
+                    )
+                )
+            }
+            is Outline.Rectangle -> {
+                val r = outline.rect
+                path.addRect(
+                    androidx.compose.ui.geometry.Rect(
+                        left = r.left - spread, top = r.top - spread + dy,
+                        right = r.right + spread, bottom = r.bottom + spread + dy
+                    )
+                )
+            }
+            else -> return@drawBehind
+        }
+        drawPath(path, Color.Black, alpha = a)
+    }
+}
 
 fun Color.epLighten(amount: Float): Color = Color(
     red = red + (1f - red) * amount,
@@ -109,6 +154,5 @@ fun Modifier.epButtonSurface(
     shape: Shape = RoundedCornerShape(3.dp),
     elevation: Dp = 5.dp,
 ): Modifier = this
-    .epSoftShadow(shape, elevation = elevation + 2.dp)
-    .epBottomGradientShadow(shape, offset = elevation + 1.dp, alpha = 0.72f)
+    .epSoftShadow(shape, elevation = elevation + 4.dp)
     .background(epButtonBrush(base), shape)

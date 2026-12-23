@@ -40,8 +40,7 @@ fun Modifier.epMenuBackground(shape: Shape = RoundedCornerShape(4.dp)): Modifier
         }
     }
     return this
-        .epSoftShadow(shape, elevation = 18.dp, strong = true)
-        .epBottomGradientShadow(shape, offset = 10.dp, alpha = 0.82f)
+        .epSoftShadow(shape, elevation = 20.dp, strong = true)
         .clip(shape)
         .background(Ep.Panel.copy(alpha = 0.86f))
         .drawBehind {
