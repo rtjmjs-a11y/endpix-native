@@ -107,6 +107,9 @@ fun MapTilePropListPanel(
     items: List<TilePropListItem>,
     selectedId: String?,
     totalTiles: Int,
+    adjustMode: Boolean = false,
+    adjustEnabled: Boolean = false,
+    onAdjustMode: (Boolean) -> Unit = {},
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
@@ -210,6 +213,30 @@ fun MapTilePropListPanel(
                 label = i18n("无属性"),
                 valueColor = Ep.Sub,
                 modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PropModeBtn(
+                label = i18n("检查地块属性", "Inspect props", "Periksa properti", "Проверить"),
+                selected = !adjustMode,
+                enabled = true,
+                modifier = Modifier.weight(1f)
+            ) { onAdjustMode(false) }
+            PropModeBtn(
+                label = i18n("调整地块属性", "Adjust props", "Ubah properti", "Настроить"),
+                selected = adjustMode && adjustEnabled,
+                enabled = adjustEnabled,
+                modifier = Modifier.weight(1f)
+            ) { if (adjustEnabled) onAdjustMode(true) }
+        }
+        if (adjustMode && adjustEnabled) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                i18n("点击地块添加/取消当前属性", "Tap a tile to add/remove this property",
+                    "Ketuk ubin untuk menambah/menghapus properti ini",
+                    "Коснитесь плитки, чтобы добавить/убрать свойство"),
+                color = Ep.Sub, fontSize = 7.5.sp, lineHeight = 10.sp
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -452,5 +479,44 @@ private fun TilePropSelectDot(selected: Boolean) {
                 softWrap = false
             )
         }
+    }
+}
+
+/** 地块属性面板模式按钮: 检查地块属性 / 调整地块属性. */
+@Composable
+private fun PropModeBtn(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier.height(28.dp)
+            .background(
+                when {
+                    selected -> Ep.HighlightSel
+                    !enabled -> Ep.Panel2.copy(alpha = 0.5f)
+                    else -> Ep.Panel2
+                }, shape
+            )
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, shape)
+            .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = when {
+                selected -> Color.Black
+                !enabled -> Ep.Sub.copy(alpha = 0.5f)
+                else -> Ep.Text
+            },
+            fontSize = 8.5.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

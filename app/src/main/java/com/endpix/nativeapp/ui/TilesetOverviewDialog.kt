@@ -112,6 +112,7 @@ fun TilesetOverviewDialog() {
     var mergeTilingPanel by remember { mutableStateOf(false) } // 合并集页平铺对象面板(含中心地块列表)
     var mergePropPanel by remember { mutableStateOf(false) }   // 合并集页地块属性列表面板
     var propSelectedId by remember { mutableStateOf<String?>("props") }
+    var propAdjustMode by remember { mutableStateOf(false) }
     var propRev by remember { mutableIntStateOf(0) }
     var propEditTileId by remember { mutableIntStateOf(0) } // >0=正在查看/编辑该单个地块属性
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
@@ -307,6 +308,10 @@ fun TilesetOverviewDialog() {
         if (propSelectedId != null && propItems.none { it.id == propSelectedId }) {
             propSelectedId = "props"
         }
+    }
+    // 只有选中单个具体属性时才允许调整地块属性; 全部属性地块/全部地块/无属性时强制回到检查模式
+    LaunchedEffect(propSelectedId, mergeTool) {
+        if (mergeTool != 4 || propSelectedId?.startsWith("prop:") != true) propAdjustMode = false
     }
     // 当前选中的具体属性对(名+值), 用于合并集格内标签; 非属性项时为 null
     val propSelectedPair: TsTileProp? = remember(propSelectedId) {
@@ -1024,8 +1029,15 @@ fun TilesetOverviewDialog() {
                                             }
                                         }
                                     } else if (mergeTool == 4) {
-                                        // 地块属性模式: 点按单个地块 → 先显示该地块属性(原版只读+自定义可编辑)
-                                        if (id > 0) propEditTileId = id
+                                        // 地块属性模式: 检查=打开该地块属性; 调整=点击地块切换当前选中属性
+                                        if (id > 0) {
+                                            val pair = propSelectedPair
+                                            if (propAdjustMode && propSelectedId?.startsWith("prop:") == true && pair != null) {
+                                                MapHub.toggleCustomTileProp(id, pair)
+                                            } else {
+                                                propEditTileId = id
+                                            }
+                                        }
                                     } else {
                                         val target = MapHub.tilingObjects.firstOrNull {
                                             it.id == MapHub.enabledTilingId
@@ -1070,7 +1082,8 @@ fun TilesetOverviewDialog() {
                                         }
                                     }
                                 },
-                                onOutsideTap = { requestClose() },
+                                // 地块属性模式下不允许点地块外区域关闭合并集
+                                onOutsideTap = { if (mergeTool != 4) requestClose() },
                                 onStampPicked = if (mergeTool == 0) { { sw, sh, ids ->
                                     // 合并集长按拖选印章: 与地块集放大态一致, 松手生成印章并回地图
                                     MapHub.setStamp(sw, sh, ids)
@@ -1108,6 +1121,9 @@ fun TilesetOverviewDialog() {
                                     items = propItems,
                                     selectedId = propSelectedId,
                                     totalTiles = mergedTileIds.size,
+                                    adjustMode = propAdjustMode,
+                                    adjustEnabled = propSelectedId?.startsWith("prop:") == true,
+                                    onAdjustMode = { propAdjustMode = it },
                                     onSelect = { propSelectedId = it },
                                     onRefresh = {
                                         MapHub.refreshTileProps()

@@ -1749,6 +1749,30 @@ object MapHub {
         saveNow()
     }
 
+    /**
+     * 合并集「地块属性·调整」模式点击地块: 当前选中属性不存在则添加, 已存在则取消.
+     * 同属性名不同值视为替换为当前属性值; 原版 TSX 已有该属性时保持只读不重复添加.
+     */
+    fun toggleCustomTileProp(tileId: Int, prop: TsTileProp) {
+        if (tileId <= 0) return
+        val cur = tsCustomTileProps[tileId].orEmpty().toMutableList()
+        val exact = cur.indexOfFirst { it.name == prop.name && it.value == prop.value }
+        if (exact >= 0) {
+            cur.removeAt(exact)
+            setCustomTileProps(tileId, cur)
+            return
+        }
+        val orig = tsTileProps[tileId].orEmpty()
+        if (orig.any { it.name == prop.name && it.value == prop.value }) return
+        val sameName = cur.indexOfFirst { it.name == prop.name }
+        if (sameName >= 0) {
+            cur[sameName] = prop
+        } else {
+            cur.add(prop)
+        }
+        setCustomTileProps(tileId, cur)
+    }
+
     /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
     fun loadTilingObjects(tab: MapTabInfo?) {
         tilingObjects.clear()
