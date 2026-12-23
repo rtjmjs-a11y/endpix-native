@@ -1291,6 +1291,7 @@ private fun InfoPanel(
     val liveCnt = TimelineHub.curFrameCount
     val frIdxNow = if (TimelineHub.tickSeen && liveFr in 0 until liveCnt.coerceAtLeast(1)) liveFr + 1 else ui.frIdx
     val frCntNow = if (TimelineHub.tickSeen && liveCnt > 0) liveCnt else ui.frCount
+    var groundStatus: Pair<String, Color>? = null
     val lines = if (left)
         if (mapOn) {
             val t = MapHub.activeTab()
@@ -1302,6 +1303,14 @@ private fun InfoPanel(
             // 性能栏宽度有限: 超长层名截断, 保证「层 x/x 缩放」还能看到
             val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
             val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
+            // Ground 层: 性能栏第三行左侧显示铺满(绿)/未满(红)
+            if (MapHub.draftKind == 0 && MapHub.groundLayer >= 0 &&
+                MapHub.activeLayer == MapHub.groundLayer && MapHub.groundTotal > 0) {
+                val full = MapHub.groundMissing <= 0
+                groundStatus = (if (full) i18n("铺满", "Full", "Penuh", "Заполнено")
+                                else i18n("未满", "Not full", "Belum penuh", "Не заполнено")) to
+                        (if (full) Color(0xFF3FB950) else Ep.DangerSoft)
+            }
             // 缩放比例放在时间左边(同一行)
             listOf(dims, "${MapHub.viewZoomPct}% ${time.value}",
                 i18n("$shortName·$typeName 层${la}/${ln}",
@@ -1334,14 +1343,36 @@ private fun InfoPanel(
     }
     Box(modifier.width(panelW).height(EpLayout.infoH).then(grad)) {
         lines.forEachIndexed { i, txt ->
-            Text(
-                txt, color = Color.White, fontSize = 9.sp, lineHeight = 9.sp,
-                maxLines = 1, softWrap = false,
-                modifier = Modifier.fillMaxWidth().offset(y = (i * 8.0f).dp)
-                    .padding(horizontal = 6.dp),
-                textAlign = if (left) androidx.compose.ui.text.style.TextAlign.End
-                else androidx.compose.ui.text.style.TextAlign.Start
-            )
+            val gs = if (i == 2 && left) groundStatus else null
+            if (gs != null) {
+                Row(
+                    Modifier.fillMaxWidth().offset(y = (i * 8.0f).dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        gs.first, color = gs.second, fontSize = 9.sp, lineHeight = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1, softWrap = false
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        txt, color = Color.White, fontSize = 9.sp, lineHeight = 9.sp,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Text(
+                    txt, color = Color.White, fontSize = 9.sp, lineHeight = 9.sp,
+                    maxLines = 1, softWrap = false,
+                    modifier = Modifier.fillMaxWidth().offset(y = (i * 8.0f).dp)
+                        .padding(horizontal = 6.dp),
+                    textAlign = if (left) androidx.compose.ui.text.style.TextAlign.End
+                    else androidx.compose.ui.text.style.TextAlign.Start
+                )
+            }
         }
     }
 }
