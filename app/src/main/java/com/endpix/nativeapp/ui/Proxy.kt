@@ -127,10 +127,6 @@ object ProxyHub {
     var dialogOpen by mutableStateOf(false)
     // MainActivity 注入: 打开系统文件选择器(SAF 可能重建 Activity, 所以注册在 Activity 层)
     var onPickFile: (() -> Unit)? = null
-    // 首次解锁条件: 长按代理按钮 10 秒; 解锁后写入 prefs, 之后不再拦
-    var unlocked by mutableStateOf(false)
-        private set
-    var unlockHoldMs by mutableStateOf(0L)   // 当前长按进度(UI 用)
     // 自动连接完成后要打开的地址(为空则打开 Pinterest)
     private var pendingNav: String? = null
 
@@ -165,7 +161,6 @@ object ProxyHub {
         importedName = p.getString("proxyImportName", "") ?: ""
         loadImportedNodes(ctx)
         selected = p.getInt("proxySel", -1).coerceIn(-1, nodes.size - 1)
-        unlocked = p.getBoolean("proxyUnlocked", false)
         // 上次进程可能留下 WebView 代理覆盖(指向已退出的内核), 新进程先清掉, 避免所有网页都卡死
         running = false
         enabled = false
@@ -1079,24 +1074,9 @@ object ProxyHub {
         }.start()
     }
 
-    /** 首次解锁: 长按代理按钮满 10 秒后调用; 写入 prefs, 之后永久解锁. */
-    fun unlock(ctx: Context) {
-        if (unlocked) return
-        unlocked = true
-        unlockHoldMs = 0L
-        status = i18n("代理已解锁", "Proxy unlocked", "Proksi terbuka", "Прокси разблокирован")
-        try {
-            ctx.getSharedPreferences("endpix", Context.MODE_PRIVATE).edit()
-                .putBoolean("proxyUnlocked", true).apply()
-        } catch (_: Throwable) { }
-    }
-
     // 使用导入的节点: 启动内核 -> 真实 HTTPS 测速 -> 自动选最快 -> 开浏览器代理
     fun connectAuto(ctx: Context, target: String? = null) {
         if (target != null) pendingNav = target
-        if (!unlocked) { status = i18n("请先长按「长按 10 秒解锁代理」",
-            "Long-press “Hold 10s to unlock proxy” first",
-            "Tekan lama “Tekan 10 detik untuk membuka proksi” dulu", "Сначала нажмите и удерживайте 10 секунд, чтобы разблокировать прокси."); return }
         if (busy) return
         val list = nodes
         if (list.isEmpty()) {
@@ -1828,8 +1808,6 @@ object ProxyHub {
     }
 
     fun selectAndUse(ctx: Context, idx: Int) {
-        if (!unlocked) { status = i18n("请先长按解锁代理", "Long-press to unlock the proxy first",
-            "Tekan lama untuk membuka proksi dulu", "Нажмите и удерживайте, чтобы сначала разблокировать прокси"); return }
         if (idx !in nodes.indices) return
         if (busy) { status = i18n("正在处理，请稍候…", "Busy; please wait…",
             "Sedang sibuk; mohon tunggu…", "Занятый; пожалуйста, подождите…"); return }
@@ -2032,57 +2010,7 @@ fun ProxyDialog(ctx: Context) {
             Spacer(Modifier.height(4.dp))
             Text(ProxyHub.status, color = Ep.Sub, fontSize = 10.sp, maxLines = 3)
             Spacer(Modifier.height(12.dp))
-            if (!ProxyHub.unlocked) {
-                // 首次解锁: 长按主按钮满 10 秒才允许使用代理; 进度条从左侧填充
-                var holdStart by remember { mutableStateOf(0L) }
-                LaunchedEffect(holdStart) {
-                    if (holdStart == 0L) { ProxyHub.unlockHoldMs = 0L; return@LaunchedEffect }
-                    while (true) {
-                        val el = android.os.SystemClock.elapsedRealtime() - holdStart
-                        ProxyHub.unlockHoldMs = el
-                        if (el >= 10_000L) { ProxyHub.unlock(ctx); break }
-                        kotlinx.coroutines.delay(50)
-                    }
-                }
-                val frac = (ProxyHub.unlockHoldMs / 10000f).coerceIn(0f, 1f)
-                Box(
-                    Modifier.fillMaxWidth().height(46.dp)
-                        .background(Ep.Accent.copy(alpha = 0.10f), RoundedCornerShape(5.dp))
-                        .border(1.dp, Ep.Accent, RoundedCornerShape(5.dp))
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                holdStart = android.os.SystemClock.elapsedRealtime()
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    if (ev.changes.none { it.pressed }) break
-                                }
-                                holdStart = 0L
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(frac).fillMaxHeight()
-                            .align(Alignment.CenterStart)
-                            .background(Ep.Accent.copy(alpha = 0.35f), RoundedCornerShape(5.dp))
-                    )
-                    Text(
-                        if (ProxyHub.unlockHoldMs > 0L)
-                            i18n("继续长按解锁 ${(frac * 100).toInt()}%",
-                                "Keep holding to unlock ${(frac * 100).toInt()}%",
-                                "Terus tekan untuk membuka ${(frac * 100).toInt()}%", "Продолжайте удерживать, чтобы разблокировать ${(frac * 100).toInt()}%")
-                        else i18n("长按 10 秒解锁代理", "Hold 10s to unlock proxy",
-                            "Tekan 10 detik untuk membuka proksi", "Удерживайте 10 секунд, чтобы разблокировать прокси"),
-                        color = Ep.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(i18n("首次使用需解锁；解锁后可导入代理文件并使用节点",
-                    "Unlock on first use; after unlocking you can import a proxy file and use nodes",
-                    "Buka kunci saat pertama dipakai; setelah itu impor file proksi dan gunakan node", "Разблокировка при первом использовании; после разблокировки вы можете импортировать прокси-файл и использовать узлы"),
-                    color = Ep.Sub, fontSize = 8.5.sp)
-            } else Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
                 Box(
                     Modifier.fillMaxWidth().height(46.dp)
                         .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(5.dp))
@@ -2199,11 +2127,8 @@ fun ProxyDialog(ctx: Context) {
                         )
                         Spacer(Modifier.width(9.dp))
                         Text(
-                            when {
-                                !ProxyHub.unlocked -> i18n("未解锁", "Locked", "Terkunci", "Заблокировано")
-                                sel -> i18n("使用中", "In use", "Dipakai", "В использовании")
-                                else -> i18n("连接", "Connect", "Sambung", "Соединять")
-                            },
+                            if (sel) i18n("使用中", "In use", "Dipakai", "В использовании")
+                            else i18n("连接", "Connect", "Sambung", "Соединять"),
                             color = if (sel) Color.Black else Ep.Sub,
                             fontSize = 9.sp
                         )
