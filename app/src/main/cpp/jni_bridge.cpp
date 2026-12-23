@@ -1955,6 +1955,10 @@ static std::string jstr(JNIEnv* env, jstring js) {
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapClearHistory(JNIEnv*, jobject) {
+    if (gEngine) gEngine->requestMapClearHistory();
+}
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapLayerAdd(JNIEnv*, jobject, jint type) {
     if (gEngine) gEngine->requestMapLayerAdd((int)type);
 }

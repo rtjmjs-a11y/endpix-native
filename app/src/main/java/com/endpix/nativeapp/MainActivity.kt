@@ -2015,6 +2015,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (lay.name.isNotBlank()) nativeMapLayerName(i, lay.name)
                     nativeMapSetGrid(i, lay.ids)
                 }
+                // 地图对象层(Triggers 等): 追加为触发器层(类型 1)并导入对象/属性
+                val trigLayers = lv.triggerLayers
+                if (trigLayers.isNotEmpty()) {
+                    nativeMapLayerOp(2, layerData.size - 1, 0)
+                    var li = layerData.size
+                    for (tl in trigLayers) {
+                        nativeMapLayerAdd(1)
+                        if (tl.name.isNotBlank()) nativeMapLayerName(li, tl.name)
+                        nativeMapLayerOp(0, li, if (tl.visible) 1 else 0)
+                        for (o in tl.objects) {
+                            nativeMapObjectAdd(li, o.x, o.y, o.w, o.h, o.name, o.type, o.props)
+                        }
+                        li++
+                    }
+                    nativeMapLayerOp(2, 0, 0)
+                    nativeMapClearHistory()
+                }
                 val ok = try {
                     nativeMapSave(mapFile(id).absolutePath)
                 } catch (_: Throwable) { false }
@@ -11192,6 +11209,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapLayerOp(op: Int, layer: Int, value: Int)
     private external fun nativeMapSetGrid(layer: Int, ids: IntArray)
     private external fun nativeMapLayerAdd(type: Int)
+    private external fun nativeMapClearHistory()
+    private external fun nativeMapObjectAdd(layer: Int, x: Int, y: Int, w: Int, h: Int,
+                                           name: String, type: String, props: String)
     private external fun nativeMapLayerRemove(layer: Int)
     private external fun nativeMapLayerMove(from: Int, to: Int)
     private external fun nativeMapLayerName(layer: Int, name: String)

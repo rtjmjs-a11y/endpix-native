@@ -35,6 +35,22 @@ data class RwApkChoice(val name: String, val size: Long, val uri: Uri)
 
 data class RwLayerData(val name: String, val visible: Boolean, val opacity: Float, val ids: IntArray)
 
+/** TMX objectgroup 里的一个触发器对象(坐标单位=千分之一 tile, 与 MapDoc 对象一致). */
+data class RwObjectData(
+    val name: String,
+    val type: String,
+    val x: Int, val y: Int, val w: Int, val h: Int,
+    val props: String = "",
+)
+
+/** TMX objectgroup(如 Triggers 层): 作为触发器层导入. */
+data class RwTriggerLayerData(
+    val name: String,
+    val visible: Boolean,
+    val opacity: Float,
+    val objects: List<RwObjectData>,
+)
+
 /** 拼进大地图图集的一张源地块集块(像素矩形 + 网格信息). */
 data class RwTilesetBlock(
     val name: String,
@@ -66,6 +82,8 @@ data class RwLevelData(
     val tilePropsJson: String = "",
     // 用户自定义地块属性(JSON 同上格式, 模板元数据 endpix_custom_tileprops)
     val customTilePropsJson: String = "",
+    // TMX objectgroup(Triggers 等)转成的触发器层(含对象/属性)
+    val triggerLayers: List<RwTriggerLayerData> = emptyList(),
 )
 
 /**
@@ -250,6 +268,50 @@ object RwImport {
                 )
             )
         }
+        // 读取 objectgroup(如 Triggers 层): 作为触发器层(类型 1)及对象导入
+        val triggerLayers = ArrayList<RwTriggerLayerData>()
+        Regex("(?s)<objectgroup\\b([^>]*)>(.*?)</objectgroup>").findAll(xml).forEach { m ->
+            val ga = attrs(m.groupValues[1])
+            val gname = (ga["name"] ?: "").ifBlank { "Triggers" }
+            val gvis = ga["visible"] != "0"
+            val gop = ga["opacity"]?.toFloatOrNull() ?: 1f
+            val gbody = m.groupValues[2]
+            val objs = ArrayList<RwObjectData>()
+            Regex("(?s)<object\\b([^>]*?)(?:/>|>(.*?)</object>)").findAll(gbody).forEach { om ->
+                val oa = attrs(om.groupValues[1])
+                val body = om.groupValues.getOrNull(2).orEmpty()
+                val oxPx = oa["x"]?.toFloatOrNull() ?: 0f
+                val oyPx = oa["y"]?.toFloatOrNull() ?: 0f
+                var owPx = oa["width"]?.toFloatOrNull() ?: 0f
+                var ohPx = oa["height"]?.toFloatOrNull() ?: 0f
+                if (owPx <= 0f) owPx = tileW.toFloat()
+                if (ohPx <= 0f) ohPx = tileH.toFloat()
+                val ox = Math.round(oxPx / tileW.coerceAtLeast(1) * 1000f)
+                val oy = Math.round(oyPx / tileH.coerceAtLeast(1) * 1000f)
+                val ow = Math.round(owPx / tileW.coerceAtLeast(1) * 1000f).coerceAtLeast(1)
+                val oh = Math.round(ohPx / tileH.coerceAtLeast(1) * 1000f).coerceAtLeast(1)
+                val oname = TileTsProps.unescapeXml(oa["name"] ?: "")
+                val otype = TileTsProps.unescapeXml(oa["type"] ?: oa["class"] ?: "")
+                val propsTag = Regex("(?s)<properties\\b[^>]*>(.*?)</properties>").find(body)
+                val propLines = ArrayList<String>()
+                if (propsTag != null) {
+                    Regex("(?s)<property\\b([^>]*?)(?:/>|>(.*?)</property>)").findAll(propsTag.groupValues[1]).forEach { pm ->
+                        val pa = attrs(pm.groupValues[1])
+                        val pn = TileTsProps.unescapeXml(pa["name"] ?: "").trim()
+                        if (pn.isNotEmpty()) {
+                            val pv = if (pa.containsKey("value")) TileTsProps.unescapeXml(pa["value"].orEmpty())
+                            else TileTsProps.unescapeXml(pm.groupValues.getOrNull(2).orEmpty().trim())
+                            propLines.add(if (pv.isEmpty()) pn else "$pn=$pv")
+                        }
+                    }
+                }
+                objs.add(RwObjectData(oname, otype, ox, oy, ow, oh, propLines.joinToString("\n")))
+            }
+            if (objs.isNotEmpty() || gname.contains("trigger", ignoreCase = true)) {
+                triggerLayers.add(RwTriggerLayerData(gname, gvis, gop, objs))
+            }
+        }
+
         if (rawLayers.isEmpty()) throw IllegalStateException(i18n("没有地块层"))
         if (rawLayers.size > 8) {
             warnings.add(i18n("地块层 ${rawLayers.size} 个，只导入前 8 层",
@@ -398,7 +460,7 @@ object RwImport {
         return RwLevelData(
             entry.name, mapW, mapH, tileW, tileH, layers, atlas,
             atlasCols, totalRows, warnings, finalBlocks, autoJson, tilePropsJson,
-            customTilePropsJson,
+            customTilePropsJson, triggerLayers,
         )
     }
 

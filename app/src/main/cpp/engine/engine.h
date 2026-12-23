@@ -266,6 +266,7 @@ public:
         out[5] = mapVInL_.load(); out[6] = mapVInT_.load();
     }
     // 图层/触发器/瓦片属性编辑(排队到渲染线程)
+    void requestMapClearHistory();
     void requestMapLayerAdd(int type);
     void requestMapLayerRemove(int layer);
     void requestMapLayerMove(int from, int to);

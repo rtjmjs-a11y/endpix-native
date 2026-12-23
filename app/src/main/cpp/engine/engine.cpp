@@ -459,6 +459,10 @@ void Engine::queueMapEdit(MapEditReq&& r) {
     if (queue_.size() < 4096) queue_.push_back({125, 0.0f, 0.0f, 0.0f});
 }
 
+void Engine::requestMapClearHistory() {
+    MapEditReq r; r.op = 12;
+    queueMapEdit(std::move(r));
+}
 void Engine::requestMapLayerAdd(int type) {
     MapEditReq r; r.op = 1; r.a = type;
     queueMapEdit(std::move(r));
@@ -3553,6 +3557,11 @@ void Engine::handleMapAction(const Ev& e) {
             case 11:
                 mapSelObjLayer_.store(r.a);
                 mapSelObjId_.store(r.b);
+                break;
+            case 12:
+                mapDoc_.clearHistory();
+                mapUndoN_.store(0);
+                mapRedoN_.store(0);
                 break;
             default: break;
         }
