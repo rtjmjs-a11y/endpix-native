@@ -1647,7 +1647,7 @@ fun TilesetOverviewDialog() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Box(
                                 Modifier.height(28.dp)
-                                    .epButtonSurface(Ep.Panel2, RoundedCornerShape(4.dp), 4.dp)
+                                    .epButtonSurface(Ep.Panel2, RoundedCornerShape(4.dp), 0.dp)
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                                     .epClickable(interactionSource = null, indication = null) {
                                         deleteConfirmBlock = null
@@ -1660,7 +1660,7 @@ fun TilesetOverviewDialog() {
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 Modifier.height(28.dp)
-                                    .epButtonSurface(Ep.DangerSoft, RoundedCornerShape(4.dp), 4.dp)
+                                    .epButtonSurface(Ep.DangerSoft, RoundedCornerShape(4.dp), 0.dp)
                                     .epClickable(interactionSource = null, indication = null) {
                                         val idx = MapHub.tilesetBlocks.indexOf(delB)
                                         val ok = if (idx >= 0) MapHub.deleteTilesetBlock(idx) else false
@@ -3062,7 +3062,7 @@ private fun OverviewToolBtn(
             .epButtonSurface(
                 if (selected) (if (danger) Ep.DangerSoft else Ep.Accent).copy(alpha = 0.16f)
                 else Ep.Panel.copy(alpha = 0.88f),
-                RoundedCornerShape(6.dp), 8.dp
+                RoundedCornerShape(6.dp), 7.dp
             )
             .border(1.dp, accent, RoundedCornerShape(6.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() },

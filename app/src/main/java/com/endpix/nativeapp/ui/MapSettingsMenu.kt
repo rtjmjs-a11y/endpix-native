@@ -72,7 +72,7 @@ fun MapSettingsMenu(
 private fun MapSettingsSubItem(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(26.dp)
-            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 0.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
@@ -89,7 +89,7 @@ private fun MapSettingsMenuRow(
         Modifier.fillMaxWidth().height(30.dp)
             .epButtonSurface(
                 if (accent) Ep.HighlightSel else Ep.Panel2,
-                RoundedCornerShape(3.dp), 3.dp
+                RoundedCornerShape(3.dp), 0.dp
             )
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
@@ -133,7 +133,7 @@ fun MapMoreToolsPanel(
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.size(24.dp)
-                    .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 3.dp)
+                    .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 0.dp)
                     .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) { EpIcon(36, Ep.DangerSoft, size = 12.dp) }
@@ -223,7 +223,7 @@ internal fun MapSettingColorChip(color: Int) {
 internal fun MapSettingSmallButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(22.dp)
-            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 0.dp)
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),

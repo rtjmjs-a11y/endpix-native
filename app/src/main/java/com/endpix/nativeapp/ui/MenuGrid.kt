@@ -37,7 +37,7 @@ fun SquareBtn(
     )
     Column(
         modifier.size(38.dp)
-            .epButtonSurface(bg, RoundedCornerShape(4.dp), 5.dp)
+            .epButtonSurface(bg, RoundedCornerShape(4.dp), 0.dp)
             .border(1.dp, line, RoundedCornerShape(4.dp))
             .epClickable(interactionSource = src, indication = null) { onClick() }
             .pressScale(src, pressedScale = 0.92f),

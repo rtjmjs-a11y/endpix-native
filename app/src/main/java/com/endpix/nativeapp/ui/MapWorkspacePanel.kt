@@ -72,7 +72,7 @@ private fun WorkspaceRow(
     val tint = if (current) Color.Black else Ep.Text
     Row(
         Modifier.fillMaxWidth().height(30.dp)
-            .epButtonSurface(if (current) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp), 3.dp)
+            .epButtonSurface(if (current) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp), 0.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically

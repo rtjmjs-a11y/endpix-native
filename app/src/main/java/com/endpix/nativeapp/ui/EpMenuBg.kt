@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -40,7 +39,7 @@ fun Modifier.epMenuBackground(shape: Shape = RoundedCornerShape(4.dp)): Modifier
         }
     }
     return this
-        .epSoftShadow(shape, elevation = 20.dp, strong = true)
+        .epSoftShadow(shape, elevation = 16.dp, strong = true)
         .clip(shape)
         .background(Ep.Panel.copy(alpha = 0.86f))
         .drawBehind {
@@ -65,16 +64,6 @@ fun Modifier.epMenuBackground(shape: Shape = RoundedCornerShape(4.dp)): Modifier
                 k++
                 c += band
             }
-            // 渐变阴影层: 顶部细高光 → 中部透明 → 底部压暗, 让面板在深色背景上仍有体积
-            drawRect(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color.White.copy(alpha = 0.09f),
-                        0.3f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.34f),
-                    )
-                )
-            )
         }
 }
 

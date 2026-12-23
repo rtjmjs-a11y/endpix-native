@@ -135,7 +135,7 @@ private fun ImportTabBar(tab: Int, onSelect: (Int) -> Unit) {
             val shape = RoundedCornerShape(4.dp)
             Box(
                 Modifier.weight(1f).height(30.dp)
-                    .epButtonSurface(if (on) Ep.HighlightSel else Ep.Panel2, shape, 4.dp)
+                    .epButtonSurface(if (on) Ep.HighlightSel else Ep.Panel2, shape, 0.dp)
                     .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, shape)
                     .epClickable(interactionSource = null, indication = null) { onSelect(idx) },
                 contentAlignment = Alignment.Center
@@ -392,7 +392,7 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
                             Modifier.weight(1f).height(66.dp)
                                 .epButtonSurface(
                                     if (on) Ep.HighlightSel else if (b.duplicate) Ep.Panel2.copy(alpha = 0.45f) else Ep.Panel2,
-                                    shape, 4.dp
+                                    shape, 0.dp
                                 )
                                 .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, shape)
                                 .epClickable(interactionSource = null, indication = null) {
@@ -547,7 +547,7 @@ private fun LibraryImportTab(ctx: android.content.Context, contentMaxH: Dp, onCl
                     val shape = RoundedCornerShape(5.dp)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(bottom = 5.dp)
-                            .epButtonSurface(if (on) Ep.HighlightSel else Ep.Panel2, shape, 4.dp)
+                            .epButtonSurface(if (on) Ep.HighlightSel else Ep.Panel2, shape, 0.dp)
                             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, shape)
                             .epClickable(interactionSource = null, indication = null) {
                                 selectedIds = if (on) selectedIds - e.id else selectedIds + e.id
@@ -745,7 +745,7 @@ private fun ImportChip(label: String, enabled: Boolean, danger: Boolean = false,
     val line = if (danger) Ep.DangerSoft.copy(alpha = if (enabled) 1f else 0.35f) else Ep.Line
     Box(
         Modifier.height(28.dp)
-            .epButtonSurface(Ep.Panel2.copy(alpha = if (enabled) 1f else 0.5f), shape, 4.dp)
+            .epButtonSurface(Ep.Panel2.copy(alpha = if (enabled) 1f else 0.5f), shape, 0.dp)
             .border(1.dp, line, shape)
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
@@ -779,7 +779,7 @@ private fun ImportBtn(
                     !enabled -> Ep.Panel2
                     primary -> Ep.Accent
                     else -> Ep.Panel2
-                }, shape, 6.dp
+                }, shape, 0.dp
             )
             .border(1.dp, if (primary && enabled) Ep.Accent else Ep.Line, shape)
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
