@@ -691,7 +691,8 @@ fun MapEditorScreen(
                 originalProps = MapHub.tsTileProps[tid].orEmpty(),
                 customProps = MapHub.tsCustomTileProps[tid].orEmpty(),
                 onSave = { list -> MapHub.setCustomTileProps(tid, list) },
-                onClose = { MapHub.showTileProp = false }
+                onClose = { MapHub.showTileProp = false },
+                external = MapHub.isExternalTile(tid)
             )
         }
     }

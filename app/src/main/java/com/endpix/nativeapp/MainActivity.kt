@@ -1209,6 +1209,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         h = (oldMargin + addRows * stepY - oldSpacing).coerceAtLeast(1),
                         cols = blockCols, rows = addRows,
                         atlasCols = oldCols, atlasRow = oldRows,
+                        external = true,
                     )
                     runOnUiThread {
                         try {
@@ -1249,7 +1250,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         hub.tsCols = cols; hub.tsRows = srcRows
                         hub.tsMargin = margin; hub.tsSpacing = spacing
                         hub.updateTilesetBlocks(listOf(
-                            hub.defaultTilesetBlock(bmp.width, bmp.height, cols, srcRows)
+                            hub.defaultTilesetBlock(bmp.width, bmp.height, cols, srcRows, external = true)
                         ))
                         hub.chooseTile(1)
                         hub.pendingTilesetName = ""

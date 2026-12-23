@@ -1421,7 +1421,8 @@ fun TilesetOverviewDialog() {
                                                     spacing = spacing,
                                                     modifier = Modifier.fillMaxSize(),
                                                     interactive = false,
-                                                    autoIds = autoIds
+                                                    autoIds = autoIds,
+                                                    propTiles = if (block.external) mergedProps else emptyMap()
                                                 )
                                             }
                                         }
@@ -1447,6 +1448,7 @@ fun TilesetOverviewDialog() {
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
                                     autoIds = autoIds,
+                                    propTiles = if (f.external) mergedProps else emptyMap(),
                                     onOutsideTap = { exitFocus() },
                                     onPicked = {
                                         if (boardPicking) {
@@ -1524,6 +1526,7 @@ fun TilesetOverviewDialog() {
                     propRev++
                 },
                 onClose = { propEditTileId = 0 },
+                external = MapHub.isExternalTile(tid),
             )
         }
     }
@@ -1571,6 +1574,7 @@ private fun TilesetBlockView(
     onPicked: () -> Unit = {},
     onStampPicked: ((Int, Int, Int, Int) -> Unit)? = null,
     onOutsideTap: (() -> Unit)? = null,
+    propTiles: Map<Int, List<TsTileProp>> = emptyMap(),
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
     val labelPaint = remember {
@@ -1924,6 +1928,46 @@ private fun TilesetBlockView(
                                 val ccy = dy + cellH * 0.5f
                                 nc.drawText("AUTO", ccx, ccy + baseOff, autoStroke)
                                 nc.drawText("AUTO", ccx, ccy + baseOff, autoFill)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 外置地块集(Base64等): 显示地块属性标记与短标签(同合并集地块属性模式)
+            if (propTiles.isNotEmpty() && block.atlasCols > 0) {
+                val propEdge = 1.5.dp.toPx().coerceAtLeast(1f)
+                val propNc = drawContext.canvas.nativeCanvas
+                for (r in 0 until block.rows) {
+                    for (c in 0 until block.cols) {
+                        val gid = (block.atlasRow + r) * block.atlasCols + c + 1
+                        val tileProps = propTiles[gid] ?: continue
+                        if (tileProps.isEmpty()) continue
+                        val dx = tx(baseFit.left + (margin + c * stepX) * baseFit.scale)
+                        val dy = ty(baseFit.top + (margin + r * stepY) * baseFit.scale)
+                        val dw = tileW * scale
+                        val dh = tileH * scale
+                        if (dw <= 0f || dh <= 0f) continue
+                        val col = Color(propMarkerColor(tileProps))
+                        drawRect(col.copy(alpha = 0.80f), Offset(dx, dy), Size(dw, dh), style = Stroke(propEdge))
+                        val dot = minOf(dw, dh) * 0.19f
+                        if (dot >= 3f) {
+                            drawRect(col, Offset(dx + 1f, dy + 1f), Size(dot, dot))
+                        }
+                        val cellPx = minOf(dw, dh)
+                        if (cellPx >= 20f) {
+                            val label = propCellLabel(tileProps, false, null)
+                            if (label.isNotEmpty()) {
+                                val fontPx = (cellPx * 0.26f).coerceIn(2.5.dp.toPx(), 11.dp.toPx())
+                                autoFill.textSize = fontPx
+                                autoStroke.textSize = fontPx
+                                autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.2f)
+                                val fm = autoFill.fontMetrics
+                                val baseOff = -(fm.ascent + fm.descent) * 0.5f
+                                val ccx = dx + dw * 0.5f
+                                val ccy = dy + dh * 0.62f
+                                propNc.drawText(label, ccx, ccy + baseOff, autoStroke)
+                                propNc.drawText(label, ccx, ccy + baseOff, autoFill)
                             }
                         }
                     }

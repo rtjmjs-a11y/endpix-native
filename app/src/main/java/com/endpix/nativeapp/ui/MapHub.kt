@@ -79,6 +79,7 @@ data class MapTilesetBlock(
     val rows: Int = 0,
     val atlasCols: Int = 0,
     val atlasRow: Int = 0,
+    val external: Boolean = false,
 )
 
 /** 图层属性(名称/类型/透明度‰/对象数). */
@@ -632,6 +633,22 @@ object MapHub {
     }
 
     /** 由当前图集分块生成 13 块模板(3×7 / 3×10 地块集整块): flat=[count,(cols,rows,id...)*]. */
+    /** 地块是否属于外置地块集(Base64/画布/手工导入的独立图集, 不受内置属性代码表限束). */
+    fun isExternalTile(tileId: Int): Boolean {
+        if (tileId <= 0) return false
+        val tw = tsTileW.coerceAtLeast(1)
+        for (b in tilesetBlocks) {
+            if (b.atlasCols <= 0 || b.cols <= 0 || b.rows <= 0) continue
+            val colOff = b.x / tw
+            for (r in 0 until b.rows) {
+                for (c in 0 until b.cols) {
+                    if ((b.atlasRow + r) * b.atlasCols + (colOff + c) + 1 == tileId) return b.external
+                }
+            }
+        }
+        return false
+    }
+
     fun tilingBlockIds(block: MapTilesetBlock): ArrayList<Int> {
         val tw = tsTileW.coerceAtLeast(1)
         val colOff = block.x / tw
@@ -2710,7 +2727,8 @@ object MapHub {
     }
 
     /** 手工 PNG/base64/LDtk/追加地块没有分块时, 用一块覆盖整张 atlas. */
-    fun defaultTilesetBlock(atlasW: Int, atlasH: Int, cols: Int, rows: Int): MapTilesetBlock {
+    fun defaultTilesetBlock(atlasW: Int, atlasH: Int, cols: Int, rows: Int,
+                            external: Boolean = false): MapTilesetBlock {
         val c = cols.coerceAtLeast(1)
         val r = rows.coerceAtLeast(1)
         return MapTilesetBlock(
@@ -2718,6 +2736,7 @@ object MapHub {
             x = 0, y = 0,
             w = atlasW.coerceAtLeast(1), h = atlasH.coerceAtLeast(1),
             cols = c, rows = r, atlasCols = c, atlasRow = 0,
+            external = external,
         )
     }
 
@@ -2763,6 +2782,7 @@ object MapHub {
                 put("x", b.x); put("y", b.y); put("w", b.w); put("h", b.h)
                 put("cols", b.cols); put("rows", b.rows)
                 put("atlasCols", b.atlasCols); put("atlasRow", b.atlasRow)
+                if (b.external) put("ext", true)
             })
         }
         return arr.toString()
@@ -2781,11 +2801,19 @@ object MapHub {
                 val rows = j.optInt("rows", 0)
                 val atlasCols = j.optInt("atlasCols", 0)
                 if (w <= 0 || h <= 0 || cols <= 0 || rows <= 0 || atlasCols <= 0) continue
+                val rawName = j.optString("name", "")
+                val lname = rawName.trim().lowercase()
+                // 旧数据没有 ext 字段: 按外置导入地块集的常见名称推断(Base64/画布等)
+                val ext = if (j.has("ext")) j.optBoolean("ext", false) else (
+                    lname == "base64" || lname == "база64" || lname == "画布" ||
+                    lname == "холст" || lname == "canvas" || lname == "kanvas"
+                )
                 out.add(MapTilesetBlock(
-                    name = j.optString("name", ""),
+                    name = rawName,
                     x = j.optInt("x", 0), y = j.optInt("y", 0),
                     w = w, h = h, cols = cols, rows = rows,
                     atlasCols = atlasCols, atlasRow = j.optInt("atlasRow", 0),
+                    external = ext,
                 ))
             }
             out

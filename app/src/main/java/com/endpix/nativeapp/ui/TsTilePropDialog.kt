@@ -64,12 +64,13 @@ fun TsTilePropDialog(
     customProps: List<TsTileProp>,
     onSave: (List<TsTileProp>) -> Unit,
     onClose: () -> Unit,
+    external: Boolean = false,
 ) {
     // 切换地块/输入变化时重置可编辑行
     val rows = remember(tileId, originalProps, customProps) {
         mutableStateListOf<EditRow>().apply {
             customProps.forEach { p ->
-                val v = if (TilePropCatalog.valueKind(p.name) == TilePropCatalog.VAL_NONE) {
+                val v = if (!external && TilePropCatalog.valueKind(p.name) == TilePropCatalog.VAL_NONE) {
                     ""
                 } else {
                     p.value
@@ -81,6 +82,7 @@ fun TsTilePropDialog(
     var view by remember(tileId) { mutableStateOf(PanelView.MAIN) }
     var panelRow by remember(tileId) { mutableStateOf(-1) } // 属性/单位/队伍视图当前操作的行; -1=新增属性
     var unitQuery by remember(tileId) { mutableStateOf("") }
+    var freeCode by remember(tileId) { mutableStateOf("") }
     val scroll = rememberScrollState()
     val pickerScroll = rememberScrollState()
     val unitScroll = rememberScrollState()
@@ -110,7 +112,7 @@ fun TsTilePropDialog(
                 if (n.isEmpty()) {
                     null
                 } else {
-                    val value = if (TilePropCatalog.valueKind(n) == TilePropCatalog.VAL_NONE) {
+                    val value = if (!external && TilePropCatalog.valueKind(n) == TilePropCatalog.VAL_NONE) {
                         ""
                     } else {
                         r.value.trim()
@@ -190,43 +192,50 @@ fun TsTilePropDialog(
                             Modifier.fillMaxWidth().weight(1f, fill = false)
                                 .verticalScroll(scroll)
                         ) {
-                            // ===== 原版 TSX 属性(只读) =====
-                            SectionHeader(
-                                title = i18n("原版 TSX 属性", "Original TSX Properties", "Properti TSX Asli", "Исходные свойства TSX"),
-                                subtitle = i18n(
-                                    "固定不可修改",
-                                    "Fixed, read-only",
-                                    "Tetap, tidak dapat diubah"
-                                , "Исправлено, только для чтения")
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            if (originalProps.isEmpty()) {
-                                Box(
-                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .background(Ep.Panel2, RoundedCornerShape(4.dp))
-                                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        i18n(
-                                            "无原版 TSX 属性",
-                                            "No original TSX properties",
-                                            "Tidak ada properti TSX asli"
-                                        , "Нет оригинальных свойств TSX"),
-                                        color = Ep.Sub,
-                                        fontSize = 9.5.sp
-                                    )
-                                }
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    for (p in originalProps) {
-                                        TsTilePropCard(p)
+                            // ===== 原版 TSX 属性(只读); 外置地块集(Base64等)无内置原版属性时不显示该区 =====
+                            if (!external || originalProps.isNotEmpty()) {
+                                SectionHeader(
+                                    title = if (external)
+                                        i18n("TSX 属性", "TSX Properties", "Properti TSX", "Свойства TSX")
+                                    else i18n("原版 TSX 属性", "Original TSX Properties", "Properti TSX Asli", "Исходные свойства TSX"),
+                                    subtitle = if (external)
+                                        i18n("来自外置地块集的 TSX 属性", "TSX properties from the external tileset",
+                                            "Properti TSX dari set ubin eksternal", "Свойства TSX из внешнего набора плиток")
+                                    else i18n(
+                                        "固定不可修改",
+                                        "Fixed, read-only",
+                                        "Tetap, tidak dapat diubah"
+                                    , "Исправлено, только для чтения")
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                if (originalProps.isEmpty()) {
+                                    Box(
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            i18n(
+                                                "无原版 TSX 属性",
+                                                "No original TSX properties",
+                                                "Tidak ada properti TSX asli"
+                                            , "Нет оригинальных свойств TSX"),
+                                            color = Ep.Sub,
+                                            fontSize = 9.5.sp
+                                        )
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        for (p in originalProps) {
+                                            TsTilePropCard(p)
+                                        }
                                     }
                                 }
-                            }
 
-                            Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(12.dp))
+                            }
 
                             // ===== 自定义属性(可编辑) =====
                             SectionHeader(
@@ -271,11 +280,23 @@ fun TsTilePropDialog(
                                                     modifier = Modifier.weight(0.85f),
                                                     onClick = {
                                                         panelRow = i
+                                                        if (external) freeCode = row.code
                                                         view = PanelView.PICK_PROP
                                                     }
                                                 )
                                                 Spacer(Modifier.width(4.dp))
-                                                when (kind) {
+                                                if (external) {
+                                                    // 外置地块集不受内置值类型限束: 任意文本值
+                                                    PropInput(
+                                                        value = row.value,
+                                                        placeholder = i18n("值", "Value", "Nilai", "Значение"),
+                                                        error = err,
+                                                        modifier = Modifier.weight(1f),
+                                                        onChange = { t ->
+                                                            rows[i] = rows[i].copy(value = t)
+                                                        }
+                                                    )
+                                                } else when (kind) {
                                                     TilePropCatalog.VAL_NONE -> PropStaticBox(
                                                         text = i18n(
                                                             "无需填写",
@@ -354,7 +375,12 @@ fun TsTilePropDialog(
                                             if (err) {
                                                 Spacer(Modifier.height(3.dp))
                                                 Text(
-                                                    i18n(
+                                                    if (external) i18n(
+                                                        "属性名与原版属性冲突",
+                                                        "Name conflicts with an original property",
+                                                        "Nama bertentangan dengan properti asli",
+                                                        "Имя конфликтует с исходным свойством"
+                                                    ) else i18n(
                                                         "原版属性固定，不可修改",
                                                         "Original property is fixed",
                                                         "Properti asli tetap"
@@ -375,6 +401,7 @@ fun TsTilePropDialog(
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                                     .epClickable(interactionSource = null, indication = null) {
                                         panelRow = -1
+                                        if (external) freeCode = ""
                                         view = PanelView.PICK_PROP
                                     },
                                 contentAlignment = Alignment.Center
@@ -443,6 +470,55 @@ fun TsTilePropDialog(
                             Modifier.fillMaxWidth().weight(1f, fill = false)
                                 .verticalScroll(pickerScroll)
                         ) {
+                            if (external) {
+                                Text(
+                                    i18n("自定义属性名", "Custom property name", "Nama properti kustom", "Пользовательское имя свойства"),
+                                    color = Ep.Sub, fontSize = 9.5.sp, fontWeight = FontWeight.Medium
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PropInput(
+                                        value = freeCode,
+                                        placeholder = i18n("输入任意属性名", "Enter any property name", "Masukkan nama properti apa pun", "Введите любое имя свойства"),
+                                        error = false,
+                                        modifier = Modifier.weight(1f),
+                                        onChange = { freeCode = it }
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Box(
+                                        Modifier.width(52.dp).height(34.dp)
+                                            .background(
+                                                if (freeCode.isNotBlank()) Ep.Accent else Ep.Panel2,
+                                                RoundedCornerShape(4.dp)
+                                            )
+                                            .border(1.dp, if (freeCode.isNotBlank()) Ep.Accent else Ep.Line, RoundedCornerShape(4.dp))
+                                            .epClickable(interactionSource = null, indication = null) {
+                                                val code = freeCode.trim()
+                                                if (code.isNotEmpty()) {
+                                                    if (panelRow == -1) {
+                                                        rows.add(EditRow(code, ""))
+                                                    } else if (panelRow in rows.indices) {
+                                                        rows[panelRow] = EditRow(code, rows[panelRow].value)
+                                                    }
+                                                    view = PanelView.MAIN
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            i18n("使用", "Use", "Pakai", "Использовать"),
+                                            color = if (freeCode.isNotBlank()) Ep.Bg else Ep.Sub,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    i18n("或从内置代码表选择", "Or choose from the built-in table", "Atau pilih dari tabel bawaan", "Или выберите из встроенной таблицы"),
+                                    color = Ep.Sub, fontSize = 9.5.sp, fontWeight = FontWeight.Medium
+                                )
+                                Spacer(Modifier.height(4.dp))
+                            }
                             groupDefs.forEachIndexed { gi, (cat, title) ->
                                 val items = TilePropCatalog.all
                                     .filter { it.category == cat }
