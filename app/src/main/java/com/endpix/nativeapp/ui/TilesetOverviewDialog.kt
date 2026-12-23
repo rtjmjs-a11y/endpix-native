@@ -393,7 +393,7 @@ fun TilesetOverviewDialog() {
                         // 30dp 半透明方钮: 回总览
                         Box(
                             Modifier.size(30.dp)
-                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .epButtonSurface(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp), 4.dp)
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                 .epClickable(interactionSource = null, indication = null) {
                                     if (asmFocusId != null) {
@@ -416,7 +416,7 @@ fun TilesetOverviewDialog() {
                         // 30dp 半透明方钮: 回地块集
                         Box(
                             Modifier.size(30.dp)
-                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .epButtonSurface(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp), 4.dp)
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                 .epClickable(interactionSource = null, indication = null) {
                                     mergeMode = false
@@ -434,7 +434,7 @@ fun TilesetOverviewDialog() {
                         // 30dp 半透明方钮: 回总览
                         Box(
                             Modifier.size(30.dp)
-                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .epButtonSurface(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp), 4.dp)
                                 .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                 .epClickable(interactionSource = null, indication = null) { exitFocus() },
                             contentAlignment = Alignment.Center
@@ -1647,7 +1647,7 @@ fun TilesetOverviewDialog() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Box(
                                 Modifier.height(28.dp)
-                                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                    .epButtonSurface(Ep.Panel2, RoundedCornerShape(4.dp), 4.dp)
                                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                                     .epClickable(interactionSource = null, indication = null) {
                                         deleteConfirmBlock = null
@@ -1660,7 +1660,7 @@ fun TilesetOverviewDialog() {
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 Modifier.height(28.dp)
-                                    .background(Ep.DangerSoft, RoundedCornerShape(4.dp))
+                                    .epButtonSurface(Ep.DangerSoft, RoundedCornerShape(4.dp), 4.dp)
                                     .epClickable(interactionSource = null, indication = null) {
                                         val idx = MapHub.tilesetBlocks.indexOf(delB)
                                         val ok = if (idx >= 0) MapHub.deleteTilesetBlock(idx) else false
@@ -2943,7 +2943,7 @@ private fun propCellLabel(
 private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.height(36.dp)
-            .background(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
+            .epButtonSurface(Ep.Panel.copy(alpha = 0.88f), RoundedCornerShape(6.dp), 8.dp)
             .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
@@ -2993,9 +2993,9 @@ private fun MergeSelectAllButton(modifier: Modifier = Modifier, onClick: () -> U
 private fun MergeToolBtn(label: String, icon: Int, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(36.dp)
-            .background(
+            .epButtonSurface(
                 if (active) Ep.HighlightSel else Ep.Panel.copy(alpha = 0.88f),
-                RoundedCornerShape(6.dp)
+                RoundedCornerShape(6.dp), 6.dp
             )
             .border(
                 1.dp,
@@ -3059,10 +3059,10 @@ private fun OverviewToolBtn(
     val tint = if (selected) accent else Color.White
     Box(
         Modifier.size(width = 92.dp, height = 36.dp)
-            .background(
+            .epButtonSurface(
                 if (selected) (if (danger) Ep.DangerSoft else Ep.Accent).copy(alpha = 0.16f)
                 else Ep.Panel.copy(alpha = 0.88f),
-                RoundedCornerShape(6.dp)
+                RoundedCornerShape(6.dp), 8.dp
             )
             .border(1.dp, accent, RoundedCornerShape(6.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() },

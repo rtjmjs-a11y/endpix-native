@@ -1984,7 +1984,7 @@ private fun ToolColumn(
             )
             Box(
                 Modifier.size(EpLayout.btn)
-                    .background(bg, RoundedCornerShape(3.dp))
+                    .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
                     .epClickable(interactionSource = src, indication = null, enabled = t.enabled) { onTool(t.id) }
                     .pressScale(src),
                 contentAlignment = Alignment.Center
@@ -2142,7 +2142,7 @@ private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> 
     }
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .then(clickMod)
             .pressScale(src),
         contentAlignment = Alignment.Center

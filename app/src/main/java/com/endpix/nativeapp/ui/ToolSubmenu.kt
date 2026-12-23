@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 private fun BrushChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.width(38.dp).height(20.dp)
-            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
@@ -79,8 +79,8 @@ fun PenSubmenu(
             if (isPen) {
                 Box(
                     Modifier.size(22.dp)
-                        .background(if (BrushHub.enabled) Ep.HighlightSel else Ep.Panel2,
-                            RoundedCornerShape(3.dp))
+                        .epButtonSurface(if (BrushHub.enabled) Ep.HighlightSel else Ep.Panel2,
+                            RoundedCornerShape(3.dp), 3.dp)
                         .border(1.dp, if (BrushHub.enabled) Ep.HighlightSel else Ep.Line,
                             RoundedCornerShape(3.dp))
                         .epClickable(interactionSource = null, indication = null) {
@@ -94,7 +94,7 @@ fun PenSubmenu(
             }
             // 单按钮大小切换(10px ↔ 60px), 在“画笔”右侧、颜色预览之前
             Box(
-                Modifier.height(22.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
+                Modifier.height(22.dp).epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 3.dp)
                     .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                     .epClickable(interactionSource = null, indication = null) {
                         val next = if (maxPx >= 60) 10 else 60
@@ -536,7 +536,7 @@ private fun SelectGridBtn(btn: MenuBtn, onClick: (Int) -> Unit) {
     )
     Column(
         Modifier.size(38.dp)
-            .background(bg, RoundedCornerShape(4.dp))
+            .epButtonSurface(bg, RoundedCornerShape(4.dp), 5.dp)
             .border(1.dp, line, RoundedCornerShape(4.dp))
             .epClickable(interactionSource = src, indication = null) { onClick(btn.id) }
             .pressScale(src, pressedScale = 0.92f),
@@ -578,7 +578,7 @@ private fun SelectSquareGrid(items: List<MenuBtn>, onClick: (Int) -> Unit) {
 private fun ModeRow(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(25.dp)
-            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -593,7 +593,7 @@ private fun ModeRow(icon: Int, label: String, selected: Boolean, onClick: () -> 
 private fun IconMenuRow(icon: Int, label: String, dim: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(25.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -649,12 +649,12 @@ fun StretchDialog(
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
-                Modifier.weight(1f).height(34.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
+                Modifier.weight(1f).height(34.dp).epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 3.dp)
                     .epClickable(interactionSource = null, indication = null) { onClose() },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("取消"), color = Ep.Text, fontSize = 11.sp) }
             Box(
-                Modifier.weight(1f).height(34.dp).background(Ep.Accent, RoundedCornerShape(3.dp))
+                Modifier.weight(1f).height(34.dp).epButtonSurface(Ep.Accent, RoundedCornerShape(3.dp), 4.dp)
                     .epClickable(interactionSource = null, indication = null) { onApply(wPct.roundToInt(), hPct.roundToInt()); onClose() },
                 contentAlignment = Alignment.Center
             ) { Text(i18n("确认"), color = Ep.Bg, fontSize = 11.sp) }
@@ -665,7 +665,7 @@ fun StretchDialog(
 @Composable
 private fun DialogBtn(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(30.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
+        modifier.height(30.dp).epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 3.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, color = Ep.Text, fontSize = 9.sp) }
@@ -737,7 +737,7 @@ fun MoreToolsMenu(
 private fun MenuRow(label: String, dim: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(30.dp)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 2.dp)
             .epClickable(interactionSource = null, indication = null) { onClick() }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart

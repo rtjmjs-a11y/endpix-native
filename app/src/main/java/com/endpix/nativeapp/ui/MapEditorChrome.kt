@@ -163,7 +163,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
             val tint = if (active) Color.Black else Color.White
             Box(
                 Modifier.size(EpLayout.btn)
-                    .background(bg, RoundedCornerShape(3.dp))
+                    .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
                     .epClickable(interactionSource = src, indication = null) {
                         if (t.id == 10) {
                             // 框选: 与普通工具一致的开合子菜单(基础/套索 + 裁剪/复制/上次裁剪)
@@ -288,7 +288,7 @@ private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
     val label = MapHub.currentDisplayViewModeLabel()
     Column(
         modifier.size(EpLayout.btn)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 4.dp)
             .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) {
                 MapHub.cycleLayerDisplayMode()
@@ -330,7 +330,7 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
     )
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .epClickable(interactionSource = src, indication = null) {
                 val cur = MapHub.activeLayer
                 val trigLayer = if (cur in MapHub.layerMeta.indices && MapHub.layerMeta[cur].type == 1) cur
@@ -382,7 +382,7 @@ private fun MapWorkspaceSwitchButton(modifier: Modifier = Modifier) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .pointerInput(Unit) {
                 // 切换灵敏度: 每 10dp 位移切一个工作区(上滑=上一个, 下滑=下一个)
                 val stepPx = 10.dp.toPx()
@@ -517,7 +517,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                 // 空槽位保持 3 个快捷按钮的排列稳定; 没有图集时点它直接进图集总览
                 Box(
                     Modifier.size(EpLayout.swatch)
-                        .background(Ep.Panel2.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
+                        .epButtonSurface(Ep.Panel2.copy(alpha = 0.45f), RoundedCornerShape(2.dp), 3.dp)
                         .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
                         .epClickable(interactionSource = null, indication = null) {
                             MapHub.showTilesetOverview = true
@@ -634,7 +634,7 @@ private fun MapTileCell(
     }
     Box(
         Modifier.size(EpLayout.swatch)
-            .background(Ep.Panel2, RoundedCornerShape(2.dp))
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(2.dp), 4.dp)
             .border(
                 if (selected) 2.dp else 1.dp,
                 if (selected) Color.White else Ep.Line,
@@ -816,7 +816,7 @@ private fun MapLayerHoldButton(modifier: Modifier = Modifier, active: Boolean) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .pointerInput(Unit) {
                 // 切层灵敏度: 每 10dp 位移切一层(上滑=更上层, 下滑=更下层)
                 val stepPx = 10.dp.toPx()
@@ -900,7 +900,7 @@ private fun MapTilingObjectHoldButton(modifier: Modifier = Modifier, active: Boo
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .pointerInput(Unit) {
                 val stepPx = 10.dp.toPx()
                 kotlinx.coroutines.coroutineScope {
@@ -1000,7 +1000,7 @@ private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boo
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .pointerInput(Unit) {
                 val stepPx = 10.dp.toPx()
                 kotlinx.coroutines.coroutineScope {
@@ -1123,7 +1123,7 @@ private fun MapBottomIcon(
     }
     Box(
         modifier.size(EpLayout.btn)
-            .background(bg, RoundedCornerShape(3.dp))
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
             .then(clickMod)
             .pressScale(src),
         contentAlignment = Alignment.Center
