@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -62,6 +63,10 @@ import kotlin.math.sqrt
 @Composable
 fun ZipImportDialog() {
     if (!ZipImportHub.open) return
+    if (ZipImportHub.loading) {
+        ZipLoadingOverlay()
+        return
+    }
     Dialog(
         onDismissRequest = { ZipImportHub.close() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -88,6 +93,72 @@ fun ZipImportDialog() {
                     1 -> ZipImageList(Modifier.fillMaxWidth().weight(1f))
                     else -> ZipLayerEditor(Modifier.fillMaxWidth().weight(1f))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZipLoadingOverlay() {
+    Dialog(
+        onDismissRequest = { ZipImportHub.cancelLoading() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier.width(260.dp)
+                    .epMenuBackground(RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                var phase by remember { mutableFloatStateOf(0f) }
+                LaunchedEffect(Unit) {
+                    var last = 0L
+                    while (true) {
+                        withFrameNanos { now ->
+                            if (last != 0L) {
+                                phase = (phase + (now - last) / 1_000_000f * 0.35f) % 360f
+                            }
+                            last = now
+                        }
+                    }
+                }
+                Canvas(Modifier.size(34.dp)) {
+                    val sw = 3.dp.toPx()
+                    drawCircle(color = Ep.Line,
+                        radius = size.minDimension / 2f - sw / 2f, style = Stroke(sw))
+                    val d = size.minDimension - sw
+                    drawArc(color = Ep.Accent, startAngle = phase, sweepAngle = 110f,
+                        useCenter = false, topLeft = Offset(sw / 2f, sw / 2f),
+                        size = Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    ZipImportHub.loadingTitle.ifBlank {
+                        i18n("正在读取文件夹…", "Reading folder...", "Membaca folder...", "Чтение папки...")
+                    },
+                    color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    ZipImportHub.loadingName,
+                    color = Ep.Sub, fontSize = 9.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    i18n("正在扫描地图与图像，请稍候…", "Scanning maps and images, please wait...",
+                        "Memindai peta dan gambar, harap tunggu...",
+                        "Сканирование карт и изображений, подождите..."),
+                    color = Ep.Sub, fontSize = 8.5.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         }
     }

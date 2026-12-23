@@ -44,6 +44,11 @@ object ZipImportHub {
     val layerOrder = mutableStateListOf<String>()   // image path, 顺序=叠层次序
     var layerDepth by mutableIntStateOf(3)          // 叠层高度(1..20), 预览与原生导入共用
     var busy by mutableStateOf(false)
+    // 文件夹/压缩包扫描中的加载态: 选完文件夹立即显示加载卡片, 扫描完成后由 show() 接管
+    var loading by mutableStateOf(false)
+    var loadingTitle by mutableStateOf("")
+    var loadingName by mutableStateOf("")
+    private var loadingSession = 0
 
     var onImportMap: ((ZipMapItem) -> Unit)? = null
     var onImportImage: ((ZipImageItem) -> Unit)? = null
@@ -52,6 +57,40 @@ object ZipImportHub {
     // 叠层预览用的真实图层图(按 path 解一张中等分辨率), 列表缩略图只有 96px 太糊.
     // 由 MainActivity 提供, 在 IO 线程调用; ZIP 和文件夹两种来源各自实现.
     var previewLoader: ((String) -> Bitmap?)? = null
+
+    fun beginLoading(file: String, name: String, title: String): Int {
+        loadingSession += 1
+        loadingTitle = title
+        loadingName = name
+        fileName = name
+        zipPath = file
+        maps = emptyList()
+        images = emptyList()
+        layerOrder.clear()
+        onImportMap = null
+        onImportImage = null
+        onImportLayers = null
+        onAddExternal = null
+        previewLoader = null
+        busy = false
+        loading = true
+        open = true
+        return loadingSession
+    }
+
+    fun isCurrentLoading(id: Int): Boolean = loading && id == loadingSession
+
+    fun finishLoading(id: Int) {
+        if (id != loadingSession) return
+        loading = false
+        open = false
+    }
+
+    fun cancelLoading() {
+        loadingSession += 1
+        loading = false
+        open = false
+    }
 
     fun show(
         file: String, name: String,
@@ -62,6 +101,7 @@ object ZipImportHub {
         onAdd: (() -> Unit)?,
         onPreview: ((String) -> Bitmap?)? = null,
     ) {
+        loading = false
         fileName = name
         zipPath = file
         maps = mapItems
@@ -84,6 +124,8 @@ object ZipImportHub {
     }
 
     fun close(clear: Boolean = true) {
+        loading = false
+        loadingSession += 1
         open = false
         if (clear) {
             maps = emptyList()

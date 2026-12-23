@@ -1275,6 +1275,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun loadFolderAuto(uri: android.net.Uri) {
         noteRecent(uri, true)
+        val folderName = folderDisplayName(uri)
+        val loadId = com.endpix.nativeapp.ui.ZipImportHub.beginLoading(
+            uri.toString(), folderName,
+            i18n("正在读取文件夹…", "Reading folder...", "Membaca folder...", "Чтение папки...")
+        )
         Thread {
             try {
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -1282,49 +1287,81 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val maps = ArrayList<com.endpix.nativeapp.ui.ZipMapItem>()
                 val images = ArrayList<com.endpix.nativeapp.ui.ZipImageItem>()
                 val folderResolver by lazy { folderTmxPreviewResolver(uri, all) }
+                val resolverLock = Any()
+                fun resolveTmx(base: String, rel: String) =
+                    synchronized(resolverLock) { folderResolver(base, rel) }
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+                val tasks = ArrayList<java.util.concurrent.Future<Any?>>()
+                var imgScheduled = 0
                 for (f in all) {
                     val low = f.rel.lowercase(java.util.Locale.ROOT)
                     if (low.endsWith(".tmx")) {
-                        val headBytes = folderReadPrefix(uri, f.docId, 8192) ?: continue
-                        val head = String(headBytes, Charsets.UTF_8)
-                        val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
-                        val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
-                        val tw = tmxAttr(head, "tilewidth")?.toIntOrNull() ?: 20
-                        val th = tmxAttr(head, "tileheight")?.toIntOrNull() ?: tw
-                        if (w <= 0 || h <= 0) continue
-                        val noExt = f.rel.substringBeforeLast('.')
-                        val category = noExt.substringBeforeLast('/', "")
-                        val base = noExt.substringAfterLast('/')
-                        val previewFile = all.firstOrNull {
-                            it.rel.equals(noExt + "_map.png", true)
-                        }
-                        val preview = previewFile?.let { folderDecodeThumb(uri, it.docId, 112) }
-                            ?: folderReadBytes(uri, f.docId, 40 * 1024 * 1024)?.let { mb ->
-                                com.endpix.nativeapp.ui.TmxPreview.render(f.rel, mb, folderResolver, 112)
+                        tasks.add(pool.submit(java.util.concurrent.Callable<Any?> {
+                            val headBytes = folderReadPrefix(uri, f.docId, 8192)
+                            if (headBytes == null) null else {
+                                val head = String(headBytes, Charsets.UTF_8)
+                                val w = tmxAttr(head, "width")?.toIntOrNull() ?: 0
+                                val h = tmxAttr(head, "height")?.toIntOrNull() ?: 0
+                                val tw = tmxAttr(head, "tilewidth")?.toIntOrNull() ?: 20
+                                val th = tmxAttr(head, "tileheight")?.toIntOrNull() ?: tw
+                                if (w <= 0 || h <= 0) null else {
+                                    val noExt = f.rel.substringBeforeLast('.')
+                                    val category = noExt.substringBeforeLast('/', "")
+                                    val base = noExt.substringAfterLast('/')
+                                    val previewFile = all.firstOrNull {
+                                        it.rel.equals(noExt + "_map.png", true)
+                                    }
+                                    val preview = previewFile?.let { folderDecodeThumb(uri, it.docId, 112) }
+                                        ?: folderReadBytes(uri, f.docId, 40 * 1024 * 1024)?.let { mb ->
+                                            com.endpix.nativeapp.ui.TmxPreview.render(
+                                                f.rel, mb, { r, s -> resolveTmx(r, s) }, 112
+                                            )
+                                        }
+                                    com.endpix.nativeapp.ui.ZipMapItem(
+                                        base, category, f.rel, w, h, tw, th, preview
+                                    )
+                                }
                             }
-                        maps.add(com.endpix.nativeapp.ui.ZipMapItem(
-                            base, category, f.rel, w, h, tw, th, preview
-                        ))
-                    } else if (isFolderImage(low)) {
-                        if (images.size >= 512) continue
-                        val bounds = folderDecodeBounds(uri, f.docId) ?: continue
-                        if (bounds.first > 16834 || bounds.second > 16834) continue
-                        val thumb = folderDecodeThumb(uri, f.docId, 96)
-                        images.add(com.endpix.nativeapp.ui.ZipImageItem(
-                            f.rel.substringAfterLast('/'), f.rel,
-                            bounds.first, bounds.second, thumb
-                        ))
+                        }))
+                    } else if (isFolderImage(low) && imgScheduled < 512) {
+                        imgScheduled++
+                        tasks.add(pool.submit(java.util.concurrent.Callable<Any?> {
+                            val bounds = folderDecodeBounds(uri, f.docId)
+                            if (bounds == null || bounds.first > 16834 || bounds.second > 16834) null else {
+                                val thumb = folderDecodeThumb(uri, f.docId, 96)
+                                com.endpix.nativeapp.ui.ZipImageItem(
+                                    f.rel.substringAfterLast('/'), f.rel,
+                                    bounds.first, bounds.second, thumb
+                                )
+                            }
+                        }))
                     }
+                }
+                try {
+                    for (fu in tasks) {
+                        val r = try {
+                            fu.get()
+                        } catch (e: java.util.concurrent.ExecutionException) {
+                            throw (e.cause ?: e)
+                        }
+                        when (r) {
+                            is com.endpix.nativeapp.ui.ZipMapItem -> maps.add(r)
+                            is com.endpix.nativeapp.ui.ZipImageItem -> images.add(r)
+                        }
+                    }
+                } finally {
+                    pool.shutdownNow()
                 }
                 maps.sortWith(compareBy({ it.category }, { it.name }))
                 images.sortWith(compareBy({ it.name }, { it.path }))
                 val hasLdtk = all.any { it.rel.endsWith(".ldtk", true) }
                 runOnUiThread {
+                    if (!com.endpix.nativeapp.ui.ZipImportHub.isCurrentLoading(loadId)) return@runOnUiThread
                     if (maps.isNotEmpty() || images.isNotEmpty()) {
                         folderCacheUri = uri.toString()
                         folderCache = all
                         com.endpix.nativeapp.ui.ZipImportHub.show(
-                            uri.toString(), folderDisplayName(uri), maps, images,
+                            uri.toString(), folderName, maps, images,
                             onMap = { item -> importFolderMap(uri, item) },
                             onImage = { item -> importFolderImage(uri, item) },
                             onLayers = { list -> importFolderLayers(uri, list) },
@@ -1346,8 +1383,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             }
                         )
                     } else if (hasLdtk) {
+                        com.endpix.nativeapp.ui.ZipImportHub.finishLoading(loadId)
                         loadLdtkFolder(uri)
                     } else {
+                        com.endpix.nativeapp.ui.ZipImportHub.finishLoading(loadId)
                         android.widget.Toast.makeText(this,
                             i18n("文件夹里没有可识别的地图或图像（TMX/TSX/PNG/JPG/WEBP/BMP）",
                                 "No recognizable maps or images in the folder (TMX/TSX/PNG/JPG/WEBP/BMP)",
@@ -1357,10 +1396,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
-                    android.widget.Toast.makeText(this,
-                        i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}",
-                            "Gagal membaca folder: ${e.message}", "Не удалось прочитать папку: ${e.message}"),
-                        android.widget.Toast.LENGTH_LONG).show()
+                    if (com.endpix.nativeapp.ui.ZipImportHub.isCurrentLoading(loadId)) {
+                        com.endpix.nativeapp.ui.ZipImportHub.finishLoading(loadId)
+                        android.widget.Toast.makeText(this,
+                            i18n("读取文件夹失败: ${e.message}", "Failed to read folder: ${e.message}",
+                                "Gagal membaca folder: ${e.message}", "Не удалось прочитать папку: ${e.message}"),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }.start()
