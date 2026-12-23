@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
@@ -2862,10 +2863,7 @@ private fun MinimapPanel(
     val coordsState = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val dragCoords = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     Column(
-        Modifier.graphicsLayer {
-            translationX = posX.dp.toPx()
-            translationY = posY.dp.toPx()
-        }
+        Modifier.offset(x = posX.dp, y = posY.dp)
             .width(panelW).height(panelH)
             .onGloballyPositioned {
                 coordsState.value = it
@@ -3010,15 +3008,14 @@ private fun MinimapPanel(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // 用 window 坐标算位移: 面板移动后本地坐标跟着变, 增量会"追不上手"
-                            val dc = dragCoords.value
-                            val downWin = dc?.localToWindow(down.position) ?: down.position
+                            val downWin = dragCoords.value?.localToWindow(down.position) ?: down.position
                             val bx = posX
                             val by = posY
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!ch.pressed) break
-                                val win = dc?.localToWindow(ch.position) ?: ch.position
+                                val win = dragCoords.value?.localToWindow(ch.position) ?: ch.position
                                 val dxDp = (win.x - downWin.x) / density.density
                                 val dyDp = (win.y - downWin.y) / density.density
                                 posX = (bx + dxDp).coerceIn(0f, (screenWdp.value - panelW.value).coerceAtLeast(0f))
@@ -3144,10 +3141,7 @@ internal fun ReferencePanel(
     val coordsState = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val dragCoords = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     Column(
-        Modifier.graphicsLayer {
-            translationX = posX.dp.toPx()
-            translationY = posY.dp.toPx()
-        }
+        Modifier.offset(x = posX.dp, y = posY.dp)
             .width(panelW).height(panelH)
             .onGloballyPositioned {
                 coordsState.value = it
@@ -3277,15 +3271,14 @@ internal fun ReferencePanel(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // 用 window 坐标算位移: 面板移动后本地坐标跟着变,
                             // positionChange() 会形成追不上手指的反馈卡顿.
-                            val dc = dragCoords.value
-                            val downWin = dc?.localToWindow(down.position) ?: down.position
+                            val downWin = dragCoords.value?.localToWindow(down.position) ?: down.position
                             val bx = posX
                             val by = posY
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!ch.pressed) break
-                                val win = dc?.localToWindow(ch.position) ?: ch.position
+                                val win = dragCoords.value?.localToWindow(ch.position) ?: ch.position
                                 val dxDp = (win.x - downWin.x) / density.density
                                 val dyDp = (win.y - downWin.y) / density.density
                                 posX = (bx + dxDp).coerceIn(0f,

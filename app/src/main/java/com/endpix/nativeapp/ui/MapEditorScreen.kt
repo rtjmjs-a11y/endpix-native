@@ -880,10 +880,7 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.graphicsLayer {
-            translationX = posX.dp.toPx()
-            translationY = posY.dp.toPx()
-        }
+        modifier.offset(x = posX.dp, y = posY.dp)
             .width(panelW).height(panelH)
             .background(if (bgMode == 3) Color.Transparent else Ep.Panel, RoundedCornerShape(4.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
@@ -988,15 +985,14 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            val dc = dragCoords
-                            val downWin = dc?.localToWindow(down.position) ?: down.position
+                            val downWin = dragCoords?.localToWindow(down.position) ?: down.position
                             val bx = posXState.value
                             val by = posYState.value
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!ch.pressed) break
-                                val win = dc?.localToWindow(ch.position) ?: ch.position
+                                val win = dragCoords?.localToWindow(ch.position) ?: ch.position
                                 val dx = (win.x - downWin.x) / density.density
                                 val dy = (win.y - downWin.y) / density.density
                                 posX = (bx + dx).coerceIn(0f, (screenWdp - panelWdp).coerceAtLeast(0f))
