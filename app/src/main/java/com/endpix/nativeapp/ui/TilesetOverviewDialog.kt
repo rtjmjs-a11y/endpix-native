@@ -1430,27 +1430,11 @@ fun TilesetOverviewDialog() {
                                 }
                             }
                         }
-                        // 放大层: 淡入淡出, 精确宽高居中; 淡入完成后才接收点击
+                        // 放大层: 全幅 Canvas + 双指缩放/单指平移(与合并集/组装块一致)
                         val f = focused
                         if (f != null) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 val settled = !focusing && focusP > 0.9f
-                                // 放大块四周的吃点击层: 点边缘回总览, 不关整个总览
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .clickable(interactionSource = null, indication = null) {
-                                            if (settled) exitFocus()
-                                        }
-                                )
-                                // 按地块集原始宽高比算出精确显示尺寸, 不留 letterbox 死区
-                                val maxW = (areaW * 0.94f).value
-                                val maxH = (areaH * 0.90f).value
-                                val fitScale = minOf(
-                                    maxW / f.w.coerceAtLeast(1),
-                                    maxH / f.h.coerceAtLeast(1)
-                                ).coerceAtLeast(0.01f)
-                                val viewW = (f.w * fitScale).coerceAtLeast(1f)
-                                val viewH = (f.h * fitScale).coerceAtLeast(1f)
                                 TilesetBlockView(
                                     atlas = img,
                                     block = f,
@@ -1459,11 +1443,11 @@ fun TilesetOverviewDialog() {
                                     margin = margin,
                                     spacing = spacing,
                                     modifier = Modifier
-                                        .width(viewW.dp)
-                                        .height(viewH.dp)
+                                        .fillMaxSize()
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
                                     autoIds = autoIds,
+                                    onOutsideTap = { exitFocus() },
                                     onPicked = {
                                         if (boardPicking) {
                                             // 组装块选片: 把点中的地块放入选中格, 回到草稿板
@@ -1564,6 +1548,15 @@ private fun fitBlock(areaW: Float, areaH: Float, srcW: Int, srcH: Int): BlockFit
     return BlockFit(scale, (areaW - w) * 0.5f, (areaH - h) * 0.5f, w, h)
 }
 
+/** 放大聚焦态: 与合并集/组装块一致留 3% 边距 fit 整个显示区域. */
+private fun fitBlockInset(areaW: Float, areaH: Float, srcW: Int, srcH: Int, inset: Boolean): BlockFit {
+    if (!inset) return fitBlock(areaW, areaH, srcW, srcH)
+    val padX = areaW * 0.03f
+    val padY = areaH * 0.03f
+    val b = fitBlock(areaW - padX * 2f, areaH - padY * 2f, srcW, srcH)
+    return BlockFit(b.scale, b.left + padX, b.top + padY, b.width, b.height)
+}
+
 @Composable
 private fun TilesetBlockView(
     atlas: ImageBitmap,
@@ -1577,6 +1570,7 @@ private fun TilesetBlockView(
     autoIds: Set<Int> = emptySet(),
     onPicked: () -> Unit = {},
     onStampPicked: ((Int, Int, Int, Int) -> Unit)? = null,
+    onOutsideTap: (() -> Unit)? = null,
 ) {
     // 选中片号标签用原生 Paint 画在选中框旁边(不改布局)
     val labelPaint = remember {
@@ -1600,91 +1594,191 @@ private fun TilesetBlockView(
     }
     val stepX = (tileW + spacing).coerceAtLeast(1)
     val stepY = (tileH + spacing).coerceAtLeast(1)
-    // 手势不随重组重启, 始终调用最新的选中回调
+    // 手势不随重组重启, 始终调用最新的回调
     val currentOnPicked by rememberUpdatedState(onPicked)
     val currentOnStamp by rememberUpdatedState(onStampPicked)
+    val currentOnOutside by rememberUpdatedState(onOutsideTap)
+    val zoomState = remember(block) { mutableFloatStateOf(1f) }
+    val panState = remember(block) { mutableStateOf(Offset.Zero) }
     // 长按拖选中的矩形(块内列/行, 含端点): [c0,r0,c1,r1], null=未在框选
     var selRect by remember { mutableStateOf<IntArray?>(null) }
     // 总览态不注册地块手势: 点击交给外层块 Box 进入放大态
     val tapModifier = if (interactive) {
         Modifier.pointerInput(block, atlas, tileW, tileH, margin, spacing) {
+            fun cellAt(pos: Offset): IntArray? {
+                val areaW = size.width.toFloat()
+                val areaH = size.height.toFloat()
+                if (areaW <= 0f || areaH <= 0f) return null
+                val fit = fitBlockInset(areaW, areaH, block.w, block.h, true)
+                if (fit.width <= 0f || fit.height <= 0f) return null
+                val zoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                val pan = panState.value
+                val cx = areaW * 0.5f
+                val cy = areaH * 0.5f
+                val bx = cx + (pos.x - cx - pan.x) / zoom
+                val by = cy + (pos.y - cy - pan.y) / zoom
+                val lx = (bx - fit.left) / fit.scale
+                val ly = (by - fit.top) / fit.scale
+                if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) return null
+                if (lx < margin || ly < margin) return null
+                val c = ((lx - margin) / stepX).toInt()
+                val r = ((ly - margin) / stepY).toInt()
+                if (c !in 0 until block.cols || r !in 0 until block.rows) return null
+                val x0 = margin + c * stepX
+                val y0 = margin + r * stepY
+                if (lx >= x0 + tileW || ly >= y0 + tileH) return null
+                return intArrayOf(c, r)
+            }
+            fun handleTap(pos: Offset) {
+                val cell = cellAt(pos)
+                if (cell == null) {
+                    currentOnOutside?.invoke()
+                    return
+                }
+                val globalId = (block.atlasRow + cell[1]) * block.atlasCols + cell[0] + 1
+                MapHub.chooseTile(globalId)
+                currentOnPicked()
+            }
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val fit = fitBlock(size.width.toFloat(), size.height.toFloat(), block.w, block.h)
-                fun cellAt(p: Offset): IntArray? {
-                    if (fit.width <= 0f || fit.height <= 0f) return null
-                    // 点击位置 → 块内源像素坐标
-                    val lx = (p.x - fit.left) / fit.scale
-                    val ly = (p.y - fit.top) / fit.scale
-                    if (lx < 0f || ly < 0f || lx >= block.w || ly >= block.h) return null
-                    if (lx < margin || ly < margin) return null
-                    val c = ((lx - margin) / stepX).toInt()
-                    val r = ((ly - margin) / stepY).toInt()
-                    if (c !in 0 until block.cols || r !in 0 until block.rows) return null
-                    val x0 = margin + c * stepX
-                    val y0 = margin + r * stepY
-                    // 点在 tile 之间的 margin/spacing 空隙里不算
-                    if (lx >= x0 + tileW || ly >= y0 + tileH) return null
-                    return intArrayOf(c, r)
-                }
-                val start = cellAt(down.position)
-                if (start == null) {
-                    waitForUpOrCancellation()
-                    return@awaitEachGesture
-                }
-                // 第一阶段(320ms): 期间抬手=普通点选单片; 明显滑动=放弃; 超时=进入印章框选
-                val early = withTimeoutOrNull(320) {
-                    var moved = false
-                    var upPos: Offset? = null
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) { upPos = ch.position; break }
-                        if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                            moved = true; break
+                val slop = viewConfiguration.touchSlop
+                // 印章长按判定: 320ms 内抬手=点选; 超时=进入印章框选; 期间滑动/第二指加入=普通平移/缩放
+                val stampStart = if (currentOnStamp != null) cellAt(down.position) else null
+                var stamping = false
+                var earlyMoved = false
+                var earlyMulti = false
+                var earlyCentroid: Offset? = null
+                var earlyDist = 0f
+                if (stampStart != null) {
+                    val early = withTimeoutOrNull(320) {
+                        var res = 0
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) { res = 1; break }
+                            if (pressed.size >= 2) {
+                                earlyMulti = true
+                                val p1 = pressed[0]
+                                val p2 = pressed[1]
+                                earlyCentroid = (p1.position + p2.position) * 0.5f
+                                earlyDist = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                                res = 0
+                                break
+                            }
+                            val ch = pressed[0]
+                            if ((ch.position - down.position).getDistance() > slop) {
+                                earlyMoved = true
+                                earlyCentroid = ch.position
+                                res = 0
+                                break
+                            }
                         }
+                        res
                     }
-                    Pair(moved, upPos)
-                }
-                if (early == null) {
-                    // 长按成立: 在当前地块集内拖选印章区域(松手生效)
-                    if (currentOnStamp == null) {
-                        waitForUpOrCancellation()
+                    if (early == 1) {
+                        handleTap(down.position)
                         return@awaitEachGesture
                     }
-                    val c0 = start[0]; val r0 = start[1]
-                    var c1 = c0; var r1 = r0
+                    stamping = early == null
+                }
+                if (stamping && stampStart != null) {
+                    val c0 = stampStart[0]
+                    val r0 = stampStart[1]
                     selRect = intArrayOf(c0, r0, c0, r0)
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        val cur = cellAt(ch.position)
-                        if (cur != null) {
-                            c1 = cur[0]; r1 = cur[1]
-                            selRect = intArrayOf(
-                                minOf(c0, c1), minOf(r0, r1),
-                                maxOf(c0, c1), maxOf(r0, r1)
-                            )
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                val rect = selRect
+                                selRect = null
+                                if (rect != null) currentOnStamp?.invoke(rect[0], rect[1], rect[2], rect[3])
+                                return@awaitEachGesture
+                            }
+                            if (pressed.size >= 2) {
+                                // 双指加入: 放弃本次印章框选
+                                selRect = null
+                                waitForUpOrCancellation()
+                                return@awaitEachGesture
+                            }
+                            val ch = pressed[0]
+                            val cur = cellAt(ch.position)
+                            if (cur != null) {
+                                selRect = intArrayOf(
+                                    minOf(c0, cur[0]), minOf(r0, cur[1]),
+                                    maxOf(c0, cur[0]), maxOf(r0, cur[1])
+                                )
+                            }
+                            ch.consume()
                         }
-                        if (!ch.pressed) {
-                            val rect = selRect
-                            selRect = null
-                            if (rect != null) currentOnStamp?.invoke(rect[0], rect[1], rect[2], rect[3])
-                            break
+                    } finally {
+                        selRect = null
+                    }
+                }
+                var lastCentroid: Offset? = earlyCentroid ?: down.position
+                var lastDist = earlyDist
+                var multi = earlyMulti
+                var dragged = earlyMoved || earlyMulti
+                var moving = earlyMoved || earlyMulti
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val pressed = ev.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) {
+                        if (!multi && !dragged && !moving) handleTap(down.position)
+                        break
+                    }
+                    if (pressed.size >= 2) {
+                        multi = true
+                        dragged = true
+                        moving = true
+                        val p1 = pressed[0]
+                        val p2 = pressed[1]
+                        val c = (p1.position + p2.position) * 0.5f
+                        val d = (p1.position - p2.position).getDistance().coerceAtLeast(1f)
+                        val prevC = lastCentroid
+                        if (lastDist > 0f && prevC != null) {
+                            val oldZoom = zoomState.floatValue.coerceAtLeast(0.01f)
+                            val newZoom = (oldZoom * (d / lastDist)).coerceIn(0.5f, 16f)
+                            val realF = newZoom / oldZoom
+                            val areaW = size.width.toFloat()
+                            val areaH = size.height.toFloat()
+                            val cx = areaW * 0.5f
+                            val cy = areaH * 0.5f
+                            val oldPan = panState.value
+                            panState.value = Offset(
+                                oldPan.x + (c.x - prevC.x) - (realF - 1f) * (prevC.x - cx - oldPan.x),
+                                oldPan.y + (c.y - prevC.y) - (realF - 1f) * (prevC.y - cy - oldPan.y)
+                            )
+                            zoomState.floatValue = newZoom
+                        }
+                        lastDist = d
+                        lastCentroid = c
+                        ev.changes.forEach { it.consume() }
+                    } else {
+                        val ch = pressed[0]
+                        if (multi) {
+                            // 双指→单指: 结束缩放, 从当前手指位置重新开始平移
+                            multi = false
+                            lastCentroid = ch.position
+                            lastDist = 0f
+                            ch.consume()
+                            continue
+                        }
+                        val prev = lastCentroid
+                        if (prev == null) {
+                            lastCentroid = ch.position
+                        } else {
+                            val dx = ch.position.x - prev.x
+                            val dy = ch.position.y - prev.y
+                            if (!moving && (ch.position - down.position).getDistance() > slop) moving = true
+                            if (moving) {
+                                panState.value = Offset(panState.value.x + dx, panState.value.y + dy)
+                                dragged = true
+                                ch.consume()
+                            }
+                            lastCentroid = ch.position
                         }
                     }
-                    return@awaitEachGesture
-                }
-                val upPos0 = early.second
-                if (!early.first && upPos0 != null) {
-                    // 普通点击: 选单片
-                    val c = cellAt(upPos0) ?: start
-                    val globalId = (block.atlasRow + c[1]) * block.atlasCols + c[0] + 1
-                    MapHub.chooseTile(globalId)
-                    // 选中后由调用方决定是否自动回总览
-                    currentOnPicked()
-                } else {
-                    waitForUpOrCancellation()
                 }
             }
         }
@@ -1694,19 +1788,32 @@ private fun TilesetBlockView(
 
     Box(modifier) {
         Canvas(
-            Modifier.fillMaxSize().padding(2.dp).then(tapModifier)
+            Modifier.fillMaxSize().padding(if (interactive) 0.dp else 2.dp).then(tapModifier)
         ) {
-            val fit = fitBlock(size.width, size.height, block.w, block.h)
-            if (fit.width <= 0f || fit.height <= 0f) return@Canvas
+            val areaW = size.width
+            val areaH = size.height
+            val baseFit = fitBlockInset(areaW, areaH, block.w, block.h, interactive)
+            if (baseFit.width <= 0f || baseFit.height <= 0f) return@Canvas
+            val zoom = if (interactive) zoomState.floatValue.coerceAtLeast(0.01f) else 1f
+            val pan = if (interactive) panState.value else Offset.Zero
+            val cx = areaW * 0.5f
+            val cy = areaH * 0.5f
+            fun tx(x: Float): Float = cx + pan.x + zoom * (x - cx)
+            fun ty(y: Float): Float = cy + pan.y + zoom * (y - cy)
+            val screenLeft = tx(baseFit.left)
+            val screenTop = ty(baseFit.top)
+            val screenW = baseFit.width * zoom
+            val screenH = baseFit.height * zoom
+            val scale = baseFit.scale * zoom
             // 只裁源块矩形, 整块 fit, 不拆 tile
             drawImage(
                 atlas,
                 srcOffset = IntOffset(block.x, block.y),
                 srcSize = IntSize(block.w, block.h),
-                dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
+                dstOffset = IntOffset(screenLeft.roundToInt(), screenTop.roundToInt()),
                 dstSize = IntSize(
-                    fit.width.roundToInt().coerceAtLeast(1),
-                    fit.height.roundToInt().coerceAtLeast(1)
+                    screenW.roundToInt().coerceAtLeast(1),
+                    screenH.roundToInt().coerceAtLeast(1)
                 ),
                 filterQuality = FilterQuality.None
             )
@@ -1718,17 +1825,17 @@ private fun TilesetBlockView(
                 val sx0 = margin + c * stepX
                 val sx1 = sx0 + tileW
                 if (sx0 in 0..block.w) {
-                    val dx = fit.left + sx0 * fit.scale
+                    val dx = tx(baseFit.left + sx0 * baseFit.scale)
                     drawLine(
-                        gridColor, Offset(dx, fit.top),
-                        Offset(dx, fit.top + fit.height), gridStroke
+                        gridColor, Offset(dx, screenTop),
+                        Offset(dx, screenTop + screenH), gridStroke
                     )
                 }
                 if (sx1 in 0..block.w) {
-                    val dx = fit.left + sx1 * fit.scale
+                    val dx = tx(baseFit.left + sx1 * baseFit.scale)
                     drawLine(
-                        gridColor, Offset(dx, fit.top),
-                        Offset(dx, fit.top + fit.height), gridStroke
+                        gridColor, Offset(dx, screenTop),
+                        Offset(dx, screenTop + screenH), gridStroke
                     )
                 }
             }
@@ -1736,17 +1843,17 @@ private fun TilesetBlockView(
                 val sy0 = margin + r * stepY
                 val sy1 = sy0 + tileH
                 if (sy0 in 0..block.h) {
-                    val dy = fit.top + sy0 * fit.scale
+                    val dy = ty(baseFit.top + sy0 * baseFit.scale)
                     drawLine(
-                        gridColor, Offset(fit.left, dy),
-                        Offset(fit.left + fit.width, dy), gridStroke
+                        gridColor, Offset(screenLeft, dy),
+                        Offset(screenLeft + screenW, dy), gridStroke
                     )
                 }
                 if (sy1 in 0..block.h) {
-                    val dy = fit.top + sy1 * fit.scale
+                    val dy = ty(baseFit.top + sy1 * baseFit.scale)
                     drawLine(
-                        gridColor, Offset(fit.left, dy),
-                        Offset(fit.left + fit.width, dy), gridStroke
+                        gridColor, Offset(screenLeft, dy),
+                        Offset(screenLeft + screenW, dy), gridStroke
                     )
                 }
             }
@@ -1754,15 +1861,15 @@ private fun TilesetBlockView(
             // 块外框: 比地块格线更粗更亮, 多块时边界清楚
             drawRect(
                 Ep.Accent,
-                topLeft = Offset(fit.left, fit.top),
-                size = Size(fit.width, fit.height),
+                topLeft = Offset(screenLeft, screenTop),
+                size = Size(screenW, screenH),
                 style = Stroke(1.5.dp.toPx())
             )
 
             // 具备平铺对象的瓦片: 格中心写白色 AUTO; 总览小缩略图格内放不下时改为块右上角清晰 AUTO 标签
             if (autoIds.isNotEmpty() && block.atlasCols > 0) {
-                val cellW = tileW * fit.scale
-                val cellH = tileH * fit.scale
+                val cellW = tileW * scale
+                val cellH = tileH * scale
                 if (cellW > 2f && cellH > 2f) {
                     val autoCells = ArrayList<IntArray>()
                     for (r in 0 until block.rows) {
@@ -1783,11 +1890,11 @@ private fun TilesetBlockView(
                             val textW = autoFill.measureText(txt)
                             val padH = 3.dp.toPx()
                             val padV = 1.5.dp.toPx()
-                            val bw = (textW + padH * 2f).coerceAtMost(fit.width)
+                            val bw = (textW + padH * 2f).coerceAtMost(screenW)
                             val bh = (fm.descent - fm.ascent) + padV * 2f
                             val edge = 2.dp.toPx()
-                            val bx = (fit.left + fit.width - bw - edge).coerceAtLeast(fit.left)
-                            val by = (fit.top + edge).coerceAtMost(fit.top + fit.height - bh)
+                            val bx = (screenLeft + screenW - bw - edge).coerceAtLeast(screenLeft)
+                            val by = (screenTop + edge).coerceAtMost(screenTop + screenH - bh)
                             drawRoundRect(
                                 Color.Black.copy(alpha = 0.72f),
                                 topLeft = Offset(bx, by),
@@ -1811,12 +1918,12 @@ private fun TilesetBlockView(
                             for (cell in autoCells) {
                                 val c = cell[0]
                                 val r = cell[1]
-                                val dx = fit.left + (margin + c * stepX) * fit.scale
-                                val dy = fit.top + (margin + r * stepY) * fit.scale
-                                val cx = dx + cellW * 0.5f
-                                val cy = dy + cellH * 0.5f
-                                nc.drawText("AUTO", cx, cy + baseOff, autoStroke)
-                                nc.drawText("AUTO", cx, cy + baseOff, autoFill)
+                                val dx = tx(baseFit.left + (margin + c * stepX) * baseFit.scale)
+                                val dy = ty(baseFit.top + (margin + r * stepY) * baseFit.scale)
+                                val ccx = dx + cellW * 0.5f
+                                val ccy = dy + cellH * 0.5f
+                                nc.drawText("AUTO", ccx, ccy + baseOff, autoStroke)
+                                nc.drawText("AUTO", ccx, ccy + baseOff, autoFill)
                             }
                         }
                     }
@@ -1836,10 +1943,10 @@ private fun TilesetBlockView(
                     val localCol = globalCol
                     val sx0 = margin + localCol * stepX
                     val sy0 = margin + localRow * stepY
-                    val left = fit.left + sx0 * fit.scale
-                    val top = fit.top + sy0 * fit.scale
-                    val w = tileW * fit.scale
-                    val h = tileH * fit.scale
+                    val left = tx(baseFit.left + sx0 * baseFit.scale)
+                    val top = ty(baseFit.top + sy0 * baseFit.scale)
+                    val w = tileW * scale
+                    val h = tileH * scale
                     drawRect(
                         Color.Black.copy(alpha = 0.85f),
                         topLeft = Offset(left, top),
@@ -1864,11 +1971,11 @@ private fun TilesetBlockView(
                     val edge = 4.dp.toPx()
                     var lx = left + w + edge
                     var ly = top + h - labelH
-                    if (lx + labelW > fit.left + fit.width) lx = left - labelW - edge
-                    if (lx < fit.left) lx = fit.left
-                    if (ly < fit.top) ly = fit.top
-                    if (ly + labelH > fit.top + fit.height) {
-                        ly = (fit.top + fit.height - labelH).coerceAtLeast(fit.top)
+                    if (lx + labelW > screenLeft + screenW) lx = left - labelW - edge
+                    if (lx < screenLeft) lx = screenLeft
+                    if (ly < screenTop) ly = screenTop
+                    if (ly + labelH > screenTop + screenH) {
+                        ly = (screenTop + screenH - labelH).coerceAtLeast(screenTop)
                     }
                     drawRect(
                         Color.Black.copy(alpha = 0.78f),
@@ -1887,10 +1994,10 @@ private fun TilesetBlockView(
                 val sy0 = margin + rr[1] * stepY
                 val sx1 = margin + rr[2] * stepX + tileW
                 val sy1 = margin + rr[3] * stepY + tileH
-                val dl = fit.left + sx0 * fit.scale
-                val dt = fit.top + sy0 * fit.scale
-                val dw = (sx1 - sx0) * fit.scale
-                val dh = (sy1 - sy0) * fit.scale
+                val dl = tx(baseFit.left + sx0 * baseFit.scale)
+                val dt = ty(baseFit.top + sy0 * baseFit.scale)
+                val dw = (sx1 - sx0) * baseFit.scale * zoom
+                val dh = (sy1 - sy0) * baseFit.scale * zoom
                 drawRect(Ep.Accent.copy(alpha = 0.30f), Offset(dl, dt), Size(dw, dh))
                 drawRect(Ep.Accent, Offset(dl, dt), Size(dw, dh), style = Stroke(2.dp.toPx()))
             }
