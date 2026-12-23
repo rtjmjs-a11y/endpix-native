@@ -14,6 +14,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val EP_SHADOW_RADIUS = 4.5.dp
+private val EP_SHADOW_DY = 2.16.dp
+
 /**
  * 子菜单/按钮外部柔和黑色投影(只画在元素外部下方; 不做内部渐变/内阴影):
  * 多层外扩轮廓叠加模拟高斯渐隐, 整体略向下偏移, 尺寸保持克制.
@@ -23,10 +26,11 @@ fun Modifier.epSoftShadow(
     elevation: Dp = 6.dp,
     strong: Boolean = false,
 ): Modifier = this.drawBehind {
-    val radius = elevation.toPx() * 0.5f
-    val dy = elevation.toPx() * 0.24f
+    // 所有 UI(按钮/工具栏/标签栏/子菜单/面板)统一使用与工具栏相同的阴影长度
+    val radius = EP_SHADOW_RADIUS.toPx()
+    val dy = EP_SHADOW_DY.toPx()
     val maxAlpha = if (strong) 0.70f else 0.58f
-    if (radius <= 0f) return@drawBehind
+    if (elevation <= 0.dp) return@drawBehind
     val outline = shape.createOutline(size, layoutDirection, this)
     val n = 12
     // 逐层外扩轮廓, 用望远镜式 alpha 叠加逼近 C(t)=maxAlpha*(1-t)^2 的平滑衰减
