@@ -1183,6 +1183,18 @@ void Engine::mapRefreshLayerAtomics() {
         if (v.size() > 64) v.resize(64);
         return v;
     };
+    // 触发器对象字段: 反斜杠转义换行/回车/制表符, 保留完整内容(不截断), 供 Kotlin 侧还原换行
+    auto escObj = [](const std::string& v) {
+        std::string o; o.reserve(v.size() + 8);
+        for (char c : v) {
+            if (c == '\\') o += "\\\\";
+            else if (c == '\n') o += "\\n";
+            else if (c == '\r') o += "\\r";
+            else if (c == '\t') o += "\\t";
+            else o += c;
+        }
+        return o;
+    };
     std::string lp;
     for (int l = 0; l < mapDoc_.layerCount; l++) {
         const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
@@ -1199,7 +1211,7 @@ void Engine::mapRefreshLayerAtomics() {
         so = std::to_string(sl) + "	" + std::to_string(sel->id) + "	" +
              std::to_string(sel->x) + "	" + std::to_string(sel->y) + "	" +
              std::to_string(sel->w) + "	" + std::to_string(sel->h) + "	" +
-             clean(sel->name) + "	" + clean(sel->type) + "	" + clean(sel->props);
+             escObj(sel->name) + "	" + escObj(sel->type) + "	" + escObj(sel->props);
     }
     // 全部触发器对象缓存(供 Compose 在对象旁画小字标签)
     std::string objs;
@@ -1213,9 +1225,9 @@ void Engine::mapRefreshLayerAtomics() {
             objs += std::to_string(o.y); objs += '	';
             objs += std::to_string(o.w); objs += '	';
             objs += std::to_string(o.h); objs += '	';
-            objs += clean(o.name); objs += '	';
-            objs += clean(o.type); objs += '	';
-            objs += clean(o.props); objs += (char)10;
+            objs += escObj(o.name); objs += '	';
+            objs += escObj(o.type); objs += '	';
+            objs += escObj(o.props); objs += (char)10;
         }
     }
     {

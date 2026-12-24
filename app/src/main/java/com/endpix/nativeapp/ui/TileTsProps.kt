@@ -24,14 +24,28 @@ object TileTsProps {
     /** 地图/模板元数据里存放用户自定义地块属性的 property 名(原版 TSX 属性保持只读). */
     const val CUSTOM_META_PROPERTY = "endpix_custom_tileprops"
 
+    private val XML_ENTITY = Regex("&(#x[0-9A-Fa-f]+|#[0-9]+|lt|gt|quot|apos|amp);")
+
+    /** XML 反转义: 命名实体 + 数字实体(如 Tiled 用 &#10; 表示属性内换行). */
     fun unescapeXml(raw: String): String {
         if (raw.indexOf('&') < 0) return raw
-        return raw
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
+        return XML_ENTITY.replace(raw) { m ->
+            val e = m.groupValues[1]
+            when {
+                e == "lt" -> "<"
+                e == "gt" -> ">"
+                e == "quot" -> "\""
+                e == "apos" -> "'"
+                e == "amp" -> "&"
+                e.startsWith("#x") -> e.substring(2).toIntOrNull(16)
+                    ?.takeIf { it in 0..0x10FFFF }
+                    ?.let { String(Character.toChars(it)) } ?: m.value
+                e.startsWith("#") -> e.substring(1).toIntOrNull()
+                    ?.takeIf { it in 0..0x10FFFF }
+                    ?.let { String(Character.toChars(it)) } ?: m.value
+                else -> m.value
+            }
+        }
     }
 
     private fun attrs(tag: String): Map<String, String> {

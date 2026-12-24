@@ -1022,7 +1022,7 @@ int MapDoc::addObject(int layer, int x, int y, int w, int h,
     o.w = std::max(100, w); o.h = std::max(100, h);
     o.name = name.substr(0, 64);
     o.type = type.substr(0, 64);
-    o.props = props.substr(0, 4096);
+    o.props = props.substr(0, 65536);
     layers[(size_t)layer].objects.push_back(std::move(o));
     rev++;
     return layers[(size_t)layer].objects.back().id;
@@ -1042,7 +1042,7 @@ bool MapDoc::updateObject(int layer, const MapObject& obj) {
     p->w = std::max(100, obj.w); p->h = std::max(100, obj.h);
     p->name = obj.name.substr(0, 64);
     p->type = obj.type.substr(0, 64);
-    p->props = obj.props.substr(0, 4096);
+    p->props = obj.props.substr(0, 65536);
     rev++;
     pushUndo(std::move(st));
     return true;

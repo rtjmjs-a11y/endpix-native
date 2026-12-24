@@ -23,8 +23,9 @@ private const val MIN_PROP_TEXT_PX = 3f
 /**
  * 地图编辑器: 触发器属性(props)小字预览层.
  *
- * 在每个可见层触发器对象的左上角绘制其 props 文本; 目标行高 = 一格屏幕高度 / 2,
- * 即一格高的对象正好容纳两行, 超出对象矩形的文字按对象矩形裁剪.
+ * 在每个可见层触发器对象的左上角绘制其 props 文本; 目标行高 = 一格屏幕高度 / 2.
+ * 放大后(地块屏幕高度 >= [MapHub.TRIGGER_PROPS_MIN_CELL_PX])显示全部属性:
+ * 保留换行、按对象宽度折行、不按对象高度截断/裁剪; 缩小时只显示触发器名称.
  * 纯 Canvas, 无 pointerInput; 视口参数 [MapInput.view] 每 50ms 轮询一次.
  * 关闭 [MapHub.showTriggerProps]、回放层打开、或当前编辑层不是触发器层时整层不组合, 不做任何绘制.
  */
@@ -83,7 +84,10 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
 
         // 一格屏幕高度; 目标行高取一半 => 一格高的对象正好两行
         val cellScreenH = tileH * zoom
-        updatePropTextSize(fillPaint, strokePaint, fitCache, cellScreenH * 0.5f)
+        val zoomedIn = cellScreenH >= MapHub.TRIGGER_PROPS_MIN_CELL_PX
+        // 放大显示属性时字号放大(0.7 格高); 缩小时只显示名称沿用 0.5 格高
+        updatePropTextSize(fillPaint, strokePaint, fitCache,
+            cellScreenH * if (zoomedIn) 0.70f else 0.5f)
         val lineH = fitCache[1]
         if (lineH <= 0f) return@Canvas
         val pad = max(1f, fitCache[2] * 0.15f)
@@ -109,48 +113,54 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
             // 整体在屏幕外时跳过
             if (objRight <= 0f || objLeft >= size.width || objBottom <= 0f || objTop >= size.height) continue
 
-            // 文本来源: props 逐行(去行尾空白、丢空行); 全空回退 name, 再回退 type, 仍空跳过
             srcLines.clear()
-            if (o.props.isNotEmpty()) {
-                val norm = o.props.replace("\r\n", "\n").replace('\r', '\n')
-                for (raw in norm.split('\n')) {
-                    val line = raw.trimEnd()
-                    if (line.isNotEmpty()) srcLines.add(line)
+            if (!zoomedIn) {
+                // 缩小屏幕时只显示触发器名称
+                val onlyName = o.name.trim().ifBlank { o.type.trim() }
+                if (onlyName.isEmpty()) continue
+                srcLines.add(onlyName)
+            } else {
+                // 放大后显示完整属性: 保留换行(不把换行压成空格), 去掉首尾空行, 中间空行保留
+                if (o.props.isNotEmpty()) {
+                    val norm = o.props.replace("\r\n", "\n").replace('\r', '\n')
+                    val parts = norm.split('\n')
+                    var first = 0
+                    var last = parts.size
+                    while (first < last && parts[first].trimEnd().isEmpty()) first++
+                    while (last > first && parts[last - 1].trimEnd().isEmpty()) last--
+                    for (i in first until last) srcLines.add(parts[i].trimEnd())
                 }
-            }
-            if (srcLines.isEmpty()) {
-                val fallback = when {
-                    o.name.isNotBlank() -> o.name.trim()
-                    o.type.isNotBlank() -> o.type.trim()
-                    else -> ""
+                if (srcLines.isEmpty()) {
+                    val fallback = when {
+                        o.name.isNotBlank() -> o.name.trim()
+                        o.type.isNotBlank() -> o.type.trim()
+                        else -> ""
+                    }
+                    if (fallback.isEmpty()) continue
+                    srcLines.add(fallback)
                 }
-                if (fallback.isEmpty()) continue
-                srcLines.add(fallback)
             }
 
-            // 按对象屏幕宽度逐字符折行
+            // 按对象屏幕宽度逐字符折行; 空行保留为空白行
             wrapped.clear()
-            val availW = objW - pad * 2f
-            for (line in srcLines) wrapPropLine(line, fillPaint, availW, wrapped)
+            val availW = (objW - pad * 2f).coerceAtLeast(1f)
+            for (line in srcLines) {
+                if (line.isNotEmpty()) wrapPropLine(line, fillPaint, availW, wrapped)
+                else wrapped.add("")
+            }
             if (wrapped.isEmpty()) continue
 
-            // 高度最多容纳 floor(objH / lineH) 行 (至少 1 行; 一格高对象 => 2 行)
-            val maxLines = floor(objH / lineH).toInt().coerceAtLeast(1)
-            val count = minOf(maxLines, wrapped.size)
+            // 全部行都绘制(不按对象高度截断, 不裁剪到对象矩形; 仅受外层屏幕裁剪)
             val x = objLeft + pad
-
-            // 逐对象裁剪到自身矩形, 文字不越出对象边界
-            nc.save()
-            nc.clipRect(objLeft + 0.5f, objTop + 0.5f, objRight, objBottom)
             // 行盒顶部对齐对象顶边 (ascent 为负, 基线 = 顶边 - ascent)
             var baseline = objTop - fm.ascent
-            for (i in 0 until count) {
-                val s = wrapped[i]
-                nc.drawText(s, x, baseline, strokePaint)
-                nc.drawText(s, x, baseline, fillPaint)
+            for (s in wrapped) {
+                if (s.isNotEmpty()) {
+                    nc.drawText(s, x, baseline, strokePaint)
+                    nc.drawText(s, x, baseline, fillPaint)
+                }
                 baseline += lineH
             }
-            nc.restore()
         }
         nc.restore()
     }

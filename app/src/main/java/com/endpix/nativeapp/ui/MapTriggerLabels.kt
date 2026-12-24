@@ -31,7 +31,8 @@ private const val MIN_LABEL_TEXT_PX = 3f
  * 视口参数 [MapInput.view] 每 50ms 轮询一次, 平移/缩放/拖动对象时标签跟随;
  * 关闭总开关、当前编辑层不是触发器层或没有可见触发器对象时整层不组合, 不做任何绘制.
  *
- * 标签画在每个触发器对象矩形内的左上角, 并按对象矩形裁剪; 属性小字层
+ * 标签画在每个触发器对象矩形内的左上角并允许向下延伸(全部行显示); 放大后显示所选字段,
+ * 属性中的换行按实际换行绘制; 缩小屏幕时只显示触发器名称. 属性小字层
  * ([MapHub.showTriggerProps] 为 true 时显示的 TriggerPropsOverlay) 开启时
  * 本层直接不组合, 避免两套文字重叠.
  */
@@ -98,7 +99,10 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
 
         // 一格屏幕高度; 目标行高取一半 => 一格高的对象正好两行
         val cellScreenH = tileH * zoom
-        updateLabelTextSize(textPaint, fitCache, cellScreenH * 0.5f)
+        val zoomedIn = cellScreenH >= MapHub.TRIGGER_PROPS_MIN_CELL_PX
+        // 放大后标签字号放大(0.65 格高); 缩小时只显示名称沿用 0.5 格高
+        updateLabelTextSize(textPaint, fitCache,
+            cellScreenH * if (zoomedIn) 0.65f else 0.5f)
         val lineH = fitCache[1]
         if (lineH <= 0f) return@Canvas
         val pad = max(1f, fitCache[2] * 0.15f)
@@ -113,20 +117,6 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
         for (o in objs) {
             if (((visMask shr o.layer) and 1) == 0) continue
 
-            sb.setLength(0)
-            if (showName && o.name.isNotBlank()) appendLabelPart(sb, o.name)
-            if (showType && o.type.isNotBlank()) appendLabelPart(sb, o.type)
-            if (showProps && o.props.isNotBlank()) {
-                appendLabelPart(sb, o.props.replace('\n', ' ').replace('\r', ' '))
-            }
-            if (showXY) appendLabelPart(sb, "XY ${o.x / 1000},${o.y / 1000}")
-            if (showPos) {
-                val px = (o.x / 1000.0 * tileW).roundToInt()
-                val py = (o.y / 1000.0 * tileH).roundToInt()
-                appendLabelPart(sb, "$posPrefix $px,${py}px")
-            }
-            if (sb.isEmpty()) continue
-
             // 对象矩形的屏幕坐标: canvasPx = 千分之一 tile / 1000 * tile 像素
             val sx = ((o.x / 1000f) * tileW - panX) * zoom + inL
             val sy = ((o.y / 1000f) * tileH - panY) * zoom + inT
@@ -138,37 +128,71 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
             // 整体在屏幕外时跳过
             if (objRight <= 0f || sx >= size.width || objBottom <= 0f || sy >= size.height) continue
 
-            // 按对象屏幕宽度逐字符折行
+            // 逻辑行: 字段之间两空格拼接; 属性里的换行保留为新的逻辑行
+            val logical = ArrayList<StringBuilder>(8)
+            fun appendPart(part: String) {
+                if (part.isEmpty()) return
+                if (logical.isEmpty()) logical.add(StringBuilder(part))
+                else logical.last().append("  ").append(part)
+            }
+            fun addLine(part: String) { logical.add(StringBuilder(part)) }
+            if (!zoomedIn) {
+                // 缩小屏幕时只显示触发器名称
+                val nm = o.name.trim()
+                if (nm.isNotEmpty()) addLine(nm)
+            } else {
+                if (showName && o.name.isNotBlank()) appendPart(o.name)
+                if (showType && o.type.isNotBlank()) appendPart(o.type)
+                if (showProps && o.props.isNotBlank()) {
+                    val norm = o.props.replace("\r\n", "\n").replace('\r', '\n')
+                    val parts = norm.split('\n')
+                    var first = 0
+                    var last = parts.size
+                    while (first < last && parts[first].trimEnd().isEmpty()) first++
+                    while (last > first && parts[last - 1].trimEnd().isEmpty()) last--
+                    for (i in first until last) {
+                        val line = parts[i].trimEnd()
+                        if (i == first) appendPart(line) else addLine(line)
+                    }
+                }
+                if (showXY) appendPart("XY ${o.x / 1000},${o.y / 1000}")
+                if (showPos) {
+                    val px = (o.x / 1000.0 * tileW).roundToInt()
+                    val py = (o.y / 1000.0 * tileH).roundToInt()
+                    appendPart("$posPrefix $px,${py}px")
+                }
+            }
+            if (logical.isEmpty()) continue
+
+            // 按对象屏幕宽度逐字符折行; 空行保留为空白行
             wrapped.clear()
-            wrapLabelLine(sb.toString(), textPaint, objW - pad * 2f, wrapped)
+            val availW = (objW - pad * 2f).coerceAtLeast(1f)
+            for (sbLine in logical) {
+                val lineText = sbLine.toString()
+                if (lineText.isNotEmpty()) wrapLabelLine(lineText, textPaint, availW, wrapped)
+                else wrapped.add("")
+            }
             if (wrapped.isEmpty()) continue
 
-            // 高度最多容纳 floor(objH / lineH) 行 (至少 1 行; 一格高对象 => 2 行)
-            val maxLines = floor(objH / lineH).toInt().coerceAtLeast(1)
-            val count = minOf(maxLines, wrapped.size)
             var maxW = 0f
-            for (i in 0 until count) {
-                val w = textPaint.measureText(wrapped[i])
+            for (lineText in wrapped) {
+                val w = textPaint.measureText(lineText)
                 if (w > maxW) maxW = w
             }
 
-            // 逐对象裁剪到自身矩形, 文字不越出对象边界
-            nc.save()
-            nc.clipRect(sx + 0.5f, sy + 0.5f, objRight, objBottom)
-            // 背景仅在对象左上角内部, 宽高不超过对象矩形
-            val bgW = minOf(objW, maxW + pad * 2f)
-            val bgH = minOf(objH, count * lineH + pad)
+            // 全部行绘制: 允许向下超出对象矩形, 不截断(仅受外层屏幕裁剪)
+            val bgW = maxW + pad * 2f
+            val bgH = wrapped.size * lineH + pad
             rect.set(sx, sy, sx + bgW, sy + bgH)
             nc.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
             // 行盒顶部对齐对象顶边 (ascent 为负, 基线 = 顶边 - ascent)
             val fm = textPaint.fontMetrics
             var baseline = sy - fm.ascent
             val x = sx + pad
-            for (i in 0 until count) {
-                nc.drawText(wrapped[i], x, baseline, textPaint)
+            for (lineText in wrapped) {
+                if (lineText.isNotEmpty()) nc.drawText(lineText, x, baseline, textPaint)
                 baseline += lineH
             }
-            nc.restore()
         }
         nc.restore()
     }

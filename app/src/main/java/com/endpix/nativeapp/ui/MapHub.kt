@@ -175,11 +175,35 @@ data class ExtraTileset(
     val createdAt: Long = 0L,
 )
 
-/** 当前选中的触发器对象(千分之一 tile 坐标). */
+/** 当前选中的触发器对象(千分之一 tile 坐标). 原生缓存用反斜杠转义换行/制表符, 这里还原. */
 data class MapObjMeta(
     val layer: Int, val id: Int, val x: Int, val y: Int,
-    val w: Int, val h: Int, val name: String, val type: String, val props: String,
-)
+    val w: Int, val h: Int,
+    private val rawName: String, private val rawType: String, private val rawProps: String,
+) {
+    val name: String get() = unescapeObjField(rawName)
+    val type: String get() = unescapeObjField(rawType)
+    val props: String get() = unescapeObjField(rawProps)
+}
+
+private fun unescapeObjField(s: String): String {
+    if (s.indexOf('\\') < 0) return s
+    val sb = StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '\\' && i + 1 < s.length) {
+            when (s[i + 1]) {
+                'n' -> { sb.append('\n'); i += 2 }
+                'r' -> { sb.append('\r'); i += 2 }
+                't' -> { sb.append('\t'); i += 2 }
+                '\\' -> { sb.append('\\'); i += 2 }
+                else -> { sb.append(c); i++ }
+            }
+        } else { sb.append(c); i++ }
+    }
+    return sb.toString()
+}
 
 /** 导入地图前的属性摘要(用于确认加载项目属性). */
 data class MapImportInfo(
@@ -513,6 +537,9 @@ object MapHub {
     // 图层类型: 1 = 触发器(对象)层
     fun isTriggerLayer(i: Int): Boolean = layerMeta.getOrNull(i)?.type == 1
     fun activeLayerIsTrigger(): Boolean = isTriggerLayer(activeLayer)
+
+    // 地图上显示触发器属性内容的屏幕阈值: 地块屏幕高度 >= 该值(放大后)才显示完整属性, 否则只显示名称
+    const val TRIGGER_PROPS_MIN_CELL_PX = 28f
 
     fun changeBrushSize(v: Int) {
         brushSize = v.coerceIn(1, 8)
