@@ -2849,17 +2849,27 @@ private fun MinimapPanel(
     }
     val coordsState = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val dragCoords = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-    Column(
+    val tooBig25 = remember(canvasLabel) {
+        val ds = canvasLabel.split('×', 'x').mapNotNull { it.trim().toIntOrNull() }
+        (ds.getOrNull(0) ?: 0) > 500 || (ds.getOrNull(1) ?: 0) > 500
+    }
+    val controlsW = if (!tooBig25) 24.dp else 0.dp
+    val controlsGap = if (!tooBig25) 4.dp else 0.dp
+    val totalW = panelW + if (!tooBig25) controlsGap + controlsW else 0.dp
+    Row(
         Modifier.offset(x = posX.dp, y = posY.dp)
-            .width(panelW).height(panelH)
+            .height(panelH)
             .onGloballyPositioned {
                 coordsState.value = it
                 onBounds(it.boundsInWindow())
             }
-            .background(if (bgMode == 3) Color.Transparent else Ep.Panel, RoundedCornerShape(4.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .padding(pad)
     ) {
+        Column(
+            Modifier.width(panelW).height(panelH)
+                .background(if (bgMode == 3) Color.Transparent else Ep.Panel, RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                .padding(pad)
+        ) {
         Box(Modifier.size(thumbBox)) {
         Canvas(
             Modifier.fillMaxSize()
@@ -2928,35 +2938,6 @@ private fun MinimapPanel(
                 }
             }
         }
-        // 2.5D: 左缘两个图标按钮(手动旋转=2.5D 开关 / 自转), 右缘竖向叠层高度滑条
-        // 画布任一边 >500 时整个 2.5D 入口隐藏(大画布不支持)
-        val tooBig25 = remember(canvasLabel) {
-            val ds = canvasLabel.split('×', 'x').mapNotNull { it.trim().toIntOrNull() }
-            (ds.getOrNull(0) ?: 0) > 500 || (ds.getOrNull(1) ?: 0) > 500
-        }
-        if (!tooBig25) {
-            Column(Modifier.align(Alignment.CenterStart).padding(2.dp)) {
-                val manualOn = MinimapNavHub.mode25On
-                MapIconBtn(1, selected = manualOn) {
-                    val on = !manualOn
-                    MinimapNavHub.mode25On = on   // 立即反映, 不等下一次轮询
-                    MinimapNavHub.set25D?.invoke(on, MinimapNavHub.depth25, MinimapNavHub.dir25)
-                    if (!on) MinimapNavHub.autoSpin = false
-                }
-                Spacer(Modifier.height(2.dp))
-                MapIconBtn(0, selected = MinimapNavHub.autoSpin && manualOn,
-                    enabled = manualOn) {
-                    MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
-                }
-            }
-            if (MinimapNavHub.mode25On) {
-                MinimapDepthSlider(
-                    Modifier.align(Alignment.CenterEnd)
-                        .padding(vertical = 6.dp, horizontal = 2.dp)
-                        .width(18.dp).fillMaxHeight()
-                )
-            }
-        }
         }
         Spacer(Modifier.height(2.dp))
         Row(Modifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
@@ -3005,7 +2986,7 @@ private fun MinimapPanel(
                                 val win = dragCoords.value?.localToWindow(ch.position) ?: ch.position
                                 val dxDp = (win.x - downWin.x) / density.density
                                 val dyDp = (win.y - downWin.y) / density.density
-                                posX = (bx + dxDp).coerceIn(0f, (screenWdp.value - panelW.value).coerceAtLeast(0f))
+                                posX = (bx + dxDp).coerceIn(0f, (screenWdp.value - totalW.value).coerceAtLeast(0f))
                                 posY = (by + dyDp).coerceIn(0f, (screenHdp.value - panelH.value).coerceAtLeast(0f))
                                 ch.consume()
                             }
@@ -3017,6 +2998,32 @@ private fun MinimapPanel(
             ) { Text(i18n("⠿ 拖动"), color = Ep.Sub, fontSize = 9.sp, maxLines = 1) }
             Spacer(Modifier.width(2.dp))
             PanelMiniBtn("+", btnS) { onScale((s + 0.2f).coerceIn(0.8f, 1.8f)) }
+        }
+        }
+        // 2.5D 控件全部放在小地图右侧外部(不遮挡缩略图): 手动旋转=2.5D 开关 / 自转 / 叠层高度滑条
+        if (!tooBig25) {
+            Spacer(Modifier.width(controlsGap))
+            Column(
+                Modifier.width(controlsW).height(panelH),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val manualOn = MinimapNavHub.mode25On
+                MapIconBtn(1, selected = manualOn) {
+                    val on = !manualOn
+                    MinimapNavHub.mode25On = on   // 立即反映, 不等下一次轮询
+                    MinimapNavHub.set25D?.invoke(on, MinimapNavHub.depth25, MinimapNavHub.dir25)
+                    if (!on) MinimapNavHub.autoSpin = false
+                }
+                Spacer(Modifier.height(3.dp))
+                MapIconBtn(0, selected = MinimapNavHub.autoSpin && manualOn,
+                    enabled = manualOn) {
+                    MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
+                }
+                if (MinimapNavHub.mode25On) {
+                    Spacer(Modifier.height(4.dp))
+                    MinimapDepthSlider(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
         }
     }
 }
