@@ -3548,6 +3548,7 @@ private fun MoreToolsOverlay(
         gridOn = gridOn, onGrid = onGrid,
         onText = { ReplayHub.log(i18n("打开添加文字")); onText(); onClose() },
         canvasW = canvasW, canvasH = canvasH,
+        onClose = onClose,
         modifier = Modifier
     )
     }

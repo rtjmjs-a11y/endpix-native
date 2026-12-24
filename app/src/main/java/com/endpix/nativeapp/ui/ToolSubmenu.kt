@@ -685,6 +685,7 @@ fun MoreToolsMenu(
     gridOn: Boolean = true, onGrid: (Boolean) -> Unit = {},
     onText: () -> Unit = {},
     canvasW: Int = 0, canvasH: Int = 0,
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -720,7 +721,10 @@ fun MoreToolsMenu(
                 9 -> onChk(!chkOn)
                 10 -> onGrid(!gridOn)
                 13 -> RulerPrefs.changeOn(false, !RulerPrefs.canvasOn)
-                14 -> BackgroundPlateHub.show(false, canvasW, canvasH)
+                14 -> {
+                    BackgroundPlateHub.show(false, canvasW, canvasH)
+                    onClose()
+                }
                 else -> onRecord(!recordOn)
             }
         }
