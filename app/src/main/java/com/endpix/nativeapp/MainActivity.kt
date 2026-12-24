@@ -1971,7 +1971,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     index = i,
                     name = b.name.ifBlank { i18n("地块集 ${i + 1}", "Tileset ${i + 1}", "Set ubin ${i + 1}", "Набор плиток ${i + 1}") },
                     cols = b.cols, rows = b.rows, preview = prev, duplicate = dup,
-                    base64 = b.isBase64Block
+                    base64 = b.isBase64Block,
+                    margin = margin, spacing = spacing
                 ))
             }
             out.add(com.endpix.nativeapp.ui.MapTilesetSource(t.id, t.name, srcTw, srcTh, list))

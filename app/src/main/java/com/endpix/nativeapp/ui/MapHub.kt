@@ -97,6 +97,8 @@ data class MapTilesetSourceBlock(
     val preview: Bitmap?,
     val duplicate: Boolean = false,
     val base64: Boolean = false,
+    val margin: Int = 0,
+    val spacing: Int = 0,
 )
 
 /** 读取地图的地块集: 一张其它地图图集的源信息. */

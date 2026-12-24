@@ -2,6 +2,7 @@ package com.endpix.nativeapp.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -45,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -53,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private fun decodeBase64Bitmap(raw: String): Bitmap? {
     return try {
@@ -152,6 +159,81 @@ private fun ImportTabBar(tab: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+
+/** 地块集预览: 等比 Fit 显示图片, 并按地块尺寸/外边距/间隔画出切割线(grid lines). */
+@Composable
+private fun TilesetPreviewImage(
+    bmp: Bitmap,
+    tileW: Int,
+    tileH: Int,
+    margin: Int,
+    spacing: Int,
+    cols: Int,
+    rows: Int,
+    modifier: Modifier = Modifier,
+) {
+    val img = remember(bmp) { bmp.asImageBitmap() }
+    Canvas(modifier) {
+        val srcW = bmp.width
+        val srcH = bmp.height
+        val areaW = size.width
+        val areaH = size.height
+        if (srcW <= 0 || srcH <= 0 || areaW <= 0f || areaH <= 0f) return@Canvas
+        val scale = minOf(areaW / srcW.toFloat(), areaH / srcH.toFloat())
+        val dw = srcW * scale
+        val dh = srcH * scale
+        val left = (areaW - dw) * 0.5f
+        val top = (areaH - dh) * 0.5f
+        drawImage(
+            img,
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(
+                dw.roundToInt().coerceAtLeast(1),
+                dh.roundToInt().coerceAtLeast(1)
+            ),
+            filterQuality = FilterQuality.None
+        )
+        if (tileW <= 0 || tileH <= 0 || cols <= 0 || rows <= 0) return@Canvas
+        val sp = spacing.coerceAtLeast(0)
+        val stepX = (tileW + sp).coerceAtLeast(1)
+        val stepY = (tileH + sp).coerceAtLeast(1)
+        val xs = sortedSetOf<Int>()
+        val ys = sortedSetOf<Int>()
+        for (c in 0 until cols) {
+            val x0 = margin + c * stepX
+            val x1 = x0 + tileW
+            if (x0 in 0..srcW) xs.add(x0)
+            if (x1 in 0..srcW) xs.add(x1)
+        }
+        for (r in 0 until rows) {
+            val y0 = margin + r * stepY
+            val y1 = y0 + tileH
+            if (y0 in 0..srcH) ys.add(y0)
+            if (y1 in 0..srcH) ys.add(y1)
+        }
+        val lineCol = Color.White.copy(alpha = 0.46f)
+        val edgeCol = Color.Black.copy(alpha = 0.42f)
+        val sw = 0.8.dp.toPx().coerceAtLeast(1f)
+        for (sx in xs) {
+            val dx = left + sx * scale
+            drawLine(edgeCol, Offset(dx, top), Offset(dx, top + dh), strokeWidth = sw * 2f)
+            drawLine(lineCol, Offset(dx, top), Offset(dx, top + dh), strokeWidth = sw)
+        }
+        for (sy in ys) {
+            val dy = top + sy * scale
+            drawLine(edgeCol, Offset(left, dy), Offset(left + dw, dy), strokeWidth = sw * 2f)
+            drawLine(lineCol, Offset(left, dy), Offset(left + dw, dy), strokeWidth = sw)
+        }
+        // 外框(与总览块同款强调色)
+        drawRect(
+            Ep.Accent.copy(alpha = 0.85f),
+            topLeft = Offset(left, top),
+            size = Size(dw, dh),
+            style = Stroke(1.dp.toPx())
+        )
+    }
+}
+
 @Composable
 private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClose: () -> Unit) {
     val text = MapHub.base64Text
@@ -194,10 +276,10 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
         ) {
             val pv = preview
             if (pv != null) {
-                Image(
-                    pv.asImageBitmap(), contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit, filterQuality = FilterQuality.None
+                TilesetPreviewImage(
+                    bmp = pv, tileW = tw, tileH = th,
+                    margin = m, spacing = sp, cols = cols, rows = rows,
+                    modifier = Modifier.fillMaxSize()
                 )
             } else {
                 Text(
@@ -407,8 +489,12 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
                             ) {
                                 val pv = b.preview
                                 if (pv != null) {
-                                    Image(pv.asImageBitmap(), null, Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
+                                    TilesetPreviewImage(
+                                        bmp = pv, tileW = cur.tileW, tileH = cur.tileH,
+                                        margin = b.margin, spacing = b.spacing,
+                                        cols = b.cols, rows = b.rows,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                             Spacer(Modifier.width(5.dp))
@@ -561,8 +647,12 @@ private fun LibraryImportTab(ctx: android.content.Context, contentMaxH: Dp, onCl
                         ) {
                             val pv = previews[e.id]
                             if (pv != null) {
-                                Image(pv.asImageBitmap(), null, Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
+                                TilesetPreviewImage(
+                                    bmp = pv, tileW = e.tileW, tileH = e.tileH,
+                                    margin = e.margin, spacing = e.spacing,
+                                    cols = e.cols, rows = e.rows,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
                         Spacer(Modifier.width(6.dp))
