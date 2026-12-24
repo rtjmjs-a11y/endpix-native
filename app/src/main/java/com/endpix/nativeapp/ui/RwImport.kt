@@ -62,6 +62,8 @@ data class RwTilesetBlock(
     val rows: Int,
     val atlasCols: Int,
     val atlasRow: Int,
+    // 来自 Base64 地块集(TMX embedded_png / endpix_blocks b64 标记)
+    val base64: Boolean = false,
 )
 
 data class RwLevelData(
@@ -392,6 +394,7 @@ object RwImport {
                 rows = b.rows,
                 atlasCols = atlasCols,
                 atlasRow = b.blockRow,
+                base64 = b.ts.embedded != null,
             )
         }
         val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
@@ -660,6 +663,7 @@ object RwImport {
             RwTilesetBlock(
                 name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
                 cols = it.cols, rows = it.rows, atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+                base64 = it.isBase64Block,
             )
         }
     }

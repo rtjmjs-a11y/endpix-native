@@ -528,6 +528,19 @@ object MapHub {
     var onImportTilesetDirect: ((String, Bitmap, Int, Int, Int) -> Unit)? = null // name,bmp,offsetX,offsetY,spacing
     var onLoadMapTilesetSources: (() -> List<MapTilesetSource>)? = null
     var onImportMapTilesetBlocks: ((Int, List<Int>) -> Unit)? = null
+    // 从地图文件导入(Base64 地块集): 选择 .tmx 地图文件 → 解析其中 Base64 地块集
+    var onPickMapFileSource: (() -> Unit)? = null
+    var onImportMapFileSourceBlocks: ((List<Int>) -> Unit)? = null
+    var mapFileSourceName by mutableStateOf("")
+    var mapFileSource by mutableStateOf<MapTilesetSource?>(null)
+    var mapFileSourceLoading by mutableStateOf(false)
+    var mapFileSourceError by mutableStateOf("")
+    fun resetMapFileSource() {
+        mapFileSourceName = ""
+        mapFileSource = null
+        mapFileSourceLoading = false
+        mapFileSourceError = ""
+    }
     var onImportLibraryTilesets: ((List<LibraryTileset>) -> Unit)? = null
     // Base64 地块集总览「画布编辑」: 参数为地块集块下标
     var onBase64CanvasEdit: ((Int) -> Unit)? = null

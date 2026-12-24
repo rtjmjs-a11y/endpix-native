@@ -130,6 +130,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val samReq = java.util.concurrent.atomic.AtomicInteger(0)
     private var samPreviewPending = false
     private var mapBase64Launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    // 从地图文件导入 Base64 地块集
+    private var mapSourceFileLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var selectedMapSourceAtlas: android.graphics.Bitmap? = null
+    private var selectedMapSourceBlocks: List<com.endpix.nativeapp.ui.MapTilesetBlock> = emptyList()
+    private var selectedMapSourceTileW = 0
+    private var selectedMapSourceTileH = 0
     private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var mapAppendTilesLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -2057,6 +2063,169 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 从选择的 TMX 地图文件读取 Base64 地块集(只支持 Base64 地块; 不再读取已打开的地图标签). */
+    private fun loadMapFileTilesetSource(uri: android.net.Uri) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val nm = displayName(uri).ifBlank { "map.tmx" }
+        hub.mapFileSourceName = nm
+        hub.mapFileSource = null
+        hub.mapFileSourceError = ""
+        hub.mapFileSourceLoading = true
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException(i18n("无法读取地图文件", "Cannot read map file", "Tidak dapat membaca file peta", "Не удалось прочитать файл карты"))
+                val head = try { String(bytes, 0, minOf(bytes.size, 1024), Charsets.UTF_8).trimStart() } catch (_: Throwable) { "" }
+                val isTmx = nm.lowercase().endsWith(".tmx") || head.contains("<map")
+                if (!isTmx) throw IllegalStateException(
+                    i18n("仅支持含 Base64 地块的 TMX 地图文件", "Only TMX map files with Base64 tilesets are supported",
+                        "Hanya file peta TMX dengan tileset Base64 yang didukung", "Поддерживаются только файлы карт TMX с наборами плиток Base64"))
+                val zip = java.io.File(cacheDir, "map_source_file.zip")
+                java.util.zip.ZipOutputStream(zip.outputStream()).use { zos ->
+                    zos.putNextEntry(java.util.zip.ZipEntry("map.tmx"))
+                    zos.write(bytes)
+                    zos.closeEntry()
+                }
+                val lv = try {
+                    com.endpix.nativeapp.ui.RwImport.loadLevel(
+                        zip, com.endpix.nativeapp.ui.RwMapEntry("map.tmx", nm, "", 0, 0, 20))
+                } finally {
+                    try { zip.delete() } catch (_: Throwable) { }
+                }
+                val b64Blocks = lv.blocks.filter { it.base64 }
+                if (b64Blocks.isEmpty()) {
+                    lv.atlas.recycle()
+                    runOnUiThread {
+                        hub.mapFileSource = null
+                        hub.mapFileSourceLoading = false
+                        hub.mapFileSourceError = i18n("该地图文件中没有 Base64 地块",
+                            "No Base64 tilesets in this map file", "Tidak ada tileset Base64 di file peta ini",
+                            "В этом файле карты нет наборов плиток Base64")
+                    }
+                    return@Thread
+                }
+                val curBmp = hub.tileset
+                val curTw = hub.tsTileW; val curTh = hub.tsTileH
+                val curSigs = if (curBmp != null && curTw > 0 && curTh > 0 &&
+                    curTw == lv.tileW && curTh == lv.tileH)
+                    currentAtlasSignatures(curBmp, hub.tilesetBlocks.toList(), curTw, curTh,
+                        hub.tsMargin, hub.tsSpacing)
+                else HashSet()
+                val outBlocks = ArrayList<com.endpix.nativeapp.ui.MapTilesetSourceBlock>()
+                val stored = ArrayList<com.endpix.nativeapp.ui.MapTilesetBlock>()
+                for (b in b64Blocks) {
+                    if (b.w <= 0 || b.h <= 0 || b.cols <= 0 || b.rows <= 0 ||
+                        b.x < 0 || b.y < 0 ||
+                        b.x + b.w > lv.atlas.width || b.y + b.h > lv.atlas.height) continue
+                    var prev: android.graphics.Bitmap? = null
+                    try {
+                        val crop = android.graphics.Bitmap.createBitmap(lv.atlas, b.x, b.y, b.w, b.h)
+                        prev = scaleBitmapMax(crop, 200)
+                        if (prev !== crop) crop.recycle()
+                    } catch (_: Throwable) { }
+                    var dup = false
+                    if (curSigs.isNotEmpty()) {
+                        var all = true
+                        var n = 0
+                        for (r in 0 until b.rows) {
+                            for (c in 0 until b.cols) {
+                                val sx = b.x + c * lv.tileW
+                                val sy = b.y + r * lv.tileH
+                                if (tilePixelsSignature(lv.atlas, sx, sy, lv.tileW, lv.tileH) !in curSigs) {
+                                    all = false; break
+                                }
+                                n++
+                            }
+                            if (!all) break
+                        }
+                        dup = all && n > 0
+                    }
+                    val idx = outBlocks.size
+                    outBlocks.add(com.endpix.nativeapp.ui.MapTilesetSourceBlock(
+                        index = idx,
+                        name = b.name.ifBlank { i18n("Base64 地块 ${idx + 1}", "Base64 tileset ${idx + 1}",
+                            "Tileset Base64 ${idx + 1}", "Набор Base64 ${idx + 1}") },
+                        cols = b.cols, rows = b.rows, preview = prev, duplicate = dup,
+                        base64 = true, margin = 0, spacing = 0))
+                    stored.add(com.endpix.nativeapp.ui.MapTilesetBlock(
+                        name = b.name.ifBlank { "Base64" },
+                        x = b.x, y = b.y, w = b.w, h = b.h,
+                        cols = b.cols, rows = b.rows,
+                        atlasCols = b.atlasCols, atlasRow = b.atlasRow,
+                        external = true, base64 = true))
+                }
+                if (outBlocks.isEmpty()) {
+                    lv.atlas.recycle()
+                    runOnUiThread {
+                        hub.mapFileSource = null
+                        hub.mapFileSourceLoading = false
+                        hub.mapFileSourceError = i18n("地图文件中的 Base64 地块无效",
+                            "Base64 tilesets in this map file are invalid",
+                            "Tileset Base64 di file peta ini tidak valid",
+                            "Наборы плиток Base64 в этом файле карты некорректны")
+                    }
+                    return@Thread
+                }
+                val oldAtlas = selectedMapSourceAtlas
+                selectedMapSourceAtlas = lv.atlas
+                selectedMapSourceBlocks = stored
+                selectedMapSourceTileW = lv.tileW
+                selectedMapSourceTileH = lv.tileH
+                if (oldAtlas != null && oldAtlas !== lv.atlas) try { oldAtlas.recycle() } catch (_: Throwable) { }
+                val src = com.endpix.nativeapp.ui.MapTilesetSource(-1, nm, lv.tileW, lv.tileH, outBlocks)
+                runOnUiThread {
+                    hub.mapFileSource = src
+                    hub.mapFileSourceLoading = false
+                }
+            } catch (e: Throwable) {
+                val msg = e.message?.ifBlank { null } ?: i18n("读取地图文件失败", "Failed to read map file",
+                    "Gagal membaca file peta", "Не удалось прочитать файл карты")
+                runOnUiThread {
+                    hub.mapFileSource = null
+                    hub.mapFileSourceLoading = false
+                    hub.mapFileSourceError = msg
+                }
+            }
+        }.start()
+    }
+
+    /** 导入所选地图文件中的 Base64 地块集块到当前地图图集. */
+    private fun importMapFileSourceBlocks(indices: List<Int>) {
+        if (indices.isEmpty()) return
+        val atlas = selectedMapSourceAtlas ?: return
+        val blocks = selectedMapSourceBlocks.toList()
+        Thread {
+            try {
+                val payloads = ArrayList<ImportSourceBlock>()
+                for (idx in indices.distinct()) {
+                    val b = blocks.getOrNull(idx) ?: continue
+                    if (b.w <= 0 || b.h <= 0 || b.cols <= 0 || b.rows <= 0 ||
+                        b.x < 0 || b.y < 0 || b.x + b.w > atlas.width || b.y + b.h > atlas.height) continue
+                    val crop = try { android.graphics.Bitmap.createBitmap(atlas, b.x, b.y, b.w, b.h) } catch (_: Throwable) { continue }
+                    payloads.add(ImportSourceBlock(
+                        name = b.name, bmp = crop,
+                        srcOffsetX = 0, srcOffsetY = 0, srcSpacing = 0,
+                        cols = b.cols, rows = b.rows,
+                        propsByLocal = emptyMap(), customByLocal = emptyMap(),
+                        base64 = true))
+                }
+                if (payloads.isEmpty()) {
+                    runOnUiThread { android.widget.Toast.makeText(this, i18n("所选地图没有可导入的 Base64 地块"),
+                        android.widget.Toast.LENGTH_SHORT).show() }
+                    return@Thread
+                }
+                appendImportedBlocksSync(payloads, "地图文件")
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("读取地图地块集失败: ${e.message}", "Failed to read map tilesets: ${e.message}",
+                            "Gagal membaca set ubin peta: ${e.message}", "Не удалось прочитать наборы плиток карты: ${e.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun importLibraryTilesets(entries: List<com.endpix.nativeapp.ui.LibraryTileset>) {
         if (entries.isEmpty()) return
         val hub = com.endpix.nativeapp.ui.MapHub
@@ -3913,6 +4082,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onLoadMapTilesetSources = { loadMapTilesetSources() }
         hub.onImportMapTilesetBlocks = { tabId, indices ->
             importMapTilesetBlocks(tabId, indices)
+        }
+        hub.onPickMapFileSource = {
+            mapSourceFileLauncher?.launch(arrayOf("*/*"))
+        }
+        hub.onImportMapFileSourceBlocks = { indices ->
+            importMapFileSourceBlocks(indices)
         }
         hub.onImportLibraryTilesets = { entries ->
             importLibraryTilesets(entries)
@@ -9254,6 +9429,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         mapBase64Launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadMapBase64File(uri)
+        }
+        mapSourceFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) loadMapFileTilesetSource(uri)
         }
         mapAppendTilesLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) appendMapTiles(uri)

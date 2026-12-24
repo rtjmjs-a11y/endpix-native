@@ -399,84 +399,77 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
 
 @Composable
 private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, onClose: () -> Unit) {
-    var loading by remember { mutableStateOf(true) }
-    var sources by remember { mutableStateOf<List<MapTilesetSource>>(emptyList()) }
-    var mapId by remember { mutableIntStateOf(-1) }
-    var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    LaunchedEffect(Unit) {
-        loading = true
-        val list = withContext(Dispatchers.IO) {
-            try { MapHub.onLoadMapTilesetSources?.invoke() ?: emptyList() } catch (_: Throwable) { emptyList() }
-        }
-        sources = list
-        if (mapId == -1 && list.isNotEmpty()) mapId = list[0].tabId
-        loading = false
-    }
-    val cur = sources.firstOrNull { it.tabId == mapId }
+    val loading = MapHub.mapFileSourceLoading
+    val src = MapHub.mapFileSource
+    val err = MapHub.mapFileSourceError
+    var selected by remember(src) { mutableStateOf<Set<Int>>(emptySet()) }
     Column(Modifier.fillMaxWidth().heightIn(max = contentMaxH).verticalScroll(rememberScrollState())) {
+        Text(
+            i18n("从地图文件导入（仅 Base64 地块）",
+                "Import from map file (Base64 tilesets only)",
+                "Impor dari file peta (hanya tileset Base64)",
+                "Импорт из файла карты (только наборы Base64)"),
+            color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            i18n("选择地图文件（.tmx），读取其中的 Base64 地块集；不再读取已打开的地图标签。",
+                "Pick a map file (.tmx) and read its Base64 tilesets; open map tabs are no longer used.",
+                "Pilih file peta (.tmx) dan baca tileset Base64-nya; tab peta yang terbuka tidak dipakai lagi.",
+                "Выберите файл карты (.tmx) и прочитайте его наборы плиток Base64; открытые вкладки карт больше не используются."),
+            color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        ImportBtn(i18n("选择地图文件", "Choose map file", "Pilih file peta", "Выбрать файл карты"),
+            enabled = !loading, primary = true, modifier = Modifier.fillMaxWidth()) {
+            MapHub.mapFileSourceError = ""
+            MapHub.onPickMapFileSource?.invoke()
+        }
+        if (MapHub.mapFileSourceName.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                i18n("已选：${MapHub.mapFileSourceName}", "Selected: ${MapHub.mapFileSourceName}",
+                    "Dipilih: ${MapHub.mapFileSourceName}", "Выбрано: ${MapHub.mapFileSourceName}"),
+                color = Ep.Sub, fontSize = 8.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+        }
         if (loading) {
-            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                Text(i18n("正在读取地图地块集…", "Loading map tilesets…", "Memuat set ubin peta…", "Загрузка наборов плиток карты…"),
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                Text(i18n("正在读取地图文件中的 Base64 地块集…",
+                    "Reading Base64 tilesets from map file…",
+                    "Membaca tileset Base64 dari file peta…",
+                    "Чтение наборов плиток Base64 из файла карты…"),
                     color = Ep.Sub, fontSize = 10.sp)
             }
-            return@Column
-        }
-        if (sources.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+        } else if (err.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(err, color = Ep.DangerSoft, fontSize = 9.sp, lineHeight = 12.sp)
+        } else if (src == null) {
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(i18n("没有其它地图", "No other maps", "Tidak ada peta lain", "Других карт нет"),
+                    Text(i18n("未选择地图文件", "No map file selected", "Belum ada file peta", "Файл карты не выбран"),
                         color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(4.dp))
-                    Text(i18n("先打开另一个地图标签，再从该地图读取地块集",
-                            "Open another map tab first, then read its tilesets here",
-                            "Buka tab peta lain dulu, lalu baca set ubinnya di sini",
-                            "Сначала откройте другую вкладку карты, затем прочитайте её наборы плиток"),
+                    Text(i18n("选择含 Base64 地块的 .tmx 地图文件进行导入",
+                            "Choose a .tmx map file containing Base64 tilesets",
+                            "Pilih file peta .tmx yang berisi tileset Base64",
+                            "Выберите файл карты .tmx с наборами плиток Base64"),
                         color = Ep.Sub, fontSize = 8.5.sp, textAlign = TextAlign.Center)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            ImportBtn(i18n("关闭", "Close", "Tutup", "Закрыть"), true, false, Modifier.fillMaxWidth()) { onClose() }
-            return@Column
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            for (s in sources) {
-                val on = s.tabId == mapId
-                val shape = RoundedCornerShape(4.dp)
-                Box(
-                    Modifier.height(28.dp)
-                        .background(if (on) Ep.HighlightSel else Ep.Panel2, shape)
-                        .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, shape)
-                        .epClickable(interactionSource = null, indication = null) {
-                            if (mapId != s.tabId) { mapId = s.tabId; selected = emptySet() }
-                        }
-                        .padding(horizontal = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "${s.mapName} · ${s.tileW}×${s.tileH}",
-                        color = if (on) Color.Black else Ep.Text, fontSize = 9.sp,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        if (cur == null) {
-            Text(i18n("请选择来源地图", "Choose a source map", "Pilih peta sumber", "Выберите исходную карту"),
-                color = Ep.Sub, fontSize = 9.sp)
         } else {
+            Spacer(Modifier.height(4.dp))
             Text(
-                i18n("${cur.mapName} · ${cur.blocks.size} 个地块集（灰显=当前地图已有，导入时忽略）",
-                    "${cur.mapName} · ${cur.blocks.size} tilesets (dimmed = already in this map, ignored)",
-                    "${cur.mapName} · ${cur.blocks.size} set ubin (redup = sudah ada di peta ini, diabaikan)",
-                    "${cur.mapName} · наборов плиток: ${cur.blocks.size} (тусклые = уже есть на этой карте, пропускаются)"),
+                i18n("${src.mapName} · ${src.blocks.size} 个 Base64 地块集（灰显=当前地图已有，导入时忽略）",
+                    "${src.mapName} · ${src.blocks.size} Base64 tilesets (dimmed = already in this map, ignored)",
+                    "${src.mapName} · ${src.blocks.size} tileset Base64 (redup = sudah ada di peta ini, diabaikan)",
+                    "${src.mapName} · наборов Base64: ${src.blocks.size} (тусклые = уже есть на этой карте, пропускаются)"),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp, maxLines = 2
             )
             Spacer(Modifier.height(5.dp))
-            val rows = cur.blocks.chunked(2)
+            val rows = src.blocks.chunked(2)
             for (row in rows) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     for (b in row) {
@@ -502,7 +495,7 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
                                 val pv = b.preview
                                 if (pv != null) {
                                     TilesetPreviewImage(
-                                        bmp = pv, tileW = cur.tileW, tileH = cur.tileH,
+                                        bmp = pv, tileW = src.tileW, tileH = src.tileH,
                                         offsetX = b.margin, offsetY = b.margin, spacing = b.spacing,
                                         cols = b.cols, rows = b.rows,
                                         modifier = Modifier.fillMaxSize()
@@ -536,8 +529,8 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ImportChip(i18n("全选", "Select all", "Pilih semua", "Выбрать все"), cur.blocks.isNotEmpty()) {
-                    selected = cur.blocks.map { it.index }.toSet()
+                ImportChip(i18n("全选", "Select all", "Pilih semua", "Выбрать все"), src.blocks.isNotEmpty()) {
+                    selected = src.blocks.map { it.index }.toSet()
                 }
                 ImportChip(i18n("清空选择", "Clear selection", "Hapus pilihan", "Сбросить выбор"), selected.isNotEmpty()) {
                     selected = emptySet()
@@ -550,13 +543,12 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
             ImportBtn(
                 if (selected.isEmpty()) i18n("导入选中", "Import selected", "Impor terpilih", "Импортировать")
                 else i18n("导入选中 (${selected.size})", "Import selected (${selected.size})", "Impor terpilih (${selected.size})", "Импортировать (${selected.size})"),
-                enabled = cur != null && selected.isNotEmpty(),
+                enabled = src != null && !loading && selected.isNotEmpty(),
                 primary = true,
                 modifier = Modifier.weight(1f)
             ) {
-                val src = cur ?: return@ImportBtn
-                val ids = selected.toList()
-                MapHub.onImportMapTilesetBlocks?.invoke(src.tabId, ids)
+                if (src == null || selected.isEmpty()) return@ImportBtn
+                MapHub.onImportMapFileSourceBlocks?.invoke(selected.toList())
                 onClose()
             }
         }
