@@ -2845,6 +2845,18 @@ private fun MinimapPanel(
     val controlsW = if (!tooBig25) 24.dp else 0.dp
     val controlsGap = if (!tooBig25) 4.dp else 0.dp
     val totalW = panelW + if (!tooBig25) controlsGap + controlsW else 0.dp
+    // 面板缩放后拖动上限必须取最新尺寸(pointerInput(Unit) 会捕获旧值, 放大后再缩小会残留旧碰撞区)
+    val maxXState = rememberUpdatedState((screenWdp.value - totalW.value).coerceAtLeast(0f))
+    val maxYState = rememberUpdatedState((screenHdp.value - panelH.value).coerceAtLeast(0f))
+    LaunchedEffect(totalW, panelH, screenWdp, screenHdp) {
+        val nx = posX.coerceIn(0f, maxXState.value)
+        val ny = posY.coerceIn(0f, maxYState.value)
+        if (nx != posX || ny != posY) {
+            posX = nx
+            posY = ny
+            posCb(nx, ny)
+        }
+    }
     Row(
         Modifier.offset(x = posX.dp, y = posY.dp)
             .height(panelH)
@@ -2975,8 +2987,8 @@ private fun MinimapPanel(
                                 val win = dragCoords.value?.localToWindow(ch.position) ?: ch.position
                                 val dxDp = (win.x - downWin.x) / density.density
                                 val dyDp = (win.y - downWin.y) / density.density
-                                posX = (bx + dxDp).coerceIn(0f, (screenWdp.value - totalW.value).coerceAtLeast(0f))
-                                posY = (by + dyDp).coerceIn(0f, (screenHdp.value - panelH.value).coerceAtLeast(0f))
+                                posX = (bx + dxDp).coerceIn(0f, maxXState.value)
+                                posY = (by + dyDp).coerceIn(0f, maxYState.value)
                                 ch.consume()
                             }
                             posCb(posX, posY)
@@ -3111,12 +3123,20 @@ internal fun ReferencePanel(
     val effX = if (xDp < 0f) (screenWdp.value - panelW.value - 8f).coerceAtLeast(0f) else xDp
     var posX by remember(effX) { mutableFloatStateOf(effX) }
     var posY by remember(yDp) { mutableFloatStateOf(yDp) }
+    val posCb by rememberUpdatedState(onPos)
+    // 面板缩放后拖动上限必须取最新尺寸(pointerInput(Unit) 会捕获旧值, 放大后再缩小会残留旧碰撞区)
+    val maxXState = rememberUpdatedState((screenWdp.value - panelW.value).coerceAtLeast(0f))
+    val maxYState = rememberUpdatedState((screenHdp.value - panelH.value).coerceAtLeast(0f))
     // 面板缩放后把旧位置夹回屏幕内, 避免缩小后还停在屏外
     LaunchedEffect(panelW, panelH, screenWdp, screenHdp) {
-        posX = posX.coerceIn(0f, (screenWdp.value - panelW.value).coerceAtLeast(0f))
-        posY = posY.coerceIn(0f, (screenHdp.value - panelH.value).coerceAtLeast(0f))
+        val nx = posX.coerceIn(0f, maxXState.value)
+        val ny = posY.coerceIn(0f, maxYState.value)
+        if (nx != posX || ny != posY) {
+            posX = nx
+            posY = ny
+            posCb(nx, ny)
+        }
     }
-    val posCb by rememberUpdatedState(onPos)
     var imgScale by remember(bitmap) { mutableFloatStateOf(1f) }
     var offX by remember(bitmap) { mutableFloatStateOf(0f) }
     var offY by remember(bitmap) { mutableFloatStateOf(0f) }
@@ -3264,10 +3284,8 @@ internal fun ReferencePanel(
                                 val win = dragCoords.value?.localToWindow(ch.position) ?: ch.position
                                 val dxDp = (win.x - downWin.x) / density.density
                                 val dyDp = (win.y - downWin.y) / density.density
-                                posX = (bx + dxDp).coerceIn(0f,
-                                    (screenWdp.value - panelW.value).coerceAtLeast(0f))
-                                posY = (by + dyDp).coerceIn(0f,
-                                    (screenHdp.value - panelH.value).coerceAtLeast(0f))
+                                posX = (bx + dxDp).coerceIn(0f, maxXState.value)
+                                posY = (by + dyDp).coerceIn(0f, maxYState.value)
                                 ch.consume()
                             }
                             posCb(posX, posY)

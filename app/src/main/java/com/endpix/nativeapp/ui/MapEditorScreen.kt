@@ -803,21 +803,24 @@ private fun DialogField(label: String, value: String, onChange: (String) -> Unit
 private fun MapMinimapPanel(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val dm = ctx.resources.displayMetrics
+    val screenWpx = dm.widthPixels.toFloat()
+    val screenHpx = dm.heightPixels.toFloat()
     val prefs = remember(ctx) { ctx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE) }
     val tab = MapHub.activeTab()
     val mapPxW = ((tab?.wTiles ?: 1).coerceAtLeast(1)) * (tab?.tileW ?: 1).coerceAtLeast(1)
     val mapPxH = ((tab?.hTiles ?: 1).coerceAtLeast(1)) * (tab?.tileH ?: 1).coerceAtLeast(1)
     val ratio = (mapPxW.toFloat() / mapPxH.toFloat()).coerceIn(0.05f, 20f)
-    val screenWdp = cfg.screenWidthDp.toFloat()
-    val screenHdp = cfg.screenHeightDp.toFloat()
+    // 与画布小地图一致: 用 displayMetrics 像素 / Compose 密度换算, 避免 Configuration.screenWidthDp 与实际窗口不一致
+    val screenWdp = with(density) { screenWpx.toDp() }.value
+    val screenHdp = with(density) { screenHpx.toDp() }.value
 
     var scale by remember { mutableFloatStateOf(prefs.getFloat("mapMmScale", 1f).coerceIn(0.8f, 1.8f)) }
     var bgMode by remember { mutableIntStateOf(prefs.getInt("mapMmBg", 3).coerceIn(1, 3)) }
     val s = scale.coerceIn(0.8f, 1.8f)
     // 同画布: 缩略图边长 = min(屏宽32%, 200dp) × 缩放
     val base = with(density) {
-        minOf(cfg.screenWidthDp * density.density * 0.32f, 200f * density.density).toDp()
+        minOf(screenWpx * 0.32f, 200f * density.density).toDp()
     }
     val thumbBox = base * s
     val pad = (3 * s).dp
@@ -838,6 +841,18 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
         mutableFloatStateOf(
             prefs.getFloat("mapMmY", 112f).coerceIn(0f, (screenHdp - panelHdp).coerceAtLeast(0f))
         )
+    }
+    // 面板缩放后拖动上限必须取最新尺寸(pointerInput(Unit) 会捕获旧值, 放大后再缩小会残留旧碰撞区)
+    val maxXState = rememberUpdatedState((screenWdp - panelWdp).coerceAtLeast(0f))
+    val maxYState = rememberUpdatedState((screenHdp - panelHdp).coerceAtLeast(0f))
+    LaunchedEffect(panelWdp, panelHdp, screenWdp, screenHdp) {
+        val nx = posX.coerceIn(0f, maxXState.value)
+        val ny = posY.coerceIn(0f, maxYState.value)
+        if (nx != posX || ny != posY) {
+            posX = nx
+            posY = ny
+            prefs.edit().putFloat("mapMmX", nx).putFloat("mapMmY", ny).apply()
+        }
     }
 
     var thumb by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -1023,8 +1038,8 @@ private fun MapMinimapPanel(modifier: Modifier = Modifier) {
                                 val win = dragCoords?.localToWindow(ch.position) ?: ch.position
                                 val dx = (win.x - downWin.x) / density.density
                                 val dy = (win.y - downWin.y) / density.density
-                                posX = (bx + dx).coerceIn(0f, (screenWdp - panelWdp).coerceAtLeast(0f))
-                                posY = (by + dy).coerceIn(0f, (screenHdp - panelHdp).coerceAtLeast(0f))
+                                posX = (bx + dx).coerceIn(0f, maxXState.value)
+                                posY = (by + dy).coerceIn(0f, maxYState.value)
                                 ch.consume()
                             }
                             prefs.edit().putFloat("mapMmX", posX).putFloat("mapMmY", posY).apply()
