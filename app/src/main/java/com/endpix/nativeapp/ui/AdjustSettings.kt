@@ -971,6 +971,24 @@ fun AdjustSettingsDialog(
                             }
                             Text(i18n("缓存位置: 应用私有 files/ 目录"), color = Ep.Sub, fontSize = 9.sp,
                                 modifier = Modifier.padding(top = 8.dp))
+                            if (EndmceBridge.active) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(i18n("endmce 联动"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold)
+                                SetRow(
+                                    i18n("保存返回到 endmce"),
+                                    when {
+                                        EndmceBridge.busy -> i18n("正在保存并返回…")
+                                        EndmceBridge.status.isNotEmpty() -> EndmceBridge.status
+                                        else -> i18n("将当前画布保存回 endmce 并返回查看") +
+                                            (if (EndmceBridge.displayName.isNotEmpty()) " · ${EndmceBridge.displayName}" else "")
+                                    }
+                                ) {
+                                    SetAction(if (EndmceBridge.busy) i18n("保存中…") else i18n("保存返回")) {
+                                        EndmceBridge.onSaveAndReturn?.invoke()
+                                    }
+                                }
+                            }
                         }
                         1 -> {
                             // 旧项目同款入口: 绘画与操作里直接改左下角快捷键

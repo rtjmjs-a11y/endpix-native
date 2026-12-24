@@ -4378,9 +4378,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
             if (w > 0 && h > 0) noteTabSize(id, w, h) else noteActiveTabSizeLater(400)
+            if (endmcePendingImport) {
+                endmcePendingImport = false
+                markEndmceBridgeTab(id)
+            }
             return true
         }
         if (tabsState.value.size >= 8) {
+            endmcePendingImport = false
             android.widget.Toast.makeText(this, i18n("标签栏已达上限(8)"), android.widget.Toast.LENGTH_SHORT).show()
             return false
         }
@@ -4400,6 +4405,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             nativeSaveSnapshotAsync(tabFile(id).absolutePath)   // 不阻塞 UI
             refitTimelineViewSoon()
             if (w > 0 && h > 0) noteTabSize(id, w, h) else noteActiveTabSizeLater(400)
+        }
+        if (endmcePendingImport) {
+            endmcePendingImport = false
+            markEndmceBridgeTab(id)
         }
         return true
     }
@@ -4760,6 +4769,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             android.widget.Toast.makeText(this, i18n("至少保留一个标签"), android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        if (id == endmceBridgeTabId) clearEndmceBridgeTabMark()
         stopRecordingOnTabSwitch()
         val wasActive = id == activeTabState.intValue
         if (wasActive) pauseTabUsage()
@@ -7303,7 +7313,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
-    private fun doLoadFile(uri: android.net.Uri) {
+    private fun doLoadFile(uri: android.net.Uri, fromEndmce: Boolean = false) {
         val name = displayName(uri)
         val lower = name.lowercase()
         if (lower.endsWith(".apk") || lower.endsWith(".zip") || lower.endsWith(".tmx")) noteRecent(uri, false, name)
@@ -7391,7 +7401,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     bmp = com.endpix.nativeapp.ui.ExtraImageDecoders.decode(bytes)
                             }
                             if (bmp != null) {
-                                runOnUiThread { showImageImport(bmp, name) }
+                                runOnUiThread { showImageImport(bmp, name, fromEndmce = fromEndmce) }
                             } else {
                                 runOnUiThread {
                                     android.widget.Toast.makeText(this@MainActivity, i18n("不是可识别的图像"),
@@ -7407,7 +7417,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                         android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             } else {
-                                runOnUiThread { showImageImport(preview, name, uri, iw, ih) }
+                                runOnUiThread { showImageImport(preview, name, uri, iw, ih, fromEndmce = fromEndmce) }
                             }
                         }
                     } else {
@@ -7421,11 +7431,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            runOnUiThread { showImageImport(bmp, name) }
+                            runOnUiThread { showImageImport(bmp, name, fromEndmce = fromEndmce) }
                         }
                     }
                 }
             } catch (e: Throwable) {
+                android.util.Log.i("EndpixLoad", "doLoadFile failed: $e", e)
                 runOnUiThread {
                     android.widget.Toast.makeText(this@MainActivity, i18n("加载失败: ${e.message}", "Load failed: ${e.message}", "Gagal memuat: ${e.message}", "Не удалось загрузить: ${e.message}"),
                         android.widget.Toast.LENGTH_SHORT).show()
@@ -7498,7 +7509,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // 所有图像导入的统一入口: 先弹预览/导入方式, 用户确认后才建标签
     private fun showImageImport(bmp: android.graphics.Bitmap, name: String,
                                 uri: android.net.Uri? = null,
-                                fullW: Int = bmp.width, fullH: Int = bmp.height) {
+                                fullW: Int = bmp.width, fullH: Int = bmp.height,
+                                fromEndmce: Boolean = false) {
+        endmcePendingImport = fromEndmce
         // 标签满了也先给预览; 真正导入时 addTab 会拒绝并提示
         val preview = try { bmp.asImageBitmap() } catch (_: Throwable) { null }
         if (preview == null) { openImageAsNewTab(bmp, name); return }
@@ -7524,7 +7537,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     importImageSheet(bmp, plan, name)
                 }
             },
-            onCancel = { bmp.recycle() }
+            onCancel = {
+                if (fromEndmce) endmcePendingImport = false
+                bmp.recycle()
+            }
         )
     }
 
@@ -7652,7 +7668,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun openImageAsNewTab(bmp: android.graphics.Bitmap, name: String) {
-        if (!canAddTab()) { bmp.recycle(); return }
+        if (!canAddTab()) { endmcePendingImport = false; bmp.recycle(); return }
         val w = bmp.width
         val h = bmp.height
         val argb = IntArray(w * h)
@@ -8277,6 +8293,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         seedDefaultSettingsIfEmpty(prefs!!)
         recordedFramesState.intValue = countRecordedFrames()
         loadTabPrefs()
+        endmceBridgeTabId = prefs?.getInt("endmceBridgeTabId", -1) ?: -1
+        if (endmceBridgeTabId >= 0 && tabsState.value.none { it.id == endmceBridgeTabId }) {
+            endmceBridgeTabId = -1
+            prefs?.edit()?.remove("endmceBridgeTabId")?.apply()
+        }
         loadMapPrefs()
         // Base64 地块「画布编辑」关联: 恢复并清理已不存在的画布/地图标签
         com.endpix.nativeapp.ui.Base64EditHub.restore(prefs?.getString("base64CanvasLinks", null))
@@ -11113,11 +11134,263 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var dbgLoadDone = false
     // --es loadPath <绝对路径>: 启动后直接走「加载文件」(正式包也可用, 供自动化/调试)
     private var loadPathDone = false
+    // endmce 联动: 启动时解析一次 endmceReturn/endmceTarget/endmceOriginal/endmceName
+    private var endmceBridgeParsed = false
+    // endmce 联动: 从 endmce 打开的图片使用临时标签, 完成编辑返回后自动关闭/清空
+    private var endmcePendingImport = false
+    private var endmceBridgeTabId = -1
     // 自动更新只在本次进程首次启动时检查/弹窗; 从后台回来不再重复提示
     private var updatePromptForeground = false
 
+    private fun markEndmceBridgeTab(id: Int) {
+        endmceBridgeTabId = id
+        prefs?.edit()?.putInt("endmceBridgeTabId", id)?.apply()
+    }
+
+    private fun clearEndmceBridgeTabMark() {
+        endmceBridgeTabId = -1
+        endmcePendingImport = false
+        prefs?.edit()?.remove("endmceBridgeTabId")?.apply()
+    }
+
+    /** Close/reset the temporary tab created for an image opened from endmce. */
+    private fun discardEndmceBridgeTab() {
+        val id = endmceBridgeTabId
+        clearEndmceBridgeTabMark()
+        if (id < 0 || tabsState.value.none { it.id == id }) return
+        if (tabsState.value.size > 1) {
+            closeTab(id)
+        } else {
+            resetSingleTabToBlank(id)
+        }
+    }
+
+    private fun resetSingleTabToBlank(id: Int) {
+        stopRecordingOnTabSwitch()
+        if (started) {
+            nativeConfirmSel()
+            nativeCancelShapePreview()
+            nativeCancelSel()
+            nativeDropTabHistory(id)
+        }
+        prefs?.edit()?.remove(tabViewKey(id))?.remove("tabCreated_$id")?.remove("tabUsage_$id")?.apply()
+        try { java.io.File(tabFile(id).absolutePath + ".thumb").delete() } catch (_: Throwable) { }
+        tabSizesState.remove(id)
+        recordTabs.remove(id)
+        tabsState.value = tabsState.value.map {
+            if (it.id == id) it.copy(name = i18n("画布$id", "Canvas $id", "Kanvas $id", "Холст $id")) else it
+        }
+        saveTabPrefs()
+        if (started) {
+            nativeNewDocument(0, 0)
+            nativeSetTabHistory(id)
+            nativeSaveSnapshotAsync(tabFile(id).absolutePath)
+            nativeResetView()
+            refitTimelineViewSoon()
+            noteActiveTabSizeLater(300)
+        }
+    }
+
+    /**
+     * Older endmce bridge launches created canvas tabs named with the first 12
+     * digits of the endmce staging timestamp (e.g. 179812452788). Those tabs
+     * were left behind forever and could fill the 8-tab limit; clean them up
+     * once on resume (never touching the current bridge tab).
+     */
+    private fun cleanupLegacyEndmceTabs() {
+        val nameRe = Regex("^[0-9]{12}$")
+        val ids = tabsState.value.filter {
+            it.id != endmceBridgeTabId &&
+                nameRe.matches(it.name) &&
+                (it.name.toLongOrNull() ?: 0L) in 160000000000L..199999999999L
+        }.map { it.id }
+        for (id in ids) {
+            if (tabsState.value.none { it.id == id }) continue
+            if (tabsState.value.size > 1) closeTab(id) else resetSingleTabToBlank(id)
+        }
+    }
+
+    private fun parseEndmceBridgeIntent() {
+        if (endmceBridgeParsed) return
+        endmceBridgeParsed = true
+        val i = intent
+        val ret = i?.getBooleanExtra("endmceReturn", false) == true
+        val target = i?.getStringExtra("endmceTarget")
+        val targetUri = i?.getStringExtra("endmceTargetUri")
+        if (ret && (!target.isNullOrBlank() || !targetUri.isNullOrBlank())) {
+            com.endpix.nativeapp.ui.EndmceBridge.configure(
+                target,
+                i?.getStringExtra("endmceOriginal"),
+                i?.getStringExtra("endmceName"),
+                targetUri,
+            )
+            com.endpix.nativeapp.ui.EndmceBridge.onSaveAndReturn = { saveAndReturnToEndmce() }
+        } else {
+            com.endpix.nativeapp.ui.EndmceBridge.configure(null, null, null, null)
+            com.endpix.nativeapp.ui.EndmceBridge.onSaveAndReturn = null
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val newBridge = intent.getBooleanExtra("endmceReturn", false) == true &&
+            (!intent.getStringExtra("endmceTarget").isNullOrBlank() ||
+                !intent.getStringExtra("endmceTargetUri").isNullOrBlank())
+        if (newBridge) discardEndmceBridgeTab()   // 新一次编辑开始时清掉上一次的临时标签
+        setIntent(intent)
+        endmceBridgeParsed = false
+        loadPathDone = false
+        parseEndmceBridgeIntent()
+    }
+
+    private fun saveAndReturnToEndmce() {
+        val bridge = com.endpix.nativeapp.ui.EndmceBridge
+        val target = bridge.targetPath
+        val targetUri = bridge.targetUri
+        if ((target.isNullOrBlank() && targetUri.isNullOrBlank()) || bridge.busy) return
+        val returnArg = if (!targetUri.isNullOrBlank()) targetUri!! else target!!
+        bridge.busy = true
+        bridge.status = i18n("正在保存…")
+        Thread {
+            var ok = false
+            var err = ""
+            try {
+                val tmp = java.io.File(cacheDir, "endmce_return.png")
+                if (tmp.exists()) tmp.delete()
+                val r = try {
+                    nativeExportPng(tmp.absolutePath, 1)
+                } catch (e: Throwable) {
+                    "err ${e.message}"
+                }
+                if (!r.startsWith("ok") || !tmp.exists() || tmp.length() <= 0L) {
+                    err = if (r.startsWith("ok")) "导出失败" else r
+                } else {
+                    val out = if (!targetUri.isNullOrBlank()) {
+                        java.io.File(cacheDir, "endmce_return_out.bin")
+                    } else {
+                        java.io.File(target!!)
+                    }
+                    out.parentFile?.mkdirs()
+                    val extName = if (!targetUri.isNullOrBlank()) {
+                        bridge.displayName.ifBlank { "image.png" }
+                    } else {
+                        out.name
+                    }
+                    val ext = extName.substringAfterLast('.', "").lowercase()
+                    val part = java.io.File(out.parentFile, out.name + ".part")
+                    if (part.exists()) part.delete()
+                    if (ext.isEmpty() || ext == "png") {
+                        try {
+                            tmp.copyTo(part, overwrite = true)
+                            ok = part.length() > 0
+                        } catch (e: Throwable) {
+                            err = e.message ?: "写入失败"
+                            ok = false
+                        }
+                    } else {
+                        val bmp = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath)
+                        if (bmp == null) {
+                            err = "解码失败"
+                        } else {
+                            val fmt = when (ext) {
+                                "jpg", "jpeg" -> android.graphics.Bitmap.CompressFormat.JPEG
+                                "webp" -> if (android.os.Build.VERSION.SDK_INT >= 30)
+                                    android.graphics.Bitmap.CompressFormat.WEBP_LOSSLESS
+                                else android.graphics.Bitmap.CompressFormat.WEBP
+                                else -> android.graphics.Bitmap.CompressFormat.PNG
+                            }
+                            try {
+                                part.outputStream().use { os -> ok = bmp.compress(fmt, 100, os) }
+                            } catch (e: Throwable) {
+                                err = e.message ?: "写入失败"
+                                ok = false
+                            }
+                            bmp.recycle()
+                        }
+                    }
+                    if (ok) {
+                        if (out.exists()) out.delete()
+                        if (!part.renameTo(out)) {
+                            try {
+                                part.copyTo(out, overwrite = true)
+                                part.delete()
+                                ok = true
+                            } catch (e: Throwable) {
+                                err = e.message ?: "写入失败"
+                                ok = false
+                            }
+                        }
+                    }
+                    if (!ok && part.exists()) part.delete()
+                    if (ok && !targetUri.isNullOrBlank()) {
+                        try {
+                            val outUri = android.net.Uri.parse(targetUri)
+                            val os = try {
+                                contentResolver.openOutputStream(outUri, "wt")
+                            } catch (_: Throwable) {
+                                contentResolver.openOutputStream(outUri, "w")
+                            }
+                            if (os == null) {
+                                ok = false
+                                err = "无法写入返回图像"
+                            } else {
+                                os.use { o ->
+                                    out.inputStream().use { ins -> ins.copyTo(o) }
+                                    o.flush()
+                                }
+                            }
+                        } catch (e: Throwable) {
+                            ok = false
+                            err = e.message ?: "写入失败"
+                        }
+                        try { out.delete() } catch (_: Throwable) { }
+                    }
+                }
+            } catch (e: Throwable) {
+                err = e.message ?: "保存失败"
+                ok = false
+            }
+            runOnUiThread {
+                bridge.busy = false
+                if (ok) {
+                    // 临时标签不再滞留 endpix: 返回 endmce 前关闭它(只有一个标签时重置为空画布)
+                    discardEndmceBridgeTab()
+                    bridge.reset()
+                    intent?.let { i ->
+                        i.removeExtra("endmceReturn")
+                        i.removeExtra("endmceTarget")
+                        i.removeExtra("endmceTargetUri")
+                        i.removeExtra("endmceOriginal")
+                        i.removeExtra("endmceName")
+                    }
+                    android.widget.Toast.makeText(this,
+                        i18n("已保存，正在返回 endmce"), android.widget.Toast.LENGTH_SHORT).show()
+                    try {
+                        val li = android.content.Intent().apply {
+                            setClassName("com.endmce.app", "com.endmce.app.MainActivity")
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            putExtra("endmceBridgeFile", returnArg)
+                            bridge.originalPath?.let { putExtra("endmceBridgeOriginal", it) }
+                        }
+                        startActivity(li)
+                    } catch (e: Throwable) {
+                        android.widget.Toast.makeText(this,
+                            i18n("无法打开 endmce：${e.message}"), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    bridge.status = i18n("保存失败：$err")
+                    android.widget.Toast.makeText(this,
+                        i18n("保存失败：$err"), android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     override fun onResume() {
         super.onResume()
+        parseEndmceBridgeIntent()
         handler.removeCallbacks(durableSaveRunnable)
         handler.postDelayed(durableSaveRunnable, 600)   // 前台持续自动落盘
         com.endpix.nativeapp.ui.BrowserHub.onHostResume()
@@ -11147,6 +11420,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }, 1500)
         }
         if (!started || !nativeIsAlive()) ensureEngineStarted() else nativeRequestRedraw()
+        if (!com.endpix.nativeapp.ui.EndmceBridge.active && endmceBridgeTabId >= 0) {
+            discardEndmceBridgeTab()   // 普通启动时清理上次未保存返回而残留的临时标签
+        }
+        cleanupLegacyEndmceTabs()   // 清理旧版本遗留的 endmce 时间戳临时标签
         if (com.endpix.nativeapp.ui.FeatureGate.WHITE_NOISE) {
             com.endpix.nativeapp.ui.NatureNoise.resumeEngine(noiseMixState.value)
         } else {
@@ -11156,12 +11433,27 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         // 正式包通道: --es loadPath <路径> 启动即加载(供真机自动化导入地图/图片)
         if (!loadPathDone) {
-            val lp = intent?.getStringExtra("loadPath")
+            val lp = intent?.getStringExtra("loadUri")?.takeIf { it.isNotBlank() }
+                ?: intent?.getStringExtra("loadPath")
+            android.util.Log.i("EndpixLoad", "loadPath check lp=${lp?.take(80)} done=$loadPathDone")
             if (!lp.isNullOrBlank()) {
                 loadPathDone = true
+                val bridge = com.endpix.nativeapp.ui.EndmceBridge
+                val fromEndmce = bridge.active &&
+                    (lp == bridge.targetPath || lp == bridge.targetUri)
                 handler.postDelayed({
-                    try { doLoadFile(android.net.Uri.fromFile(java.io.File(lp))) } catch (_: Throwable) { }
+                    try {
+                        val u = if (lp.startsWith("content://")) {
+                            android.net.Uri.parse(lp)
+                        } else {
+                            android.net.Uri.fromFile(java.io.File(lp))
+                        }
+                        doLoadFile(u, fromEndmce = fromEndmce)
+                    } catch (_: Throwable) {
+                        if (fromEndmce) endmcePendingImport = false
+                    }
                 }, 1200)
+                intent?.removeExtra("loadUri")
                 intent?.removeExtra("loadPath")
             }
         }
