@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -92,15 +93,18 @@ fun CanvasTabBar(
     var renameTab by remember { mutableStateOf<UiTab?>(null) }
     var addMenu by remember { mutableStateOf(false) }
     var nonce by remember { mutableIntStateOf(0) }
+    var barHpx by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(2500); nonce++ }
     }
+    Box(modifier) {
     Row(
-        modifier
+        Modifier
             .epSoftShadow(RoundedCornerShape(4.dp), elevation = 8.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0xE6161B22), RoundedCornerShape(4.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp)),
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .onGloballyPositioned { barHpx = it.size.height },
         verticalAlignment = Alignment.CenterVertically
     ) {
         val tabCtx = androidx.compose.ui.platform.LocalContext.current
@@ -376,10 +380,59 @@ fun CanvasTabBar(
         }
         }
     }
+    // 当前地图层显示: 挂在标签栏左下角(继承标签栏同款外阴影)
+    if (MapHub.visible && !ReplayHub.visible && barHpx > 0) {
+        MapLayerTabBadge(
+            Modifier.align(Alignment.TopStart)
+                .offset { IntOffset(0, barHpx - 1) }
+        )
+    }
+    }
     renameTab?.let { t ->
         RenameTabDialog(t, onDismiss = { renameTab = null },
             onOk = { name -> renameTab = null; onRename(t.id, name) },
             onCloseTab = { renameTab = null; onClose(t.id) })
+    }
+}
+
+/** 当前地图层显示: 附在标签栏左下角, 继承标签栏同样的柔和外阴影. */
+@Composable
+private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
+    if (ReplayHub.visible) return
+    val ln = MapHub.layerCount.coerceAtLeast(1)
+    val la = (MapHub.activeLayer + 1).coerceIn(1, ln)
+    val meta = MapHub.layerMeta.getOrNull(la - 1)
+    val rawName = meta?.name?.ifBlank { i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la") }
+        ?: i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la")
+    val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
+    val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
+    val layerTxt = i18n("$shortName·$typeName 层$la/$ln",
+        "$shortName·$typeName Layer $la/$ln",
+        "$shortName·$typeName Lap. $la/$ln", "$shortName·$typeName Слой $la/$ln")
+    val gs: Pair<String, Color>? = if (MapHub.draftKind == 0 && MapHub.groundLayer >= 0 &&
+        MapHub.activeLayer == MapHub.groundLayer && MapHub.groundTotal > 0) {
+        val full = MapHub.groundMissing <= 0
+        (if (full) i18n("铺满", "Full", "Penuh", "Заполнено")
+         else i18n("未满", "Not full", "Belum penuh", "Не заполнено")) to
+            (if (full) Color(0xFF3FB950) else Ep.DangerSoft)
+    } else null
+    val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+    Row(
+        modifier
+            .epSoftShadow(shape, elevation = 8.dp)
+            .clip(shape)
+            .background(Color(0xE6161B22), shape)
+            .border(1.dp, Ep.Line, shape)
+            .padding(start = 7.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (gs != null) {
+            Text(gs.first, color = gs.second, fontSize = 8.5.sp, lineHeight = 9.sp,
+                maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(layerTxt, color = Ep.Text, fontSize = 8.5.sp, lineHeight = 9.sp,
+            maxLines = 1, softWrap = false)
     }
 }
 

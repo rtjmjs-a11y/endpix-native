@@ -64,7 +64,7 @@ fun MapEditorChrome(
         // 右侧第 1 行: 图层显示模式按钮(全部/堆积/单层 单按钮循环), 位于选地块区上方
         MapRightLayerDisplayModeButton(
             Modifier.align(Alignment.CenterEnd)
-                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .padding(end = EpLayout.edge)
                 .offset(y = MapRightDisplayModeOffsetY)
         )
         // 右侧第 2~4 行: 3 个固定非空地块快捷片(与左栏第 2~4 行对齐)
@@ -76,13 +76,13 @@ fun MapEditorChrome(
         // 右侧第 5 行: 触发器按钮(仅地图显示; 组装块/平铺化隐藏)
         MapRightTriggerButton(
             Modifier.align(Alignment.CenterEnd)
-                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .padding(end = EpLayout.edge)
                 .offset(y = MapRightTriggerOffsetY)
         )
         // 右侧第 6 行: 切换工作区按钮(所有工作区都显示, 用于进入/退出组装块等)
         MapWorkspaceSwitchButton(
             Modifier.align(Alignment.CenterEnd)
-                .padding(end = EpLayout.edge + (EpLayout.swatch - EpLayout.btn) / 2f)
+                .padding(end = EpLayout.edge)
                 .offset(y = MapWorkspaceSwitchOffsetY)
         )
         // 工作区子菜单(地图 / 组装块, 已去掉平铺化), 面板与切换按钮中心对齐
@@ -296,7 +296,7 @@ private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        EpIcon(9, Ep.Text, size = 15.dp)
+        EpIcon(9, Ep.Text, size = 19.dp)
         Spacer(Modifier.height(1.dp))
         Text(
             label,
@@ -495,8 +495,8 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val autoIds = MapHub.allTilingCenterIds()
 
     Column(
-        modifier.width(EpLayout.swatch),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        modifier.width(EpLayout.btn),
+        verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)
     ) {
         for (i in 0 until 3) {
             val id = shortcutIds.getOrNull(i)
@@ -516,7 +516,7 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
             } else {
                 // 空槽位保持 3 个快捷按钮的排列稳定; 没有图集时点它直接进图集总览
                 Box(
-                    Modifier.size(EpLayout.swatch)
+                    Modifier.size(EpLayout.btn)
                         .epButtonSurface(Ep.Panel2.copy(alpha = 0.45f), RoundedCornerShape(2.dp), 3.dp)
                         .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
                         .epClickable(interactionSource = null, indication = null) {
@@ -633,7 +633,7 @@ private fun MapTileCell(
         }
     }
     Box(
-        Modifier.size(EpLayout.swatch)
+        Modifier.size(EpLayout.btn)
             .epButtonSurface(Ep.Panel2, RoundedCornerShape(2.dp), 4.dp)
             .border(
                 if (selected) 2.dp else 1.dp,
