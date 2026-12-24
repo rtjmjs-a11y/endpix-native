@@ -112,9 +112,10 @@ static const char* MARK_FS =
     "#version 300 es\n"
     "precision mediump float;\n"
     "uniform sampler2D uTex;\n"
+    "uniform float uAlpha;\n"
     "in vec2 vUv;\n"
     "out vec4 o;\n"
-    "void main(){ o = texture(uTex, vUv); }\n";
+    "void main(){ vec4 c = texture(uTex, vUv); o = vec4(c.rgb, c.a * uAlpha); }\n";
 
 static GLuint compileMap(GLenum t, const char* src) {
     GLuint s = glCreateShader(t);
@@ -238,6 +239,7 @@ void MapRenderer::init() {
         muInset_ = glGetUniformLocation(markProg_, "uInset");
         muScreen_ = glGetUniformLocation(markProg_, "uScreen");
         muTex_ = glGetUniformLocation(markProg_, "uTex");
+        muAlpha_ = glGetUniformLocation(markProg_, "uAlpha");
         glGenBuffers(1, &markVbo_);
     }
     ready_ = true;
@@ -429,6 +431,45 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     if (v.chkOn) {
         patDraw(0, mapW, mapH, (float)std::max(1, v.chkCell),
                 v.chkA, v.chkB, v.gridColor, 0.f, 1.f);
+    }
+
+    // 背景板: 棋盘/底色之上、地块/网格之下(此前被 solidQuad 底色整屏盖住导致地图里看不到)
+    if (v.bgPlateOn && v.bgPlateTex && v.bgPlateW > 0.5f && v.bgPlateH > 0.5f &&
+        v.bgPlateOpacity > 0.001f) {
+        // 与画布一致裁剪在地图边界 0..mapW / 0..mapH 内, 并同步换算 UV
+        const float x0 = v.bgPlateX, y0 = v.bgPlateY;
+        const float x1 = x0 + v.bgPlateW, y1 = y0 + v.bgPlateH;
+        const float rx0 = std::max(x0, 0.f), ry0 = std::max(y0, 0.f);
+        const float rx1 = std::min(x1, mapW), ry1 = std::min(y1, mapH);
+        if (rx1 > rx0 && ry1 > ry0) {
+            const float u0 = (rx0 - x0) / v.bgPlateW, u1 = (rx1 - x0) / v.bgPlateW;
+            const float v0 = (ry0 - y0) / v.bgPlateH, v1 = (ry1 - y0) / v.bgPlateH;
+            const float verts[24] = {
+                rx0, ry0, u0, v0,  rx1, ry0, u1, v0,  rx1, ry1, u1, v1,
+                rx0, ry0, u0, v0,  rx1, ry1, u1, v1,  rx0, ry1, u0, v1
+            };
+            glUseProgram(markProg_);
+            glUniform1f(muZoom_, v.zoom);
+            glUniform2f(muPan_, v.panX, v.panY);
+            glUniform2f(muInset_, v.inL, v.inT);
+            glUniform2f(muScreen_, (float)v.vw, (float)v.vh);
+            glUniform1i(muTex_, 0);
+            glUniform1f(muAlpha_, std::max(0.f, std::min(1.f, v.bgPlateOpacity)));
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, v.bgPlateTex);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glBindBuffer(GL_ARRAY_BUFFER, markVbo_);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+            glEnableVertexAttribArray((GLuint)maPos_);
+            glVertexAttribPointer((GLuint)maPos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+            glEnableVertexAttribArray((GLuint)maUv_);
+            glVertexAttribPointer((GLuint)maUv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glDisableVertexAttribArray((GLuint)maPos_);
+            glDisableVertexAttribArray((GLuint)maUv_);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
     }
 
     if (doc.atlasRev != atlasRev_ || !atlasTex_) uploadAtlas(doc, &atlasTex_, &atlasW_, &atlasH_, &atlasRev_);
@@ -723,6 +764,7 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
                 glUniform2f(muInset_, v.inL, v.inT);
                 glUniform2f(muScreen_, (float)v.vw, (float)v.vh);
                 glUniform1i(muTex_, 0);
+                glUniform1f(muAlpha_, 1.f);
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, markTex_);
                 glEnable(GL_BLEND);

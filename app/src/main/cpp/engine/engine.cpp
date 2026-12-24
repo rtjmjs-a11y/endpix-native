@@ -1072,6 +1072,15 @@ MapViewParams Engine::mapViewParams() const {
     v.gridColor = mapGridColor_.load();
     v.gridAlpha = mapGridAlpha_.load();
     v.gridLineW = mapGridLineW_.load();
+    // 背景板(slot 1=地图): MapRenderer 把它画在棋盘格之上、地块之下
+    {
+        bool bon = false;
+        unsigned btex = 0;
+        display_.getBackground(1, &bon, &btex, &v.bgPlateX, &v.bgPlateY,
+                               &v.bgPlateW, &v.bgPlateH, &v.bgPlateOpacity);
+        v.bgPlateOn = bon && btex != 0;
+        v.bgPlateTex = (GLuint)btex;
+    }
     // 选中触发器: 引擎按时间驱动脉冲(主人设备动画时长缩放=0, Compose 动画不可见)
     v.selLayer = mapSelObjLayer_.load();
     v.selId = mapSelObjId_.load();

@@ -33,6 +33,11 @@ struct MapViewParams {
     bool tilingMarksOn = false;
     uint32_t tilingRoleIds[13] = {0};
     uint32_t tilingRoleMask = 0x1FFFu; // bit i=1: 显示角色 i (按当前外八/内四方向筛选)
+    // 背景板: 画在棋盘/底色之上、地块之下(与画布一致); 矩形为地图世界坐标(像素)
+    bool bgPlateOn = false;
+    GLuint bgPlateTex = 0;
+    float bgPlateX = 0.f, bgPlateY = 0.f, bgPlateW = 0.f, bgPlateH = 0.f;
+    float bgPlateOpacity = 0.f;
 };
 
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.
@@ -62,6 +67,7 @@ private:
     GLuint markProg_ = 0, markVbo_ = 0, markTex_ = 0;
     int markTexW_ = 0, markTexH_ = 0;
     GLint maPos_ = -1, maUv_ = -1, muZoom_ = -1, muPan_ = -1, muInset_ = -1, muScreen_ = -1, muTex_ = -1;
+    GLint muAlpha_ = -1;
     GLint paPos_ = -1, puZoom_ = -1, puPan_ = -1, puInset_ = -1, puScreen_ = -1;
     GLint puRect_ = -1, puCell_ = -1, puColA_ = -1, puColB_ = -1, puMode_ = -1;
     GLint puTileWH_ = -1, puGColor_ = -1, puGAlpha_ = -1, puGLine_ = -1;

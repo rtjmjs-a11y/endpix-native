@@ -947,6 +947,24 @@ void GlDisplay::setBackgroundParams(int slot, bool on, float x, float y, float w
     bgOp_[slot] = std::max(0.f, std::min(1.f, opacity));
 }
 
+void GlDisplay::getBackground(int slot, bool* on, unsigned* tex, float* x, float* y,
+                              float* w, float* h, float* opacity) const {
+    if (slot < 0 || slot > 1) {
+        if (on) *on = false;
+        if (tex) *tex = 0;
+        return;
+    }
+    const bool valid = bgOn_[slot] && bgWpx_[slot] > 0 && bgHpx_[slot] > 0 &&
+                       bgWf_[slot] > 0.5f && bgHf_[slot] > 0.5f && bgOp_[slot] > 0.001f;
+    if (on) *on = valid;
+    if (tex) *tex = bgTex_[slot];
+    if (x) *x = bgX_[slot];
+    if (y) *y = bgY_[slot];
+    if (w) *w = bgWf_[slot];
+    if (h) *h = bgHf_[slot];
+    if (opacity) *opacity = bgOp_[slot];
+}
+
 void GlDisplay::draw() {
     if (surf_ == EGL_NO_SURFACE) return;
     drawBackdrop(false, false);

@@ -34,6 +34,9 @@ public:
     void setBackgroundImage(int slot, const uint32_t* px, int w, int h);
     void clearBackgroundImage(int slot);
     void setBackgroundParams(int slot, bool on, float x, float y, float w, float h, float opacity);
+    // 取某槽位当前可绘制的背景板信息(地图场景由 MapRenderer 在棋盘格之上、地块之下绘制)
+    void getBackground(int slot, bool* on, unsigned* tex, float* x, float* y,
+                       float* w, float* h, float* opacity) const;
     void useBackground(int slot) { bgActive_ = (slot == 1) ? 1 : 0; }
     void present();
     // 2.5D 旋转查看的 GPU 分层路径: 每层一张纹理, 按浮点错位绘制(最近邻),
