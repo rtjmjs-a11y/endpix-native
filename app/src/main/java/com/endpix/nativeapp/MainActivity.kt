@@ -129,10 +129,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val samExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val samReq = java.util.concurrent.atomic.AtomicInteger(0)
     private var samPreviewPending = false
-    private var audioPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
-    private var audioOggLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
-    private var audioWavLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
-    private var audioSrcUri: android.net.Uri? = null
     private var mapBase64Launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -6440,93 +6436,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return out.distinct().toTypedArray()
     }
 
-    // ---- 音效转换器 ----
-    private fun probeAudioFile(uri: android.net.Uri) {
-        audioSrcUri = uri
-        val hub = com.endpix.nativeapp.ui.AudioHub
-        hub.srcUri = uri
-        hub.error = ""
-        hub.busy = true
-        val name = displayName(uri)
-        Thread {
-            try {
-                val p = com.endpix.nativeapp.audio.AudioConvert.probe(this, uri, name)
-                runOnUiThread {
-                    hub.srcName = name
-                    hub.srcExt = name.substringAfterLast('.', "").lowercase()
-                    hub.srcContainer = p.container
-                    hub.srcCodec = p.codec
-                    hub.srcMismatch = p.mismatch
-                    hub.sampleRate = p.sampleRate
-                    hub.channels = p.channels
-                    hub.durationMs = p.durationMs
-                    hub.bitrateKbps = p.bitrateKbps
-                    hub.hasSrc = true
-                    hub.busy = false
-                    hub.progress = 0
-                }
-            } catch (e: Throwable) {
-                runOnUiThread {
-                    hub.hasSrc = false
-                    hub.busy = false
-                    hub.error = i18n("读取失败: ") + (e.message ?: i18n("未知错误"))
-                }
-            }
-        }.start()
-    }
-
-    private fun doAudioConvert(outUri: android.net.Uri, fmt: String) {
-        // SAF 另存会让 Activity 重建: 源 URI 从全局 hub 取, 不能读 Activity 字段
-        val uri = com.endpix.nativeapp.ui.AudioHub.srcUri ?: return
-        val hub = com.endpix.nativeapp.ui.AudioHub
-        if (hub.busy) return
-        hub.busy = true
-        hub.progress = 0
-        hub.error = ""
-        val kbps = hub.oggKbps
-        val mono = hub.oggMono
-        Thread {
-            try {
-                var lastPct = -1
-                val onP: (Int) -> Unit = { p ->
-                    val pc = p.coerceIn(0, 100)
-                    if (pc != lastPct) {
-                        lastPct = pc
-                        runOnUiThread { hub.progress = pc }
-                    }
-                }
-                if (fmt == "WAV") {
-                    com.endpix.nativeapp.audio.AudioConvert.toWav(this, uri, outUri, onP)
-                } else {
-                    // OGG Opus: mono=true 强制单声道(最强压缩), 否则保持源声道
-                    com.endpix.nativeapp.audio.AudioConvert.toOgg(
-                        this, uri, outUri, kbps, if (mono) 1 else 0, onP
-                    )
-                }
-                runOnUiThread {
-                    hub.busy = false
-                    hub.progress = 100
-                    val chTxt = if (mono) i18n("单声道") else i18n("保持源声道")
-                    val msg = if (fmt == "WAV") i18n("已导出 WAV（无损 PCM16）",
-                        "Exported WAV (lossless PCM16)", "WAV diekspor (PCM16 lossless)", "Экспортированный WAV (без потерь PCM16)")
-                    else i18n("已导出 OGG（Opus ${kbps}k · $chTxt）",
-                        "Exported OGG (Opus ${kbps}k · $chTxt)", "OGG diekspor (Opus ${kbps}k · $chTxt)", "Экспортированный OGG (Opus ${kbps}k · $chTxt)")
-                    android.widget.Toast.makeText(
-                        this,
-                        msg,
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-            } catch (e: Throwable) {
-                runOnUiThread {
-                    hub.busy = false
-                    hub.error = i18n("转换失败: ") + (e.message ?: i18n("未知错误"))
-                    android.widget.Toast.makeText(this, i18n("转换失败: ${e.message}", "Conversion failed: ${e.message}", "Konversi gagal: ${e.message}", "Преобразование не удалось: ${e.message}"), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
-    }
-
     private fun isSnapFile(f: java.io.File): Boolean = try {
         f.inputStream().use { ins ->
             val h = ByteArray(4)
@@ -9308,9 +9217,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         exportBase64Launcher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) doExportBase64(uri)
         }
-        audioPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) probeAudioFile(uri)
-        }
         mapBase64Launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadMapBase64File(uri)
         }
@@ -9343,12 +9249,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 }.start()
             }
-        }
-        audioOggLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/ogg")) { uri ->
-            if (uri != null) doAudioConvert(uri, "OGG")
-        }
-        audioWavLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
-            if (uri != null) doAudioConvert(uri, "WAV")
         }
         templateImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importTemplate(uri)
@@ -9567,15 +9467,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             bgImageLauncher?.launch(arrayOf("image/*"))
         }
         com.endpix.nativeapp.ui.BackgroundPlateHub.apply = { map -> applyBackgroundPlate(map) }
-        // 音效转换器: 选文件 / 按输出格式启动另存
-        com.endpix.nativeapp.ui.AudioHub.onPick = {
-            audioPickLauncher?.launch(arrayOf("audio/*", "application/octet-stream", "application/ogg"))
-        }
-        com.endpix.nativeapp.ui.AudioHub.onConvert = {
-            if (com.endpix.nativeapp.ui.AudioHub.outFormat == "WAV")
-                audioWavLauncher?.launch("endpix.wav")
-            else audioOggLauncher?.launch("endpix.ogg")
-        }
         com.endpix.nativeapp.ui.ProxyHub.init(this)
         installShortcutHandlers()   // 左下快捷键短按/长按动作表
 
@@ -10421,8 +10312,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 com.endpix.nativeapp.ui.ImageImportDialog()
                 // SAM 复古语音
                 com.endpix.nativeapp.ui.SamDialog()
-                // 音效转换器(OGG/WAV)
-                com.endpix.nativeapp.ui.AudioDialog()
                 // LDtk 项目关卡选择
                 com.endpix.nativeapp.ui.LdtkLevelsDialog()
                 // Rusted Warfare APK/地图选择

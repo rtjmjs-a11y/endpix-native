@@ -362,8 +362,8 @@ fun CanvasTabBar(
                             BrowserHub.open(tabCtx)
                             onBrowserSelect()
                         }
-                        // 额外工具(SAM / 白噪音 / 音效转换): 每项最多一个独立面板
-                        TabMenuRow(90, i18n("额外工具"), i18n("SAM / 白噪音 / 音效转换")) {
+                        // 额外工具(SAM / 白噪音): 每项最多一个独立面板
+                        TabMenuRow(90, i18n("额外工具"), i18n("SAM / 白噪音", "SAM / White noise", "SAM / White noise", "СЭМ / Белый шум")) {
                             addMenu = false
                             onExtraTools()
                         }

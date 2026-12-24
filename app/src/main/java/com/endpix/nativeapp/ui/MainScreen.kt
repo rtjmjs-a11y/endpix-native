@@ -1077,7 +1077,6 @@ fun MainScreen(
                 open = showExtraTools,
                 onSam = { showExtraTools = false; SamHub.open = true },
                 onNoise = { showExtraTools = false; showNoisePanel = true },
-                onAudio = { showExtraTools = false; AudioHub.open = true },
                 onClose = { showExtraTools = false }
             )
         }

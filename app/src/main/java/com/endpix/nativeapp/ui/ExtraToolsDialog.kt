@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 
 /**
- * 标签栏「额外工具」面板: SAM 复古语音 / 白噪音 / 音效转换。
+ * 标签栏「额外工具」面板: SAM 复古语音 / 白噪音。
  * 这里只负责转发点击, 不自己关闭面板; 关闭由调用方在各回调里处理,
  * 点面板外部或右上角 ✕ 走 onClose。扁平风格: 纯色 + 1dp 边框 + 6dp 圆角。
  */
@@ -25,7 +25,6 @@ fun ExtraToolsDialog(
     open: Boolean,
     onSam: () -> Unit,
     onNoise: () -> Unit,
-    onAudio: () -> Unit,
     onClose: () -> Unit,
 ) {
     if (!open) return
@@ -44,14 +43,13 @@ fun ExtraToolsDialog(
                         .epClickable(interactionSource = null, indication = null) { onClose() }
                         .padding(horizontal = 6.dp, vertical = 2.dp), size = 14.dp)
             }
-            Text(i18n("SAM · 白噪音 · 音效转换"), color = Ep.Sub, fontSize = 8.5.sp,
+            Text(i18n("SAM · 白噪音", "SAM · White noise", "SAM · White noise", "СЭМ · Белый шум"),
+                color = Ep.Sub, fontSize = 8.5.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             ExtraToolCard(90, i18n("SAM 复古语音"), i18n("本地合成，可调音高/速度并导出 WAV"), onSam)
             Spacer(Modifier.height(6.dp))
             ExtraToolCard(98, i18n("白噪音"), i18n("雨 / 风 / 浪 / 火 混音与环境声"), onNoise)
-            Spacer(Modifier.height(6.dp))
-            ExtraToolCard(99, i18n("音效转换"), i18n("任意格式自纠正 · OGG 最强压缩 / WAV"), onAudio)
         }
     }
 }
