@@ -968,6 +968,28 @@ bool Engine::mapGroundFillSync(int out[5]) {
     return ok;
 }
 
+bool Engine::mapGroundRegionsSync(std::vector<int32_t>& out) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncRegionsOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({163, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        out = std::move(mapSyncRegionsOut_);
+        mapSyncRegionsOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncSelCut_ = cut;
@@ -3961,6 +3983,79 @@ void Engine::handleMapAction(const Ev& e) {
             mapSyncDone_ = true;
         }
         mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 163) {   // Ground 层未填充连通区域(点击未满/导出前闪烁定位)
+        const int gl = mapDoc_.groundLayerIndex();
+        int missing = 0, total = 0;
+        std::vector<MapDoc::GroundFillRegion> regions;
+        if (gl >= 0) {
+            mapDoc_.groundFillRegions(gl, missing, total, regions);
+        } else {
+            total = std::max(0, mapDoc_.wTiles) * std::max(0, mapDoc_.hTiles);
+        }
+        int firstX = -1, firstY = -1;
+        if (!regions.empty() && !regions[0].cells.empty()) {
+            firstX = regions[0].cells[0].first;
+            firstY = regions[0].cells[0].second;
+        }
+        mapGroundStatsLayer_ = gl;
+        mapGroundStatsRev_ = mapDoc_.rev;
+        mapGroundStatsAtlasRev_ = mapDoc_.atlasRev;
+        mapGroundStatsW_ = mapDoc_.wTiles;
+        mapGroundStatsH_ = mapDoc_.hTiles;
+        mapGroundStatsTickMs_ = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        mapGroundLayerA_.store(gl);
+        mapGroundMissingA_.store(missing);
+        mapGroundTotalA_.store(total);
+        mapGroundFirstXA_.store(firstX);
+        mapGroundFirstYA_.store(firstY);
+        std::vector<int32_t> out;
+        int totalCells = 0;
+        for (const auto& r : regions) totalCells += r.count;
+        out.reserve((size_t)5 + regions.size() * 6 + (size_t)totalCells * 2);
+        out.push_back(gl);
+        out.push_back(missing);
+        out.push_back(total);
+        out.push_back((int32_t)regions.size());
+        out.push_back(totalCells);
+        int cellStart = 0;
+        for (const auto& r : regions) {
+            out.push_back(r.x0);
+            out.push_back(r.y0);
+            out.push_back(r.x1);
+            out.push_back(r.y1);
+            out.push_back(r.count);
+            out.push_back(cellStart);
+            cellStart += r.count;
+        }
+        for (const auto& r : regions) {
+            for (const auto& c : r.cells) {
+                out.push_back(c.first);
+                out.push_back(c.second);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncRegionsOut_ = std::move(out);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 164) {   // Ground 未填充区域聚焦: 平滑动画到目标地图视口
+        if (e.x > 0.0001f) {
+            viewAnimTZ_ = e.x;
+            viewAnimTPX_ = e.y;
+            viewAnimTPY_ = e.z;
+            viewAnimZoom_ = true;
+            viewAnimTau_ = 0.16f;
+            viewAnimLastT_ = std::chrono::steady_clock::now();
+            viewAnimActive_ = true;
+            mapViewDirty_ = true;
+        }
         return;
     }
     if (e.action == 129) {   // 框选裁剪/复制: 选区地块 -> 剪贴板; cut 时清空并记录一步撤销
@@ -8435,7 +8530,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 162 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 164 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

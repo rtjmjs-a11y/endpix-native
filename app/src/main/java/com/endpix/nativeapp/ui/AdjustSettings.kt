@@ -493,6 +493,8 @@ private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
          else i18n("未满", "Not full", "Belum penuh", "Не заполнено")) to
             (if (full) Color(0xFF3FB950) else Ep.DangerSoft)
     } else null
+    // 未满时可点击: 平滑移动/缩放到未填充区域并红白闪烁
+    val groundNotFull = gs != null && MapHub.groundMissing > 0
     val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
     Row(
         modifier
@@ -500,6 +502,11 @@ private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
             .clip(shape)
             .background(Color(0xE6161B22), shape)
             .border(1.dp, Ep.Line, shape)
+            .then(
+                if (groundNotFull) Modifier.epClickable(interactionSource = null, indication = null) {
+                    MapHub.onFocusGroundMissing?.invoke()
+                } else Modifier
+            )
             .padding(start = 7.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

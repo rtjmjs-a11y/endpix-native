@@ -251,6 +251,11 @@ public:
     bool mapFindTilesSync(int layer, const std::vector<uint32_t>& ids, std::vector<int32_t>& out);
     // Ground 底图层填充统计(同步): out = [groundLayer, missing, total, firstX, firstY]
     bool mapGroundFillSync(int out[5]);
+    // Ground 层未填充连通区域(同步):
+    // [layer, missing, total, regionCount, totalCells,
+    //  (x0,y0,x1,y1,count,cellStart) * regionCount,
+    //  (x,y) * totalCells]
+    bool mapGroundRegionsSync(std::vector<int32_t>& out);
     // Ground 填充统计(读渲染线程缓存原子量, 不排队)
     void mapGroundFillInfo(int out[5]) const {
         out[0] = mapGroundLayerA_.load();
@@ -300,6 +305,11 @@ public:
     void requestMapSetView(float z, float panX, float panY) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({138, z, panX, panY});
+    }
+    // Ground 未填充区域聚焦: 平滑动画到指定地图视口(zoom, panX, panY)
+    void requestMapAnimateView(float z, float panX, float panY) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({164, z, panX, panY});
     }
     void requestMapStyle(uint32_t bg, bool border, uint32_t bc,
                          bool chkOn, int chkCell, uint32_t chkA, uint32_t chkB,
@@ -1121,6 +1131,7 @@ private:
     std::vector<uint32_t> mapSyncFindIds_;
     std::vector<int32_t> mapSyncFindOut_;
     std::vector<int> mapSyncGroundOut_;
+    std::vector<int32_t> mapSyncRegionsOut_;
     // 渲染线程 Ground 统计缓存(按 mapDoc_.rev + 图层/尺寸/图集版本变化重算, 节流 120ms)
     uint64_t mapGroundStatsRev_ = 0;
     uint32_t mapGroundStatsAtlasRev_ = 0;

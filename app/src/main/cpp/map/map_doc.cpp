@@ -1296,6 +1296,97 @@ void MapDoc::groundFillStats(int layer, int& missing, int& total,
     }
 }
 
+void MapDoc::groundFillRegions(int layer, int& missing, int& total,
+                               std::vector<GroundFillRegion>& regions) const {
+    missing = 0;
+    total = std::max(0, wTiles) * std::max(0, hTiles);
+    regions.clear();
+    if (layer < 0 || layer >= layerCount || layer >= (int)layers.size()) return;
+    const Layer& lay = layers[(size_t)layer];
+    if (lay.type != 0 || wTiles <= 0 || hTiles <= 0) return;
+    const int W = wTiles, H = hTiles;
+    std::vector<uint8_t> miss((size_t)W * (size_t)H, 0);
+    const int cxN = (W + CHUNK - 1) / CHUNK;
+    const int cyN = (H + CHUNK - 1) / CHUNK;
+    uint32_t lastId = 0xFFFFFFFFu;
+    bool lastVis = false;
+    for (int cy = 0; cy < cyN; cy++) {
+        const int y0 = cy * CHUNK;
+        const int y1 = std::min(H, y0 + CHUNK);
+        for (int cx = 0; cx < cxN; cx++) {
+            const int x0 = cx * CHUNK;
+            const int x1 = std::min(W, x0 + CHUNK);
+            auto it = lay.chunks.find(chunkKey(cx, cy));
+            const std::vector<uint32_t>* c = nullptr;
+            if (it != lay.chunks.end() && it->second.size() >= (size_t)CHUNK_TILES)
+                c = &it->second;
+            if (!c) {
+                for (int y = y0; y < y1; y++) {
+                    uint8_t* drow = &miss[(size_t)y * (size_t)W];
+                    for (int x = x0; x < x1; x++) drow[x] = 1;
+                }
+                continue;
+            }
+            for (int y = y0; y < y1; y++) {
+                const uint32_t* srow = &(*c)[(size_t)(y - y0) * CHUNK];
+                uint8_t* drow = &miss[(size_t)y * (size_t)W];
+                for (int x = x0; x < x1; x++) {
+                    const uint32_t id = srow[x - x0];
+                    bool vis;
+                    if (id == lastId) vis = lastVis;
+                    else {
+                        lastId = id;
+                        lastVis = tileHasVisiblePixels(id);
+                        vis = lastVis;
+                    }
+                    if (!vis) drow[x] = 1;
+                }
+            }
+        }
+    }
+    for (int y = 0; y < H; y++) {
+        const uint8_t* row = &miss[(size_t)y * (size_t)W];
+        for (int x = 0; x < W; x++) if (row[x]) missing++;
+    }
+    if (missing <= 0) return;
+    std::vector<int> stack;
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            const size_t idx = (size_t)y * (size_t)W + (size_t)x;
+            if (miss[idx] != 1) continue;
+            GroundFillRegion r;
+            r.x0 = r.x1 = x;
+            r.y0 = r.y1 = y;
+            stack.clear();
+            stack.push_back((int)idx);
+            miss[idx] = 2;
+            while (!stack.empty()) {
+                const int cur = stack.back();
+                stack.pop_back();
+                const int cx = cur % W, cy = cur / W;
+                r.cells.emplace_back(cx, cy);
+                r.count++;
+                if (cx < r.x0) r.x0 = cx;
+                if (cx > r.x1) r.x1 = cx;
+                if (cy < r.y0) r.y0 = cy;
+                if (cy > r.y1) r.y1 = cy;
+                auto tryPush = [&](int nx, int ny) {
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+                    const size_t ni = (size_t)ny * (size_t)W + (size_t)nx;
+                    if (miss[ni] != 1) return;
+                    miss[ni] = 2;
+                    stack.push_back((int)ni);
+                };
+                tryPush(cx - 1, cy);
+                tryPush(cx + 1, cy);
+                tryPush(cx, cy - 1);
+                tryPush(cx, cy + 1);
+            }
+            regions.push_back(std::move(r));
+        }
+    }
+}
+
 static bool writeAll(int fd, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
     while (n > 0) {

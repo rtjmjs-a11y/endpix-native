@@ -353,6 +353,8 @@ fun MapEditorScreen(
         // 框选工具选区叠层(仅显示选区; 不吃触摸)
         MapMarqueeOverlay()
 
+        // Ground 层未填充区域红白交替闪烁叠层(纯显示; 不吃触摸)
+        MapGroundFlashOverlay()
 
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
         if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust ||

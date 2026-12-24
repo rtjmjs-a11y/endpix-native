@@ -3588,7 +3588,165 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.ProjectCacheHub.bump()
     }
 
-    /** 导出地图前检查 Ground 层是否填满; 未满时提示数量并把视角切到未填充区域. */
+    /**
+     * 聚焦 Ground 层未填充区域: 读取连通区域, 选中最近区域(连续点击且状态未变时按面积从大到小切换),
+     * 平滑动画平移/缩放定位到该区域, 并把区域格子转为横向段交给红白闪烁叠层.
+     * @param advanceCycle 连续点击未满状态时切换到下一个区域; 导出提示时传 false 保持当前/最近区域
+     * @return 是否存在未填充区域
+     */
+    private fun focusGroundMissing(advanceCycle: Boolean = true): Boolean {
+        if (!started) return false
+        val data = try { nativeMapGroundRegions() } catch (_: Throwable) { null } ?: return false
+        if (data.size < 5) return false
+        val layer = data[0]
+        val missing = data[1]
+        val total = data[2]
+        val rc = data[3]
+        val totalCells = data[4]
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (layer >= 0) {
+            hub.groundLayer = layer
+            hub.groundMissing = missing
+            hub.groundTotal = total
+        }
+        if (layer < 0 || missing <= 0 || rc <= 0 || rc > 20000 || totalCells < 0) return false
+        val metaBase = 5
+        val cellsBase = metaBase + rc * 6
+        if (data.size < cellsBase + totalCells * 2) return false
+        val tab = hub.activeTab() ?: return false
+        val tw = tab.tileW
+        val th = tab.tileH
+        if (tw <= 0 || th <= 0) return false
+        // 当前视口 → 视口中心(地块坐标)
+        val v = try { nativeMapView() } catch (_: Throwable) { null }
+        val z0 = if (v != null && v.size >= 7 && v[0] > 0.0001f) v[0] else 1f
+        val panX0 = if (v != null && v.size >= 7) v[1] else 0f
+        val panY0 = if (v != null && v.size >= 7) v[2] else 0f
+        val vw = if (v != null && v.size >= 7) v[3] else 1f
+        val vh = if (v != null && v.size >= 7) v[4] else 1f
+        val inL = if (v != null && v.size >= 7) v[5] else 0f
+        val inT = if (v != null && v.size >= 7) v[6] else 0f
+        val viewCx = (vw * 0.5f - inL) / z0 + panX0
+        val viewCy = (vh * 0.5f - inT) / z0 + panY0
+        val ccx = viewCx / tw
+        val ccy = viewCy / th
+        // 最近的未填充区域(距离相同取面积大的)
+        var nearest = 0
+        var bestDist = Float.MAX_VALUE
+        var bestCount = -1
+        for (i in 0 until rc) {
+            val o = metaBase + i * 6
+            val rx0 = data[o].toFloat()
+            val ry0 = data[o + 1].toFloat()
+            val rx1 = (data[o + 2] + 1).toFloat()
+            val ry1 = (data[o + 3] + 1).toFloat()
+            val dx = when {
+                ccx < rx0 -> rx0 - ccx
+                ccx > rx1 -> ccx - rx1
+                else -> 0f
+            }
+            val dy = when {
+                ccy < ry0 -> ry0 - ccy
+                ccy > ry1 -> ccy - ry1
+                else -> 0f
+            }
+            val d = dx * dx + dy * dy
+            val cnt = data[o + 4]
+            if (d < bestDist - 0.001f || (kotlin.math.abs(d - bestDist) <= 0.001f && cnt > bestCount)) {
+                bestDist = d
+                bestCount = cnt
+                nearest = i
+            }
+        }
+        // 区域顺序: 面积从大到小(同面积先 x 后 y), 连续点击时逐个切换
+        val order = (0 until rc).sortedWith(Comparator { a, b ->
+            val oa = metaBase + a * 6
+            val ob = metaBase + b * 6
+            val ca = data[oa + 4]
+            val cb = data[ob + 4]
+            if (ca != cb) cb.compareTo(ca)
+            else {
+                val ax = data[oa]
+                val bx = data[ob]
+                if (ax != bx) ax.compareTo(bx) else data[oa + 1].compareTo(data[ob + 1])
+            }
+        }).toIntArray()
+        val key = "${hub.activeId}:$layer:$missing:$total:$rc"
+        val now = android.os.SystemClock.uptimeMillis()
+        var pos: Int
+        if (advanceCycle && key == groundFocusCycleKey && now - groundFocusCycleAt < 8000L &&
+            groundFocusCycleOrder.size == rc && groundFocusCyclePos in 0 until rc
+        ) {
+            val prevRegion = groundFocusCycleOrder[groundFocusCyclePos]
+            val pidx = order.indexOf(prevRegion)
+            pos = if (pidx >= 0) (pidx + 1) % rc else 0
+        } else {
+            pos = order.indexOf(nearest).coerceAtLeast(0)
+        }
+        groundFocusCycleKey = key
+        groundFocusCycleOrder = order
+        groundFocusCyclePos = pos
+        groundFocusCycleAt = now
+        val sel = order[pos]
+        val o = metaBase + sel * 6
+        val rx0 = data[o]
+        val ry0 = data[o + 1]
+        val rx1 = data[o + 2]
+        val ry1 = data[o + 3]
+        val cnt = data[o + 4]
+        val cellStart = data[o + 5]
+        // 区域格子 → 横向连续段 [y, x0, x1] (闭区间)
+        val cells = LongArray(cnt)
+        for (i in 0 until cnt) {
+            val co = cellsBase + (cellStart + i) * 2
+            if (co + 1 < data.size) {
+                cells[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
+            }
+        }
+        cells.sort()
+        val runs = ArrayList<Int>(cnt * 2)
+        var i = 0
+        while (i < cnt) {
+            val packed = cells[i]
+            val yy = (packed shr 32).toInt()
+            val x0 = packed.toInt()
+            var x1 = x0
+            i++
+            while (i < cnt && (cells[i] shr 32).toInt() == yy && cells[i].toInt() == x1 + 1) {
+                x1 = cells[i].toInt()
+                i++
+            }
+            runs.add(yy)
+            runs.add(x0)
+            runs.add(x1)
+        }
+        hub.groundFlashRuns = runs.toIntArray()
+        hub.groundFlashSeq = hub.groundFlashSeq + 1
+        // 相机: 按区域外接框(四周扩 2 格)适配视口, 平滑缓冲移动+缩放
+        val padTiles = 2f
+        val regionW = (rx1 - rx0 + 1 + 2f * padTiles) * tw
+        val regionH = (ry1 - ry0 + 1 + 2f * padTiles) * th
+        val visW = (vw - inL).coerceAtLeast(1f)
+        val visH = (vh - inT).coerceAtLeast(1f)
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val padPx = 10f * density
+        val fitZ = minOf(
+            (visW - padPx * 2f) / regionW,
+            (visH - padPx * 2f) / regionH
+        ).coerceAtLeast(0.0005f)
+        val minZ = 2f / tw.toFloat()
+        val targetZ = fitZ.coerceIn(minZ, 12f)
+        val cxPx = (rx0 + rx1 + 1) * 0.5f * tw
+        val cyPx = (ry0 + ry1 + 1) * 0.5f * th
+        val targetPanX = cxPx - ((vw - inL) * 0.5f) / targetZ
+        val targetPanY = cyPx - ((vh - inT) * 0.5f) / targetZ
+        try {
+            nativeMapAnimateView(targetZ, targetPanX, targetPanY)
+        } catch (_: Throwable) { }
+        return true
+    }
+
+    /** 导出地图前检查 Ground 层是否填满; 首次未满时提示并聚焦闪烁, 再次导出则正常继续. */
     private fun checkGroundFilledForExport(): Boolean {
         if (!started) return true
         val info = try { nativeMapGroundFillSync() } catch (_: Throwable) { null } ?: return true
@@ -3596,28 +3754,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val layer = info[0]
         val missing = info[1]
         val total = info[2]
-        val fx = info[3]
-        val fy = info[4]
         val hub = com.endpix.nativeapp.ui.MapHub
         hub.groundLayer = layer
         hub.groundMissing = missing
         hub.groundTotal = total
-        if (layer < 0 || missing <= 0) return true
-        val tab = hub.activeTab()
-        val tw = tab?.tileW ?: 0
-        val th = tab?.tileH ?: 0
-        if (fx >= 0 && fy >= 0 && tw > 0 && th > 0) {
-            try {
-                nativeMapCenterOn((fx + 0.5f) * tw, (fy + 0.5f) * th, 1)
-            } catch (_: Throwable) { }
+        if (layer < 0 || missing <= 0) {
+            groundExportWarnKey = ""
+            return true
         }
+        val key = "${hub.activeId}:$layer:$missing:$total"
+        if (key == groundExportWarnKey) return true   // 已提示过一次: 继续按导出则正常导出
+        groundExportWarnKey = key
+        focusGroundMissing(advanceCycle = false)
         android.widget.Toast.makeText(
             this,
             i18n(
-                "Ground 层未填满：还有 $missing 格未填充（共 $total 格）",
-                "Ground layer is incomplete: $missing tiles missing (of $total)",
-                "Lapisan Ground belum penuh: $missing ubin kosong (dari $total)"
-            , "Слой Ground неполный: отсутствует $missing плиток (из $total)"),
+                "Ground 层未填满：还有 $missing 格未填充（共 $total 格），再次点击导出将继续导出",
+                "Ground layer is incomplete: $missing tiles missing (of $total). Press export again to continue.",
+                "Lapisan Ground belum penuh: $missing ubin kosong (dari $total). Tekan ekspor lagi untuk melanjutkan.",
+                "Слой Ground неполный: отсутствует $missing плиток (из $total). Нажмите экспорт ещё раз, чтобы продолжить."
+            ),
             android.widget.Toast.LENGTH_LONG
         ).show()
         return false
@@ -4465,6 +4621,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             rwTplApkLauncher?.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
+        com.endpix.nativeapp.ui.MapHub.onFocusGroundMissing = {
+            if (started) try { focusGroundMissing() } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapHub.onExportSave = export@ {
             val id = com.endpix.nativeapp.ui.MapHub.activeId
             val tab = com.endpix.nativeapp.ui.MapHub.activeTab()
@@ -8221,6 +8380,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var mapExportId = -1
     private var mapExportPkgLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var mapExportPreviewSeq = 0
+    // Ground 未满导出提示只触发一次(同一地图+同样缺失状态); 再次导出直接正常导出
+    private var groundExportWarnKey = ""
+    // Ground 未填充区域连续点击切换(按面积从大到小)
+    private var groundFocusCycleKey = ""
+    private var groundFocusCycleOrder = IntArray(0)
+    private var groundFocusCyclePos = -1
+    private var groundFocusCycleAt = 0L
     private var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var bgPickMap = false
     private var landscapeImageLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -12035,9 +12201,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapFindTilesInLayer(layer: Int, ids: IntArray): IntArray?
     private external fun nativeMapGroundFill(): IntArray?
     private external fun nativeMapGroundFillSync(): IntArray?
+    private external fun nativeMapGroundRegions(): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
     private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)
+    private external fun nativeMapAnimateView(z: Float, panX: Float, panY: Float)
     private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int,
                                         chkOn: Boolean, chkCell: Int, chkA: Int, chkB: Int,
                                         gridOn: Boolean, gridColor: Int,

@@ -2139,6 +2139,22 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapGroundFillSync(JNIEnv* env, jobj
     return arr;
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapGroundRegions(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::vector<int32_t> v;
+    if (!gEngine->mapGroundRegionsSync(v)) return nullptr;
+    jintArray arr = env->NewIntArray((jsize)v.size());
+    if (arr && !v.empty()) env->SetIntArrayRegion(arr, 0, (jsize)v.size(), (const jint*)v.data());
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapAnimateView(JNIEnv*, jobject,
+                                                             jfloat z, jfloat panX, jfloat panY) {
+    if (gEngine) gEngine->requestMapAnimateView((float)z, (float)panX, (float)panY);
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapView(JNIEnv* env, jobject) {
     if (!gEngine) return nullptr;

@@ -26,6 +26,12 @@ public:
         int flags = 0;   // bit0 实心 / bit1 水 / bit2 危险
     };
 
+    // Ground 层未填充连通区域(4 邻接): 外接框(含) + 格数 + 全部格子
+    struct GroundFillRegion {
+        int x0 = 0, y0 = 0, x1 = -1, y1 = -1, count = 0;
+        std::vector<std::pair<int, int>> cells;
+    };
+
     struct Layer {
         int type = 0;    // 0=瓦片层 1=触发器/对象层
         std::string name;
@@ -131,6 +137,9 @@ public:
     // 统计 Ground 层未填充格数(0 为空); firstX/firstY 为第一个未填充格, 已满为 -1
     void groundFillStats(int layer, int& missing, int& total,
                          int& firstX, int& firstY) const;
+    // 统计并把未填充格按 4 邻接划分为连通区域(用于视角定位与红白闪烁范围)
+    void groundFillRegions(int layer, int& missing, int& total,
+                           std::vector<GroundFillRegion>& regions) const;
 
     const std::vector<uint32_t>* chunk(int layer, int cx, int cy) const;
     std::vector<uint32_t>* chunkForWrite(int layer, int cx, int cy, bool createIfMissing);
