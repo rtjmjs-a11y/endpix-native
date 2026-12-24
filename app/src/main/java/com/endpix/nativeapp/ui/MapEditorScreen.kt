@@ -131,6 +131,8 @@ object MapInput {
     var view: (() -> FloatArray?)? = null
     // 触发器对象位置轻量同步(版本号变了才重新解析): 供标签/属性层逐帧跟随拖动
     var objSync: (() -> Unit)? = null
+    // 触发器选择锁定(layer,id): layer<0/id<=0 = 自由模式
+    var trigLock: ((Int, Int) -> Unit)? = null
     var centerOn: ((Float, Float, Boolean) -> Unit)? = null
 }
 
@@ -292,6 +294,22 @@ fun MapEditorScreen(
             MapHub.showAdjust = false
             MapHub.showDrawer = false
             MapHub.showWorkspaceSwitch = false
+            MapHub.showTriggerPicker = false
+            MapHub.clearTriggerLock()
+        }
+    }
+    // 切换地图/工作区时恢复触发器自由模式
+    LaunchedEffect(MapHub.visible, MapHub.activeId) {
+        if (MapHub.visible) MapHub.clearTriggerLock()
+    }
+    LaunchedEffect(MapHub.draftKind) {
+        if (MapHub.draftKind != 0) MapHub.clearTriggerLock()
+    }
+    // 锁定的触发器被删除/切走时自动回自由模式
+    LaunchedEffect(MapHub.trigLockLayer, MapHub.trigLockId, MapHub.triggerObjs) {
+        if (MapHub.trigLockActive && MapHub.triggerObjs.none {
+                it.layer == MapHub.trigLockLayer && it.id == MapHub.trigLockId }) {
+            MapHub.clearTriggerLock()
         }
     }
     // 当前框选模式/作用层同步给原生(切图/重进地图后恢复)

@@ -425,6 +425,23 @@ object MapHub {
     var showToolSub by mutableStateOf(false)
     // 触发器子菜单「显示属性」: 只读属性内容新UI
     var showTriggerProps by mutableStateOf(false)
+    // 触发器选择: 展开选择列表; 锁定模式只允许拖曳/控制选定触发器, 自由模式恢复任意拖曳
+    var showTriggerPicker by mutableStateOf(false)
+    var trigLockLayer by mutableIntStateOf(-1)
+    var trigLockId by mutableIntStateOf(0)
+    val trigLockActive: Boolean get() = trigLockId > 0 && trigLockLayer >= 0
+    fun setTriggerLock(layer: Int, id: Int) {
+        trigLockLayer = layer
+        trigLockId = id
+        showTriggerPicker = false
+        MapInput.trigLock?.invoke(layer, id)
+    }
+    fun clearTriggerLock() {
+        trigLockLayer = -1
+        trigLockId = 0
+        showTriggerPicker = false
+        MapInput.trigLock?.invoke(-1, 0)
+    }
     // 图层属性「属性模板」: RW 固定图层属性模板新UI
     var showLayerTemplate by mutableStateOf(false)
     var showAdjust by mutableStateOf(false)

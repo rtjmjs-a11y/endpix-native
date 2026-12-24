@@ -29,6 +29,9 @@ struct MapViewParams {
     float selPulse = 0.f;
     // 图层显示模式: 0=全部 1=堆积(当前层及以下) 2=单层(仅当前层)
     int layerViewMode = 0;
+    // 触发器选择锁定: id>0 时其余触发器灰色显示, 只有锁定的触发器保持高亮
+    int trigLockLayer = -1;
+    int trigLockId = 0;
     // 平铺化: 给铺在地图上的当前平铺对象地块格显示颜色+方向标记
     bool tilingMarksOn = false;
     uint32_t tilingRoleIds[13] = {0};

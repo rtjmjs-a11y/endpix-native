@@ -107,6 +107,10 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
         // 一格屏幕高度; 目标行高取一半 => 一格高的对象正好两行
         val cellScreenH = tileH * zoom
         val zoomedIn = cellScreenH >= MapHub.TRIGGER_PROPS_MIN_CELL_PX
+        val lockLayer = MapHub.trigLockLayer
+        val lockId = MapHub.trigLockId
+        val normalColor = Ep.Text.toArgb()
+        val grayColor = 0xFF8E96A3.toInt()
         // 放大后标签字号放大(0.65 格高); 缩小时只显示名称沿用 0.5 格高
         updateLabelTextSize(textPaint, fitCache,
             cellScreenH * if (zoomedIn) 0.65f else 0.5f)
@@ -187,6 +191,10 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
                 if (w > maxW) maxW = w
             }
 
+            // 触发器选择锁定: 非锁定触发器文字/底块变灰
+            val grayed = lockId > 0 && !(o.layer == lockLayer && o.id == lockId)
+            textPaint.color = if (grayed) grayColor else normalColor
+            bgPaint.color = if (grayed) 0x66000000 else 0x99000000.toInt()
             // 全部行绘制: 允许向下超出对象矩形, 不截断(仅受外层屏幕裁剪)
             val bgW = maxW + pad * 2f
             val bgH = wrapped.size * lineH + pad

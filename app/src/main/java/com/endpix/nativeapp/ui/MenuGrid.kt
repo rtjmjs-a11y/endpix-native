@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -23,6 +24,7 @@ fun SquareBtn(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     dim: Boolean = false,
+    width: Dp = 38.dp,
 ) {
     val src = androidx.compose.runtime.remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -36,7 +38,7 @@ fun SquareBtn(
         androidx.compose.animation.core.tween(150), label = "sq-line"
     )
     Column(
-        modifier.size(38.dp)
+        modifier.width(width).height(38.dp)
             .epButtonSurface(bg, RoundedCornerShape(4.dp), 0.dp)
             .border(1.dp, line, RoundedCornerShape(4.dp))
             .epClickable(interactionSource = src, indication = null) { onClick() }

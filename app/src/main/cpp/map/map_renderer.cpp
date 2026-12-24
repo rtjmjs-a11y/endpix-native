@@ -785,22 +785,29 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     }
 
     // 触发器/对象层: 半透明矩形 + 描边(按层不透明度)
-    std::vector<float> fill, line;
+    // 触发器选择锁定(id>0)时: 除锁定目标外的其它触发器灰色显示, 锁定目标保持高亮橙色
+    std::vector<float> fill, line, gfill, gline;
     bool solidReady = false;
     if (!sv) for (int l = 0; l < doc.layerCount; l++) {
         const MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (lay.type != 1 || !lay.visible || lay.opacity <= 0.001f) continue;
         fill.clear();
         line.clear();
+        gfill.clear();
+        gline.clear();
         for (const auto& o : lay.objects) {
             const float x0 = (float)o.x / 1000.f * (float)doc.tileW;
             const float y0 = (float)o.y / 1000.f * (float)doc.tileH;
             const float x1 = (float)(o.x + o.w) / 1000.f * (float)doc.tileW;
             const float y1 = (float)(o.y + o.h) / 1000.f * (float)doc.tileH;
-            fill.insert(fill.end(), {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1});
-            line.insert(line.end(), {x0,y0, x1,y0, x1,y0, x1,y1, x1,y1, x0,y1, x0,y1, x0,y0});
+            const bool grayed = v.trigLockId > 0 &&
+                                !(l == v.trigLockLayer && o.id == v.trigLockId);
+            auto& f = grayed ? gfill : fill;
+            auto& ln = grayed ? gline : line;
+            f.insert(f.end(), {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1});
+            ln.insert(ln.end(), {x0,y0, x1,y0, x1,y0, x1,y1, x1,y1, x0,y1, x0,y1, x0,y0});
         }
-        if (fill.empty()) continue;
+        if (fill.empty() && gfill.empty()) continue;
         if (!solidReady) {
             glUseProgram(solidProg_);
             glUniform1f(suZoom_, v.zoom);
@@ -815,12 +822,22 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
             solidReady = true;
         }
         const float a = std::max(0.f, std::min(1.f, lay.opacity));
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(fill.size() * sizeof(float)), fill.data(), GL_DYNAMIC_DRAW);
-        glUniform4f(suColor_, 1.f, 0.62f, 0.12f, 0.20f * a);
-        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(fill.size() / 2));
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(line.size() * sizeof(float)), line.data(), GL_DYNAMIC_DRAW);
-        glUniform4f(suColor_, 1.f, 0.72f, 0.25f, 0.95f * a);
-        glDrawArrays(GL_LINES, 0, (GLsizei)(line.size() / 2));
+        if (!gfill.empty()) {
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(gfill.size() * sizeof(float)), gfill.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 0.62f, 0.66f, 0.72f, 0.14f * a);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(gfill.size() / 2));
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(gline.size() * sizeof(float)), gline.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 0.68f, 0.72f, 0.78f, 0.68f * a);
+            glDrawArrays(GL_LINES, 0, (GLsizei)(gline.size() / 2));
+        }
+        if (!fill.empty()) {
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(fill.size() * sizeof(float)), fill.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 1.f, 0.62f, 0.12f, 0.20f * a);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(fill.size() / 2));
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(line.size() * sizeof(float)), line.data(), GL_DYNAMIC_DRAW);
+            glUniform4f(suColor_, 1.f, 0.72f, 0.25f, 0.95f * a);
+            glDrawArrays(GL_LINES, 0, (GLsizei)(line.size() / 2));
+        }
     }
     // 选中触发器: 在全部对象之上再描一遍脉冲高亮(白↔橙), 便于定位当前选中
     if (solidReady && v.selId > 0 && v.selLayer >= 0 && v.selLayer < doc.layerCount) {

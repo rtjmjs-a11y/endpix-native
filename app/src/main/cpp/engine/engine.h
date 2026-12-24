@@ -280,6 +280,8 @@ public:
                                 const std::string& props);
     void requestMapObjectRemove(int layer, int id);
     void requestMapObjectSelect(int layer, int id);
+    // 触发器选择锁定: layer<0 或 id<=0 = 自由模式(任意触发器可拖曳); 否则只允许拖曳/控制该触发器
+    void requestMapTriggerLock(int layer, int id);
     void requestMapTilePropSet(uint32_t id, int flags, const std::string& name,
                                const std::string& tags);
     void requestMapTilePropRemove(uint32_t id);
@@ -1031,6 +1033,7 @@ private:
     std::atomic<int> mapVW_{0}, mapVH_{0};
     std::atomic<float> mapVInL_{0.f}, mapVInT_{0.f};
     std::atomic<int> mapSelObjId_{0}, mapSelObjLayer_{-1};
+    std::atomic<int> mapTrigLockId_{0}, mapTrigLockLayer_{-1};
     std::atomic<int> mapTsMarginA_{0}, mapTsSpacingA_{0};
     std::atomic<uint32_t> mapThumbRev_{0};
     std::atomic<uint32_t> mapBgColor_{0xFF14181Eu};

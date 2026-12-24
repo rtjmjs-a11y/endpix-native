@@ -102,6 +102,10 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
 
         val cellScreenH = tileH * zoom
         val zoomedIn = cellScreenH >= MapHub.TRIGGER_PROPS_MIN_CELL_PX
+        val lockLayer = MapHub.trigLockLayer
+        val lockId = MapHub.trigLockId
+        val normalColor = Ep.Text.toArgb()
+        val grayColor = 0xFF8E96A3.toInt()
         // 放大后: 固定每行 3.6 地图像素 + 上下各 1 地图像素内边距 = 5 行共 20 地图像素,
         // 文字块的地图像素尺寸固定, 不随缩放调整相对大小; 缩小时只显示名称沿用 0.5 格高.
         val targetLineH = if (zoomedIn) PROP_LINE_MAP_PX * zoom else cellScreenH * 0.5f
@@ -161,6 +165,10 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
             }
             if (srcLines.isEmpty()) continue
 
+            // 触发器选择锁定: 非锁定触发器文字/底块变灰
+            val grayed = lockId > 0 && !(o.layer == lockLayer && o.id == lockId)
+            fillPaint.color = if (grayed) grayColor else normalColor
+            bgPaint.color = if (grayed) 0x66000000 else 0x99000000.toInt()
             // 不自动换行: 每条属性(a=b)保持一行; 整块统一按最宽行定宽 + 统一背景底块
             var maxW = 0f
             for (s in srcLines) {

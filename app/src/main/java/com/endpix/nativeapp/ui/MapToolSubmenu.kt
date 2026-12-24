@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -152,10 +154,51 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         MapHub.showLayers = true
                         MapHub.showToolSub = false
                     })
+                    SquareBtn(92, i18n("触发器选择"), {
+                        MapHub.showTriggerPicker = !MapHub.showTriggerPicker
+                    }, selected = MapHub.showTriggerPicker || MapHub.trigLockActive, width = 54.dp)
                     SquareBtn(44, i18n("显示属性"), {
                         MapHub.showTriggerProps = !MapHub.showTriggerProps
                         MapHub.showToolSub = false
                     }, selected = MapHub.showTriggerProps)
+                }
+                if (MapHub.showTriggerPicker) {
+                    Spacer(Modifier.height(6.dp))
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 150.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        TriggerPickerRow(
+                            label = i18n("自由模式", "Free mode", "Mode bebas", "Свободный режим"),
+                            selected = !MapHub.trigLockActive
+                        ) {
+                            MapHub.clearTriggerLock()
+                            MapHub.showToolSub = false
+                        }
+                        val list = MapHub.triggerObjs.filter {
+                            ((MapHub.visMask shr it.layer) and 1) == 1
+                        }
+                        list.forEach { o ->
+                            val locked = MapHub.trigLockActive &&
+                                MapHub.trigLockLayer == o.layer && MapHub.trigLockId == o.id
+                            val nm = o.name.trim().ifBlank { o.type.trim() }
+                                .ifBlank { i18n("触发器${o.id}", "Trigger ${o.id}", "Pemicu ${o.id}", "Триггер ${o.id}") }
+                            val lname = MapHub.layerMeta.getOrNull(o.layer)?.name?.ifBlank { null }
+                                ?: i18n("图层${o.layer + 1}", "Layer ${o.layer + 1}", "Lapisan ${o.layer + 1}", "Слой ${o.layer + 1}")
+                            TriggerPickerRow(
+                                label = "$nm · $lname #${o.id}",
+                                selected = locked
+                            ) {
+                                MapHub.setTriggerLock(o.layer, o.id)
+                                MapHub.showToolSub = false
+                            }
+                        }
+                        if (list.isEmpty()) {
+                            Text(i18n("暂无触发器", "No triggers", "Tidak ada pemicu", "Нет триггеров"),
+                                color = Ep.Sub, fontSize = 8.sp)
+                        }
+                    }
                 }
             }
         }
@@ -206,6 +249,27 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TriggerPickerRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(24.dp)
+            .background(
+                if (selected) Ep.HighlightSel else Ep.Panel2,
+                RoundedCornerShape(3.dp)
+            )
+            .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.Black else Ep.Text,
+            fontSize = 8.5.sp, maxLines = 1, softWrap = false
+        )
     }
 }
 

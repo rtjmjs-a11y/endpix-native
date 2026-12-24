@@ -4033,6 +4033,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.objSync = {
             if (started) try { refreshMapObjsOnly() } catch (_: Throwable) { }
         }
+        com.endpix.nativeapp.ui.MapInput.trigLock = { layer, id ->
+            if (started) nativeMapSetTriggerLock(layer, id)
+        }
         com.endpix.nativeapp.ui.CanvasInput.getView = { try { nativeCanvasView() } catch (_: Throwable) { null } }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y, animate ->
             if (started) nativeMapCenterOn(x, y, if (animate) 1 else 0)
@@ -11546,6 +11549,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapObjectUpdate(layer: Int, id: Int, x: Int, y: Int, w: Int, h: Int,
                                              name: String, type: String, props: String)
     private external fun nativeMapObjectRemove(layer: Int, id: Int)
+    private external fun nativeMapSetTriggerLock(layer: Int, id: Int)
     private external fun nativeMapTilePropSet(id: Int, flags: Int, name: String, tags: String)
     private external fun nativeMapTileProp(id: Int): String?
     private external fun nativeMapTilePropsAll(): String?

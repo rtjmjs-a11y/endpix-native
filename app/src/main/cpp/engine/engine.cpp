@@ -505,6 +505,10 @@ void Engine::requestMapObjectSelect(int layer, int id) {
     MapEditReq r; r.op = 11; r.a = layer; r.b = id;
     queueMapEdit(std::move(r));
 }
+void Engine::requestMapTriggerLock(int layer, int id) {
+    MapEditReq r; r.op = 14; r.a = layer; r.b = id;
+    queueMapEdit(std::move(r));
+}
 void Engine::requestMapTilePropSet(uint32_t id, int flags, const std::string& name,
                                    const std::string& tags) {
     MapEditReq r; r.op = 9; r.a = (int)id; r.b = flags; r.s1 = name; r.s2 = tags;
@@ -1072,6 +1076,9 @@ MapViewParams Engine::mapViewParams() const {
     v.gridColor = mapGridColor_.load();
     v.gridAlpha = mapGridAlpha_.load();
     v.gridLineW = mapGridLineW_.load();
+    // 触发器选择锁定: 锁定后除目标触发器外其余触发器灰色显示
+    v.trigLockLayer = mapTrigLockLayer_.load();
+    v.trigLockId = mapTrigLockId_.load();
     // 背景板(slot 1=地图): MapRenderer 把它画在棋盘格之上、地块之下
     {
         bool bon = false;
@@ -2793,6 +2800,48 @@ void Engine::mapTouch(int action, float sx, float sy) {
                 mapViewDirty_ = true;
             };
 
+            // 0) 触发器选择锁定: 只允许拖曳/缩放锁定的触发器; 点其它触发器/空白不响应(不新建/不改选)
+            {
+                const int lockL = mapTrigLockLayer_.load();
+                const int lockId = mapTrigLockId_.load();
+                if (lockId > 0 && lockL >= 0 && lockL < mapDoc_.layerCount) {
+                    const MapDoc::Layer& layL = mapDoc_.layers[(size_t)lockL];
+                    const MapDoc::MapObject* lockObj =
+                        (layL.type == 1 && layL.visible && !layL.locked)
+                            ? mapDoc_.findObject(lockL, lockId) : nullptr;
+                    if (lockObj) {
+                        const MapDoc::MapObject lo = *lockObj;
+                        const bool inRect = fx * 1000.f >= (float)lo.x && fy * 1000.f >= (float)lo.y &&
+                                            fx * 1000.f <= (float)(lo.x + lo.w) &&
+                                            fy * 1000.f <= (float)(lo.y + lo.h);
+                        const int rb = ringBits(lo);
+                        if (inRect) {
+                            mapDoc_.activeLayer = lockL;
+                            mapTrigLayer_ = lockL; mapTrigId_ = lockId;
+                            mapTrigOrigX_ = lo.x; mapTrigOrigY_ = lo.y;
+                            mapTrigOrigObj_ = lo; mapTrigHasOrigObj_ = true;
+                            mapSelObjLayer_.store(lockL); mapSelObjId_.store(lockId);
+                            mapTriggerDrag_ = true;
+                            const int hb = handleBits(lo);
+                            if (hb) { mapTrigHandle_ = hb; mapTriggerMove_ = false; }
+                            else { mapTrigHandle_ = 0; mapTriggerMove_ = true; }
+                            mapRefreshLayerAtomics();
+                            mapViewDirty_ = true;
+                            return;
+                        }
+                        if (rb) {
+                            startResize(lockL, lo, rb);
+                            return;
+                        }
+                        return;
+                    } else {
+                        // 目标已不存在/隐藏/锁定: 自动回到自由模式
+                        mapTrigLockLayer_.store(-1);
+                        mapTrigLockId_.store(0);
+                    }
+                }
+            }
+
             // 1) 多层命中: 从最上层触发器层往下找(只找可见且未锁定)
             int hitLayer = -1;
             const MapDoc::MapObject* hit = nullptr;
@@ -3564,6 +3613,10 @@ void Engine::handleMapAction(const Ev& e) {
                     mapSelObjLayer_.store(-1);
                     mapSelObjId_.store(0);
                 }
+                if (mapTrigLockLayer_.load() == r.a && mapTrigLockId_.load() == r.b) {
+                    mapTrigLockLayer_.store(-1);
+                    mapTrigLockId_.store(0);
+                }
                 break;
             case 9:
                 {
@@ -3579,6 +3632,24 @@ void Engine::handleMapAction(const Ev& e) {
                 mapSelObjLayer_.store(r.a);
                 mapSelObjId_.store(r.b);
                 break;
+            case 14: {
+                // 触发器选择锁定: 校验目标存在(触发器层)才锁; 否则回自由模式
+                const int ll = r.a, lid = r.b;
+                const bool ok = lid > 0 && ll >= 0 && ll < mapDoc_.layerCount &&
+                                mapDoc_.layers[(size_t)ll].type == 1 &&
+                                mapDoc_.findObject(ll, lid) != nullptr;
+                if (ok) {
+                    mapTrigLockLayer_.store(ll);
+                    mapTrigLockId_.store(lid);
+                    mapSelObjLayer_.store(ll);
+                    mapSelObjId_.store(lid);
+                    mapDoc_.activeLayer = ll;
+                } else {
+                    mapTrigLockLayer_.store(-1);
+                    mapTrigLockId_.store(0);
+                }
+                break;
+            }
             case 12:
                 mapDoc_.clearHistory();
                 mapUndoN_.store(0);
@@ -3591,6 +3662,8 @@ void Engine::handleMapAction(const Ev& e) {
             // selId>0 永远为真而 120fps 空转(引擎烧 CPU, 存盘同步也被拖慢)
             mapSelObjLayer_.store(-1);
             mapSelObjId_.store(0);
+            mapTrigLockLayer_.store(-1);
+            mapTrigLockId_.store(0);
             mapR_.invalidateAll();
             mapMarkAllDirty();
         }

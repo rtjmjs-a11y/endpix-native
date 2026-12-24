@@ -2004,6 +2004,10 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapObjectSelect(JNIEnv*, jobject, j
     if (gEngine) gEngine->requestMapObjectSelect((int)layer, (int)id);
 }
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetTriggerLock(JNIEnv*, jobject, jint layer, jint id) {
+    if (gEngine) gEngine->requestMapTriggerLock((int)layer, (int)id);
+}
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapTilePropSet(JNIEnv* env, jobject, jint id,
         jint flags, jstring name, jstring tags) {
     if (gEngine) gEngine->requestMapTilePropSet((uint32_t)id, (int)flags,
