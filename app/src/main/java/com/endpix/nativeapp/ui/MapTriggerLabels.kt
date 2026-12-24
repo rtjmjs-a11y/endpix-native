@@ -10,12 +10,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -76,13 +76,20 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
     // 字号适配缓存: [0]=上次目标行高 [1]=实际行高 [2]=字号 (仅目标变化时重算)
     val fitCache = remember { FloatArray(3) }
 
-    // 视口快照: 50ms 轮询, 避免 withFrameNanos 120fps 常驻重绘
+    // 视口快照: 每帧同步一次, 仅值变化时写状态(降低空闲重组), 拖动/缩放零跟随延迟
     var view by remember { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
+            withFrameNanos { }
+            try { MapInput.objSync?.invoke() } catch (_: Throwable) { }
             val v = try { MapInput.view?.invoke() } catch (_: Throwable) { null }
-            view = if (v != null && v.size >= 7) v.copyOf(7) else null
-            delay(50)
+            if (v != null && v.size >= 7) {
+                val nv = v.copyOf(7)
+                val cur = view
+                if (cur == null || !cur.contentEquals(nv)) view = nv
+            } else if (view != null) {
+                view = null
+            }
         }
     }
 

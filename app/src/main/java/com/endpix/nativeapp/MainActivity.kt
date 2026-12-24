@@ -1018,6 +1018,27 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 触发器对象轻量同步: 版本号变化才重新解析(标签/属性层逐帧调用, 拖动时跟手不甩尾). */
+    private fun refreshMapObjsOnly() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        try {
+            val orev = nativeMapObjRev()
+            if (orev != hub.objRev) {
+                hub.objRev = orev
+                val ob = nativeMapObjects() ?: ""
+                hub.triggerObjs = ob.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+                    val p = line.split('	')
+                    if (p.size >= 9) com.endpix.nativeapp.ui.MapObjMeta(
+                        p[0].toIntOrNull() ?: -1, p[1].toIntOrNull() ?: 0,
+                        p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0,
+                        p[4].toIntOrNull() ?: 1000, p[5].toIntOrNull() ?: 1000,
+                        p[6], p[7], p[8]
+                    ) else null
+                }.toList()
+            }
+        } catch (_: Throwable) { }
+    }
+
     private fun refreshMapInfo() {
         val hub = com.endpix.nativeapp.ui.MapHub
         if (!started || !hub.visible) return
@@ -1068,20 +1089,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 } else null
                 if (obj != hub.selectedObject) hub.selectedObject = obj
                 // 全部触发器对象: 版本号变化才重新解析, 避免每 300ms 分配
-                val orev = nativeMapObjRev()
-                if (orev != hub.objRev) {
-                    hub.objRev = orev
-                    val ob = nativeMapObjects() ?: ""
-                    hub.triggerObjs = ob.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
-                        val p = line.split('	')
-                        if (p.size >= 9) com.endpix.nativeapp.ui.MapObjMeta(
-                            p[0].toIntOrNull() ?: -1, p[1].toIntOrNull() ?: 0,
-                            p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0,
-                            p[4].toIntOrNull() ?: 1000, p[5].toIntOrNull() ?: 1000,
-                            p[6], p[7], p[8]
-                        ) else null
-                    }.toList()
-                }
+                refreshMapObjsOnly()
             } catch (_: Throwable) { }
             val pk = nativeMapPicked()
             hub.pickedTile = pk
@@ -4022,6 +4030,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) try { nativeMapFindTilesInLayer(layer, ids) } catch (_: Throwable) { null } else null
         }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
+        com.endpix.nativeapp.ui.MapInput.objSync = {
+            if (started) try { refreshMapObjsOnly() } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.CanvasInput.getView = { try { nativeCanvasView() } catch (_: Throwable) { null } }
         com.endpix.nativeapp.ui.MapInput.centerOn = { x, y, animate ->
             if (started) nativeMapCenterOn(x, y, if (animate) 1 else 0)

@@ -129,6 +129,8 @@ object MapInput {
     var findTiles: ((Int, IntArray) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
+    // 触发器对象位置轻量同步(版本号变了才重新解析): 供标签/属性层逐帧跟随拖动
+    var objSync: (() -> Unit)? = null
     var centerOn: ((Float, Float, Boolean) -> Unit)? = null
 }
 
