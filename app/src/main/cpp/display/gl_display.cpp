@@ -630,6 +630,9 @@ void GlDisplay::set25DLayerMode(bool on) {
         layer25Tex_.clear();
         layer25Off_.clear();
         layer25Vis_.clear();
+        if (fbo25_) { glDeleteFramebuffers(1, &fbo25_); fbo25_ = 0; }
+        if (fbo25Tex_) { glDeleteTextures(1, &fbo25Tex_); fbo25Tex_ = 0; }
+        fbo25W_ = fbo25H_ = 0;
     }
 }
 
@@ -949,20 +952,82 @@ void GlDisplay::draw() {
     drawBackdrop(false, false);
 
 
-    // 2.5D GPU 分层: 每层纹理按浮点错位和当前视角画 quad(最近邻), 挤出位置连续不吸附画布像素
+    // 2.5D GPU 分层: 每层纹理按浮点错位和当前视角画 quad(最近邻), 挤出位置连续不吸附画布像素。
+    // 半透明: 先按 CPU overPixel 语义合成到离屏纹理, 再按显示 shader 的 mix(base,rgb,alpha)
+    // 语义 over 到棋盘格 → 旋转查看时半透明像素与 2D 显示完全一致(不再变亮/像不透明).
     if (layers25_ && layer25Prog_) {
-        glUseProgram(layer25Prog_);
-        glUniform1i(l25Tex_, 0);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         const int W = cw_, H = ch_;
+        float minX = 0.f, minY = 0.f, maxX = (float)W, maxY = (float)H;
         for (size_t i = 0; i < layer25Tex_.size(); i++) {
             if (!layer25Tex_[i]) continue;
             if (i < layer25Vis_.size() && !layer25Vis_[i]) continue;
             const float ox = i < layer25Off_.size() ? layer25Off_[i].first : 0.f;
             const float oy = i < layer25Off_.size() ? layer25Off_[i].second : 0.f;
-            const float cx[4] = {ox, ox + (float)W, ox, ox + (float)W};
-            const float cy[4] = {oy, oy, oy + (float)H, oy + (float)H};
+            minX = std::min(minX, ox); minY = std::min(minY, oy);
+            maxX = std::max(maxX, ox + (float)W); maxY = std::max(maxY, oy + (float)H);
+        }
+        minX = std::floor(minX); minY = std::floor(minY);
+        maxX = std::ceil(maxX); maxY = std::ceil(maxY);
+        const int fw = (int)(maxX - minX), fh = (int)(maxY - minY);
+        bool fboOk = false;
+        if (fw > 0 && fh > 0 && fw <= 4096 && fh <= 4096) {
+            if (!fbo25_) glGenFramebuffers(1, &fbo25_);
+            if (!fbo25Tex_) glGenTextures(1, &fbo25Tex_);
+            if (fbo25_ && fbo25Tex_) {
+                if (fbo25W_ != fw || fbo25H_ != fh) {
+                    glBindTexture(GL_TEXTURE_2D, fbo25Tex_);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fw, fh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                    fbo25W_ = fw; fbo25H_ = fh;
+                }
+                glBindFramebuffer(GL_FRAMEBUFFER, fbo25_);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo25Tex_, 0);
+                fboOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+            }
+        }
+        if (fboOk) {
+            glViewport(0, 0, fw, fh);
+            glDisable(GL_SCISSOR_TEST);
+            glClearColor(0.f, 0.f, 0.f, 0.f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glUseProgram(layer25Prog_);
+            glUniform1i(l25Tex_, 0);
+            glEnable(GL_BLEND);
+            // 与 CPU overPixel 同语义: color=src.rgb*src.a+dst*(1-src.a); alpha=src.a+dst.a*(1-src.a)
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glBindBuffer(GL_ARRAY_BUFFER, layer25Vbo_);
+            glEnableVertexAttribArray((GLuint)l25Pos_);
+            glVertexAttribPointer((GLuint)l25Pos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+            glEnableVertexAttribArray((GLuint)l25Uv_);
+            glVertexAttribPointer((GLuint)l25Uv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+            for (size_t i = 0; i < layer25Tex_.size(); i++) {
+                if (!layer25Tex_[i]) continue;
+                if (i < layer25Vis_.size() && !layer25Vis_[i]) continue;
+                const float ox = i < layer25Off_.size() ? layer25Off_[i].first : 0.f;
+                const float oy = i < layer25Off_.size() ? layer25Off_[i].second : 0.f;
+                const float x0 = ox, x1 = ox + (float)W, y0 = oy, y1 = oy + (float)H;
+                // 画布 y=0(顶) 写到 FBO 纹理 row0(NDC y=-1), 后面按 v=0 采样不翻转
+                const float verts[16] = {
+                    2.f * ((x0 - minX) / (float)fw) - 1.f, 2.f * ((y0 - minY) / (float)fh) - 1.f, 0.f, 0.f,
+                    2.f * ((x1 - minX) / (float)fw) - 1.f, 2.f * ((y0 - minY) / (float)fh) - 1.f, 1.f, 0.f,
+                    2.f * ((x0 - minX) / (float)fw) - 1.f, 2.f * ((y1 - minY) / (float)fh) - 1.f, 0.f, 1.f,
+                    2.f * ((x1 - minX) / (float)fw) - 1.f, 2.f * ((y1 - minY) / (float)fh) - 1.f, 1.f, 1.f
+                };
+                glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, layer25Tex_[i]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            }
+            // 离屏合成结果 over 到屏幕棋盘格: mix(base, rgb, alpha)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, vw_, vh_);
+            glClearColor(0.05f, 0.067f, 0.09f, 1.0f);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            const float cx[4] = {minX, maxX, minX, maxX};
+            const float cy[4] = {minY, minY, maxY, maxY};
             const float uu[4] = {0.f, 1.f, 0.f, 1.f};
             const float vv[4] = {0.f, 0.f, 1.f, 1.f};
             float verts[4 * 4];
@@ -974,19 +1039,53 @@ void GlDisplay::draw() {
                 verts[k * 4 + 2] = uu[k];
                 verts[k * 4 + 3] = vv[k];
             }
-            glBindBuffer(GL_ARRAY_BUFFER, layer25Vbo_);
             glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
-            glEnableVertexAttribArray((GLuint)l25Pos_);
-            glVertexAttribPointer((GLuint)l25Pos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
-            glEnableVertexAttribArray((GLuint)l25Uv_);
-            glVertexAttribPointer((GLuint)l25Uv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
             glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, layer25Tex_[i]);
+            glBindTexture(GL_TEXTURE_2D, fbo25Tex_);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+            glDisableVertexAttribArray((GLuint)l25Uv_);
+            glUseProgram(prog_);
+        } else {
+            // 离屏不可用兜底: 旧直接绘制路径(预乘 GL_ONE 混合)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, vw_, vh_);
+            glUseProgram(layer25Prog_);
+            glUniform1i(l25Tex_, 0);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            for (size_t i = 0; i < layer25Tex_.size(); i++) {
+                if (!layer25Tex_[i]) continue;
+                if (i < layer25Vis_.size() && !layer25Vis_[i]) continue;
+                const float ox = i < layer25Off_.size() ? layer25Off_[i].first : 0.f;
+                const float oy = i < layer25Off_.size() ? layer25Off_[i].second : 0.f;
+                const float cx[4] = {ox, ox + (float)W, ox, ox + (float)W};
+                const float cy[4] = {oy, oy, oy + (float)H, oy + (float)H};
+                const float uu[4] = {0.f, 1.f, 0.f, 1.f};
+                const float vv[4] = {0.f, 0.f, 1.f, 1.f};
+                float verts[4 * 4];
+                for (int k = 0; k < 4; k++) {
+                    float sx = 0.f, sy = 0.f;
+                    canvasToScreenF(cx[k], cy[k], &sx, &sy);
+                    verts[k * 4 + 0] = 2.f * sx / (float)vw_ - 1.f;
+                    verts[k * 4 + 1] = 1.f - 2.f * sy / (float)vh_;
+                    verts[k * 4 + 2] = uu[k];
+                    verts[k * 4 + 3] = vv[k];
+                }
+                glBindBuffer(GL_ARRAY_BUFFER, layer25Vbo_);
+                glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+                glEnableVertexAttribArray((GLuint)l25Pos_);
+                glVertexAttribPointer((GLuint)l25Pos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+                glEnableVertexAttribArray((GLuint)l25Uv_);
+                glVertexAttribPointer((GLuint)l25Uv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, layer25Tex_[i]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            }
+            glDisable(GL_BLEND);
+            glDisableVertexAttribArray((GLuint)l25Uv_);
+            glUseProgram(prog_);
         }
-        glDisable(GL_BLEND);
-        glDisableVertexAttribArray((GLuint)l25Uv_);
-        glUseProgram(prog_);
     }
     if (haveFloat_ && floatFromCanvas_) {
         glUseProgram(prog_);

@@ -331,6 +331,10 @@ private:
     std::vector<GLuint> layer25Tex_;
     std::vector<std::pair<float, float>> layer25Off_;
     std::vector<uint8_t> layer25Vis_;
+    // 2.5D 离屏合成缓冲: 按 CPU overPixel 语义叠层(颜色乘 src.a, alpha 用 src.a+...),
+    // 再按 shader mix 语义 over 到棋盘格, 半透明在旋转视图下与 2D 显示一致
+    GLuint fbo25_ = 0, fbo25Tex_ = 0;
+    int fbo25W_ = 0, fbo25H_ = 0;
     bool loupeOn_ = false;
     int loupeX0_ = 0, loupeY0_ = 0, loupeX1_ = 0, loupeY1_ = 0;
     bool chkOn_ = true, gridOn_ = true;
