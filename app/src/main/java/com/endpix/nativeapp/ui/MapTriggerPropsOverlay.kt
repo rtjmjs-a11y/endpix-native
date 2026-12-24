@@ -53,8 +53,8 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
 
     val objs = MapHub.triggerObjs
     val visMask = MapHub.visMask
-    // 可见层上没有任何触发器对象时不画
-    if (objs.none { ((visMask shr it.layer) and 1) == 1 }) return
+    // 当前触发层上没有任何可见触发器对象时不画
+    if (objs.none { it.layer == MapHub.activeLayer && ((visMask shr it.layer) and 1) == 1 }) return
 
     val fillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -123,6 +123,7 @@ fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
         for (o in objs) {
+            if (o.layer != MapHub.activeLayer) continue
             if (((visMask shr o.layer) and 1) == 0) continue
 
             // 千分之一 tile 坐标 -> 屏幕像素 (与 TriggerLabelOverlay 同式)

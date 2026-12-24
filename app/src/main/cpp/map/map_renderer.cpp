@@ -791,6 +791,8 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     if (!sv) for (int l = 0; l < doc.layerCount; l++) {
         const MapDoc::Layer& lay = doc.layers[(size_t)l];
         if (lay.type != 1 || !lay.visible || lay.opacity <= 0.001f) continue;
+        // 触发器/对象层只在切换到该层时显示区域位置(编辑地块层时不显示触发器框)
+        if (l != doc.activeLayer) continue;
         fill.clear();
         line.clear();
         gfill.clear();
@@ -839,8 +841,9 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
             glDrawArrays(GL_LINES, 0, (GLsizei)(line.size() / 2));
         }
     }
-    // 选中触发器: 在全部对象之上再描一遍脉冲高亮(白↔橙), 便于定位当前选中
-    if (solidReady && v.selId > 0 && v.selLayer >= 0 && v.selLayer < doc.layerCount) {
+    // 选中触发器: 在全部对象之上再描一遍脉冲高亮(白↔橙), 便于定位当前选中(仅当前触发层)
+    if (solidReady && v.selId > 0 && v.selLayer >= 0 && v.selLayer < doc.layerCount &&
+        v.selLayer == doc.activeLayer) {
         const MapDoc::Layer& slay = doc.layers[(size_t)v.selLayer];
         const MapDoc::MapObject* so = nullptr;
         if (slay.type == 1 && slay.visible && !slay.locked)

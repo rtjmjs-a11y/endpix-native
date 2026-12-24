@@ -49,8 +49,8 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
 
     val objs = MapHub.triggerObjs
     val visMask = MapHub.visMask
-    // 没有可见层上的触发器对象时不画(与触发工具是否选中无关)
-    if (objs.none { ((visMask shr it.layer) and 1) == 1 }) return
+    // 没有当前触发层上可见的触发器对象时不画(与触发工具是否选中无关)
+    if (objs.none { it.layer == MapHub.activeLayer && ((visMask shr it.layer) and 1) == 1 }) return
 
     val showName = MapViewPrefs.trigShowName
     val showType = MapViewPrefs.trigShowType
@@ -126,6 +126,7 @@ fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
         nc.save()
         nc.clipRect(0f, 0f, size.width, size.height)
         for (o in objs) {
+            if (o.layer != MapHub.activeLayer) continue
             if (((visMask shr o.layer) and 1) == 0) continue
 
             // 对象矩形的屏幕坐标: canvasPx = 千分之一 tile / 1000 * tile 像素
