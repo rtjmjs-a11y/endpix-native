@@ -88,6 +88,12 @@ fun CanvasTabBar(
     onBrowserSelect: () -> Unit = {},
     // 额外工具入口: 放在「+ → 添加标签」菜单里, 不是常驻虚拟标签
     onExtraTools: () -> Unit = {},
+    // 画布当前图层状态栏(标签栏下方): 图层名/不透明度/模式/混合/可见/锁定
+    canvasLayerNames: List<Pair<String, Int>> = emptyList(),
+    canvasActiveLayer: Int = 0,
+    canvasLayers: Int = 1,
+    canvasVisBits: Long = 0L,
+    canvasLckBits: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     var renameTab by remember { mutableStateOf<UiTab?>(null) }
@@ -380,18 +386,89 @@ fun CanvasTabBar(
         }
         }
     }
-    // 当前地图层显示: 挂在标签栏左下角(继承标签栏同款外阴影)
-    if (MapHub.visible && !ReplayHub.visible && barHpx > 0) {
-        MapLayerTabBadge(
-            Modifier.align(Alignment.TopStart)
-                .offset { IntOffset(0, barHpx - 1) }
-        )
+    // 标签栏下方显示栏: 地图=当前地图层; 画布=当前图层名称与状态(含当前帧/图层是否隐藏)
+    if (!ReplayHub.visible && barHpx > 0) {
+        if (MapHub.visible) {
+            MapLayerTabBadge(
+                Modifier.align(Alignment.TopStart)
+                    .offset { IntOffset(0, barHpx - 1) }
+            )
+        } else if (!replaySelected && !browserSelected) {
+            CanvasLayerTabBadge(
+                activeLayer = canvasActiveLayer,
+                layers = canvasLayers,
+                layerMeta = canvasLayerNames,
+                visBits = canvasVisBits,
+                lckBits = canvasLckBits,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .offset { IntOffset(0, barHpx - 1) }
+            )
+        }
     }
     }
     renameTab?.let { t ->
         RenameTabDialog(t, onDismiss = { renameTab = null },
             onOk = { name -> renameTab = null; onRename(t.id, name) },
             onCloseTab = { renameTab = null; onClose(t.id) })
+    }
+}
+
+/** 当前画布图层显示: 附在标签栏左下角, 继承同样外阴影; 含图层名/状态/当前帧是否隐藏. */
+@Composable
+private fun CanvasLayerTabBadge(
+    activeLayer: Int, layers: Int, layerMeta: List<Pair<String, Int>>,
+    visBits: Long, lckBits: Long, modifier: Modifier = Modifier,
+) {
+    if (ReplayHub.visible) return
+    val ln = layers.coerceAtLeast(1)
+    val la = (activeLayer + 1).coerceIn(1, ln)
+    val idx = la - 1
+    val meta = layerMeta.getOrNull(idx)
+    val rawName = meta?.first?.ifBlank { i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la") }
+        ?: i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la")
+    val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
+    val op = ((meta?.second ?: 1000).coerceIn(0, 1000) / 10)
+    val lm = TimelineHub.layerModes.getOrElse(idx) { 0 }
+    val lb = TimelineHub.layerBlends.getOrElse(idx) { 0 }
+    val modeName = when (lm) {
+        1 -> i18n("平铺", "Tiled", "Ubin", "Замостить")
+        2 -> i18n("蒙版", "Mask", "Masker", "Маска")
+        else -> i18n("正常", "Normal", "Normal", "Обычный")
+    }
+    val blendName = when (lb) {
+        1 -> i18n("正片叠底", "Multiply", "Kalikan", "Умножение")
+        2 -> i18n("滤色", "Screen", "Layar", "Экран")
+        3 -> i18n("叠加", "Overlay", "Tumpuk", "Перекрытие")
+        else -> i18n("正常", "Normal", "Normal", "Обычный")
+    }
+    val visible = ((visBits ushr idx) and 1L) != 0L
+    val locked = ((lckBits ushr idx) and 1L) != 0L
+    val statusTxt = "$op%·$modeName·$blendName 层$la/$ln"
+    val visTxt = if (visible) i18n("显示", "Shown", "Tampil", "Показан")
+                 else i18n("隐藏", "Hidden", "Tersembunyi", "Скрыт")
+    val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+    Row(
+        modifier
+            .epSoftShadow(shape, elevation = 8.dp)
+            .clip(shape)
+            .background(Color(0xE6161B22), shape)
+            .border(1.dp, Ep.Line, shape)
+            .padding(start = 7.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(shortName, color = Ep.Text, fontSize = 8.5.sp, lineHeight = 9.sp,
+            maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(4.dp))
+        Text(statusTxt, color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 9.sp,
+            maxLines = 1, softWrap = false)
+        if (locked) {
+            Spacer(Modifier.width(4.dp))
+            Text(i18n("锁", "Lock", "Kunci", "Замок"), color = Color(0xFFFFB020),
+                fontSize = 8.5.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(visTxt, color = if (visible) Color(0xFF3FB950) else Ep.DangerSoft,
+            fontSize = 8.5.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
     }
 }
 

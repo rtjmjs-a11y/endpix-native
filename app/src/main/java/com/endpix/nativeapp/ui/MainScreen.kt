@@ -1196,6 +1196,11 @@ fun MainScreen(
                     ReplayHub.log(i18n("打开额外工具"))
                     showExtraTools = true
                 },
+                canvasLayerNames = layerMeta,
+                canvasActiveLayer = activeLayer,
+                canvasLayers = layers,
+                canvasVisBits = visBits,
+                canvasLckBits = lckBits,
                 onRename = { id, n -> ReplayHub.log(i18n("重命名标签 $n", "Rename tab $n", "Ganti nama tab $n", "Переименовать вкладку $n")); onTabRename(id, n) },
                 onLoadProject = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadProject() },
                 onLoadFile = { if (MapHub.visible) MapHub.onExit?.invoke(); onLoadFile() },
@@ -1304,8 +1309,8 @@ private fun InfoPanel(
             val t = MapHub.activeTab()
             val dims = t?.let { "${it.wTiles}×${it.hTiles}·${it.tileW}px" } ?: ui.canvas
             // 当前地图层显示已移到标签栏左下角(MapLayerTabBadge)
-            // 缩放比例放在时间左边(同一行)
-            listOf(dims, "${MapHub.viewZoomPct}% ${time.value}")
+            // 地图模式: 尺寸 / 缩放 / 时间(第三行)
+            listOf(dims, "${MapHub.viewZoomPct}%", time.value)
         } else {
             // 缩放比例放在时间左边(同一行)
             listOf(ui.canvas, "${ui.zoom} ${time.value}",
