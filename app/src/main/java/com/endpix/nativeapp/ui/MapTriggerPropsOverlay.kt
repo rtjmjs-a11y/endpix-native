@@ -26,11 +26,13 @@ private const val MIN_PROP_TEXT_PX = 3f
  * 在每个可见层触发器对象的左上角绘制其 props 文本; 目标行高 = 一格屏幕高度 / 2,
  * 即一格高的对象正好容纳两行, 超出对象矩形的文字按对象矩形裁剪.
  * 纯 Canvas, 无 pointerInput; 视口参数 [MapInput.view] 每 50ms 轮询一次.
- * 关闭 [MapHub.showTriggerProps] 或回放层打开时整层不组合, 不做任何绘制.
+ * 关闭 [MapHub.showTriggerProps]、回放层打开、或当前编辑层不是触发器层时整层不组合, 不做任何绘制.
  */
 @Composable
 fun TriggerPropsOverlay(modifier: Modifier = Modifier) {
     if (!MapHub.showTriggerProps || ReplayHub.visible) return
+    // 触发器内容仅在切换到触发器层时显示
+    if (!MapHub.activeLayerIsTrigger()) return
     val tab = MapHub.activeTab() ?: return
     val tileW = tab.tileW
     val tileH = tab.tileH

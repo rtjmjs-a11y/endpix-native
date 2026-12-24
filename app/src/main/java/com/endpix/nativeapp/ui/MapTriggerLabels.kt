@@ -29,7 +29,7 @@ private const val MIN_LABEL_TEXT_PX = 3f
  *
  * 只叠在画布之上, 不参与触摸(纯 Canvas, 无 pointerInput).
  * 视口参数 [MapInput.view] 每 50ms 轮询一次, 平移/缩放/拖动对象时标签跟随;
- * 关闭总开关或没有可见触发器对象时整层不组合, 不做任何绘制.
+ * 关闭总开关、当前编辑层不是触发器层或没有可见触发器对象时整层不组合, 不做任何绘制.
  *
  * 标签画在每个触发器对象矩形内的左上角, 并按对象矩形裁剪; 属性小字层
  * ([MapHub.showTriggerProps] 为 true 时显示的 TriggerPropsOverlay) 开启时
@@ -39,6 +39,8 @@ private const val MIN_LABEL_TEXT_PX = 3f
 fun TriggerLabelOverlay(modifier: Modifier = Modifier) {
     if (!MapViewPrefs.trigLabelsOn) return
     if (MapHub.showTriggerProps) return
+    // 触发器标签仅在切换到触发器层时显示
+    if (!MapHub.activeLayerIsTrigger()) return
     val tab = MapHub.activeTab() ?: return
     val tileW = tab.tileW
     val tileH = tab.tileH

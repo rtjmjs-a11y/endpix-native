@@ -510,6 +510,9 @@ object MapHub {
 
     fun layerVisible(i: Int): Boolean = ((visMask shr i) and 1) == 1
     fun layerLocked(i: Int): Boolean = ((lockMask shr i) and 1) == 1
+    // 图层类型: 1 = 触发器(对象)层
+    fun isTriggerLayer(i: Int): Boolean = layerMeta.getOrNull(i)?.type == 1
+    fun activeLayerIsTrigger(): Boolean = isTriggerLayer(activeLayer)
 
     fun changeBrushSize(v: Int) {
         brushSize = v.coerceIn(1, 8)
