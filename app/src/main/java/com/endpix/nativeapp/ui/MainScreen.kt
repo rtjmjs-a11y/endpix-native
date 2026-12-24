@@ -1284,7 +1284,8 @@ private fun InfoPanel(
     }
     // 旧 pm1041: 对角淡化背景(靠摄像头一侧实, 外侧渐隐); 左栏右实左透, 右栏左实右透
     val grad = Modifier.drawBehind {
-        val solid = Color.Black.copy(alpha = 0.62f)
+        // 阴影减淡: 0.62 -> 0.40, 避免顶部性能栏背后过黑
+        val solid = Color.Black.copy(alpha = 0.40f)
         val clear = Color.Transparent
         val brush = if (left)
             Brush.linearGradient(listOf(clear, solid), Offset(0f, 0f), Offset(size.width, size.height))
@@ -1442,6 +1443,32 @@ private fun CameraBatteryRing(pct: Int, charging: Boolean, ringSize: androidx.co
         val segArc = (Math.PI * 2.0 / segs).toFloat()
         val halfLen = segArc * 0.37f * rMid
         val corner = CornerRadius(minOf(halfLen, stroke / 2f) * 0.8f)
+
+        // 电量环柔和黑影: 与全局 UI 阴影同长度(radius 4.5dp / dy 2.16dp), 多层外扩渐隐
+        val shRadius = 4.5.dp.toPx()
+        val shDy = 2.16.dp.toPx()
+        val shMaxA = 0.55f
+        val shN = 8
+        for (k in shN downTo 1) {
+            val tPrev = (k - 1).toFloat() / shN
+            val tCur = k.toFloat() / shN
+            val cPrev = shMaxA * (1f - tPrev) * (1f - tPrev)
+            val cCur = shMaxA * (1f - tCur) * (1f - tCur)
+            val a = (1f - (1f - cPrev) / (1f - cCur)).coerceIn(0f, 1f)
+            if (a <= 0.0005f) continue
+            val spread = shRadius * tCur
+            for (i in 0 until segs) {
+                val deg = -(i + 0.5f) * segDeg
+                rotate(deg, pivot = c) {
+                    val tl = Offset(c.x - halfLen - spread, c.y - rMid - stroke / 2f - spread + shDy)
+                    drawRoundRect(
+                        Color.Black.copy(alpha = a), topLeft = tl,
+                        size = Size(halfLen * 2f + spread * 2f, stroke + spread * 2f),
+                        cornerRadius = CornerRadius(corner.x + spread, corner.y + spread)
+                    )
+                }
+            }
+        }
         for (i in 0 until segs) {
             // 旧项目: 0 号段从正上方逆时针排布, 圆角短段(胶囊形)
             val deg = -(i + 0.5f) * segDeg
