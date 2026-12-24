@@ -5633,23 +5633,25 @@ void Engine::refreshMinimapThumb() {
         const int w = canvas_.width(), h = canvas_.height();
         if (use25) {
             const int pad = minimap25Pad(canvas_);
-            // 内容范围 = 画布四周各留 pad, 旋转后 bbox 归一化到 [0,1]²
-            const float W2 = (float)(w + 2 * pad), H2 = (float)(h + 2 * pad);
+            const float wf = (float)w, hf = (float)h;
+            // 内容范围 = 画布四周各留 pad; 以画布中心为原点做**等比**旋转(不再把 x/y 各自压到
+            // 正方形再转——非 1:1 画布那样会把图像挤扁/剪切变形). 固定按内容对角线归一化,
+            // 任意角度旋转都装进 192 正方形且大小恒定; UI 用 1:1 显示该缩略图.
+            const float W2 = wf + 2.f * (float)pad, H2 = hf + 2.f * (float)pad;
+            const float diag = std::sqrt(W2 * W2 + H2 * H2);
             const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
             const float rc = std::cos(rad), rs = std::sin(rad);
-            // 固定按画布对角(√2)归一化: 自转/手动旋转时缩略图尺寸保持恒定, 不随角度一张一缩
-            const float bbox = 1.41421356f;
             for (int ty = 0; ty < MMTHUMB; ty++) {
                 for (int tx = 0; tx < MMTHUMB; tx++) {
                     // 每格 1 个中心采样: 2.5D 拖动时 30Hz 重建, 控制耗时
                     const float nx = (tx + 0.5f) / MMTHUMB - 0.5f;
                     const float ny = (ty + 0.5f) / MMTHUMB - 0.5f;
-                    const float u = nx * bbox, v = ny * bbox;
-                    // 逆旋转(与 GlDisplay::screenToCanvasF 同向): 从旋转后的 bbox 回到画布
-                    const float px = rc * u + rs * v;
-                    const float py = -rs * u + rc * v;
-                    const int ix = (int)std::floor((px + 0.5f) * W2) - pad;
-                    const int iy = (int)std::floor((py + 0.5f) * H2) - pad;
+                    const float qx = nx * diag, qy = ny * diag;
+                    // 逆旋转(与 GlDisplay::screenToCanvasF 同向): 从旋转后的缩略图回到画布
+                    const float dx = rc * qx + rs * qy;
+                    const float dy = -rs * qx + rc * qy;
+                    const int ix = (int)std::floor(wf * 0.5f + dx);
+                    const int iy = (int)std::floor(hf * 0.5f + dy);
                     if (ix < -pad || iy < -pad || ix >= w + pad || iy >= h + pad) continue;
                     tmp[(size_t)ty * MMTHUMB + tx] =
                         raster::composeLayersPixelExOut(canvas_, ix, iy, true);
@@ -5689,8 +5691,12 @@ void Engine::refreshMinimapThumb() {
     minimapThumb_.swap(tmp);
 }
 
-// 小地图内容宽高比: 2.5D 时含层错位 pad(UI 用它把缩略图铺满格子, 不拉伸)
+// 小地图内容宽高比: 2.5D 旋转缩略图是等比正方形(对角归一化), 固定 1:1 显示不拉伸;
+// 非 2.5D 仍是画布/含 pad 的宽高比.
 float Engine::minimapContentAspect() {
+    const raster::Mode25D& g = raster::mode25D();
+    const bool use25 = g.on && (g.depth > 0 || std::fabs(g.yawDeg) > 0.01f);
+    if (use25) return 1.0f;
     const int pad = minimap25Pad(canvas_);
     const float w = (float)std::max(1, canvas_.width() + 2 * pad);
     const float h = (float)std::max(1, canvas_.height() + 2 * pad);
@@ -5706,16 +5712,16 @@ void Engine::minimapViewportQuad(float* out) {
     const float h = (float)std::max(1, canvas_.height());
     const raster::Mode25D& g25 = raster::mode25D();
     const bool use25 = g25.on && (g25.depth > 0 || std::fabs(g25.yawDeg) > 0.01f);
-    float rc = 1.f, rs = 0.f, bbox = 1.f;
+    float rc = 1.f, rs = 0.f, diag = 1.f;
     if (use25) {
         const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
         rc = std::cos(rad); rs = std::sin(rad);
-        bbox = 1.41421356f;   // 与缩略图一致: 固定对角尺寸
+        const int pad = minimap25Pad(canvas_);
+        const float W2 = w + 2.f * pad, H2 = h + 2.f * pad;
+        diag = std::sqrt(W2 * W2 + H2 * H2);   // 与缩略图一致: 固定对角归一化
     }
     const float sx[4] = {0.f, vw, vw, 0.f};
     const float sy[4] = {0.f, 0.f, vh, vh};
-    const int pad = use25 ? minimap25Pad(canvas_) : 0;
-    const float w2 = w + 2.f * pad, h2 = h + 2.f * pad;
     for (int i = 0; i < 4; i++) {
         float cx = 0.f, cy = 0.f;
         display_.screenToCanvasF(sx[i], sy[i], &cx, &cy);
@@ -5724,11 +5730,12 @@ void Engine::minimapViewportQuad(float* out) {
             nx = cx / w;
             ny = cy / h;
         } else {
-            const float px = (cx + pad) / w2 - 0.5f, py = (cy + pad) / h2 - 0.5f;
-            const float u = rc * px - rs * py;
-            const float v = rs * px + rc * py;
-            nx = u / bbox + 0.5f;
-            ny = v / bbox + 0.5f;
+            // 等比旋转(以内容中心为原点, 画布 px 为单位)
+            const float dx = cx - w * 0.5f, dy = cy - h * 0.5f;
+            const float u = rc * dx - rs * dy;
+            const float v = rs * dx + rc * dy;
+            nx = u / diag + 0.5f;
+            ny = v / diag + 0.5f;
         }
         out[i * 2] = nx;
         out[i * 2 + 1] = ny;
@@ -5749,14 +5756,14 @@ void Engine::minimapPointToCanvas(float nx, float ny, float* out) {
     }
     const float rad = g25.yawDeg * 3.14159265358979f / 180.f;
     const float rc = std::cos(rad), rs = std::sin(rad);
-    const float bbox = 1.41421356f;   // 固定对角尺寸, 红线框不随角度变大小
     const int pad = minimap25Pad(canvas_);
-    const float w2 = w + 2.f * pad, h2 = h + 2.f * pad;
-    const float u = (nx - 0.5f) * bbox, v = (ny - 0.5f) * bbox;
-    const float px = rc * u + rs * v;
-    const float py = -rs * u + rc * v;
-    out[0] = (px + 0.5f) * w2 - pad;
-    out[1] = (py + 0.5f) * h2 - pad;
+    const float W2 = w + 2.f * pad, H2 = h + 2.f * pad;
+    const float diag = std::sqrt(W2 * W2 + H2 * H2);   // 固定对角归一化
+    const float qx = (nx - 0.5f) * diag, qy = (ny - 0.5f) * diag;
+    const float dx = rc * qx + rs * qy;
+    const float dy = -rs * qx + rc * qy;
+    out[0] = w * 0.5f + dx;
+    out[1] = h * 0.5f + dy;
 }
 
 bool Engine::minimapThumb(uint32_t* out, int n) {
