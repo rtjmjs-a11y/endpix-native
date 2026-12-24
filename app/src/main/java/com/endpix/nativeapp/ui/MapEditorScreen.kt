@@ -377,9 +377,10 @@ fun MapEditorScreen(
         TriggerPropsOverlay()
 
         // 画布同款外框: 左工具栏 / 右地块列 / 底部按钮
+        // 放大/缩小倍率与画布一致: 画布 nativeZoom(2.0f) / nativeZoom(0.5f)
         MapEditorChrome(
-            onZoomIn = { MapInput.zoomBy?.invoke(1.25f) },
-            onZoomOut = { MapInput.zoomBy?.invoke(0.8f) }
+            onZoomIn = { MapInput.zoomBy?.invoke(2.0f) },
+            onZoomOut = { MapInput.zoomBy?.invoke(0.5f) }
         )
 
         // 框选操控面板(与画布 SelectionOpsPanel 同款): 贴选区/粘贴落点右下角, 仅按钮吃点击
