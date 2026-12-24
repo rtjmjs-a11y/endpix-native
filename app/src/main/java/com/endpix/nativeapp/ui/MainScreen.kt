@@ -2060,6 +2060,7 @@ private fun ColorColumn(
             )
             Box(
                 Modifier.width(EpLayout.swatch).height(cellH)
+                    .epSoftShadow(RoundedCornerShape(2.dp), elevation = 5.dp)
                     .background(Color(shown))
                     .border(2.dp, border, RoundedCornerShape(2.dp))
                     .combinedClickable(

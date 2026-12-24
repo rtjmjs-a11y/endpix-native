@@ -135,7 +135,7 @@ fun ShortcutButton(modifier: Modifier = Modifier) {
 
     Box(
         modifier.size(EpLayout.btn)
-            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .epButtonSurface(Ep.Panel2, RoundedCornerShape(3.dp), 5.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
