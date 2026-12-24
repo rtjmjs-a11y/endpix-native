@@ -508,7 +508,7 @@ object MapHub {
     var onReplaceTileset: (() -> Unit)? = null
     var onImportTileset: ((Bitmap, Int, Int, Int, Int, Int) -> Unit)? = null // bmp,tw,th,margin,spacing,cols
     // 新导入地块界面: Base64 直接导入 / 读取其它地图地块集 / 内置地块库导出
-    var onImportTilesetDirect: ((String, Bitmap, Int, Int) -> Unit)? = null
+    var onImportTilesetDirect: ((String, Bitmap, Int, Int, Int) -> Unit)? = null // name,bmp,offsetX,offsetY,spacing
     var onLoadMapTilesetSources: (() -> List<MapTilesetSource>)? = null
     var onImportMapTilesetBlocks: ((Int, List<Int>) -> Unit)? = null
     var onImportLibraryTilesets: ((List<LibraryTileset>) -> Unit)? = null

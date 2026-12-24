@@ -166,7 +166,8 @@ private fun TilesetPreviewImage(
     bmp: Bitmap,
     tileW: Int,
     tileH: Int,
-    margin: Int,
+    offsetX: Int,
+    offsetY: Int,
     spacing: Int,
     cols: Int,
     rows: Int,
@@ -200,13 +201,13 @@ private fun TilesetPreviewImage(
         val xs = sortedSetOf<Int>()
         val ys = sortedSetOf<Int>()
         for (c in 0 until cols) {
-            val x0 = margin + c * stepX
+            val x0 = offsetX + c * stepX
             val x1 = x0 + tileW
             if (x0 in 0..srcW) xs.add(x0)
             if (x1 in 0..srcW) xs.add(x1)
         }
         for (r in 0 until rows) {
-            val y0 = margin + r * stepY
+            val y0 = offsetY + r * stepY
             val y1 = y0 + tileH
             if (y0 in 0..srcH) ys.add(y0)
             if (y1 in 0..srcH) ys.add(y1)
@@ -238,7 +239,8 @@ private fun TilesetPreviewImage(
 private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClose: () -> Unit) {
     val text = MapHub.base64Text
     var name by remember { mutableStateOf("Base64") }
-    var marginText by remember { mutableStateOf("0") }
+    var offsetXText by remember { mutableStateOf("0") }
+    var offsetYText by remember { mutableStateOf("0") }
     var spacingText by remember { mutableStateOf("0") }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var decoding by remember { mutableStateOf(false) }
@@ -261,10 +263,17 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
         else i18n("Base64 解码失败或不是图片", "Base64 decode failed or not an image",
             "Dekode Base64 gagal atau bukan gambar", "Ошибка декодирования Base64 или нет изображения")
     }
-    val m = marginText.toIntOrNull()?.coerceIn(0, 256) ?: 0
+    val oxRaw = offsetXText.toIntOrNull()?.coerceIn(0, 2048) ?: 0
+    val oyRaw = offsetYText.toIntOrNull()?.coerceIn(0, 2048) ?: 0
     val sp = spacingText.toIntOrNull()?.coerceIn(0, 256) ?: 0
-    val cols = if (preview != null && tw > 0 && th > 0) ((preview!!.width - 2 * m + sp) / (tw + sp)).coerceAtLeast(1) else 0
-    val rows = if (preview != null && tw > 0 && th > 0) ((preview!!.height - 2 * m + sp) / (th + sp)).coerceAtLeast(1) else 0
+    val maxOx = if (preview != null && tw > 0) (preview!!.width - tw).coerceAtLeast(0) else 0
+    val maxOy = if (preview != null && th > 0) (preview!!.height - th).coerceAtLeast(0) else 0
+    val ox = oxRaw.coerceIn(0, maxOx)
+    val oy = oyRaw.coerceIn(0, maxOy)
+    val cols = if (preview != null && tw > 0 && th > 0)
+        ((preview!!.width - ox + sp) / (tw + sp)).coerceAtLeast(1) else 0
+    val rows = if (preview != null && tw > 0 && th > 0)
+        ((preview!!.height - oy + sp) / (th + sp)).coerceAtLeast(1) else 0
     Column(Modifier.fillMaxWidth().heightIn(max = contentMaxH).verticalScroll(rememberScrollState())) {
         // 预览卡
         Box(
@@ -278,7 +287,7 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
             if (pv != null) {
                 TilesetPreviewImage(
                     bmp = pv, tileW = tw, tileH = th,
-                    margin = m, spacing = sp, cols = cols, rows = rows,
+                    offsetX = ox, offsetY = oy, spacing = sp, cols = cols, rows = rows,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -347,10 +356,13 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
         Spacer(Modifier.height(7.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ImportField(i18n("名称", "Name", "Nama", "Имя"), name, "Base64", Modifier.weight(1f)) { name = it }
-            ImportField(i18n("外边距", "Margin", "Margin", "Отступ"), marginText, "0", Modifier.width(70.dp)) {
-                marginText = it.filter { ch -> ch.isDigit() }
+            ImportField(i18n("X偏移", "X offset", "Offset X", "Смещение X"), offsetXText, "0", Modifier.width(60.dp)) {
+                offsetXText = it.filter { ch -> ch.isDigit() }
             }
-            ImportField(i18n("间隔", "Spacing", "Jarak", "Интервал"), spacingText, "0", Modifier.width(70.dp)) {
+            ImportField(i18n("Y偏移", "Y offset", "Offset Y", "Смещение Y"), offsetYText, "0", Modifier.width(60.dp)) {
+                offsetYText = it.filter { ch -> ch.isDigit() }
+            }
+            ImportField(i18n("间隔", "Spacing", "Jarak", "Интервал"), spacingText, "0", Modifier.width(60.dp)) {
                 spacingText = it.filter { ch -> ch.isDigit() }
             }
         }
@@ -378,7 +390,7 @@ private fun Base64ImportTab(ctx: android.content.Context, contentMaxH: Dp, onClo
                 modifier = Modifier.weight(1f)
             ) {
                 val bmp = preview ?: return@ImportBtn
-                MapHub.onImportTilesetDirect?.invoke(name.trim().ifBlank { "Base64" }, bmp, m, sp)
+                MapHub.onImportTilesetDirect?.invoke(name.trim().ifBlank { "Base64" }, bmp, ox, oy, sp)
                 onClose()
             }
         }
@@ -491,7 +503,7 @@ private fun MapSourceImportTab(ctx: android.content.Context, contentMaxH: Dp, on
                                 if (pv != null) {
                                     TilesetPreviewImage(
                                         bmp = pv, tileW = cur.tileW, tileH = cur.tileH,
-                                        margin = b.margin, spacing = b.spacing,
+                                        offsetX = b.margin, offsetY = b.margin, spacing = b.spacing,
                                         cols = b.cols, rows = b.rows,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -649,7 +661,7 @@ private fun LibraryImportTab(ctx: android.content.Context, contentMaxH: Dp, onCl
                             if (pv != null) {
                                 TilesetPreviewImage(
                                     bmp = pv, tileW = e.tileW, tileH = e.tileH,
-                                    margin = e.margin, spacing = e.spacing,
+                                    offsetX = e.margin, offsetY = e.margin, spacing = e.spacing,
                                     cols = e.cols, rows = e.rows,
                                     modifier = Modifier.fillMaxSize()
                                 )

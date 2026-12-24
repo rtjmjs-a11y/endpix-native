@@ -1273,7 +1273,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private data class ImportSourceBlock(
         val name: String,
         val bmp: android.graphics.Bitmap,
-        val srcMargin: Int,
+        val srcOffsetX: Int,
+        val srcOffsetY: Int,
         val srcSpacing: Int,
         val cols: Int,
         val rows: Int,
@@ -1318,19 +1319,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return try { android.graphics.Bitmap.createScaledBitmap(src, w, h, false) } catch (_: Throwable) { src }
     }
 
-    private fun importExternalTilesetDirect(name: String, bmp: android.graphics.Bitmap, margin: Int, spacing: Int) {
+    private fun importExternalTilesetDirect(name: String, bmp: android.graphics.Bitmap,
+                                           offsetX: Int, offsetY: Int, spacing: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val tab = hub.activeTab()
         val tw = tab?.tileW ?: hub.tsTileW
         val th = tab?.tileH ?: hub.tsTileH
         if (tw <= 0 || th <= 0 || bmp.width <= 0 || bmp.height <= 0) return
-        val m = margin.coerceIn(0, 256)
+        val ox = offsetX.coerceIn(0, (bmp.width - tw).coerceAtLeast(0))
+        val oy = offsetY.coerceIn(0, (bmp.height - th).coerceAtLeast(0))
         val sp = spacing.coerceIn(0, 256)
-        val cols = ((bmp.width - 2 * m + sp) / (tw + sp)).coerceAtLeast(1)
-        val rows = ((bmp.height - 2 * m + sp) / (th + sp)).coerceAtLeast(1)
+        val cols = ((bmp.width - ox + sp) / (tw + sp)).coerceAtLeast(1)
+        val rows = ((bmp.height - oy + sp) / (th + sp)).coerceAtLeast(1)
         val payload = ImportSourceBlock(
             name = name.ifBlank { i18n("Base64", "Base64", "Base64", "База64") },
-            bmp = bmp, srcMargin = m, srcSpacing = sp, cols = cols, rows = rows,
+            bmp = bmp, srcOffsetX = ox, srcOffsetY = oy, srcSpacing = sp, cols = cols, rows = rows,
             propsByLocal = emptyMap(), customByLocal = emptyMap(), base64 = true
         )
         appendImportedBlocksAsync(listOf(payload), "Base64")
@@ -1768,8 +1771,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             var checked = 0
             for (r in 0 until p.rows) {
                 for (c in 0 until p.cols) {
-                    val sx = p.srcMargin + c * (tw + p.srcSpacing)
-                    val sy = p.srcMargin + r * (th + p.srcSpacing)
+                    val sx = p.srcOffsetX + c * (tw + p.srcSpacing)
+                    val sy = p.srcOffsetY + r * (th + p.srcSpacing)
                     val sig = tilePixelsSignature(p.bmp, sx, sy, tw, th)
                     if (sig !in existing) { allDup = false; break }
                     checked++
@@ -1844,8 +1847,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val wrap = srcCols > oldCols
             for (r in 0 until srcRows) {
                 for (c in 0 until srcCols) {
-                    val sx = p.srcMargin + c * (tw + p.srcSpacing)
-                    val sy = p.srcMargin + r * (th + p.srcSpacing)
+                    val sx = p.srcOffsetX + c * (tw + p.srcSpacing)
+                    val sy = p.srcOffsetY + r * (th + p.srcSpacing)
                     if (sx < 0 || sy < 0 || sx + tw > p.bmp.width || sy + th > p.bmp.height) continue
                     val k = r * srcCols + c
                     val dr = if (wrap) k / oldCols else r
@@ -2030,7 +2033,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             srcCustom[gid]?.let { cMap[local] = it }
                         }
                     }
-                    payloads.add(ImportSourceBlock(b.name, crop, margin, spacing, b.cols, b.rows, pMap, cMap,
+                    payloads.add(ImportSourceBlock(b.name, crop, margin, margin, spacing, b.cols, b.rows, pMap, cMap,
                         base64 = b.isBase64Block))
                 }
                 if (payloads.isEmpty()) {
@@ -2066,7 +2069,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val cMap = com.endpix.nativeapp.ui.TileTsProps.fromJson(e.customTilePropsJson)
                     payloads.add(ImportSourceBlock(
                         name = e.name.ifBlank { i18n("地块库地块", "Library tiles", "Ubin pustaka", "Плитки библиотеки") },
-                        bmp = bmp, srcMargin = e.margin, srcSpacing = e.spacing,
+                        bmp = bmp, srcOffsetX = e.margin, srcOffsetY = e.margin, srcSpacing = e.spacing,
                         cols = e.cols, rows = e.rows, propsByLocal = pMap, customByLocal = cMap,
                         base64 = e.base64
                     ))
@@ -3900,8 +3903,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onImportTileset = { bmp, tw, th, margin, spacing, cols ->
             importMapTileset(bmp, tw, th, margin, spacing, cols)
         }
-        hub.onImportTilesetDirect = { name, bmp, margin, spacing ->
-            importExternalTilesetDirect(name, bmp, margin, spacing)
+        hub.onImportTilesetDirect = { name, bmp, offsetX, offsetY, spacing ->
+            importExternalTilesetDirect(name, bmp, offsetX, offsetY, spacing)
         }
         hub.onLoadMapTilesetSources = { loadMapTilesetSources() }
         hub.onImportMapTilesetBlocks = { tabId, indices ->
