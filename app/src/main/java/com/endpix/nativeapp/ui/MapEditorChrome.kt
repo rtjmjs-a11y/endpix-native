@@ -689,13 +689,15 @@ private fun MapChromeBottomBar(
     onZoomOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val showUpdateDot = UpdateHub.hasUpdate || UpdateHub.readyToInstall
     Box(modifier.fillMaxWidth().height(150.dp)) {
-        // 左下: ⚙子菜单 / 小地图 / 地图设置 / 退出
+        // 左下: ⚙子菜单 / 小地图 / 地图设置 / 退出; 有更新时设置按钮右上角显示绿点
         MapBottomIcon(
             10,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = EpLayout.edge, bottom = EpLayout.bottomY2),
             active = MapHub.showSettingsMenu,
+            dot = showUpdateDot,
             onClick = {
                 MapHub.showSettingsMenu = !MapHub.showSettingsMenu
                 MapHub.showToolSub = false
@@ -1105,6 +1107,7 @@ private fun MapBottomIcon(
     subIcon: Boolean = false,
     enabled: Boolean = true,
     holdRepeat: Boolean = false,
+    dot: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
@@ -1142,6 +1145,9 @@ private fun MapBottomIcon(
                     maxLines = 1, softWrap = false
                 )
             }
+        }
+        if (dot) {
+            UpdateDotBadge(Modifier.align(Alignment.TopEnd).padding(3.dp))
         }
     }
 }

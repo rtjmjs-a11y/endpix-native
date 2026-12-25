@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ fun MapSettingsMenu(
     modifier: Modifier = Modifier,
 ) {
     var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出
+    val showUpdateDot = UpdateHub.hasUpdate || UpdateHub.readyToInstall
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top) {
         Column(
             Modifier.width(156.dp)
@@ -47,7 +49,7 @@ fun MapSettingsMenu(
                 .padding(5.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            MapSettingsMenuRow(10, i18n("调整设置"), onAdjust)
+            MapSettingsMenuRow(10, i18n("调整设置"), onAdjust, dot = showUpdateDot)
             MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
             // 地图 / 平铺化 / 组装块 三个地方都可独立调整自己的尺寸
             MapSettingsMenuRow(43, i18n("调整尺寸"), onResize)
@@ -83,26 +85,32 @@ private fun MapSettingsSubItem(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun MapSettingsMenuRow(
-    icon: Int, label: String, onClick: () -> Unit, accent: Boolean = false, arrow: Boolean = false
+    icon: Int, label: String, onClick: () -> Unit, accent: Boolean = false, arrow: Boolean = false,
+    dot: Boolean = false
 ) {
-    Row(
-        Modifier.fillMaxWidth().height(30.dp)
-            .epButtonSurface(
-                if (accent) Ep.HighlightSel else Ep.Panel2,
-                RoundedCornerShape(3.dp), 0.dp
+    Box(Modifier.fillMaxWidth().height(30.dp)) {
+        Row(
+            Modifier.fillMaxSize()
+                .epButtonSurface(
+                    if (accent) Ep.HighlightSel else Ep.Panel2,
+                    RoundedCornerShape(3.dp), 0.dp
+                )
+                .epClickable(interactionSource = null, indication = null) { onClick() }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EpIcon(icon, if (accent) Color.Black else Ep.Text, size = 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label, color = if (accent) Color.Black else Ep.Text, fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
             )
-            .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        EpIcon(icon, if (accent) Color.Black else Ep.Text, size = 14.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label, color = if (accent) Color.Black else Ep.Text, fontSize = 9.5.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
-        )
-        if (arrow) EpIcon(96, if (accent) Color.Black else Ep.Sub, size = 11.dp)
+            if (arrow) EpIcon(96, if (accent) Color.Black else Ep.Sub, size = 11.dp)
+        }
+        if (dot) {
+            UpdateDotBadge(Modifier.align(Alignment.TopEnd).padding(2.dp))
+        }
     }
 }
 
