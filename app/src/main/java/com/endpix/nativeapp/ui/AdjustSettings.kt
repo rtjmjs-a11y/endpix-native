@@ -453,22 +453,22 @@ private fun CanvasLayerTabBadge(
             .clip(shape)
             .background(Color(0xE6161B22), shape)
             .border(1.dp, Ep.Line, shape)
-            .padding(start = 7.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
+            .padding(start = 10.dp, end = 11.dp, top = 4.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(shortName, color = Ep.Text, fontSize = 8.5.sp, lineHeight = 9.sp,
+        Text(shortName, color = Ep.Text, fontSize = 11.sp, lineHeight = 13.sp,
             maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(4.dp))
-        Text(statusTxt, color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 9.sp,
+        Spacer(Modifier.width(6.dp))
+        Text(statusTxt, color = Ep.Sub, fontSize = 11.sp, lineHeight = 13.sp,
             maxLines = 1, softWrap = false)
         if (locked) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
             Text(i18n("锁", "Lock", "Kunci", "Замок"), color = Color(0xFFFFB020),
-                fontSize = 8.5.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+                fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
         }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(6.dp))
         Text(visTxt, color = if (visible) Color(0xFF3FB950) else Ep.DangerSoft,
-            fontSize = 8.5.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+            fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -507,15 +507,15 @@ private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
                     MapHub.onFocusGroundMissing?.invoke()
                 } else Modifier
             )
-            .padding(start = 7.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
+            .padding(start = 10.dp, end = 11.dp, top = 4.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (gs != null) {
-            Text(gs.first, color = gs.second, fontSize = 8.5.sp, lineHeight = 9.sp,
+            Text(gs.first, color = gs.second, fontSize = 11.sp, lineHeight = 13.sp,
                 maxLines = 1, softWrap = false)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(layerTxt, color = Ep.Text, fontSize = 8.5.sp, lineHeight = 9.sp,
+        Text(layerTxt, color = Ep.Text, fontSize = 11.sp, lineHeight = 13.sp,
             maxLines = 1, softWrap = false)
     }
 }
