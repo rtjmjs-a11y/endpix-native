@@ -11784,27 +11784,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.BrowserHub.onHostResume()
         beginTabUsage(activeTabState.intValue)   // 前台使用时长从回到应用开始累计
         flushPendingImport()
-        // 自动检查更新只在本次进程第一次启动时做一次; 后台返回不重复检查/弹窗
+        // 自动检查更新只在本次进程第一次启动时做一次; 不再弹更新弹窗,
+        // 有更新时只在 设置→调整设置→软件更新 右上角显示绿点
         updatePromptForeground = true
         // 更新下载状态恢复: 已下完 -> 立即安装; 中断 -> 继续下载; 下载中 -> 显示进度
         com.endpix.nativeapp.ui.UpdateHub.restore(this)
-        if (com.endpix.nativeapp.ui.UpdatePrefs.autoCheck) {
-            val uh = com.endpix.nativeapp.ui.UpdateHub
-            if (uh.readyToInstall || uh.downloading || uh.pausedPartial) {
-                com.endpix.nativeapp.ui.UpdatePromptHub.show(uh.latestTag, versionName)
-            }
-        }
         if (!updateAutoCheckedProcess && com.endpix.nativeapp.ui.UpdatePrefs.autoCheck) {
             updateAutoCheckedProcess = true
             handler.postDelayed({
-                com.endpix.nativeapp.ui.UpdateHub.check(this) { found ->
-                    if (found && com.endpix.nativeapp.ui.UpdatePrefs.autoCheck &&
-                        updatePromptForeground) {
-                        com.endpix.nativeapp.ui.UpdatePromptHub.show(
-                            com.endpix.nativeapp.ui.UpdateHub.latestTag, versionName
-                        )
-                    }
-                }
+                com.endpix.nativeapp.ui.UpdateHub.check(this)
             }, 1500)
         }
         if (!started || !nativeIsAlive()) ensureEngineStarted() else nativeRequestRedraw()

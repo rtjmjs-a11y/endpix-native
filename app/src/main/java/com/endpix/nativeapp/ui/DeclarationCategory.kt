@@ -95,16 +95,20 @@ fun DeclarationCategory(versionName: String) {
             modifier = Modifier.weight(1f))
         Text(versionName, color = Ep.Accent, fontSize = 11.sp)
     }
-    // 自动检查更新: 每次进入应用查 GitHub Releases, 有更新弹提示(可关)
-    DecRow(i18n("自动检查更新"), i18n("进入应用时检查新版本并弹提示")) {
+    // 自动检查更新: 每次进入应用查 GitHub Releases, 有更新只在软件更新右上角显示绿点(可关)
+    DecRow(i18n("自动检查更新"),
+        i18n("进入应用时检查新版本，有更新显示绿点",
+            "Check for new versions on launch; a green dot appears when available",
+            "Periksa versi baru saat aplikasi dibuka; titik hijau muncul jika tersedia",
+            "Проверять новые версии при запуске; при наличии обновления появится зелёная точка")) {
         DecToggle(UpdatePrefs.autoCheck) {
             val v = !UpdatePrefs.autoCheck
             UpdatePrefs.autoCheck = v
             UpdatePrefs.onAutoCheck(v)
-            if (!v) UpdatePromptHub.hide()
         }
     }
-    // 应用内更新: GitHub Releases, 不走 endpix.com
+    // 应用内更新: GitHub Releases, 不走 endpix.com; 有更新时右上角显示绿点
+    Box(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -170,6 +174,14 @@ fun DeclarationCategory(versionName: String) {
                 fontSize = 10.sp
             )
         }
+    }
+    // 有更新: 软件更新区域右上角显示绿点(不再弹更新弹窗)
+    if (UpdateHub.hasUpdate || UpdateHub.readyToInstall) {
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp)
+            .size(9.dp)
+            .background(Color(0xFF3FB950), RoundedCornerShape(50))
+            .border(1.dp, Ep.Bg, RoundedCornerShape(50)))
+    }
     }
     Text(i18n("引擎"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
