@@ -61,9 +61,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val activeKind = if ((activeMeta?.type ?: 0) == 1) i18n("触发器层") else i18n("地块层")
     val activeObjects = activeMeta?.objects ?: 0
 
-    // 内容高度估算: 固定区约 250dp + 每行 43dp(40 行高 + 3 间距);
+    // 内容高度估算: 固定区约 216dp + 每行 43dp(40 行高 + 3 间距);
     // 图层多时夹到 maxPanelH, 由 LazyColumn 内部滚动.
-    val targetH = (250.dp + (if (count <= 0) 44.dp else (count * 43).dp))
+    val targetH = (216.dp + (if (count <= 0) 44.dp else (count * 43).dp))
         .coerceAtMost(maxPanelH).coerceAtLeast(200.dp)
 
     var renameLayer by remember { mutableStateOf<Int?>(null) }
@@ -148,20 +148,6 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 MapHub.showLayerTemplate = true
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth()) {
-            val flashOn = MapHub.groundFlashEnabled
-            LayerActionBtn(
-                label = if (flashOn)
-                    i18n("Ground 未满闪烁 · 开", "Ground not-full flash · ON", "Kedip Ground belum penuh · ON", "Мигание Ground · ВКЛ")
-                else
-                    i18n("Ground 未满闪烁", "Ground not-full flash", "Kedipkan Ground belum penuh", "Мигание неполного Ground"),
-                icon = null,
-                enabled = MapHub.draftKind == 0 && MapHub.groundLayer >= 0 &&
-                    (MapHub.groundMissing > 0 || flashOn),
-                selected = flashOn
-            ) { MapHub.onToggleGroundFlash?.invoke() }
-        }
 
         // ---- 图层列表 ----
         Spacer(Modifier.height(6.dp))
@@ -184,6 +170,10 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             selected = i == active,
                             onLongPress = { renameLayer = i }
                         )
+                    }
+                    // Ground 未满闪烁开关: 位于触发器标签子项上方, 与「显示标签」同款开关
+                    if (MapHub.draftKind == 0 && MapHub.groundLayer >= 0) {
+                        item(key = "groundFlash") { GroundFlashSetting() }
                     }
                     // 触发器标签设置: 仅存在触发器层时追加在滚动内容末尾
                     if (MapHub.layerMeta.any { it.type == 1 }) {
@@ -429,6 +419,26 @@ private fun LayerListScrollbar(state: LazyListState, modifier: Modifier = Modifi
                 .offset { IntOffset(0, startPx.roundToInt()) }
                 .background(Ep.Accent.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
         )
+    }
+}
+
+/** Ground 层未满闪烁开关: 与「显示标签」同款开关, 位于触发器标签设置上方. */
+@Composable
+private fun GroundFlashSetting() {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(26.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                i18n("Ground 未满闪烁", "Ground not-full flash", "Kedipkan Ground belum penuh", "Мигание неполного Ground"),
+                color = Ep.Text, fontSize = 9.5.sp,
+                modifier = Modifier.weight(1f), maxLines = 1
+            )
+            MapSettingSwitch(MapHub.groundFlashEnabled) {
+                MapHub.onToggleGroundFlash?.invoke()
+            }
+        }
     }
 }
 
