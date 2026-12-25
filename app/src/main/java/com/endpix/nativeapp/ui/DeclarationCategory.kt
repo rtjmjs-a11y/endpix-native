@@ -107,8 +107,7 @@ fun DeclarationCategory(versionName: String) {
             UpdatePrefs.onAutoCheck(v)
         }
     }
-    // 应用内更新: GitHub Releases, 不走 endpix.com; 有更新时右上角显示绿点
-    Box(Modifier.fillMaxWidth()) {
+    // 应用内更新: GitHub Releases, 不走 endpix.com; 有更新时更新按钮右上角显示绿点
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -143,45 +142,44 @@ fun DeclarationCategory(versionName: String) {
         }
         Spacer(Modifier.width(8.dp))
         val busy = UpdateHub.checking || UpdateHub.downloading
-        Box(
-            Modifier.height(30.dp)
-                .background(
-                    if (busy) Ep.Panel2 else Ep.Accent,
-                    RoundedCornerShape(4.dp)
-                )
-                .epClickable(enabled = !busy) {
-                    when {
-                        UpdateHub.readyToInstall ->
-                            UpdateHub.installNow(ctx)
-                        UpdateHub.hasUpdate ->
-                            UpdateHub.downloadAndInstall(ctx)
-                        else -> UpdateHub.check(ctx)
+        val showDot = UpdateHub.hasUpdate || UpdateHub.readyToInstall
+        Box {
+            Box(
+                Modifier.height(30.dp)
+                    .background(
+                        if (busy) Ep.Panel2 else Ep.Accent,
+                        RoundedCornerShape(4.dp)
+                    )
+                    .epClickable(enabled = !busy) {
+                        when {
+                            UpdateHub.readyToInstall ->
+                                UpdateHub.installNow(ctx)
+                            UpdateHub.hasUpdate ->
+                                UpdateHub.downloadAndInstall(ctx)
+                            else -> UpdateHub.check(ctx)
+                        }
                     }
-                }
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                when {
-                    UpdateHub.downloading ->
-                        "${UpdateHub.progress.coerceAtLeast(0)}%"
-                    UpdateHub.readyToInstall -> i18n("立即安装")
-                    UpdateHub.pausedPartial -> i18n("继续下载")
-                    UpdateHub.hasUpdate -> i18n("下载更新")
-                    else -> i18n("检查更新")
-                },
-                color = if (busy) Ep.Sub else Ep.Bg,
-                fontSize = 10.sp
-            )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    when {
+                        UpdateHub.downloading ->
+                            "${UpdateHub.progress.coerceAtLeast(0)}%"
+                        UpdateHub.readyToInstall -> i18n("立即安装")
+                        UpdateHub.pausedPartial -> i18n("继续下载")
+                        UpdateHub.hasUpdate -> i18n("下载更新")
+                        else -> i18n("检查更新")
+                    },
+                    color = if (busy) Ep.Sub else Ep.Bg,
+                    fontSize = 10.sp
+                )
+            }
+            // 更新按钮右上角绿点(对齐按钮本体, 不再浮在行顶)
+            if (showDot) {
+                UpdateDotBadge(Modifier.align(Alignment.TopEnd).padding(2.dp))
+            }
         }
-    }
-    // 有更新: 软件更新区域右上角显示绿点(不再弹更新弹窗)
-    if (UpdateHub.hasUpdate || UpdateHub.readyToInstall) {
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp)
-            .size(9.dp)
-            .background(Color(0xFF3FB950), RoundedCornerShape(50))
-            .border(1.dp, Ep.Bg, RoundedCornerShape(50)))
-    }
     }
     Text(i18n("引擎"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)

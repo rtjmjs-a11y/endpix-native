@@ -15,8 +15,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** 有更新时显示在按钮右上角的绿点(设置按钮/调整设置按钮/更新按钮共用). */
+@Composable
+fun UpdateDotBadge(modifier: Modifier = Modifier, size: Dp = 8.dp) {
+    Box(modifier.size(size)
+        .background(Color(0xFF3FB950), RoundedCornerShape(50))
+        .border(1.dp, Ep.Bg, RoundedCornerShape(50)))
+}
 
 /** 自动检查更新开关(默认开): 进入应用时检查 GitHub Releases, 有更新自动弹提示. */
 object UpdatePrefs {

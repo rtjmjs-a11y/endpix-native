@@ -2072,9 +2072,11 @@ private fun BottomButtons(
     modifier: Modifier = Modifier,
 ) {
     if (ReplayHub.visible) return
+    val showUpdateDot = UpdateHub.hasUpdate || UpdateHub.readyToInstall
     Box(modifier.fillMaxWidth().height(150.dp)) {
-        // 左下: 设置(含标签栏) / 快捷键 / 抽屉
-        BottomIcon(10, Modifier.align(Alignment.BottomStart).padding(start = EpLayout.edge, bottom = EpLayout.bottomY2), onSettings)
+        // 左下: 设置(含标签栏) / 快捷键 / 抽屉; 有更新时设置按钮右上角显示绿点
+        BottomIcon(10, Modifier.align(Alignment.BottomStart).padding(start = EpLayout.edge, bottom = EpLayout.bottomY2),
+            onSettings, dot = showUpdateDot)
         // 左下快捷键(旧 BtnShortcuts): 短按/长按可配置; 默认=网格线/重回中心
         ShortcutButton(Modifier.align(Alignment.BottomStart)
             .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1))
@@ -2105,7 +2107,8 @@ private fun stepBadge(n: Int): String = if (n > 99) "99+" else n.toString()
 
 @Composable
 private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit,
-                       active: Boolean = false, badge: String? = null, holdRepeat: Boolean = false) {
+                       active: Boolean = false, badge: String? = null, holdRepeat: Boolean = false,
+                       dot: Boolean = false) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bg by androidx.compose.animation.animateColorAsState(
         if (active) Ep.HighlightSel else Ep.Panel2,
@@ -2134,6 +2137,9 @@ private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> 
                 Text(badge, color = Color.White, fontSize = 7.sp, lineHeight = 7.sp,
                     maxLines = 1, softWrap = false)
             }
+        }
+        if (dot) {
+            UpdateDotBadge(Modifier.align(Alignment.TopEnd).padding(3.dp))
         }
     }
 }
