@@ -726,48 +726,26 @@ void MapDoc::thumbnail(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh
     }
 }
 
-void MapDoc::minimapBase(int maxSide, int baseLayer, int itemsLayer,
+void MapDoc::minimapBase(int maxSide, int /*baseLayer*/, int /*itemsLayer*/,
                         std::vector<uint32_t>& out, int& ow, int& oh) const {
     out.clear();
     ow = oh = 0;
     if (wTiles <= 0 || hTiles <= 0 || layerCount <= 0) return;
-    auto validTileLayer = [&](int l) {
-        return l >= 0 && l < layerCount && layers[(size_t)l].type == 0;
-    };
-    // 未指定底图层时: 优先可见的 set/Ground, 否则第一个可见瓦片层, 否则第一个瓦片层
-    if (!validTileLayer(baseLayer)) {
-        baseLayer = -1;
-        for (int pass = 0; pass < 3 && baseLayer < 0; pass++) {
-            for (int l = 0; l < layerCount; l++) {
-                if (layers[(size_t)l].type != 0) continue;
-                if (pass < 2 && !layers[(size_t)l].visible) continue;
-                if (pass == 0) {
-                    const std::string& nm = layers[(size_t)l].name;
-                    bool hit = nm.size() == 3 &&
-                               (nm[0] == 's' || nm[0] == 'S') &&
-                               (nm[1] == 'e' || nm[1] == 'E') &&
-                               (nm[2] == 't' || nm[2] == 'T');
-                    if (!hit) {
-                        std::string low;
-                        low.reserve(nm.size());
-                        for (char c : nm) low.push_back((char)std::tolower((unsigned char)c));
-                        hit = low == "ground";
-                    }
-                    if (!hit) continue;
-                }
-                baseLayer = l;
-                break;
-            }
-        }
+    // 小地图整体图像(预览与导出共用): 所有可见瓦片层按层序自底向上合成,
+    // 触发器/对象层(type != 0)不参与; 底图不透明, 上层(Items/Units/Base64等)半透明叠加.
+    std::vector<int> tileLayers;
+    for (int l = 0; l < layerCount && l < (int)layers.size(); l++) {
+        const Layer& lay = layers[(size_t)l];
+        if (lay.type == 0 && lay.visible && lay.opacity > 0.001f) tileLayers.push_back(l);
     }
-    if (!validTileLayer(itemsLayer) || itemsLayer == baseLayer) itemsLayer = -1;
+    if (tileLayers.empty()) return;
     const int ms = std::max(16, std::min(maxSide, 512));
     const int mx = std::max(wTiles, hTiles);
     ow = std::max(1, (int)std::lround((double)wTiles * (double)ms / (double)mx));
     oh = std::max(1, (int)std::lround((double)hTiles * (double)ms / (double)mx));
     out.assign((size_t)ow * (size_t)oh, 0u);
     const bool hasAtlas = tsW > 0 && tsH > 0 && tsCols > 0 && tsRows > 0 && !atlas.empty();
-    if (!hasAtlas || baseLayer < 0) return;
+    if (!hasAtlas) return;
     std::unordered_map<uint32_t, uint32_t> avgCache;
     auto avgColor = [&](uint32_t id) -> uint32_t {
         if (id == 0) return 0u;
@@ -809,24 +787,25 @@ void MapDoc::minimapBase(int maxSide, int baseLayer, int itemsLayer,
         const int ty = std::min(hTiles - 1, (int)(((int64_t)oy * hTiles) / oh));
         for (int ox = 0; ox < ow; ox++) {
             const int tx = std::min(wTiles - 1, (int)(((int64_t)ox * wTiles) / ow));
-            uint32_t dst = avgColor(get(baseLayer, tx, ty));
-            if (itemsLayer >= 0) {
-                const uint32_t c2 = avgColor(get(itemsLayer, tx, ty));
-                if ((c2 >> 24) != 0u) {
-                    if ((dst >> 24) == 0u) {
-                        dst = c2;
-                    } else {
-                        const int a = 140;
-                        const int dr = (int)((dst >> 16) & 255u), dg = (int)((dst >> 8) & 255u),
-                                  db = (int)(dst & 255u);
-                        const int sr = (int)((c2 >> 16) & 255u), sg = (int)((c2 >> 8) & 255u),
-                                  sb = (int)(c2 & 255u);
-                        const int rr = (sr * a + dr * (255 - a)) / 255;
-                        const int gg = (sg * a + dg * (255 - a)) / 255;
-                        const int bb = (sb * a + db * (255 - a)) / 255;
-                        dst = 0xFF000000u | ((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb;
-                    }
+            uint32_t dst = 0u;
+            for (int l : tileLayers) {
+                const uint32_t c = avgColor(get(l, tx, ty));
+                if ((c >> 24) == 0u) continue;
+                if ((dst >> 24) == 0u) {
+                    dst = c;
+                    continue;
                 }
+                const float op = std::max(0.f, std::min(1.f, layers[(size_t)l].opacity));
+                const int a = (int)(140.f * op + 0.5f);
+                if (a <= 0) continue;
+                const int dr = (int)((dst >> 16) & 255u), dg = (int)((dst >> 8) & 255u),
+                          db = (int)(dst & 255u);
+                const int sr = (int)((c >> 16) & 255u), sg = (int)((c >> 8) & 255u),
+                          sb = (int)(c & 255u);
+                const int rr = (sr * a + dr * (255 - a)) / 255;
+                const int gg = (sg * a + dg * (255 - a)) / 255;
+                const int bb = (sb * a + db * (255 - a)) / 255;
+                dst = 0xFF000000u | ((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb;
             }
             out[(size_t)oy * (size_t)ow + (size_t)ox] = dst;
         }

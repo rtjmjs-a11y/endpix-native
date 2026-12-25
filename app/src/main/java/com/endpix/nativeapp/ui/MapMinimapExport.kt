@@ -9,8 +9,8 @@ import java.io.File
 
 /**
  * RW 风格小地图 _map.png 导出:
- *  - 底图: 选简化地形层(set)或 Ground 层, 每格用该瓦片不透明像素平均色 (参考 RW _map.png 的纯色地形块);
- *    Items 层半透明叠加(资源/物件小块)
+ *  - 底图: 所有可见瓦片层按层序自底向上整体合成(触发器/对象层不参与), 每格用该瓦片不透明像素平均色,
+ *    底图不透明, 上层(Items/Units/Base64 等瓦片层)半透明叠加; 预览与导出共用同一渲染
  *  - 队伍基地标识: 扫描 Units 层的 commandCenter 瓦片(TSX unit/team 属性),
  *    在格子中心画 40% 黑圆底 + 队伍颜色编号(team+1), 配色同 RW 预览图
  *  - 矿坑标记: 扫描 TSX 含 res_pool 属性的瓦片(任意瓦片层), 相邻格合并为一处,
@@ -39,20 +39,8 @@ object MapMinimapExport {
     @Synchronized
     fun render(maxSide: Int = 160, showBases: Boolean = true, showMines: Boolean = true): Bitmap? {
         val meta = MapHub.layerMeta
-        val vis = MapHub.visMask
-        fun visible(i: Int) = ((vis shr i) and 1) == 1
-        val tileLayers = meta.mapIndexedNotNull { i, m ->
-            if (m.type == 0) Triple(i, m.name, visible(i)) else null
-        }
-        val base = tileLayers.firstOrNull { it.third && it.second.equals("set", true) }
-            ?: tileLayers.firstOrNull { it.third && it.second.equals("Ground", true) }
-            ?: tileLayers.firstOrNull { it.third && it.second.contains("ground", true) }
-            ?: tileLayers.firstOrNull { it.third }
-            ?: tileLayers.firstOrNull()
-        val items = if (base == null) null else tileLayers.firstOrNull {
-            it.third && it.first != base.first && it.second.equals("Items", true)
-        }
-        val arr = MapInput.minimapBase?.invoke(maxSide, base?.first ?: -1, items?.first ?: -1)
+        // 原生按图层可见性/不透明度合成所有可见瓦片层(触发器/对象层除外), 预览与导出共用
+        val arr = MapInput.minimapBase?.invoke(maxSide, -1, -1)
             ?: return null
         if (arr.size < 2) return null
         val w = arr[0]
