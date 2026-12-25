@@ -214,11 +214,13 @@ fun DeclarationCategory(versionName: String) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
                 color = Ep.Text, fontSize = 12.sp)
-            Text(i18n("制作者与赞助致谢", "Creator & sponsor thanks", "Pembuat & terima kasih sponsor", "Спасибо создателю и спонсору"),
+            Text(i18n("仅列制作者：ANE^3(析夜雨)", "Creator only: ANE^3(析夜雨)", "Hanya pembuat: ANE^3(析夜雨)", "Только создатель: ANE^3(析夜雨)"),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
         Text(i18n("查看", "View", "Lihat", "Вид"), color = Ep.Accent, fontSize = 10.sp)
     }
+    Spacer(Modifier.height(8.dp))
+    AppIconSettingsSection()
     Text(i18n("权限"), color = Color(0xFF8CA6D9), fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold)
     Text(i18n("文件导入/导出使用系统文件选择器（SAF），只在您选择的文件上读写；不申请网络、存储、相机、麦克风等运行时权限。"),
@@ -231,72 +233,35 @@ fun DeclarationCategory(versionName: String) {
         color = Ep.Sub, fontSize = 9.sp, lineHeight = 14.sp,
         modifier = Modifier.padding(top = 5.dp))
     if (showThanks) {
-        Dialog(onDismissRequest = { showThanks = false },
-            // decorFitsSystemWindows=false: 让弹窗遮罩与核辐射特效铺满到状态栏顶部
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            )) {
-            // 嵌套 Dialog 的窗口默认被挖孔/状态栏顶下去(顶部性能栏区域盖不到):
-            // 显式让窗口布局进挖孔区并全屏铺满, 遮罩与核辐射特效才能盖住顶部性能栏.
-            val dlgView = LocalView.current
-            SideEffect {
-                (dlgView.parent as? DialogWindowProvider)?.window?.let { w ->
-                    w.setLayout(
-                        WindowManager.LayoutParams.MATCH_PARENT,
-                        WindowManager.LayoutParams.MATCH_PARENT
-                    )
-                    w.attributes = w.attributes.apply {
-                        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        else
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                    WindowCompat.setDecorFitsSystemWindows(w, false)
+        Dialog(onDismissRequest = { showThanks = false }) {
+            Column(
+                Modifier.width(280.dp)
+                    .epMenuBackground(RoundedCornerShape(6.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
+                    .clickable(interactionSource = null, indication = null) { }
+                    .padding(14.dp)
+            ) {
+                CenturyBrandLockup(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    iconSize = 40.dp,
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
+                        color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-                .clickable(interactionSource = null, indication = null) { showThanks = false }) {
-                Column(
-                    Modifier.align(Alignment.Center).width(280.dp)
-                        .epMenuBackground(RoundedCornerShape(6.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(6.dp))
-                        .clickable(interactionSource = null, indication = null) { }
-                        .padding(14.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
-                            color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)", "Создатель: ANE^3(析夜雨)"),
-                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost", "Благодарность спонсору: cost"),
-                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(i18n("额外参考：Nottiled（原作者：WandsMire（万德斯.米尔））",
-                        "Additional reference: Nottiled (original author: WandsMire (万德斯.米尔))",
-                        "Referensi tambahan: Nottiled (penulis asli: WandsMire (万德斯.米尔))", "Дополнительная ссылка: Nottiled (автор оригинала: WandsMire (万德斯.米尔))"),
-                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(i18n("非贡献仅列名：屑路人（XLRmmp）",
-                        "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
-                        "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)", "Указано только по имени (не участник): 屑路人 (XLRmmp)"),
-                        color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(30.dp)
-                            .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
-                            .epClickable(interactionSource = null, indication = null) {
-                                showThanks = false
-                            },
-                        contentAlignment = Alignment.Center
-                    ) { Text(i18n("关闭", "Close", "Tutup", "Закрывать"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
-                }
-                // 数码相机受核辐射屏幕特效: 最上层覆盖, 不拦截点击
-                CreditsRadiationEffect(Modifier.fillMaxSize())
+                Spacer(Modifier.height(10.dp))
+                Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)", "Создатель: ANE^3(析夜雨)"),
+                    color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(30.dp)
+                        .background(Ep.Danger.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Danger, RoundedCornerShape(4.dp))
+                        .epClickable(interactionSource = null, indication = null) {
+                            showThanks = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Text(i18n("关闭", "Close", "Tutup", "Закрывать"), color = Ep.DangerSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }

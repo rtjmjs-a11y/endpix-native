@@ -8513,6 +8513,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("endpix", MODE_PRIVATE)
+        com.endpix.nativeapp.ui.AppIconManager.ensureApplied(applicationContext)
         com.endpix.nativeapp.ui.I18n.init(this)
         // 升级后先清掉 pn271/272 留在相册里的可见素材缓存(仅删带 endpix_cache.json 的旧缓存目录)
         Thread { cleanupOldVisibleCaches() }.start()
