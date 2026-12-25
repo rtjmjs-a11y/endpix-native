@@ -296,6 +296,14 @@ fun MapEditorScreen(
             MapHub.showWorkspaceSwitch = false
             MapHub.showTriggerPicker = false
             MapHub.clearTriggerLock()
+            MapHub.stopGroundFlash()
+        }
+    }
+    // 切图/切工作区/Ground 已填满时停止持续未满闪烁
+    LaunchedEffect(MapHub.activeId, MapHub.draftKind, MapHub.groundMissing, MapHub.groundLayer) {
+        if (MapHub.groundFlashEnabled && (MapHub.draftKind != 0 ||
+                MapHub.groundMissing <= 0 || MapHub.groundLayer < 0)) {
+            MapHub.stopGroundFlash()
         }
     }
     // 切换地图/工作区时恢复触发器自由模式

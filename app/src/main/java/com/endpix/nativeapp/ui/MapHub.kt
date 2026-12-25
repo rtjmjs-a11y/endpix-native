@@ -381,8 +381,18 @@ object MapHub {
     // Ground 未填充区域闪烁范围: 扁平 [y, x0, x1] 连续横向段(地块坐标, 闭区间)
     var groundFlashRuns by mutableStateOf<IntArray?>(null)
     var groundFlashSeq by mutableIntStateOf(0)
-    // 点击标签栏「未满」: 聚焦最近的未填充区域(再次点击按面积切换区域)并红白闪烁
+    // 图层面板「Ground 未满闪烁」开关: 开启后所有未填充区域持续慢速红白闪烁;
+    // 开启期间点击标签栏「未满」只移动视角, 不影响已开启的闪烁
+    var groundFlashEnabled by mutableStateOf(false)
     var onFocusGroundMissing: (() -> Unit)? = null
+    var onToggleGroundFlash: (() -> Unit)? = null
+
+    fun stopGroundFlash() {
+        if (!groundFlashEnabled && groundFlashRuns == null) return
+        groundFlashEnabled = false
+        groundFlashRuns = null
+        groundFlashSeq = groundFlashSeq + 1
+    }
     var selectedObject by mutableStateOf<MapObjMeta?>(null)
     // 全部触发器对象(小字标签/选中框用), 随原生对象版本号刷新
     var triggerObjs by mutableStateOf<List<MapObjMeta>>(emptyList())

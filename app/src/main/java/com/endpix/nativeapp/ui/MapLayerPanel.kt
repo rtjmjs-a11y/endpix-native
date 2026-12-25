@@ -61,9 +61,9 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val activeKind = if ((activeMeta?.type ?: 0) == 1) i18n("触发器层") else i18n("地块层")
     val activeObjects = activeMeta?.objects ?: 0
 
-    // 内容高度估算: 固定区约 216dp + 每行 43dp(40 行高 + 3 间距);
+    // 内容高度估算: 固定区约 250dp + 每行 43dp(40 行高 + 3 间距);
     // 图层多时夹到 maxPanelH, 由 LazyColumn 内部滚动.
-    val targetH = (216.dp + (if (count <= 0) 44.dp else (count * 43).dp))
+    val targetH = (250.dp + (if (count <= 0) 44.dp else (count * 43).dp))
         .coerceAtMost(maxPanelH).coerceAtLeast(200.dp)
 
     var renameLayer by remember { mutableStateOf<Int?>(null) }
@@ -147,6 +147,20 @@ fun MapLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             LayerActionBtn(i18n("属性模板"), icon = null, enabled = true) {
                 MapHub.showLayerTemplate = true
             }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            val flashOn = MapHub.groundFlashEnabled
+            LayerActionBtn(
+                label = if (flashOn)
+                    i18n("Ground 未满闪烁 · 开", "Ground not-full flash · ON", "Kedip Ground belum penuh · ON", "Мигание Ground · ВКЛ")
+                else
+                    i18n("Ground 未满闪烁", "Ground not-full flash", "Kedipkan Ground belum penuh", "Мигание неполного Ground"),
+                icon = null,
+                enabled = MapHub.draftKind == 0 && MapHub.groundLayer >= 0 &&
+                    (MapHub.groundMissing > 0 || flashOn),
+                selected = flashOn
+            ) { MapHub.onToggleGroundFlash?.invoke() }
         }
 
         // ---- 图层列表 ----
@@ -238,24 +252,37 @@ private fun RowScope.LayerActionBtn(
     icon: Int?,
     enabled: Boolean,
     danger: Boolean = false,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     val textTint = when {
+        selected -> Color.Black
         danger && enabled -> Ep.DangerSoft
         danger -> Ep.DangerSoft.copy(alpha = 0.35f)
         enabled -> Ep.Text
         else -> Ep.Sub.copy(alpha = 0.45f)
     }
     val iconTint = when {
+        selected -> Color.Black
         danger && enabled -> Ep.DangerSoft
         danger -> Ep.DangerSoft.copy(alpha = 0.35f)
         enabled -> Ep.Text
         else -> Ep.Disabled
     }
+    val bg = when {
+        selected -> Ep.HighlightSel
+        danger -> Ep.Danger.copy(alpha = 0.16f)
+        else -> Ep.Panel2
+    }
+    val borderColor = when {
+        selected -> Ep.HighlightSel
+        danger -> Ep.Danger
+        else -> Ep.Line
+    }
     Box(
         Modifier.weight(1f).height(30.dp)
-            .background(if (danger) Ep.Danger.copy(alpha = 0.16f) else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (danger) Ep.Danger else Ep.Line, RoundedCornerShape(4.dp))
+            .background(bg, RoundedCornerShape(4.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(4.dp))
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {

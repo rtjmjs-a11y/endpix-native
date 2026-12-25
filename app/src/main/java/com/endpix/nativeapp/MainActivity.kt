@@ -3596,7 +3596,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
      * @param advanceCycle 连续点击未满状态时切换到下一个区域; 导出提示时传 false 保持当前/最近区域
      * @return 是否存在未填充区域
      */
-    private fun focusGroundMissing(advanceCycle: Boolean = true): Boolean {
+    private fun focusGroundMissing(
+        advanceCycle: Boolean = true,
+        onlyMove: Boolean = false,
+        persistentStart: Boolean = false
+    ): Boolean {
         if (!started) return false
         val data = try { nativeMapGroundRegions() } catch (_: Throwable) { null } ?: return false
         if (data.size < 5) return false
@@ -3695,35 +3699,54 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val ry0 = data[o + 1]
         val rx1 = data[o + 2]
         val ry1 = data[o + 3]
-        val cnt = data[o + 4]
-        val cellStart = data[o + 5]
-        // 区域格子 → 横向连续段 [y, x0, x1] (闭区间)
-        val cells = LongArray(cnt)
-        for (i in 0 until cnt) {
-            val co = cellsBase + (cellStart + i) * 2
-            if (co + 1 < data.size) {
-                cells[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
+        if (!onlyMove) {
+            fun cellsToRuns(src: LongArray): IntArray {
+                src.sort()
+                val runs = ArrayList<Int>(src.size * 2)
+                var i = 0
+                while (i < src.size) {
+                    val packed = src[i]
+                    val yy = (packed shr 32).toInt()
+                    val x0 = packed.toInt()
+                    var x1 = x0
+                    i++
+                    while (i < src.size && (src[i] shr 32).toInt() == yy && src[i].toInt() == x1 + 1) {
+                        x1 = src[i].toInt()
+                        i++
+                    }
+                    runs.add(yy)
+                    runs.add(x0)
+                    runs.add(x1)
+                }
+                return runs.toIntArray()
             }
-        }
-        cells.sort()
-        val runs = ArrayList<Int>(cnt * 2)
-        var i = 0
-        while (i < cnt) {
-            val packed = cells[i]
-            val yy = (packed shr 32).toInt()
-            val x0 = packed.toInt()
-            var x1 = x0
-            i++
-            while (i < cnt && (cells[i] shr 32).toInt() == yy && cells[i].toInt() == x1 + 1) {
-                x1 = cells[i].toInt()
-                i++
+            if (persistentStart) {
+                // 图层面板开启「Ground 未满闪烁」: 所有未填充格子一起持续慢速闪烁
+                val all = LongArray(totalCells)
+                for (i in 0 until totalCells) {
+                    val co = cellsBase + i * 2
+                    if (co + 1 < data.size) {
+                        all[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
+                    }
+                }
+                hub.groundFlashEnabled = true
+                hub.groundFlashRuns = cellsToRuns(all)
+            } else {
+                // 未开启持续闪烁时: 单次闪烁当前聚焦区域
+                val cnt = data[o + 4]
+                val cellStart = data[o + 5]
+                val cells = LongArray(cnt)
+                for (i in 0 until cnt) {
+                    val co = cellsBase + (cellStart + i) * 2
+                    if (co + 1 < data.size) {
+                        cells[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
+                    }
+                }
+                hub.groundFlashEnabled = false
+                hub.groundFlashRuns = cellsToRuns(cells)
             }
-            runs.add(yy)
-            runs.add(x0)
-            runs.add(x1)
+            hub.groundFlashSeq = hub.groundFlashSeq + 1
         }
-        hub.groundFlashRuns = runs.toIntArray()
-        hub.groundFlashSeq = hub.groundFlashSeq + 1
         // 相机: 按区域外接框(四周扩 2 格)适配视口, 平滑缓冲移动+缩放
         val padTiles = 2f
         val regionW = (rx1 - rx0 + 1 + 2f * padTiles) * tw
@@ -3748,6 +3771,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return true
     }
 
+    /** 图层面板「Ground 未满闪烁」开关: 开启=全部未填充区域持续慢速闪烁并聚焦最近区域; 关闭=停止. */
+    private fun toggleGroundFlash() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (hub.groundFlashEnabled) {
+            hub.stopGroundFlash()
+            return
+        }
+        val ok = try { focusGroundMissing(advanceCycle = true, persistentStart = true) } catch (_: Throwable) { false }
+        if (!ok) hub.stopGroundFlash()
+    }
+
     /** 导出地图前检查 Ground 层是否填满; 首次未满时提示并聚焦闪烁, 再次导出则正常继续. */
     private fun checkGroundFilledForExport(): Boolean {
         if (!started) return true
@@ -3767,7 +3801,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val key = "${hub.activeId}:$layer:$missing:$total"
         if (key == groundExportWarnKey) return true   // 已提示过一次: 继续按导出则正常导出
         groundExportWarnKey = key
-        focusGroundMissing(advanceCycle = false)
+        focusGroundMissing(advanceCycle = false, onlyMove = hub.groundFlashEnabled)
         android.widget.Toast.makeText(
             this,
             i18n(
@@ -4624,7 +4658,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.onCreateBlankMap = { createBlankAllTilesetsMap() }
         com.endpix.nativeapp.ui.MapHub.onFocusGroundMissing = {
-            if (started) try { focusGroundMissing() } catch (_: Throwable) { }
+            if (started) try {
+                // 持续闪烁开启时: 标签栏「未满」只移动视角, 不影响已开启的闪烁
+                val hub = com.endpix.nativeapp.ui.MapHub
+                if (hub.groundFlashEnabled) focusGroundMissing(onlyMove = true)
+                else focusGroundMissing()
+            } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onToggleGroundFlash = {
+            if (started) try { toggleGroundFlash() } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onExportSave = export@ {
             val id = com.endpix.nativeapp.ui.MapHub.activeId

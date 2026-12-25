@@ -2,7 +2,9 @@
  * 地图 Ground 层未填充区域红白交替闪烁叠层(纯显示, 不吃触摸).
  *
  * - 由 [MapHub.groundFlashRuns] / [MapHub.groundFlashSeq] 触发: 范围是扁平 [y,x0,x1] 横向段(地块坐标闭区间).
- * - 动画约 1.2s, 6 个交替时隙(红/白), 每个时隙内淡出并整体衰减, 即「红白交替淡化闪烁几下」.
+ * - 慢速闪烁: 每个红/白时隙 450ms, 时隙内淡出; 单次闪烁 6 个时隙(2.7s)后结束.
+ * - 图层面板开启「Ground 未满闪烁」([MapHub.groundFlashEnabled]) 时持续循环红白交替闪烁;
+ *   期间标签栏点击只移动视角(不改 runs/seq), 闪烁不中断.
  * - 每帧用 withFrameNanos 同步视口与动画相位, 相机缓冲移动/缩放时闪烁区域完美跟随不甩尾.
  * - 视口变换与 MapMarqueeOverlay 一致: 屏幕坐标 = (contentPx - pan) * zoom + inset.
  */
@@ -30,36 +32,39 @@ fun MapGroundFlashOverlay(modifier: Modifier = Modifier) {
     if (tw <= 0 || th <= 0) return
     val runs = MapHub.groundFlashRuns
     val seq = MapHub.groundFlashSeq
+    val persistent = MapHub.groundFlashEnabled
     if (runs == null || runs.size < 3 || seq <= 0) return
 
     var frame by remember { mutableStateOf<GroundFlashFrame?>(null) }
-    LaunchedEffect(seq) {
+    LaunchedEffect(seq, persistent) {
         if (runs.size < 3) {
             frame = null
             return@LaunchedEffect
         }
         val start = withFrameNanos { it }
-        var t = 0f
-        while (true) {
+        // 慢速闪烁: 每 450ms 切换红/白并在这段时间内淡出
+        val slotNs = 450_000_000L
+        val oneShotSlots = 6
+        var done = false
+        while (!done) {
             withFrameNanos { now ->
-                t = (now - start) / 1_200_000_000f
-                if (t >= 1f) {
+                val elapsed = (now - start).coerceAtLeast(0L)
+                val slot = (elapsed / slotNs).toInt().coerceAtLeast(0)
+                if (!persistent && slot >= oneShotSlots) {
                     frame = null
+                    done = true
                 } else {
-                    // 6 个交替时隙: 红/白/红/白/红/白; 时隙内淡出 + 整体轻微衰减
-                    val slots = 6
-                    val x = t * slots
-                    val idx = x.toInt().coerceIn(0, slots - 1)
-                    val frac = (x - idx).coerceIn(0f, 1f)
+                    val frac = ((elapsed % slotNs).toFloat() / slotNs.toFloat()).coerceIn(0f, 1f)
                     val slotFade = 1f - frac
-                    val alpha = 0.68f * slotFade * (1f - 0.25f * t)
+                    val overall = if (persistent) 1f
+                                  else (1f - 0.25f * (slot.toFloat() / oneShotSlots.toFloat()))
+                    val alpha = 0.68f * slotFade * overall
                     val v = try { MapInput.view?.invoke() } catch (_: Throwable) { null }
                     val nv = if (v != null && v.size >= 7) v.copyOf(7) else null
-                    val rgb = if (idx % 2 == 0) 0xFFFF2D2D else 0xFFFFFFFF
+                    val rgb = if (slot % 2 == 0) 0xFFFF2D2D else 0xFFFFFFFF
                     frame = GroundFlashFrame(nv, rgb, alpha)
                 }
             }
-            if (t >= 1f) break
         }
     }
 
