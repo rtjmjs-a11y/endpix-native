@@ -1435,10 +1435,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             )
         )
         android.widget.Toast.makeText(this,
-            i18n("已在画布新标签打开 Base64 地块（${w}×${h}），编辑后可在设置菜单重新导入至地图",
-                "Opened Base64 tileset in a new canvas tab (${w}×${h}); edit then re-import to map from Settings",
-                "Set ubin Base64 dibuka di tab kanvas baru (${w}×${h}); setelah diedit, impor ulang ke peta dari Pengaturan",
-                "Набор плиток Base64 открыт на новом холсте (${w}×${h}); после правки импортируйте обратно на карту через Настройки"),
+            i18n("已在画布新标签打开 Base64 地块（${w}×${h}），编辑后可在设置菜单点「完成回到地图」",
+                "Opened Base64 tileset in a new canvas tab (${w}×${h}); edit then tap “Finish & return to map” in Settings",
+                "Set ubin Base64 dibuka di tab kanvas baru (${w}×${h}); setelah diedit, ketuk “Selesai & kembali ke peta” di Pengaturan",
+                "Набор плиток Base64 открыт на новом холсте (${w}×${h}); после правки нажмите «Готово: вернуться на карту» в Настройках"),
             android.widget.Toast.LENGTH_LONG).show()
     }
 
@@ -1489,7 +1489,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val blocksRaw = mapTab.blocksJson
         android.widget.Toast.makeText(this,
-            i18n("正在重新导入至地图…", "Re-importing to map...", "Mengimpor ulang ke peta...", "Повторный импорт на карту..."),
+            i18n("正在更新 Base64 地块集并回到地图…", "Updating Base64 tileset and returning to map...", "Memperbarui set ubin Base64 dan kembali ke peta...", "Обновление набора плиток Base64 и возврат к карте..."),
             android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             val tmp = java.io.File(cacheDir, "endpix_b64_reimport.png")
@@ -1732,13 +1732,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (resCustom != null) tabNow.customTilePropsJson = resCustom
                 }
                 saveMapPrefs()
-                if (mapEngineId == link.mapTabId) mapEngineId = -1   // 下次进入地图从已更新的 .emap 重新加载
+                mapEngineId = -1   // 从已更新的 .emap 重新加载(新 Base64 图像/编码与重映射后的地块)
                 if (resLink != null) com.endpix.nativeapp.ui.Base64EditHub.addOrUpdate(resLink)
+                // 完成回到地图: 切回来源地图标签并刷新图集/地块显示
+                try { mapEnter(link.mapTabId) } catch (_: Throwable) { }
                 android.widget.Toast.makeText(this,
-                    i18n("已重新导入至地图：已更新 Base64 地块集及地图全部地块",
-                        "Re-imported to map: Base64 tileset and all map tiles updated",
-                        "Diimpor ulang ke peta: set ubin Base64 dan semua ubin peta diperbarui",
-                        "Повторно импортировано на карту: набор плиток Base64 и все плитки карты обновлены"),
+                    i18n("已完成并回到地图：已更新 Base64 地块集图像/编码及地图全部地块",
+                        "Finished and returned to map: Base64 tileset image/code and all map tiles updated",
+                        "Selesai dan kembali ke peta: gambar/kode set ubin Base64 dan semua ubin peta diperbarui",
+                        "Готово, возвращено на карту: изображение/код набора Base64 и все плитки карты обновлены"),
                     android.widget.Toast.LENGTH_LONG).show()
             }
         }.start()

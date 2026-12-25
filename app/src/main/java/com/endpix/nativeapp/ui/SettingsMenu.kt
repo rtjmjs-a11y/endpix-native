@@ -48,7 +48,7 @@ fun SettingsMenu(
         ) {
             SettingsMenuRow(41, i18n("保存项目")) { onSaveProject() }
             if (onReimportToMap != null) {
-                SettingsMenuRow(105, i18n("重新导入至地图", "Re-import to map", "Impor ulang ke peta", "Импорт на карту")) {
+                SettingsMenuRow(105, i18n("完成回到地图", "Finish & return to map", "Selesai & kembali ke peta", "Готово: вернуться на карту")) {
                     onReimportToMap()
                 }
             }

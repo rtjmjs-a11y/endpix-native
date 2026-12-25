@@ -118,7 +118,6 @@ fun TilesetOverviewDialog() {
     var propRev by remember { mutableIntStateOf(0) }
     var propEditTileId by remember { mutableIntStateOf(0) } // >0=正在查看/编辑该单个地块属性
     var blockDeleteMode by remember { mutableStateOf(false) } // 删除地块: 点总览块删除该地块集
-    var blockEditMode by remember { mutableStateOf(false) } // 画布编辑: 点 Base64 总览块打开画布新标签编辑
     var deleteConfirmBlock by remember { mutableStateOf<MapTilesetBlock?>(null) }
     var centerSelected by remember { mutableStateOf<Set<Int>>(emptySet()) } // 中心工具多选的地块 tileId
     var centerLastPick by remember { mutableIntStateOf(0) } // 中心工具最近点选的地块(自动同类参考)
@@ -345,10 +344,6 @@ fun TilesetOverviewDialog() {
             }
             else -> mergedProps.keys
         }
-    }
-    // Base64 来源地块集块(总览底部额外显示「画布编辑」)
-    val base64BlockIndices = remember(blocks) {
-        blocks.indices.filter { blocks[it].isBase64Block }
     }
     // 每行块数上限 = min(10, 当前地块集数量 / 2)(数量 ≤ 5 时上限就是 2, 不显示滑动条)
     val maxPerRow = minOf(10, maxOf(2, blocks.size / 2))
@@ -1437,21 +1432,6 @@ fun TilesetOverviewDialog() {
                                                     .epClickable(interactionSource = null, indication = null) {
                                                         if (blockDeleteMode) {
                                                             deleteConfirmBlock = block
-                                                        } else if (blockEditMode) {
-                                                            if (!block.isBase64Block) {
-                                                                android.widget.Toast.makeText(
-                                                                    ctx,
-                                                                    i18n("仅 Base64 地块集支持画布编辑",
-                                                                        "Only Base64 tilesets support canvas editing",
-                                                                        "Hanya set ubin Base64 yang mendukung pengeditan kanvas",
-                                                                        "Редактирование на холсте поддерживается только для наборов плиток Base64"),
-                                                                    android.widget.Toast.LENGTH_SHORT
-                                                                ).show()
-                                                            } else {
-                                                                blockEditMode = false
-                                                                MapHub.showTilesetOverview = false
-                                                                MapHub.onBase64CanvasEdit?.invoke(blockIdx)
-                                                            }
                                                         } else {
                                                             enterFocus(block)
                                                         }
@@ -1528,7 +1508,41 @@ fun TilesetOverviewDialog() {
                 }
             }
 
-            // 底部按钮简化: 「导入地块」「删除地块」；有 Base64 地块集时额外显示「画布编辑」
+            // 点击放大查看的地块集块是 Base64 时, 下方显示「画布编辑」
+            val focusBlock = focus
+            AnimatedVisibility(
+                visible = focusBlock?.isBase64Block == true && !boardMode && !mergeMode,
+                enter = fadeIn(tween(160)) + expandVertically(),
+                exit = fadeOut(tween(120)) + shrinkVertically(),
+                label = "base64CanvasEditBar"
+            ) {
+                val fb = focusBlock ?: return@AnimatedVisibility
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp)
+                            .clickable(interactionSource = null, indication = null) { },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OverviewToolBtn(
+                                i18n("画布编辑", "Edit canvas", "Edit kanvas", "Правка холста"), 104
+                            ) {
+                                val idx = blocks.indexOf(fb)
+                                if (idx >= 0) {
+                                    MapHub.showTilesetOverview = false
+                                    MapHub.onBase64CanvasEdit?.invoke(idx)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 底部按钮简化: 「导入地块」「删除地块」
             AnimatedVisibility(
                 visible = focus == null && !boardMode && !mergeMode,
                 enter = fadeIn(tween(160)) + expandVertically(),
@@ -1542,14 +1556,6 @@ fun TilesetOverviewDialog() {
                             i18n("删除地块：点选要删除的地块集块", "Delete tiles: tap a tileset block to delete it",
                                 "Hapus ubin: ketuk blok set ubin untuk menghapus", "Удалить плитки: коснитесь блока набора плиток"),
                             color = Ep.DangerSoft, fontSize = 8.5.sp, maxLines = 1,
-                            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    } else if (blockEditMode) {
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            i18n("画布编辑：点选要编辑的 Base64 地块集块", "Canvas edit: tap a Base64 tileset block to edit",
-                                "Edit kanvas: ketuk blok set ubin Base64 untuk diedit", "Холст: коснитесь блока Base64 для редактирования"),
-                            color = Ep.Accent, fontSize = 8.5.sp, maxLines = 1,
                             modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
@@ -1567,7 +1573,6 @@ fun TilesetOverviewDialog() {
                                 i18n("导入地块", "Import tiles", "Impor ubin", "Импорт плиток"), 46
                             ) {
                                 blockDeleteMode = false
-                                blockEditMode = false
                                 MapHub.showTilesetImport = true
                                 MapHub.tilesetImportInitialTab = 0
                                 MapHub.showBase64 = false
@@ -1577,23 +1582,6 @@ fun TilesetOverviewDialog() {
                                 selected = blockDeleteMode, danger = true
                             ) {
                                 blockDeleteMode = !blockDeleteMode
-                                if (blockDeleteMode) blockEditMode = false
-                            }
-                            if (base64BlockIndices.isNotEmpty()) {
-                                OverviewToolBtn(
-                                    i18n("画布编辑", "Edit canvas", "Edit kanvas", "Правка холста"), 104,
-                                    selected = blockEditMode
-                                ) {
-                                    blockDeleteMode = false
-                                    if (base64BlockIndices.size == 1) {
-                                        val idx = base64BlockIndices[0]
-                                        blockEditMode = false
-                                        MapHub.showTilesetOverview = false
-                                        MapHub.onBase64CanvasEdit?.invoke(idx)
-                                    } else {
-                                        blockEditMode = !blockEditMode
-                                    }
-                                }
                             }
                         }
                     }
