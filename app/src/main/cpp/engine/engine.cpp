@@ -1117,6 +1117,8 @@ MapViewParams Engine::mapViewParams() const {
     v.chkA = mapChkA_.load();
     v.chkB = mapChkB_.load();
     v.gridOn = mapGridOn_.load();
+    v.gridCustomOn = mapGridCustomOn_.load();
+    v.gridCell = mapGridCell_.load();
     v.gridColor = mapGridColor_.load();
     v.gridAlpha = mapGridAlpha_.load();
     v.gridLineW = mapGridLineW_.load();

@@ -19,8 +19,10 @@ struct MapViewParams {
     int chkCell = 20;
     unsigned chkA = 0xFF34383Fu;
     unsigned chkB = 0xFF272B31u;
-    bool gridOn = true;
-    unsigned gridColor = 0xFFFF3B30u;
+    bool gridOn = true;           // 单块网格线(按单个地块边界)
+    bool gridCustomOn = false;    // 可调整网格线(世界像素格, 大小可调)
+    int gridCell = 20;            // 可调整网格线格大小(世界像素)
+    unsigned gridColor = 0xFF808080u;
     float gridAlpha = 0.55f;
     float gridLineW = 1.f;
     // 当前选中的触发器(高亮闪烁); pulse 0..1 由引擎按时间驱动

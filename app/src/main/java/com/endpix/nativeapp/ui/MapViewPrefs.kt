@@ -20,8 +20,13 @@ object MapViewPrefs {
     var chkA by mutableIntStateOf(0xFF34383Fu.toInt())
     var chkB by mutableIntStateOf(0xFF272B31u.toInt())
 
+    // 单块网格线(按单个地块边界): 独立开关; 默认灰色
     var gridOn by mutableStateOf(true)
-    var gridColor by mutableIntStateOf(0xFFFF3B30u.toInt())
+    // 可调整网格线: 独立开关; 网格大小(世界像素, 同棋盘格格子大小)可调
+    var gridCustomOn by mutableStateOf(false)
+    var gridCell by mutableIntStateOf(20)
+    // 两种网格共用颜色/透明度/线宽; 默认灰色
+    var gridColor by mutableIntStateOf(0xFF808080.toInt())
     var gridAlpha by mutableFloatStateOf(0.55f)
     var gridLineW by mutableFloatStateOf(1f)
 
@@ -35,22 +40,22 @@ object MapViewPrefs {
     var persistLabels: ((Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit)? = null
 
     // (bg, borderOn, borderColor, chkOn, chkCell, chkA, chkB,
-    //  gridOn, gridColor, gridAlpha, gridLineW)
+    //  gridOn, gridCustomOn, gridCell, gridColor, gridAlpha, gridLineW)
     var applyToEngine: ((Int, Boolean, Int, Boolean, Int, Int, Int,
-                         Boolean, Int, Float, Float) -> Unit)? = null
+                         Boolean, Boolean, Int, Int, Float, Float) -> Unit)? = null
     var persist: ((Int, Boolean, Int, Boolean, Int, Int, Int,
-                   Boolean, Int, Float, Float) -> Unit)? = null
+                   Boolean, Boolean, Int, Int, Float, Float) -> Unit)? = null
 
     fun push() {
         applyToEngine?.invoke(
             bgColor, borderOn, borderColor,
             chkOn, chkCell, chkA, chkB,
-            gridOn, gridColor, gridAlpha, gridLineW
+            gridOn, gridCustomOn, gridCell, gridColor, gridAlpha, gridLineW
         )
         persist?.invoke(
             bgColor, borderOn, borderColor,
             chkOn, chkCell, chkA, chkB,
-            gridOn, gridColor, gridAlpha, gridLineW
+            gridOn, gridCustomOn, gridCell, gridColor, gridAlpha, gridLineW
         )
     }
 
@@ -75,6 +80,10 @@ object MapViewPrefs {
 
     @JvmName("applyGridOn")
     fun setGridOn(on: Boolean) { gridOn = on; push() }
+    @JvmName("applyGridCustomOn")
+    fun setGridCustomOn(on: Boolean) { gridCustomOn = on; push() }
+    @JvmName("applyGridCell")
+    fun setGridCell(v: Int) { gridCell = v.coerceIn(2, 128); push() }
     @JvmName("applyGridColor")
     fun setGridColor(c: Int) { gridColor = c; push() }
     @JvmName("applyGridAlpha")
@@ -91,7 +100,9 @@ object MapViewPrefs {
         chkA = 0xFF34383Fu.toInt()
         chkB = 0xFF272B31u.toInt()
         gridOn = true
-        gridColor = 0xFFFF3B30u.toInt()
+        gridCustomOn = false
+        gridCell = 20
+        gridColor = 0xFF808080.toInt()
         gridAlpha = 0.55f
         gridLineW = 1f
         push()

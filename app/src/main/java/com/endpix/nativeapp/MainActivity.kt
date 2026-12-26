@@ -986,7 +986,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         try {
             nativeMapStyle(p.bgColor, p.borderOn, p.borderColor,
                 p.chkOn, p.chkCell, p.chkA, p.chkB,
-                p.gridOn, p.gridColor, p.gridAlpha, p.gridLineW)
+                p.gridOn, p.gridCustomOn, p.gridCell,
+                p.gridColor, p.gridAlpha, p.gridLineW)
         } catch (_: Throwable) { }
     }
 
@@ -8622,7 +8623,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         mvp.chkA = prefs?.getInt("mapChkA", 0xFF34383Fu.toInt()) ?: 0xFF34383Fu.toInt()
         mvp.chkB = prefs?.getInt("mapChkB", 0xFF272B31u.toInt()) ?: 0xFF272B31u.toInt()
         mvp.gridOn = prefs?.getBoolean("mapGridOn", true) ?: true
-        mvp.gridColor = prefs?.getInt("mapGridColor", 0xFFFF3B30u.toInt()) ?: 0xFFFF3B30u.toInt()
+        mvp.gridCustomOn = prefs?.getBoolean("mapGridCustomOn", false) ?: false
+        mvp.gridCell = (prefs?.getInt("mapGridCell", 20) ?: 20).coerceIn(2, 128)
+        // 旧默认网格色为红色; 新版本默认单块网格线灰色(用户自定义过的颜色保留)
+        val gridV2 = prefs?.getBoolean("mapGridV2", false) ?: false
+        val rawGridColor = prefs?.getInt("mapGridColor", 0xFF808080.toInt()) ?: 0xFF808080.toInt()
+        mvp.gridColor = if (!gridV2 && rawGridColor == 0xFFFF3B30.toInt()) 0xFF808080.toInt() else rawGridColor
+        if (!gridV2) prefs?.edit()?.putBoolean("mapGridV2", true)?.apply()
         mvp.gridAlpha = prefs?.getFloat("mapGridAlpha", 0.55f) ?: 0.55f
         mvp.gridLineW = prefs?.getFloat("mapGridLineW", 1f) ?: 1f
         mvp.trigLabelsOn = prefs?.getBoolean("mapTrigLabelsOn", true) ?: true
@@ -8670,15 +8677,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             prefs?.edit()?.putInt("mapLayerViewMode", v)?.apply()
             applyMapLayerViewMode()
         }
-        mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _ ->
+        mvp.applyToEngine = { _, _, _, _, _, _, _, _, _, _, _, _, _ ->
             try { if (started) applyMapStyleNative() } catch (_: Throwable) { }
         }
-        mvp.persist = { bg, on, bc, chkOn, cell, ca, cb, gOn, gc, ga, gw ->
+        mvp.persist = { bg, on, bc, chkOn, cell, ca, cb, gOn, gCOn, gCell, gc, ga, gw ->
             prefs?.edit()?.putInt("mapBgColor", bg)?.putBoolean("mapBorderOn", on)
                 ?.putInt("mapBorderColor", bc)
                 ?.putBoolean("mapChkOn", chkOn)?.putInt("mapChkCell", cell)
                 ?.putInt("mapChkA", ca)?.putInt("mapChkB", cb)
-                ?.putBoolean("mapGridOn", gOn)?.putInt("mapGridColor", gc)
+                ?.putBoolean("mapGridOn", gOn)?.putBoolean("mapGridCustomOn", gCOn)
+                ?.putInt("mapGridCell", gCell)?.putBoolean("mapGridV2", true)
+                ?.putInt("mapGridColor", gc)
                 ?.putFloat("mapGridAlpha", ga)?.putFloat("mapGridLineW", gw)
                 ?.apply()
         }
@@ -12274,8 +12283,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapAnimateView(z: Float, panX: Float, panY: Float)
     private external fun nativeMapStyle(bg: Int, borderOn: Boolean, borderColor: Int,
                                         chkOn: Boolean, chkCell: Int, chkA: Int, chkB: Int,
-                                        gridOn: Boolean, gridColor: Int,
-                                        gridAlpha: Float, gridLineW: Float)
+                                        gridOn: Boolean, gridCustomOn: Boolean, gridCell: Int,
+                                        gridColor: Int, gridAlpha: Float, gridLineW: Float)
     private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapClearTiles(ids: IntArray)

@@ -86,10 +86,18 @@ static const char* PAT_FS =
     "    vec2 c = floor(vWorld / max(1.0, uCell));\n"
     "    float p = mod(c.x + c.y, 2.0);\n"
     "    o = (p < 0.5) ? uColA : uColB;\n"
-    "  } else {\n"
+    "  } else if (uMode == 1) {\n"
     "    vec2 g = vWorld / uTileWH;\n"
     "    vec2 f = fract(g);\n"
     "    vec2 d = min(f, vec2(1.0) - f) * uTileWH * uZoom;\n"
+    "    float m = min(d.x, d.y);\n"
+    "    float a = 1.0 - smoothstep(max(0.0, uLineW * 0.5 - 0.5), uLineW * 0.5 + 0.5, m);\n"
+    "    o = vec4(uGColor.rgb, uGColor.a * a);\n"
+    "  } else {\n"
+    "    float cs = max(1.0, uCell);\n"
+    "    vec2 g = vWorld / cs;\n"
+    "    vec2 f = fract(g);\n"
+    "    vec2 d = min(f, vec2(1.0) - f) * cs * uZoom;\n"
     "    float m = min(d.x, d.y);\n"
     "    float a = 1.0 - smoothstep(max(0.0, uLineW * 0.5 - 0.5), uLineW * 0.5 + 0.5, m);\n"
     "    o = vec4(uGColor.rgb, uGColor.a * a);\n"
@@ -659,6 +667,11 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
     glVertexAttribDivisor((GLuint)aXY_, 0);
     glVertexAttribDivisor((GLuint)aId_, 0);
 
+    if (v.gridCustomOn) {
+        patDraw(2, mapW, mapH, (float)std::max(1, v.gridCell), 0xFF000000u, 0xFFFFFFFFu,
+                v.gridColor, std::max(0.f, std::min(1.f, v.gridAlpha)),
+                std::max(0.5f, v.gridLineW));
+    }
     if (v.gridOn) {
         patDraw(1, mapW, mapH, 1.f, 0xFF000000u, 0xFFFFFFFFu,
                 v.gridColor, std::max(0.f, std::min(1.f, v.gridAlpha)),

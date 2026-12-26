@@ -241,15 +241,27 @@ private fun MapAdjustMapSettings(onPickColor: (Int) -> Unit) {
     MapAdjustToggleRow(i18n("显示棋盘格"), MapViewPrefs.chkOn) {
         MapViewPrefs.setChkOn(!MapViewPrefs.chkOn)
     }
-    MapCellSizeRow()
+    MapCellSizeRow(i18n("格子大小"), MapViewPrefs.chkCell) { MapViewPrefs.setChkCell(it) }
     MapLabeledColorRow(i18n("颜色 A"), chkA) { onPickColor(2) }
     MapLabeledColorRow(i18n("颜色 B"), chkB) { onPickColor(3) }
     MapAdjustDivider()
 
-    // 网格线(= 地块边界)
+    // 网格线: 单块网格线(按单个地块边界, 默认灰色) + 可调整网格线(独立开关, 大小可调)
     MapAdjustSection(i18n("网格线"))
-    MapAdjustToggleRow(i18n("显示网格线"), MapViewPrefs.gridOn) {
+    MapAdjustToggleRow(
+        i18n("单块网格线", "Single-tile grid", "Kisi ubin tunggal", "Сетка по плиткам"),
+        MapViewPrefs.gridOn
+    ) {
         MapViewPrefs.setGridOn(!MapViewPrefs.gridOn)
+    }
+    MapAdjustToggleRow(
+        i18n("可调整网格线", "Adjustable grid", "Kisi yang dapat disesuaikan", "Настраиваемая сетка"),
+        MapViewPrefs.gridCustomOn
+    ) {
+        MapViewPrefs.setGridCustomOn(!MapViewPrefs.gridCustomOn)
+    }
+    MapCellSizeRow(i18n("网格大小", "Grid size", "Ukuran kisi", "Размер сетки"), MapViewPrefs.gridCell) {
+        MapViewPrefs.setGridCell(it)
     }
     MapLabeledColorRow(i18n("颜色"), gridCol) { onPickColor(4) }
     MapAdjustSliderRow(
@@ -383,21 +395,21 @@ private fun MapAdjustToggleRow(label: String, on: Boolean, onClick: () -> Unit) 
     }
 }
 
-// 格子大小步进: 2..64, 步长 2, 显示 Npx
+// 格子/网格大小步进: 2..64, 步长 2, 显示 Npx
 @Composable
-private fun MapCellSizeRow() {
+private fun MapCellSizeRow(label: String, value: Int, onSet: (Int) -> Unit) {
     // 持久化值可能越界/为奇数: 显示和步进都按 2 的倍数夹在 2..64
-    val cell = (((MapViewPrefs.chkCell / 2) * 2)).coerceIn(2, 64)
+    val cell = (((value / 2) * 2)).coerceIn(2, 64)
     Row(
         Modifier.fillMaxWidth().height(30.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            i18n("格子大小"), color = Ep.Text, fontSize = 9.5.sp,
+            label, color = Ep.Text, fontSize = 9.5.sp,
             modifier = Modifier.weight(1f), maxLines = 1
         )
         MapStepButton("−", cell > 2) {
-            MapViewPrefs.setChkCell((cell - 2).coerceAtLeast(2))
+            onSet((cell - 2).coerceAtLeast(2))
         }
         Box(
             Modifier.width(46.dp).height(22.dp)
@@ -408,7 +420,7 @@ private fun MapCellSizeRow() {
             Text("${cell}px", color = Ep.Text, fontSize = 9.sp, maxLines = 1)
         }
         MapStepButton("+", cell < 64) {
-            MapViewPrefs.setChkCell((cell + 2).coerceAtMost(64))
+            onSet((cell + 2).coerceAtMost(64))
         }
     }
 }

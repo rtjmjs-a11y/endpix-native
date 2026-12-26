@@ -324,7 +324,8 @@ public:
     }
     void requestMapStyle(uint32_t bg, bool border, uint32_t bc,
                          bool chkOn, int chkCell, uint32_t chkA, uint32_t chkB,
-                         bool gridOn, uint32_t gridColor, float gridAlpha, float gridLineW) {
+                         bool gridOn, bool gridCustomOn, int gridCell,
+                         uint32_t gridColor, float gridAlpha, float gridLineW) {
         mapBgColor_.store(bg);
         mapBorderOn_.store(border);
         mapBorderColor_.store(bc);
@@ -333,6 +334,8 @@ public:
         mapChkA_.store(chkA);
         mapChkB_.store(chkB);
         mapGridOn_.store(gridOn);
+        mapGridCustomOn_.store(gridCustomOn);
+        mapGridCell_.store(gridCell);
         mapGridColor_.store(gridColor);
         mapGridAlpha_.store(gridAlpha);
         mapGridLineW_.store(gridLineW);
@@ -1066,7 +1069,9 @@ private:
     std::atomic<uint32_t> mapChkA_{0xFF34383Fu};
     std::atomic<uint32_t> mapChkB_{0xFF272B31u};
     std::atomic<bool> mapGridOn_{true};
-    std::atomic<uint32_t> mapGridColor_{0xFFFF3B30u};
+    std::atomic<bool> mapGridCustomOn_{false};
+    std::atomic<int> mapGridCell_{20};
+    std::atomic<uint32_t> mapGridColor_{0xFF808080u};
     std::atomic<float> mapGridAlpha_{0.55f};
     std::atomic<float> mapGridLineW_{1.f};
     bool mapScratchMode_ = false;   // 已切换到草稿地图视图(独立尺寸单层, 绘制落在草稿)
