@@ -1326,6 +1326,67 @@ void MapDoc::groundFillRegions(int layer, int& missing, int& total,
     }
 }
 
+void MapDoc::groundFillRuns(int layer, int& missing, int& total,
+                            std::vector<int32_t>& runs) const {
+    missing = 0;
+    total = std::max(0, wTiles) * std::max(0, hTiles);
+    runs.clear();
+    if (layer < 0 || layer >= layerCount || layer >= (int)layers.size()) return;
+    const Layer& lay = layers[(size_t)layer];
+    if (lay.type != 0 || wTiles <= 0 || hTiles <= 0) return;
+    const int W = wTiles, H = hTiles;
+    const int cxN = (W + CHUNK - 1) / CHUNK;
+    const int cyN = (H + CHUNK - 1) / CHUNK;
+    uint32_t lastId = 0xFFFFFFFFu;
+    bool lastVis = false;
+    for (int cy = 0; cy < cyN; cy++) {
+        const int y0 = cy * CHUNK;
+        const int y1 = std::min(H, y0 + CHUNK);
+        for (int y = y0; y < y1; y++) {
+            const int ly = y - y0;
+            int runStart = -1;
+            for (int cx = 0; cx < cxN; cx++) {
+                const int x0 = cx * CHUNK;
+                const int x1 = std::min(W, x0 + CHUNK);
+                auto it = lay.chunks.find(chunkKey(cx, cy));
+                const std::vector<uint32_t>* c = nullptr;
+                if (it != lay.chunks.end() && it->second.size() >= (size_t)CHUNK_TILES)
+                    c = &it->second;
+                if (!c) {
+                    if (runStart < 0) runStart = x0;
+                    missing += x1 - x0;
+                    continue;
+                }
+                const uint32_t* row = &(*c)[(size_t)ly * CHUNK];
+                for (int x = x0; x < x1; x++) {
+                    const uint32_t id = row[x - x0];
+                    bool vis;
+                    if (id == lastId) vis = lastVis;
+                    else {
+                        lastId = id;
+                        lastVis = tileHasVisiblePixels(id);
+                        vis = lastVis;
+                    }
+                    if (!vis) {
+                        if (runStart < 0) runStart = x;
+                        missing++;
+                    } else if (runStart >= 0) {
+                        runs.push_back(y);
+                        runs.push_back(runStart);
+                        runs.push_back(x - 1);
+                        runStart = -1;
+                    }
+                }
+            }
+            if (runStart >= 0) {
+                runs.push_back(y);
+                runs.push_back(runStart);
+                runs.push_back(W - 1);
+            }
+        }
+    }
+}
+
 static bool writeAll(int fd, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
     while (n > 0) {

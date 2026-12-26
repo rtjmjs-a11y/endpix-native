@@ -256,6 +256,8 @@ public:
     //  (x0,y0,x1,y1,count,cellStart) * regionCount,
     //  (x,y) * totalCells]
     bool mapGroundRegionsSync(std::vector<int32_t>& out);
+    // Ground 层未填充横向段(同步): [layer, missing, total, runCount, (y,x0,x1)*runCount]
+    bool mapGroundRunsSync(std::vector<int32_t>& out);
     // Ground 填充统计(读渲染线程缓存原子量, 不排队)
     void mapGroundFillInfo(int out[5]) const {
         out[0] = mapGroundLayerA_.load();
@@ -1132,6 +1134,7 @@ private:
     std::vector<int32_t> mapSyncFindOut_;
     std::vector<int> mapSyncGroundOut_;
     std::vector<int32_t> mapSyncRegionsOut_;
+    std::vector<int32_t> mapSyncGroundRunsOut_;
     // 渲染线程 Ground 统计缓存(按 mapDoc_.rev + 图层/尺寸/图集版本变化重算, 节流 120ms)
     uint64_t mapGroundStatsRev_ = 0;
     uint32_t mapGroundStatsAtlasRev_ = 0;

@@ -1067,6 +1067,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (hub.groundTotal != gt) hub.groundTotal = gt
                 }
             } catch (_: Throwable) { }
+            // 持续未满闪烁开启中: 地块增删/补填/撤销/切图后实时重算闪烁段(不移动视角)
+            if (hub.groundFlashEnabled && hub.draftKind == 0) {
+                val tr = try { nativeMapThumbRev() } catch (_: Throwable) { 0 }
+                val key = "${hub.activeId}:${hub.groundLayer}:${hub.groundMissing}:${hub.groundTotal}:$tr"
+                if (key != groundFlashRefreshKey) {
+                    groundFlashRefreshKey = key
+                    refreshGroundFlashRuns()
+                }
+            } else if (!hub.groundFlashEnabled) {
+                groundFlashRefreshKey = ""
+            }
             hub.undoCount = nativeMapUndoCount()
             hub.redoCount = nativeMapRedoCount()
             hub.dirty = nativeMapDirty()
@@ -3594,12 +3605,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
      * 聚焦 Ground 层未填充区域: 读取连通区域, 选中最近区域(连续点击且状态未变时按面积从大到小切换),
      * 平滑动画平移/缩放定位到该区域, 并把区域格子转为横向段交给红白闪烁叠层.
      * @param advanceCycle 连续点击未满状态时切换到下一个区域; 导出提示时传 false 保持当前/最近区域
+     * @param onlyMove 仅移动视角, 不改闪烁范围/开关(持续未满闪烁开启时的标签栏点击/导出提示)
      * @return 是否存在未填充区域
      */
     private fun focusGroundMissing(
         advanceCycle: Boolean = true,
-        onlyMove: Boolean = false,
-        persistentStart: Boolean = false
+        onlyMove: Boolean = false
     ): Boolean {
         if (!started) return false
         val data = try { nativeMapGroundRegions() } catch (_: Throwable) { null } ?: return false
@@ -3720,31 +3731,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
                 return runs.toIntArray()
             }
-            if (persistentStart) {
-                // 图层面板开启「Ground 未满闪烁」: 所有未填充格子一起持续慢速闪烁
-                val all = LongArray(totalCells)
-                for (i in 0 until totalCells) {
-                    val co = cellsBase + i * 2
-                    if (co + 1 < data.size) {
-                        all[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
-                    }
+            // 未开启持续闪烁时: 单次闪烁当前聚焦区域
+            val cnt = data[o + 4]
+            val cellStart = data[o + 5]
+            val cells = LongArray(cnt)
+            for (i in 0 until cnt) {
+                val co = cellsBase + (cellStart + i) * 2
+                if (co + 1 < data.size) {
+                    cells[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
                 }
-                hub.groundFlashEnabled = true
-                hub.groundFlashRuns = cellsToRuns(all)
-            } else {
-                // 未开启持续闪烁时: 单次闪烁当前聚焦区域
-                val cnt = data[o + 4]
-                val cellStart = data[o + 5]
-                val cells = LongArray(cnt)
-                for (i in 0 until cnt) {
-                    val co = cellsBase + (cellStart + i) * 2
-                    if (co + 1 < data.size) {
-                        cells[i] = (data[co + 1].toLong() shl 32) or (data[co].toLong() and 0xFFFFFFFFL)
-                    }
-                }
-                hub.groundFlashEnabled = false
-                hub.groundFlashRuns = cellsToRuns(cells)
             }
+            hub.groundFlashEnabled = false
+            hub.groundFlashRuns = cellsToRuns(cells)
             hub.groundFlashSeq = hub.groundFlashSeq + 1
         }
         // 相机: 按区域外接框(四周扩 2 格)适配视口, 平滑缓冲移动+缩放
@@ -3771,15 +3769,46 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return true
     }
 
-    /** 图层面板「Ground 未满闪烁」开关: 开启=全部未填充区域持续慢速闪烁并聚焦最近区域; 关闭=停止. */
+    /**
+     * 持续未满闪烁: 读取 Ground 当前全部未填充格横向段并更新叠层.
+     * 不移动视角, 不改开关状态; Ground 已满时 runs 为空(开关保持开启, 后续出现缺口自动闪烁).
+     */
+    private fun refreshGroundFlashRuns() {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!hub.groundFlashEnabled) return
+        val data = try { nativeMapGroundRuns() } catch (_: Throwable) { null }
+        if (data == null || data.size < 4) return
+        val layer = data[0]
+        val missing = data[1]
+        val total = data[2]
+        val rc = data[3]
+        if (layer >= 0) {
+            if (hub.groundLayer != layer) hub.groundLayer = layer
+            if (hub.groundMissing != missing) hub.groundMissing = missing
+            if (hub.groundTotal != total) hub.groundTotal = total
+        }
+        if (layer < 0 || missing <= 0 || rc <= 0 || rc > 200000 || data.size < 4 + rc * 3) {
+            if (hub.groundFlashRuns?.isNotEmpty() == true) hub.groundFlashRuns = IntArray(0)
+            return
+        }
+        val runs = IntArray(rc * 3)
+        System.arraycopy(data, 4, runs, 0, rc * 3)
+        val old = hub.groundFlashRuns
+        if (old == null || !old.contentEquals(runs)) hub.groundFlashRuns = runs
+    }
+
+    /** 图层面板「Ground 未满闪烁」开关: 启用不依赖是否已满、不移动视角; 未满时闪烁, 已满则保持启用待缺口出现. */
     private fun toggleGroundFlash() {
         val hub = com.endpix.nativeapp.ui.MapHub
         if (hub.groundFlashEnabled) {
             hub.stopGroundFlash()
+            groundFlashRefreshKey = ""
             return
         }
-        val ok = try { focusGroundMissing(advanceCycle = true, persistentStart = true) } catch (_: Throwable) { false }
-        if (!ok) hub.stopGroundFlash()
+        hub.groundFlashEnabled = true
+        hub.groundFlashSeq = hub.groundFlashSeq + 1
+        groundFlashRefreshKey = ""
+        refreshGroundFlashRuns()
     }
 
     /** 导出地图前检查 Ground 层是否填满; 首次未满时提示并聚焦闪烁, 再次导出则正常继续. */
@@ -8426,6 +8455,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var mapExportPreviewSeq = 0
     // Ground 未满导出提示只触发一次(同一地图+同样缺失状态); 再次导出直接正常导出
     private var groundExportWarnKey = ""
+    // Ground 未填充满闪烁实时同步: 上次刷新 key(地图/图层/统计/地图版本)
+    private var groundFlashRefreshKey = ""
     // Ground 未填充区域连续点击切换(按面积从大到小)
     private var groundFocusCycleKey = ""
     private var groundFocusCycleOrder = IntArray(0)
@@ -12235,6 +12266,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapGroundFill(): IntArray?
     private external fun nativeMapGroundFillSync(): IntArray?
     private external fun nativeMapGroundRegions(): IntArray?
+    private external fun nativeMapGroundRuns(): IntArray?
     private external fun nativeMapView(): FloatArray?
     private external fun nativeMapCenterOn(x: Float, y: Float, animate: Int)
     private external fun nativeMapSetView(z: Float, panX: Float, panY: Float)

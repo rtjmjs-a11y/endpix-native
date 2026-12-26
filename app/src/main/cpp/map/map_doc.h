@@ -140,6 +140,9 @@ public:
     // 统计并把未填充格按 4 邻接划分为连通区域(用于视角定位与红白闪烁范围)
     void groundFillRegions(int layer, int& missing, int& total,
                            std::vector<GroundFillRegion>& regions) const;
+    // 统计未填充格横向段: runs = [y, x0, x1, ...] (地块坐标闭区间, 用于持续闪烁实时同步)
+    void groundFillRuns(int layer, int& missing, int& total,
+                        std::vector<int32_t>& runs) const;
 
     const std::vector<uint32_t>* chunk(int layer, int cx, int cy) const;
     std::vector<uint32_t>* chunkForWrite(int layer, int cx, int cy, bool createIfMissing);

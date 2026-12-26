@@ -990,6 +990,28 @@ bool Engine::mapGroundRegionsSync(std::vector<int32_t>& out) {
     return ok;
 }
 
+bool Engine::mapGroundRunsSync(std::vector<int32_t>& out) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncGroundRunsOut_.clear();
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return false;
+        queue_.push_back({165, 0.0f, 0.0f, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(8), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    if (ok) {
+        out = std::move(mapSyncGroundRunsOut_);
+        mapSyncGroundRunsOut_.clear();
+    }
+    mapSyncWait_ = false;
+    return ok;
+}
+
 bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncSelCut_ = cut;
@@ -4039,6 +4061,45 @@ void Engine::handleMapAction(const Ev& e) {
         {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
             mapSyncRegionsOut_ = std::move(out);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 165) {   // Ground 未填充横向段(持续闪烁实时同步, 不移动视角)
+        const int gl = mapDoc_.groundLayerIndex();
+        int missing = 0, total = 0;
+        std::vector<int32_t> runs;
+        if (gl >= 0) {
+            mapDoc_.groundFillRuns(gl, missing, total, runs);
+        } else {
+            total = std::max(0, mapDoc_.wTiles) * std::max(0, mapDoc_.hTiles);
+        }
+        const int firstX = runs.size() >= 3 ? runs[1] : -1;
+        const int firstY = runs.size() >= 3 ? runs[0] : -1;
+        mapGroundStatsLayer_ = gl;
+        mapGroundStatsRev_ = mapDoc_.rev;
+        mapGroundStatsAtlasRev_ = mapDoc_.atlasRev;
+        mapGroundStatsW_ = mapDoc_.wTiles;
+        mapGroundStatsH_ = mapDoc_.hTiles;
+        mapGroundStatsTickMs_ = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        mapGroundLayerA_.store(gl);
+        mapGroundMissingA_.store(missing);
+        mapGroundTotalA_.store(total);
+        mapGroundFirstXA_.store(firstX);
+        mapGroundFirstYA_.store(firstY);
+        std::vector<int32_t> out;
+        out.reserve(4 + runs.size());
+        out.push_back(gl);
+        out.push_back(missing);
+        out.push_back(total);
+        out.push_back((int32_t)(runs.size() / 3));
+        out.insert(out.end(), runs.begin(), runs.end());
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncGroundRunsOut_ = std::move(out);
             mapSyncOk_ = true;
             mapSyncDone_ = true;
         }
@@ -8530,7 +8591,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 164 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 165 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

@@ -381,8 +381,8 @@ object MapHub {
     // Ground 未填充区域闪烁范围: 扁平 [y, x0, x1] 连续横向段(地块坐标, 闭区间)
     var groundFlashRuns by mutableStateOf<IntArray?>(null)
     var groundFlashSeq by mutableIntStateOf(0)
-    // 图层面板「Ground 未满闪烁」开关: 开启后所有未填充区域持续慢速红白闪烁;
-    // 开启期间点击标签栏「未满」只移动视角, 不影响已开启的闪烁
+    // 图层面板「Ground 未满闪烁」开关: 开启不依赖是否已满/不移动视角, 未满时持续慢速红白闪烁, 满了保持开启;
+    // 开启期间地块增删/补填会实时刷新闪烁范围; 点击标签栏「未满」只移动视角, 不影响已开启的闪烁
     var groundFlashEnabled by mutableStateOf(false)
     var onFocusGroundMissing: (() -> Unit)? = null
     var onToggleGroundFlash: (() -> Unit)? = null
