@@ -716,10 +716,10 @@ fun MainScreen(
         val selIdx = paletteSelIdx.coerceIn(0, (visPalette.size - 1).coerceAtLeast(0))
         if (colorMenu && !showHsv) {
             toolMenu = -1
-            // 6/18 色菜单跟着选中行居中; 32 色是滚动盘, 菜单固定屏幕中间避免跑到可视区外
+            // 6/18 色菜单跟着选中行居中(6 色同时跟随工具栏高度偏移); 32 色是滚动盘, 菜单固定屏幕中间避免跑到可视区外
             MotionPanel(true, Modifier.align(Alignment.CenterEnd)
                 .padding(end = EpLayout.swatch + 10.dp)
-                .offset(y = ToolPaletteLayout.colorMenuY(visPalette.size, selIdx)), side = 1) {
+                .offset(y = ToolPaletteLayout.colorMenuY(visPalette.size, selIdx, toolYDp)), side = 1) {
             ColorOptionsMenu(
                 modifier = Modifier,
                 onPick = { colorMenu = false; onDeselect(); onPickRequested(); ReplayHub.log(i18n("取色器")) },

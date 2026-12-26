@@ -37,10 +37,10 @@ object ToolPaletteLayout {
 
     fun step(count: Int): Dp = cellH(count) + gap(count)
 
-    // 点色块后的 [取色器][HSV] 菜单: 6/18 色跟选中行; 32 色滚动盘固定居中
-    fun colorMenuY(count: Int, selIdx: Int): Dp {
+    // 点色块后的 [取色器][HSV] 菜单: 6/18 色跟选中行; 6 色还要跟随工具栏高度偏移; 32 色滚动盘固定居中
+    fun colorMenuY(count: Int, selIdx: Int, toolYDp: Dp = 0.dp): Dp {
         if (count > 18 || selIdx < 0) return 0.dp
-        return step(count) * (selIdx - (count - 1) / 2f)
+        return paletteOffset(count, toolYDp) + step(count) * (selIdx - (count - 1) / 2f)
     }
 
     // 6 色盘跟工具栏同一偏移; 18/32 保持居中
