@@ -1624,10 +1624,10 @@ fun TilesetOverviewDialog() {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             i18n(
-                                "确定从地块集总览删除「${delB.name.ifBlank { i18n("地块集", "Tileset", "Set ubin", "Набор плиток") }}」？仅移除该地块集块，地图上已绘制的地块保留。",
-                                "Remove \"${delB.name.ifBlank { "Tileset" }}\" from the tileset overview? Already painted map tiles are kept.",
-                                "Hapus \"${delB.name.ifBlank { "Set ubin" }}\" dari ringkasan set ubin? Ubin peta yang sudah dilukis tetap ada.",
-                                "Удалить «${delB.name.ifBlank { "Набор плиток" }}» из обзора наборов плиток? Уже нарисованные плитки карты сохранятся."
+                                "确定从地块集总览删除「${delB.name.ifBlank { i18n("地块集", "Tileset", "Set ubin", "Набор плиток") }}」？地图上该地块集已绘制的地块也会一并移除。",
+                                "Remove \"${delB.name.ifBlank { "Tileset" }}\" from the tileset overview? Tiles from this tileset already painted on the map will also be removed.",
+                                "Hapus \"${delB.name.ifBlank { "Set ubin" }}\" dari ringkasan set ubin? Ubin dari set ini yang sudah dilukis di peta juga akan dihapus.",
+                                "Удалить «${delB.name.ifBlank { "Набор плиток" }}» из обзора наборов плиток? Уже нарисованные на карте плитки этого набора тоже будут удалены."
                             ),
                             color = Ep.Text, fontSize = 9.5.sp, lineHeight = 13.sp
                         )

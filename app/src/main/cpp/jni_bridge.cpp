@@ -1937,6 +1937,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetGrid(JNIEnv* env, jobject, ji
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapClearTiles(JNIEnv* env, jobject, jintArray ids) {
+    if (!gEngine || !ids) return;
+    const jsize n = env->GetArrayLength(ids);
+    if (n <= 0) return;
+    std::vector<uint32_t> v((size_t)n);
+    env->GetIntArrayRegion(ids, 0, n, reinterpret_cast<jint*>(v.data()));
+    gEngine->requestMapClearTiles(std::move(v));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapUndo(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestMapUndo();
 }

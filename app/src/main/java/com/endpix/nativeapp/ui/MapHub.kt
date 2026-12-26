@@ -1865,13 +1865,18 @@ object MapHub {
      * 合并集「地块属性·调整」模式点击地块: 当前选中属性不存在则添加, 已存在则取消.
      * 同属性名不同值视为替换为当前属性值; 原版 TSX 已有该属性时保持只读不重复添加.
      */
-    /** 删除当前地图的一个地块集块(仅移除总览块与对应属性, 不改图集像素与已绘制地块). */
+    /** 删除当前地图的一个地块集块: 移除总览块与对应属性, 并清除地图上属于该块的已绘制地块(不改图集像素). */
     fun deleteTilesetBlock(index: Int): Boolean {
         if (index !in tilesetBlocks.indices || tilesetBlocks.size <= 1) return false
         val b = tilesetBlocks[index]
         val ids = tilingBlockIds(b).toHashSet()
         val next = tilesetBlocks.filterIndexed { i, _ -> i != index }
+        // 仍需保留的块所占 tile id 不删(避免重叠块误清)
+        val keepIds = HashSet<Int>()
+        for (nb in next) keepIds.addAll(tilingBlockIds(nb))
+        val removeIds = ids.filter { it !in keepIds }.toIntArray()
         updateTilesetBlocks(next)
+        if (removeIds.isNotEmpty()) MapInput.clearTilesByIds?.invoke(removeIds)
         Base64EditHub.removeBlock(activeId, index)
         if (tsTileProps.isNotEmpty()) {
             val m = LinkedHashMap(tsTileProps)

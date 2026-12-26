@@ -1175,6 +1175,56 @@ bool MapDoc::tileHasVisiblePixels(uint32_t id) const {
     return vis;
 }
 
+int MapDoc::clearTileIds(const std::vector<uint32_t>& ids) {
+    if (ids.empty()) return 0;
+    std::unordered_set<uint32_t> kill;
+    kill.reserve(ids.size() * 2 + 1);
+    for (uint32_t id : ids) {
+        const uint32_t base = id & 0x1FFFFFFFu;
+        if (base != 0) kill.insert(base);
+    }
+    if (kill.empty()) return 0;
+    int cleared = 0;
+    auto clearChunks = [&](std::unordered_map<uint64_t, std::vector<uint32_t>>& chunks,
+                           int layer, int W, int H) {
+        if (W <= 0 || H <= 0) return;
+        for (auto& kv : chunks) {
+            auto& c = kv.second;
+            if (c.size() < (size_t)CHUNK_TILES) continue;
+            const int cx = (int)(uint32_t)(kv.first & 0xFFFFFFFFu);
+            const int cy = (int)(uint32_t)(kv.first >> 32);
+            const int x0 = cx * CHUNK, y0 = cy * CHUNK;
+            bool any = false;
+            for (int ly = 0; ly < CHUNK; ly++) {
+                const int y = y0 + ly;
+                if (y < 0 || y >= H) continue;
+                for (int lx = 0; lx < CHUNK; lx++) {
+                    const int x = x0 + lx;
+                    if (x < 0 || x >= W) continue;
+                    const size_t idx = (size_t)ly * CHUNK + lx;
+                    const uint32_t id = c[idx];
+                    if (id == 0) continue;
+                    if (kill.count(id & 0x1FFFFFFFu)) {
+                        c[idx] = 0;
+                        cleared++;
+                        any = true;
+                    }
+                }
+            }
+            if (any) dirtyChunks.insert(layerChunkKey(layer, cx, cy));
+        }
+    };
+    for (int l = 0; l < layerCount && l < (int)layers.size(); l++) {
+        if (layers[(size_t)l].type != 0) continue;
+        clearChunks(layers[(size_t)l].chunks, l, wTiles, hTiles);
+    }
+    if (scratchW > 0 && scratchH > 0) {
+        clearChunks(scratch.chunks, SCRATCH_LAYER, scratchW, scratchH);
+    }
+    if (cleared > 0) rev++;
+    return cleared;
+}
+
 void MapDoc::groundFillStats(int layer, int& missing, int& total,
                              int& firstX, int& firstY) const {
     missing = 0;

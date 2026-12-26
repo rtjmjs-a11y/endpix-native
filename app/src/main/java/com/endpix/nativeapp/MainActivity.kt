@@ -4752,6 +4752,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.tilePropGet = { id -> nativeMapTileProp(id) }
         com.endpix.nativeapp.ui.MapInput.tilePropsAll = { nativeMapTilePropsAll() }
         com.endpix.nativeapp.ui.MapInput.applyGrid = { l, ids, autoTile -> if (started) nativeMapApplyGrid(l, ids, autoTile) }
+        com.endpix.nativeapp.ui.MapInput.clearTilesByIds = { ids -> if (started) try { nativeMapClearTiles(ids) } catch (_: Throwable) { } }
         com.endpix.nativeapp.ui.MapInput.tilingRepairLayer = { l -> if (started) try { nativeMapTilingRepairLayer(l) } catch (_: Throwable) { } }
         com.endpix.nativeapp.ui.MapInput.appendTiles = { mapAppendTilesLauncher?.launch(arrayOf("image/*")) }
     }
@@ -12277,6 +12278,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                         gridAlpha: Float, gridLineW: Float)
     private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
+    private external fun nativeMapClearTiles(ids: IntArray)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()
     private external fun nativeMapRedo()

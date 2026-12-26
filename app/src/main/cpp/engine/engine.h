@@ -168,6 +168,15 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({122, 0.0f, 0.0f, 0.0f});
     }
+    // 删除地块集块后: 清除地图各瓦片层(含草稿层)中属于该块 tile id 的已绘制地块
+    void requestMapClearTiles(std::vector<uint32_t> ids) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapClearTilesQ_.push_back(std::move(ids));
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({166, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapFloodFill(int layer, int x, int y, uint32_t id) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -1105,6 +1114,7 @@ private:
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
     std::deque<MapGridReq> mapApplyGridQ_;
+    std::deque<std::vector<uint32_t>> mapClearTilesQ_;
     std::deque<int> mapRepairQ_;
     std::deque<MapEditReq> mapEditQ_;
     std::string mapLayerPropsCache_, mapSelObjCache_, mapObjsCache_;

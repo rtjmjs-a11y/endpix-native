@@ -4067,6 +4067,22 @@ void Engine::handleMapAction(const Ev& e) {
         mapSyncCv_.notify_all();
         return;
     }
+    if (e.action == 166) {   // 删除地块集块: 清除地图各瓦片层中该块已绘制的地块(不记撤销)
+        std::vector<uint32_t> ids;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapClearTilesQ_.empty()) return;
+            ids = std::move(mapClearTilesQ_.front());
+            mapClearTilesQ_.pop_front();
+        }
+        const int cleared = mapDoc_.clearTileIds(ids);
+        if (cleared > 0) {
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+        }
+        return;
+    }
     if (e.action == 165) {   // Ground 未填充横向段(持续闪烁实时同步, 不移动视角)
         const int gl = mapDoc_.groundLayerIndex();
         int missing = 0, total = 0;
@@ -8591,7 +8607,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 165 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 166 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

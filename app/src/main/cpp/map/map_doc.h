@@ -102,6 +102,8 @@ public:
     int floodFill(int layer, int x, int y, uint32_t id);
     // 批量替换整层网格(导入 LDtk 等); ids 长度 = w*h, 0=空
     void setGrid(int layer, const uint32_t* ids, int w, int h);
+    // 删除指定 tile id 集合在地图所有瓦片层(含草稿层)中已绘制的格子, 返回清除格数; 不记撤销
+    int clearTileIds(const std::vector<uint32_t>& ids);
 
     // ---- 图层 / 触发器对象 / 瓦片属性 ----
     void addLayer(int type, const std::string& name);
