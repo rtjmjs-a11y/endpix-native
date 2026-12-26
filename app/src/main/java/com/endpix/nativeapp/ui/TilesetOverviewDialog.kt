@@ -1622,6 +1622,49 @@ fun TilesetOverviewDialog() {
                             color = Ep.DangerSoft, fontSize = 14.sp, fontWeight = FontWeight.Medium
                         )
                         Spacer(Modifier.height(8.dp))
+                        if (img != null) {
+                            Canvas(
+                                Modifier.fillMaxWidth().height(132.dp)
+                                    .background(Ep.Panel2, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                                    .clipToBounds()
+                            ) {
+                                // 棋盘格底: 显示透明区域
+                                val cs = 8.dp.toPx()
+                                var yy = 0f
+                                var row = 0
+                                while (yy < size.height) {
+                                    var xx = 0f
+                                    var col = 0
+                                    while (xx < size.width) {
+                                        drawRect(
+                                            if ((row + col) % 2 == 0) Color(0xFF2A2F37) else Color(0xFF232830),
+                                            Offset(xx, yy),
+                                            Size(minOf(cs, size.width - xx), minOf(cs, size.height - yy))
+                                        )
+                                        xx += cs
+                                        col++
+                                    }
+                                    yy += cs
+                                    row++
+                                }
+                                val fit = fitBlockInset(size.width, size.height, delB.w, delB.h, true)
+                                if (fit.width > 0f && fit.height > 0f) {
+                                    drawImage(
+                                        img,
+                                        srcOffset = IntOffset(delB.x, delB.y),
+                                        srcSize = IntSize(delB.w, delB.h),
+                                        dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
+                                        dstSize = IntSize(
+                                            fit.width.roundToInt().coerceAtLeast(1),
+                                            fit.height.roundToInt().coerceAtLeast(1)
+                                        ),
+                                        filterQuality = FilterQuality.None
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
                         Text(
                             i18n(
                                 "确定从地块集总览删除「${delB.name.ifBlank { i18n("地块集", "Tileset", "Set ubin", "Набор плиток") }}」？地图上该地块集已绘制的地块也会一并移除。",
