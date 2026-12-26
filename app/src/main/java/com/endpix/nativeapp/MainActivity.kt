@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var selectedMapSourceBlocks: List<com.endpix.nativeapp.ui.MapTilesetBlock> = emptyList()
     private var selectedMapSourceTileW = 0
     private var selectedMapSourceTileH = 0
+    @Volatile private var selectedMapSourceTileProps: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>> = emptyMap()
+    @Volatile private var selectedMapSourceCustomProps: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>> = emptyMap()
     private var ldtkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var ldtkTilesetLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var mapAppendTilesLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
@@ -1177,20 +1179,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             try {
                 val w = bmp.width; val h = bmp.height
                 val srcRows = ((h - 2 * margin + spacing) / (th + spacing)).coerceAtLeast(1)
-                // 添加独立地块集: 保留原图集/分块与原 tileId, 新地块集追加到图集下方(按原 atlasCols 换行)
+                // 添加独立地块集: 保留原图集/分块与原 tileId; 更宽的块扩大图集列数, 不再换行切成窄条
                 if (!replace && oldBmp != null && oldCols > 0 && oldRows > 0 &&
                     oldBmp.width > 0 && oldBmp.height > 0) {
                     val srcCols = cols.coerceAtLeast(1)
-                    val totalTiles = srcCols * srcRows
-                    val blockCols = if (srcCols <= oldCols) srcCols else oldCols
-                    val addRows = if (srcCols <= oldCols) srcRows
-                                  else (totalTiles + oldCols - 1) / oldCols
+                    val blockCols = srcCols
+                    val addRows = srcRows
+                    val newCols = maxOf(oldCols, srcCols)
+                    val widen = newCols > oldCols
                     val newRowsTotal = oldRows + addRows
                     val stepX = tw + oldSpacing
                     val stepY = th + oldSpacing
-                    val newW = maxOf(oldBmp.width, oldMargin * 2 + oldCols * stepX - oldSpacing)
+                    val newW = maxOf(oldBmp.width, oldMargin * 2 + newCols * stepX - oldSpacing)
                     val newH = maxOf(oldBmp.height, oldMargin * 2 + newRowsTotal * stepY - oldSpacing)
-                    if (newRowsTotal > 4096 || newW > 16383 || newH > 16383 ||
+                    if (newCols > 4096 || newRowsTotal > 4096 || newW > 16383 || newH > 16383 ||
                         newW.toLong() * newH > 64_000_000L) {
                         runOnUiThread {
                             android.widget.Toast.makeText(this,
@@ -1208,12 +1210,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val paint = android.graphics.Paint().apply { isFilterBitmap = false }
                     val src = android.graphics.Rect()
                     val dst = android.graphics.Rect()
-                    val wrap = srcCols > oldCols
                     for (r in 0 until srcRows) {
                         for (col in 0 until srcCols) {
-                            val k = r * srcCols + col
-                            val destRow = oldRows + (if (wrap) k / oldCols else r)
-                            val destCol = if (wrap) k % oldCols else col
+                            val destRow = oldRows + r
+                            val destCol = col
                             val sx = margin + col * (tw + spacing)
                             val sy = margin + r * (th + spacing)
                             if (sx < 0 || sy < 0 || sx + tw > w || sy + th > h) continue
@@ -1237,22 +1237,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         w = (oldMargin + blockCols * stepX - oldSpacing).coerceAtLeast(1),
                         h = (oldMargin + addRows * stepY - oldSpacing).coerceAtLeast(1),
                         cols = blockCols, rows = addRows,
-                        atlasCols = oldCols, atlasRow = oldRows,
+                        atlasCols = newCols, atlasRow = oldRows,
                         external = true,
                     )
+                    if (widen) {
+                        try { remapMapDraftEpsFiles(hub.activeId, oldCols, oldRows, newCols) } catch (_: Throwable) { }
+                    }
                     runOnUiThread {
                         try {
-                            nativeMapSetTileset(outW, outH, oldCols, newRowsTotal,
+                            if (widen) {
+                                nativeMapRemapColumns(oldCols, oldRows, newCols)
+                                hub.remapAtlasColumns(oldCols, oldRows, newCols)
+                            }
+                            nativeMapSetTileset(outW, outH, newCols, newRowsTotal,
                                 oldMargin, oldSpacing, argb, png, true)
                             val kept = oldBlocks.ifEmpty {
                                 listOf(hub.defaultTilesetBlock(oldBmp.width, oldBmp.height, oldCols, oldRows))
-                            }
+                            }.let { if (widen) it.map { b -> b.copy(atlasCols = newCols) } else it }
                             hub.tileset = out
                             hub.tsTileW = tw; hub.tsTileH = th
-                            hub.tsCols = oldCols; hub.tsRows = newRowsTotal
+                            hub.tsCols = newCols; hub.tsRows = newRowsTotal
                             hub.tsMargin = oldMargin; hub.tsSpacing = oldSpacing
                             hub.updateTilesetBlocks(kept + newBlock)
-                            hub.chooseTile(oldRows * oldCols + 1)
+                            hub.chooseTile(oldRows * newCols + 1)
                             hub.pendingTilesetName = ""
                             saveMapPrefs()
                             mapSaveActive()
@@ -1772,6 +1779,75 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 图集列数扩大后: 把当前地图的平铺化/组装块草稿 .eps 文件里的旧 tile id 重映射到新列宽(删除旧 .hist). */
+    private fun remapMapDraftEpsFiles(mapId: Int, oldCols: Int, oldRows: Int, newCols: Int) {
+        if (mapId <= 0 || oldCols <= 0 || oldRows <= 0 || newCols <= oldCols) return
+        val dir = mapDir()
+        val files = dir.listFiles() ?: return
+        for (f in files) {
+            val n = f.name
+            if (!f.isFile || !n.endsWith(".eps")) continue
+            val match = n == "scratch_$mapId.eps" || n == "assemble_$mapId.eps" ||
+                (n.startsWith("assemble_${mapId}_") && n.endsWith(".eps"))
+            if (!match) continue
+            try { remapEpsGridFile(f, oldCols, oldRows, newCols) } catch (_: Throwable) { }
+            try { java.io.File(f.absolutePath + ".hist").delete() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun remapEpsGridFile(file: java.io.File, oldCols: Int, oldRows: Int, newCols: Int) {
+        val bytes = file.readBytes()
+        if (bytes.size < 12) return
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val magic = bb.int
+        val w = bb.int
+        val h = bb.int
+        if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return
+        val n = w * h
+        val raw: ByteArray = when (magic) {
+            0x32535045 -> {   // EPS2: zlib
+                val ins = java.util.zip.InflaterInputStream(java.io.ByteArrayInputStream(bytes, 12, bytes.size - 12))
+                ins.use { it.readBytes() }
+            }
+            0x31535045 -> {   // EPS1: 未压缩
+                if (bytes.size < 12 + n * 4) return
+                bytes.copyOfRange(12, 12 + n * 4)
+            }
+            else -> return
+        }
+        if (raw.size != n * 4) return
+        val grid = IntArray(n)
+        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(grid)
+        var changed = false
+        for (i in grid.indices) {
+            val id = grid[i]
+            if (id <= 0) continue
+            val z = id - 1
+            val r = z / oldCols
+            val c = z % oldCols
+            if (r < oldRows) {
+                val nid = r * newCols + c + 1
+                if (nid != id) { grid[i] = nid; changed = true }
+            }
+        }
+        if (!changed) return
+        val outRaw = ByteArray(n * 4)
+        java.nio.ByteBuffer.wrap(outRaw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().put(grid)
+        val compBos = java.io.ByteArrayOutputStream()
+        java.util.zip.DeflaterOutputStream(compBos, java.util.zip.Deflater(1)).use { it.write(outRaw) }
+        val comp = compBos.toByteArray()
+        val out = ByteArray(12 + comp.size)
+        val ob = java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        ob.putInt(0x32535045); ob.putInt(w); ob.putInt(h)
+        System.arraycopy(comp, 0, out, 12, comp.size)
+        val tmp = java.io.File(file.absolutePath + ".tmp")
+        tmp.writeBytes(out)
+        if (!tmp.renameTo(file)) {
+            try { file.delete() } catch (_: Throwable) { }
+            if (!tmp.renameTo(file)) try { tmp.delete() } catch (_: Throwable) { }
+        }
+    }
+
     private fun appendImportedBlocksSync(payloads: List<ImportSourceBlock>, sourceLabel: String) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val oldBmp = hub.tileset
@@ -1818,21 +1894,24 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val stepX = tw + oldSpacing
         val stepY = th + oldSpacing
+        // 宽于当前图集列数的块(如 23 列 Base64): 扩大图集列数并按原布局放置, 不再换行切成窄条
+        val maxSrcCols = accepted.maxOfOrNull { it.cols.coerceAtLeast(1) } ?: oldCols
+        val newCols = maxOf(oldCols, maxSrcCols)
+        val widen = newCols > oldCols
         var curRows = oldRows
         class Layout(val p: ImportSourceBlock, val blockCols: Int, val blockRows: Int, val atlasRow: Int)
         val layouts = ArrayList<Layout>()
         for (p in accepted) {
             val srcCols = p.cols.coerceAtLeast(1)
             val srcRows = p.rows.coerceAtLeast(1)
-            val bc = if (srcCols <= oldCols) srcCols else oldCols
-            val br = if (srcCols <= oldCols) srcRows else (srcCols * srcRows + oldCols - 1) / oldCols
-            layouts.add(Layout(p, bc, br, curRows))
-            curRows += br
+            layouts.add(Layout(p, srcCols, srcRows, curRows))
+            curRows += srcRows
         }
         val newRowsTotal = curRows
-        val newW = maxOf(oldBmp.width, oldMargin * 2 + oldCols * stepX - oldSpacing)
+        val newW = maxOf(oldBmp.width, oldMargin * 2 + newCols * stepX - oldSpacing)
         val newH = maxOf(oldBmp.height, oldMargin * 2 + newRowsTotal * stepY - oldSpacing)
-        if (newRowsTotal > 4096 || newW > 16383 || newH > 16383 || newW.toLong() * newH > 64_000_000L) {
+        if (newCols > 4096 || newRowsTotal > 4096 || newW > 16383 || newH > 16383 ||
+            newW.toLong() * newH > 64_000_000L) {
             runOnUiThread {
                 android.widget.Toast.makeText(this,
                     i18n("导入后图集过大（${newW}×${newH}），已取消",
@@ -1865,18 +1944,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 w = (oldMargin + blockCols * stepX - oldSpacing).coerceAtLeast(1),
                 h = (oldMargin + blockRows * stepY - oldSpacing).coerceAtLeast(1),
                 cols = blockCols, rows = blockRows,
-                atlasCols = oldCols, atlasRow = atlasRow, external = true,
+                atlasCols = newCols, atlasRow = atlasRow, external = true,
                 base64 = p.base64,
             ))
-            val wrap = srcCols > oldCols
             for (r in 0 until srcRows) {
                 for (c in 0 until srcCols) {
                     val sx = p.srcOffsetX + c * (tw + p.srcSpacing)
                     val sy = p.srcOffsetY + r * (th + p.srcSpacing)
                     if (sx < 0 || sy < 0 || sx + tw > p.bmp.width || sy + th > p.bmp.height) continue
                     val k = r * srcCols + c
-                    val dr = if (wrap) k / oldCols else r
-                    val dc = if (wrap) k % oldCols else c
+                    val dr = r
+                    val dc = c
                     if (dr >= blockRows || dc >= blockCols) continue
                     val dx = oldMargin + dc * stepX
                     val dy = oldMargin + (atlasRow + dr) * stepY
@@ -1884,7 +1962,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     dstR.set(dx, dy, dx + tw, dy + th)
                     cvs.drawBitmap(p.bmp, srcR, dstR, paint)
                     val localKey = k + 1
-                    val destId = (atlasRow + dr) * oldCols + dc + 1
+                    val destId = (atlasRow + dr) * newCols + dc + 1
                     p.propsByLocal[localKey]?.let { impOrig[destId] = it }
                     p.customByLocal[localKey]?.let { impCustom[destId] = it }
                 }
@@ -1897,14 +1975,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val bos = java.io.ByteArrayOutputStream()
         out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
         val png = bos.toByteArray()
+        if (widen) {
+            try { remapMapDraftEpsFiles(hub.activeId, oldCols, oldRows, newCols) } catch (_: Throwable) { }
+        }
         runOnUiThread {
             try {
-                nativeMapSetTileset(outW, outH, oldCols, newRowsTotal, oldMargin, oldSpacing, argb, png, true)
+                if (widen) {
+                    nativeMapRemapColumns(oldCols, oldRows, newCols)
+                    hub.remapAtlasColumns(oldCols, oldRows, newCols)
+                }
+                nativeMapSetTileset(outW, outH, newCols, newRowsTotal, oldMargin, oldSpacing, argb, png, true)
                 hub.tileset = out
                 hub.tsTileW = tw; hub.tsTileH = th
-                hub.tsCols = oldCols; hub.tsRows = newRowsTotal
+                hub.tsCols = newCols; hub.tsRows = newRowsTotal
                 hub.tsMargin = oldMargin; hub.tsSpacing = oldSpacing
-                hub.updateTilesetBlocks(oldBlocks + newBlocks)
+                val kept = if (widen) oldBlocks.map { it.copy(atlasCols = newCols) } else oldBlocks
+                hub.updateTilesetBlocks(kept + newBlocks)
                 if (impOrig.isNotEmpty()) {
                     val m = LinkedHashMap(hub.tsTileProps)
                     m.putAll(impOrig)
@@ -1915,7 +2001,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     m.putAll(impCustom)
                     hub.setCustomTilePropsJson(com.endpix.nativeapp.ui.TileTsProps.toJson(m))
                 }
-                hub.chooseTile(oldRows * oldCols + 1)
+                hub.chooseTile(oldRows * newCols + 1)
                 saveMapPrefs()
                 mapSaveActive()
                 val msg = if (ignored > 0)
@@ -2185,6 +2271,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 selectedMapSourceBlocks = stored
                 selectedMapSourceTileW = lv.tileW
                 selectedMapSourceTileH = lv.tileH
+                selectedMapSourceTileProps = com.endpix.nativeapp.ui.TileTsProps.fromJson(lv.tilePropsJson)
+                selectedMapSourceCustomProps = com.endpix.nativeapp.ui.TileTsProps.fromJson(lv.customTilePropsJson)
                 if (oldAtlas != null && oldAtlas !== lv.atlas) try { oldAtlas.recycle() } catch (_: Throwable) { }
                 val src = com.endpix.nativeapp.ui.MapTilesetSource(-1, nm, lv.tileW, lv.tileH, outBlocks)
                 runOnUiThread {
@@ -2208,6 +2296,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (indices.isEmpty()) return
         val atlas = selectedMapSourceAtlas ?: return
         val blocks = selectedMapSourceBlocks.toList()
+        val srcProps = selectedMapSourceTileProps
+        val srcCustom = selectedMapSourceCustomProps
+        val srcTw = selectedMapSourceTileW.coerceAtLeast(1)
         Thread {
             try {
                 val payloads = ArrayList<ImportSourceBlock>()
@@ -2216,11 +2307,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (b.w <= 0 || b.h <= 0 || b.cols <= 0 || b.rows <= 0 ||
                         b.x < 0 || b.y < 0 || b.x + b.w > atlas.width || b.y + b.h > atlas.height) continue
                     val crop = try { android.graphics.Bitmap.createBitmap(atlas, b.x, b.y, b.w, b.h) } catch (_: Throwable) { continue }
+                    // 源地图的地块属性(按源图集 tileId 存储)映射到该块局部序号(1-based)
+                    val pMap = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                    val cMap = HashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                    val colOff = b.x / srcTw
+                    for (r in 0 until b.rows) {
+                        for (c in 0 until b.cols) {
+                            val srcId = (b.atlasRow + r) * b.atlasCols + (colOff + c) + 1
+                            val local = r * b.cols + c + 1
+                            srcProps[srcId]?.let { pMap[local] = it }
+                            srcCustom[srcId]?.let { cMap[local] = it }
+                        }
+                    }
                     payloads.add(ImportSourceBlock(
                         name = b.name, bmp = crop,
                         srcOffsetX = 0, srcOffsetY = 0, srcSpacing = 0,
                         cols = b.cols, rows = b.rows,
-                        propsByLocal = emptyMap(), customByLocal = emptyMap(),
+                        propsByLocal = pMap, customByLocal = cMap,
                         base64 = true))
                 }
                 if (payloads.isEmpty()) {
@@ -12288,6 +12391,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapThumbRev(): Int
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapClearTiles(ids: IntArray)
+    private external fun nativeMapRemapColumns(oldCols: Int, oldRows: Int, newCols: Int)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()
     private external fun nativeMapRedo()

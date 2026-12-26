@@ -1937,6 +1937,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetGrid(JNIEnv* env, jobject, ji
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapRemapColumns(JNIEnv*, jobject,
+                                                             jint oldCols, jint oldRows, jint newCols) {
+    if (gEngine) gEngine->requestMapRemapColumns((int)oldCols, (int)oldRows, (int)newCols);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapClearTiles(JNIEnv* env, jobject, jintArray ids) {
     if (!gEngine || !ids) return;
     const jsize n = env->GetArrayLength(ids);

@@ -4069,6 +4069,23 @@ void Engine::handleMapAction(const Ev& e) {
         mapSyncCv_.notify_all();
         return;
     }
+    if (e.action == 167) {   // 图集列数扩展: 所有旧 tile id 重映射到新列宽
+        const int oldCols = (int)std::lround(e.x);
+        const int oldRows = (int)std::lround(e.y);
+        const int newCols = (int)std::lround(e.z);
+        if (oldCols > 0 && oldRows > 0 && newCols > oldCols) {
+            mapDoc_.remapAtlasColumns(oldCols, oldRows, newCols);
+            mapR_.invalidateAll();
+            mapMarkAllDirty();
+            mapDocDirty_ = true;
+            mapUnsaved_.store(true);
+            mapViewDirty_ = true;
+            screenFull_ = true;
+            fullBurst_ = std::max(fullBurst_, 10);
+            mapThumbRev_.fetch_add(1);
+        }
+        return;
+    }
     if (e.action == 166) {   // 删除地块集块: 清除地图各瓦片层中该块已绘制的地块(不记撤销)
         std::vector<uint32_t> ids;
         {
@@ -8609,7 +8626,7 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 166 && e.action != 141 && e.action != 142 &&
+        if (e.action >= 110 && e.action <= 167 && e.action != 141 && e.action != 142 &&
             e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;

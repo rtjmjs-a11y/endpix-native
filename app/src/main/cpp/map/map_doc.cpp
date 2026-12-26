@@ -1111,6 +1111,54 @@ void MapDoc::setTileset(int w, int h, int cols, int rows, int margin, int spacin
     atlasRev++;
 }
 
+void MapDoc::remapAtlasColumns(int oldCols, int oldRows, int newCols) {
+    if (oldCols <= 0 || oldRows <= 0 || newCols <= oldCols) return;
+    auto remapId = [&](uint32_t id) -> uint32_t {
+        if (id == 0) return 0;
+        const uint32_t hi = id & 0xE0000000u;
+        const uint32_t base = id & 0x1FFFFFFFu;
+        if (base == 0) return id;
+        const uint32_t z = base - 1u;
+        const uint32_t r = z / (uint32_t)oldCols;
+        const uint32_t c = z % (uint32_t)oldCols;
+        if (r >= (uint32_t)oldRows) return id;
+        return hi | (r * (uint32_t)newCols + c + 1u);
+    };
+    auto remapChunks = [&](std::unordered_map<uint64_t, std::vector<uint32_t>>& chunks) {
+        for (auto& kv : chunks) {
+            for (auto& v : kv.second) v = remapId(v);
+        }
+    };
+    for (int l = 0; l < layerCount && l < (int)layers.size(); l++) {
+        if (layers[(size_t)l].type != 0) continue;
+        remapChunks(layers[(size_t)l].chunks);
+    }
+    remapChunks(scratch.chunks);
+    for (auto& o : scratchBelow) remapChunks(o.chunks);
+    for (auto& o : scratchAbove) remapChunks(o.chunks);
+    if (!tileProps.empty()) {
+        std::unordered_map<uint32_t, TileProp> np;
+        np.reserve(tileProps.size() * 2 + 1);
+        for (auto& kv : tileProps) np[remapId(kv.first)] = std::move(kv.second);
+        tileProps.swap(np);
+    }
+    auto remapStep = [&](UndoStep& st) {
+        if (st.kind == 0) {
+            for (auto& ch : st.changes) {
+                ch.oldId = remapId(ch.oldId);
+                ch.newId = remapId(ch.newId);
+            }
+        } else if (st.kind == 11 || st.kind == 12) {   // UK_PROP_SET / UK_PROP_REMOVE
+            st.a = (int)remapId((uint32_t)st.a);
+        }
+        if (st.layerSnap) remapChunks(st.layerSnap->chunks);
+    };
+    for (auto& st : undo_) remapStep(st);
+    for (auto& st : redo_) remapStep(st);
+    tileVisibleCache_.clear();
+    rev++;
+}
+
 size_t MapDoc::tileCount() const {
     size_t n = 0;
     for (const auto& l : layers)

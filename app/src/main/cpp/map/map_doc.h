@@ -152,6 +152,8 @@ public:
     void setTileset(int w, int h, int cols, int rows, int margin, int spacing,
                     const uint32_t* argb, size_t argbLen,
                     const uint8_t* png, size_t pngLen);
+    // 图集列数(oldCols→newCols, 像素位置不变): 把全图/草稿/叠加层/属性/撤销里的旧 tile id 重映射到新列宽
+    void remapAtlasColumns(int oldCols, int oldRows, int newCols);
 
     // undo (按笔); layer 默认 -1 = activeLayer, 传 SCRATCH_LAYER 记录草稿层笔画
     void beginStroke(int layer = -1);

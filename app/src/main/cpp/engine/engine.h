@@ -169,6 +169,11 @@ public:
         if (queue_.size() < 4096) queue_.push_back({122, 0.0f, 0.0f, 0.0f});
     }
     // 删除地块集块后: 清除地图各瓦片层(含草稿层)中属于该块 tile id 的已绘制地块
+    // 图集列数扩展: 旧 tile id 重映射到新列宽(在 requestMapSetTileset 之前排队执行)
+    void requestMapRemapColumns(int oldCols, int oldRows, int newCols) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({167, (float)oldCols, (float)oldRows, (float)newCols});
+    }
     void requestMapClearTiles(std::vector<uint32_t> ids) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);

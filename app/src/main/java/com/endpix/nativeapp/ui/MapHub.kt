@@ -2912,6 +2912,78 @@ object MapHub {
         pushTilingMeta()
     }
 
+    /**
+     * 图集列数扩大(oldCols→newCols): 旧 tile id 按旧列宽重映射到新列宽, 同步更新所有本地图元数据.
+     * 原生 MapDoc 的瓦片层/属性/撤销由 nativeMapRemapColumns 同步处理; 这里处理 UI 镜像与标签 JSON.
+     */
+    fun remapAtlasColumns(oldCols: Int, oldRows: Int, newCols: Int) {
+        if (oldCols <= 0 || oldRows <= 0 || newCols <= oldCols) return
+        fun rid(id: Int): Int {
+            if (id <= 0) return id
+            val z = id - 1
+            val r = z / oldCols
+            val c = z % oldCols
+            return if (r >= oldRows) id else r * newCols + c + 1
+        }
+        if (tsTileProps.isNotEmpty()) {
+            val m = LinkedHashMap<Int, List<TsTileProp>>()
+            for ((k, v) in tsTileProps) m[rid(k)] = v
+            tsTileProps = m
+            activeTab()?.tilePropsJson = TileTsProps.toJson(m)
+        }
+        if (tsCustomTileProps.isNotEmpty()) {
+            val m = LinkedHashMap<Int, List<TsTileProp>>()
+            for ((k, v) in tsCustomTileProps) m[rid(k)] = v
+            tsCustomTileProps = m
+            activeTab()?.customTilePropsJson = TileTsProps.toJson(m)
+        }
+        for (i in tilingObjects.indices) {
+            val o = tilingObjects[i]
+            tilingObjects[i] = o.copy(
+                centerId = rid(o.centerId),
+                tileIds = o.tileIds.map { rid(it) },
+                roleIds = o.roleIds.map { if (it > 0) rid(it) else it },
+                innerAnchor = rid(o.innerAnchor)
+            )
+        }
+        for (i in centerTypes.indices) {
+            val ct = centerTypes[i]
+            centerTypes[i] = ct.copy(tileIds = ct.tileIds.map { rid(it) })
+        }
+        selectedTile = rid(selectedTile)
+        quickRailIds = quickRailIds.map { rid(it) }
+        quickRailKey = ""
+        val rt = recentTiles.map { rid(it) }.distinct()
+        recentTiles.clear()
+        recentTiles.addAll(rt)
+        assembledBoard = assembledBoard.copy(cells = assembledBoard.cells.map { rid(it) })
+        val tab = activeTab()
+        if (tab != null) {
+            tab.tilingJson = tilingObjectsToJson()
+            tab.centerJson = centerTypesToJson()
+            tab.assembledJson = assembledToJson()
+            val am = TilesetAutoMeta.fromJson(tab.autoJson)
+            if (!am.isEmpty) {
+                fun aid(v: Int): Int = if (v > 0) rid(v) else v
+                val next = TilesetAutoMeta(
+                    wangSets = am.wangSets.map { ws ->
+                        ws.copy(
+                            tile = aid(ws.tile),
+                            colors = ws.colors.map { it.copy(tile = aid(it.tile)) },
+                            tiles = ws.tiles.map { it.copy(tileId = aid(it.tileId)) }
+                        )
+                    },
+                    terrains = am.terrains.map { it.copy(tile = aid(it.tile)) },
+                    macros = am.macros.map { it.copy(tileId = aid(it.tileId)) }
+                )
+                tab.autoJson = next.toJson()
+            }
+        }
+        saveNow()
+        pushTilingAutoIds()
+        pushTilingForced()
+    }
+
     /** 切地图/冷启动 reload 时从当前标签恢复分块; 空或越界则回退整图默认块. */
     fun restoreTilesetBlocks(atlasW: Int, atlasH: Int, cols: Int, rows: Int) {
         if (atlasW <= 0 || atlasH <= 0) {
