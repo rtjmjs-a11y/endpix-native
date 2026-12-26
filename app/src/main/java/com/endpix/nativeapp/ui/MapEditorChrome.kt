@@ -161,10 +161,8 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                 tween(160), label = "map-tool-bg"
             )
             val tint = if (active) Color.Black else Color.White
-            Box(
-                Modifier.size(EpLayout.btn)
-                    .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
-                    .epClickable(interactionSource = src, indication = null) {
+            val sizeTool = t.id == 0 || t.id == 1
+            val handleClick: () -> Unit = {
                         if (t.id == 10) {
                             // 框选: 与普通工具一致的开合子菜单(基础/套索 + 裁剪/复制/上次裁剪)
                             if (MapHub.tool == 10 && MapHub.showToolSub) {
@@ -247,7 +245,33 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 }
                             }
                         }
-                    }
+            }
+            val tapMod = if (sizeTool) Modifier.longPressDragAdjust(
+                stepDp = 10.dp,
+                interactionSource = src,
+                onLongStart = {
+                    MapHub.chooseTool(t.id)
+                    MapHub.showToolSub = true
+                    MapHub.showMoreTools = false
+                    MapHub.showSettingsMenu = false
+                    MapHub.showLayers = false
+                    MapHub.showAdjust = false
+                    MapHub.showDrawer = false
+                    MapHub.showTilesetOverview = false
+                },
+                onStep = { d ->
+                    if (t.id == 1) MapHub.changeEraseSize(MapHub.eraseSize + d)
+                    else MapHub.changeBrushSize(MapHub.brushSize + d)
+                },
+                onLongEnd = { if (MapHub.tool == t.id) MapHub.showToolSub = false },
+                onClick = handleClick
+            ) else {
+                Modifier.epClickable(interactionSource = src, indication = null) { handleClick() }
+            }
+            Box(
+                Modifier.size(EpLayout.btn)
+                    .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
+                    .then(tapMod)
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {

@@ -537,9 +537,26 @@ fun MainScreen(
             tool = tool,
             brushPx = brushPx,
             eraserPx = eraserPx,
+            brushMax = brushMax,
+            eraserMax = eraserMax,
             bucketErase = eraseMode,
             shapeType = shapeType,
             selMode = selMode,
+            onBrushPx = onBrushPx,
+            onEraserPx = onEraserPx,
+            onToolLongPress = { t ->
+                if (panMode) onMove()
+                showMore = false
+                colorMenu = false
+                showSettingsMenu = false
+                if (SelDrawer.open) closeDrawerRestore()
+                if (tool != t) {
+                    ReplayHub.log(i18n("切换工具: ") + toolLogName(t))
+                    onTool(t)
+                }
+                toolMenu = t
+            },
+            onToolLongPressEnd = { t -> if (toolMenu == t) toolMenu = -1 },
             onTool = { t ->
                 ReplayHub.log(i18n("切换工具: ") + toolLogName(t))
                 // [pm143 旧项目] 单指移动中切工具: 立即退出移动模式(更多工具除外)
@@ -1947,6 +1964,11 @@ private fun ToolColumn(
     tool: Int, brushPx: Float, eraserPx: Float, bucketErase: Boolean,
     shapeType: Int, selMode: Int,
     onTool: (Int) -> Unit, modifier: Modifier = Modifier,
+    brushMax: Int = 60, eraserMax: Int = 60,
+    onBrushPx: (Float) -> Unit = {},
+    onEraserPx: (Float) -> Unit = {},
+    onToolLongPress: (Int) -> Unit = {},
+    onToolLongPressEnd: (Int) -> Unit = {},
 ) {
     if (ReplayHub.visible) return
     Column(modifier.width(EpLayout.btn), verticalArrangement = Arrangement.spacedBy(EpLayout.btnGap)) {
@@ -1957,10 +1979,34 @@ private fun ToolColumn(
                 if (active) Ep.HighlightSel else Ep.Panel2,
                 androidx.compose.animation.core.tween(160), label = "tool-bg"
             )
+            val adjustSize = t.id == 0 || t.id == 2
+            val tapMod = if (adjustSize) Modifier.longPressDragAdjust(
+                enabled = t.enabled,
+                stepDp = 5.dp,
+                interactionSource = src,
+                onLongStart = { onToolLongPress(t.id) },
+                onStep = { d ->
+                    if (t.id == 0) {
+                        val maxV = brushMax.coerceAtLeast(1)
+                        val cur = brushPx.roundToInt().coerceIn(1, maxV)
+                        val nv = (cur + d).coerceIn(1, maxV)
+                        if (nv != cur) onBrushPx(nv.toFloat())
+                    } else {
+                        val maxV = eraserMax.coerceAtLeast(1)
+                        val cur = eraserPx.roundToInt().coerceIn(1, maxV)
+                        val nv = (cur + d).coerceIn(1, maxV)
+                        if (nv != cur) onEraserPx(nv.toFloat())
+                    }
+                },
+                onLongEnd = { onToolLongPressEnd(t.id) },
+                onClick = { onTool(t.id) }
+            ) else {
+                Modifier.epClickable(interactionSource = src, indication = null, enabled = t.enabled) { onTool(t.id) }
+            }
             Box(
                 Modifier.size(EpLayout.btn)
                     .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
-                    .epClickable(interactionSource = src, indication = null, enabled = t.enabled) { onTool(t.id) }
+                    .then(tapMod)
                     .pressScale(src),
                 contentAlignment = Alignment.Center
             ) {
