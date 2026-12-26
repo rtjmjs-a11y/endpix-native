@@ -214,7 +214,7 @@ fun DeclarationCategory(versionName: String) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
                 color = Ep.Text, fontSize = 12.sp)
-            Text(i18n("仅列制作者：ANE^3(析夜雨)", "Creator only: ANE^3(析夜雨)", "Hanya pembuat: ANE^3(析夜雨)", "Только создатель: ANE^3(析夜雨)"),
+            Text(i18n("制作者与赞助致谢", "Creator & sponsor thanks", "Pembuat & terima kasih sponsor", "Спасибо создателю и спонсору"),
                 color = Ep.Sub, fontSize = 8.5.sp)
         }
         Text(i18n("查看", "View", "Lihat", "Вид"), color = Ep.Accent, fontSize = 10.sp)
@@ -241,16 +241,25 @@ fun DeclarationCategory(versionName: String) {
                     .clickable(interactionSource = null, indication = null) { }
                     .padding(14.dp)
             ) {
-                CenturyBrandLockup(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    iconSize = 40.dp,
-                )
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(i18n("致谢名单", "Credits", "Daftar terima kasih", "Благодарности"),
                         color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)", "Создатель: ANE^3(析夜雨)"),
+                    color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(i18n("致谢赞助：cost", "Sponsor thanks: cost", "Terima kasih sponsor: cost", "Благодарность спонсору: cost"),
+                    color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(i18n("额外参考：Nottiled（原作者：WandsMire（万德斯.米尔））",
+                    "Additional reference: Nottiled (original author: WandsMire (万德斯.米尔))",
+                    "Referensi tambahan: Nottiled (penulis asli: WandsMire (万德斯.米尔))", "Дополнительная ссылка: Nottiled (автор оригинала: WandsMire (万德斯.米尔))"),
+                    color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(i18n("非贡献仅列名：屑路人（XLRmmp）",
+                    "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
+                    "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)", "Указано только по имени (не участник): 屑路人 (XLRmmp)"),
                     color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(14.dp))
                 Box(

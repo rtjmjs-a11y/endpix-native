@@ -13,66 +13,39 @@ import java.io.File
 import kotlin.math.min
 
 /**
- * App launcher icon presets (activity-alias switch) + custom image shortcut.
+ * App launcher icon customization.
  *
  * Android does not allow an arbitrary runtime image to replace an application's
- * manifest launcher icon. Presets (`默认` / `世纪工艺`) switch real launcher
- * aliases; a custom image is saved locally and pinned/updated as a home-screen
- * shortcut with that image as its icon.
+ * manifest launcher icon, so a custom image is saved locally and pinned/updated
+ * as a home-screen shortcut with that image as its icon. The app's own launcher
+ * icon is the fixed default bitmap (LauncherDefault alias); ensureApplied()
+ * repairs the alias state after upgrades, including devices that previously
+ * switched to the removed Century Craftsmanship alias.
  */
 object AppIconManager {
-    private const val PREFS = "app_icon_prefs"
-    const val PRESET_DEFAULT = "default"
-    const val PRESET_CENTURY = "century"
     private const val CUSTOM_SHORTCUT_ID = "endpix_custom_icon"
-
-    fun currentPreset(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("preset", PRESET_DEFAULT) ?: PRESET_DEFAULT
 
     private fun alias(ctx: Context, simple: String) =
         ComponentName(ctx.packageName, "${ctx.packageName}.$simple")
 
-    fun setPreset(ctx: Context, preset: String): Boolean {
-        val wantCentury = preset == PRESET_CENTURY
-        return try {
-            // Persist first: the final disable call intentionally omits DONT_KILL_APP so
-            // PackageManager restarts this process and OEM launchers (vivo/MIUI) reload
-            // the new alias icon; ensureApplied() repairs state on the next launch.
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("preset", preset).commit()
-            applyAlias(ctx, wantCentury, killOnSwitch = true)
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun applyAlias(ctx: Context, wantCentury: Boolean, killOnSwitch: Boolean) {
-        val pm = ctx.packageManager
-        val def = alias(ctx, "LauncherDefault")
-        val cen = alias(ctx, "LauncherCentury")
-        val next = if (wantCentury) cen else def
-        val prev = if (wantCentury) def else cen
-        val flags = android.content.pm.PackageManager.DONT_KILL_APP
-        pm.setComponentEnabledSetting(next, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)
-        pm.setComponentEnabledSetting(prev, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, if (killOnSwitch) 0 else flags)
-    }
-
-    /** Re-apply the saved preset if an app update reset the alias component states. */
+    /** Keep the fixed default launcher alias enabled; disable the removed Century alias if still present. */
     fun ensureApplied(ctx: Context) {
-        val wantCentury = currentPreset(ctx) == PRESET_CENTURY
         val pm = ctx.packageManager
-        val def = alias(ctx, "LauncherDefault")
-        val cen = alias(ctx, "LauncherCentury")
-        val defState = pm.getComponentEnabledSetting(def)
-        val cenState = pm.getComponentEnabledSetting(cen)
-        val defOn = defState == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-            defState == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-        val cenOn = cenState == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        if (wantCentury && (!cenOn || defState == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED)) {
-            try { applyAlias(ctx, true, killOnSwitch = false) } catch (_: Throwable) {}
-        } else if (!wantCentury && (cenOn || defState == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED)) {
-            try { applyAlias(ctx, false, killOnSwitch = false) } catch (_: Throwable) {}
+        try {
+            pm.setComponentEnabledSetting(
+                alias(ctx, "LauncherDefault"),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+        } catch (_: Throwable) {
+        }
+        try {
+            pm.setComponentEnabledSetting(
+                alias(ctx, "LauncherCentury"),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+        } catch (_: Throwable) {
         }
     }
 

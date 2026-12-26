@@ -30,21 +30,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.endpix.nativeapp.R
 
 /**
  * 设置 → 应用图标:
- *  - 预设别名图标 (默认 / 世纪工艺) 真实切换桌面应用图标;
+ *  - 应用列表图标固定为默认图标；
  *  - 自定义图像保存为方形 PNG, 通过桌面快捷方式 (ShortcutManager) 固定/更新图标.
  */
 @Composable
 fun AppIconSettingsSection() {
     val ctx = LocalContext.current
-    var preset by remember { mutableStateOf(AppIconManager.currentPreset(ctx)) }
     var custom by remember { mutableStateOf(AppIconManager.loadCustomIcon(ctx)) }
     var hint by remember { mutableStateOf("") }
 
@@ -75,46 +72,10 @@ fun AppIconSettingsSection() {
         }
     }
 
-    val applyPreset: (String) -> Unit = { p ->
-        if (AppIconManager.setPreset(ctx, p)) {
-            preset = AppIconManager.currentPreset(ctx)
-            hint = if (p == AppIconManager.PRESET_CENTURY)
-                i18n("已切换为世纪工艺图标，桌面图标可能稍后刷新",
-                    "Switched to the Century Craftsmanship icon; the launcher may refresh shortly",
-                    "Beralih ke ikon Century Craftsmanship; peluncur mungkin diperbarui sebentar lagi",
-                    "Значок переключён на Century Craftsmanship; оболочка может обновиться чуть позже")
-            else
-                i18n("已切换为默认图标，桌面图标可能稍后刷新",
-                    "Switched to the default icon; the launcher may refresh shortly",
-                    "Beralih ke ikon bawaan; peluncur mungkin diperbarui sebentar lagi",
-                    "Значок переключён на стандартный; оболочка может обновиться чуть позже")
-        } else {
-            hint = i18n("图标切换失败，请稍后重试", "Failed to switch icon, please retry",
-                "Gagal mengganti ikon, coba lagi", "Не удалось сменить значок, повторите попытку")
-        }
-    }
-
     Text(
         i18n("应用图标", "App icon", "Ikon aplikasi", "Значок приложения"),
         color = Ep.Sub, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
     )
-    Row(
-        Modifier.fillMaxWidth().padding(top = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PresetIconCard(
-            res = R.mipmap.ic_launcher,
-            label = i18n("默认图标", "Default", "Bawaan", "Стандартный"),
-            selected = preset == AppIconManager.PRESET_DEFAULT,
-            modifier = Modifier.weight(1f),
-        ) { applyPreset(AppIconManager.PRESET_DEFAULT) }
-        PresetIconCard(
-            res = R.mipmap.ic_launcher_century,
-            label = i18n("世纪工艺", "Century Craftsmanship", "Century Craftsmanship", "Century Craftsmanship"),
-            selected = preset == AppIconManager.PRESET_CENTURY,
-            modifier = Modifier.weight(1f),
-        ) { applyPreset(AppIconManager.PRESET_CENTURY) }
-    }
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -185,64 +146,13 @@ fun AppIconSettingsSection() {
             modifier = Modifier.padding(top = 5.dp))
     }
     Text(
-        i18n("预设图标会真实替换桌面应用图标（切换后应用返回桌面刷新图标）；Android 不允许运行时替换应用列表图标，自定义图像以桌面快捷方式呈现。",
-            "Presets replace the real launcher icon (the app returns to the home screen after switching to refresh it). Android does not allow replacing the app-list icon at runtime, so a custom image is shown as a home-screen shortcut.",
-            "Preset mengganti ikon peluncur sebenarnya (aplikasi kembali ke layar utama setelah beralih agar ikon diperbarui). Android tidak mengizinkan penggantian ikon daftar aplikasi saat runtime, jadi gambar kustom ditampilkan sebagai pintasan layar utama.",
-            "Пресеты заменяют настоящий значок оболочки (после переключения приложение возвращается на главный экран для обновления значка). Android не позволяет менять значок в списке приложений во время работы, поэтому своё изображение показывается ярлыком на главном экране."),
+        i18n("Android 不允许运行时替换应用列表图标，自定义图像以桌面快捷方式呈现。",
+            "Android does not allow replacing the app-list icon at runtime, so a custom image is shown as a home-screen shortcut.",
+            "Android tidak mengizinkan penggantian ikon daftar aplikasi saat runtime, jadi gambar kustom ditampilkan sebagai pintasan layar utama.",
+            "Android не позволяет менять значок в списке приложений во время работы, поэтому своё изображение показывается ярлыком на главном экране."),
         color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
         modifier = Modifier.padding(top = 5.dp),
     )
-}
-
-@Composable
-private fun rememberIconBitmap(res: Int): ImageBitmap? {
-    val ctx = LocalContext.current
-    return remember(res) {
-        try {
-            val d = ctx.getDrawable(res) ?: return@remember null
-            val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
-            val cv = android.graphics.Canvas(bmp)
-            d.setBounds(0, 0, 96, 96)
-            d.draw(cv)
-            bmp.asImageBitmap()
-        } catch (_: Throwable) {
-            null
-        }
-    }
-}
-
-@Composable
-private fun PresetIconCard(
-    res: Int,
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) Ep.Accent.copy(alpha = 0.12f) else Ep.Panel)
-            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(6.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val bmp = rememberIconBitmap(res)
-        if (bmp != null) {
-            Image(
-                bitmap = bmp, contentDescription = null,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
-            )
-        } else {
-            Spacer(Modifier.size(42.dp))
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            label, color = if (selected) Ep.Accent else Ep.Text,
-            fontSize = 9.5.sp, maxLines = 1,
-        )
-    }
 }
 
 @Composable
