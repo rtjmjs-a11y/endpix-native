@@ -1,4 +1,4 @@
-# Endpix Native
+# endpix - end Pixel editor
 
 像素画与瓦片地图编辑器 **endpix** 的原生 Android 重写版。UI 使用 Kotlin + Jetpack Compose，画布/地图渲染与图像处理使用 C++20 / NEON / OpenGL ES 3.0，目标平台为 arm64-v8a Android（minSdk 26）。界面支持中文、English、Bahasa Indonesia、Русский。
 
