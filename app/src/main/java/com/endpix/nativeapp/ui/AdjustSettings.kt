@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +61,11 @@ private data class MergedTabEntry(
     val tab: UiTab? = null,
     val map: MapTabInfo? = null,
 )
+
+/** 标签栏下方图层信息条的底部位置(dp, 自根布局顶部), 供地图视图顶部浮条避让. */
+object TabBarMetrics {
+    var badgeBottomDp by mutableStateOf(0.dp)
+}
 
 // 顶部画布标签栏(旧 BuildTabBar 适配): 缩略图 + 标签 + 新建; 长按标签重命名
 @Composable
@@ -103,6 +109,7 @@ fun CanvasTabBar(
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(2500); nonce++ }
     }
+    DisposableEffect(Unit) { onDispose { TabBarMetrics.badgeBottomDp = 0.dp } }
     BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
     // 标签少时整条标签栏(标签 + 新建按钮)居中显示; 标签多时占满可用宽度并横向滚动
     val hasBrowserTabs = BrowserHub.tabs.isNotEmpty()
@@ -392,11 +399,23 @@ fun CanvasTabBar(
         }
     }
     // 标签栏下方显示栏: 地图=当前地图层; 画布=当前图层名称与状态(含当前帧/图层是否隐藏)
+    // 默认居中显示; 同时记录其底部位置, 让地图顶部「组装块·分层」等浮条避让到它下面.
+    val badgeShown = !ReplayHub.visible && barHpx > 0 &&
+        (MapHub.visible || (!replaySelected && !browserSelected))
+    LaunchedEffect(badgeShown) {
+        if (!badgeShown) TabBarMetrics.badgeBottomDp = 0.dp
+    }
     if (!ReplayHub.visible && barHpx > 0) {
+        val badgeDensity = androidx.compose.ui.platform.LocalDensity.current
+        val badgeMeasure = Modifier.onGloballyPositioned { c ->
+            val bottom = with(badgeDensity) { (c.positionInRoot().y + c.size.height).toDp() }
+            if (TabBarMetrics.badgeBottomDp != bottom) TabBarMetrics.badgeBottomDp = bottom
+        }
         if (MapHub.visible) {
             MapLayerTabBadge(
-                Modifier.align(Alignment.TopStart)
+                Modifier.align(Alignment.TopCenter)
                     .offset { IntOffset(0, barHpx - 1) }
+                    .then(badgeMeasure)
             )
         } else if (!replaySelected && !browserSelected) {
             CanvasLayerTabBadge(
@@ -405,8 +424,9 @@ fun CanvasTabBar(
                 layerMeta = canvasLayerNames,
                 visBits = canvasVisBits,
                 lckBits = canvasLckBits,
-                modifier = Modifier.align(Alignment.TopStart)
+                modifier = Modifier.align(Alignment.TopCenter)
                     .offset { IntOffset(0, barHpx - 1) }
+                    .then(badgeMeasure)
             )
         }
     }

@@ -438,8 +438,11 @@ fun MapEditorScreen(
 
         // 顶部状态角标: 草稿地图视图 / 印章模式
         if (MapHub.scratchMode || MapHub.stampW > 0) {
+            // 避让标签栏下方的图层信息条: 贴在它下面显示(标签栏隐藏时回退到 72dp)
+            val statusTop = if (TabBarMetrics.badgeBottomDp > 0.dp)
+                maxOf(72.dp, TabBarMetrics.badgeBottomDp + 4.dp) else 72.dp
             Column(
-                Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = statusTop),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
