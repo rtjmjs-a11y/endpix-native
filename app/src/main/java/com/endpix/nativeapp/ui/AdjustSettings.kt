@@ -103,7 +103,12 @@ fun CanvasTabBar(
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(2500); nonce++ }
     }
-    Box(modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
+    // 标签少时整条标签栏(标签 + 新建按钮)居中显示; 标签多时占满可用宽度并横向滚动
+    val hasBrowserTabs = BrowserHub.tabs.isNotEmpty()
+    val plusReserve = 30.dp + if (hasBrowserTabs && BrowserHub.tabs.size < BrowserHub.maxTabs) 22.dp else 0.dp
+    val browserReserve = if (hasBrowserTabs) 141.dp else 0.dp
+    val tabsMaxW = (maxWidth - browserReserve - plusReserve).coerceAtLeast(40.dp)
     Row(
         Modifier
             .epSoftShadow(RoundedCornerShape(4.dp), elevation = 8.dp)
@@ -199,7 +204,7 @@ fun CanvasTabBar(
             }
         }
         Row(
-            Modifier.weight(1f, fill = false).horizontalScroll(tabScroll),
+            Modifier.widthIn(max = tabsMaxW).horizontalScroll(tabScroll),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (replayAvailable) {
