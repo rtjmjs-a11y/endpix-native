@@ -193,7 +193,7 @@ object RwImport {
         return out.sortedWith(compareBy({ it.category }, { it.name }))
     }
 
-    fun loadLevel(apk: File, entry: RwMapEntry): RwLevelData {
+    fun loadLevel(apk: File, entry: RwMapEntry, gameApkProvider: (() -> File?)? = null): RwLevelData {
         val bytes = ZipFile(apk).use { zip ->
             val e = zip.getEntry(entry.path) ?: throw IllegalStateException(i18n("地图不存在"))
             zip.getInputStream(e).use { it.readBytes() }
@@ -206,6 +206,22 @@ object RwImport {
         val tileW = ma["tilewidth"]?.toIntOrNull() ?: entry.tile
         val tileH = ma["tileheight"]?.toIntOrNull() ?: tileW
         val warnings = ArrayList<String>()
+        // 地图文件缺失外部 TSX/地块图片时, 懒加载原版游戏 APK 样品作为兜底(内嵌图集地图不会触发)
+        var fallbackResolved = false
+        var fallbackFile: File? = null
+        fun fallbackApk(): File? {
+            if (!fallbackResolved) {
+                fallbackResolved = true
+                fallbackFile = try { gameApkProvider?.invoke() } catch (_: Throwable) { null }
+            }
+            return fallbackFile
+        }
+        fun needSampleMessage(): String = i18n(
+            "需要原版 Rusted Warfare 安装包样品才能读取地块集（可在模板库地图分类选择安装包，或在 endmce 备份游戏安装包样品）",
+            "The original Rusted Warfare APK sample is required to read tilesets (pick the APK in the map template library, or back it up in endmce).",
+            "Sampel APK Rusted Warfare asli diperlukan untuk membaca tileset (pilih APK di pustaka templat peta, atau cadangkan di endmce).",
+            "Для чтения наборов плиток требуется образец оригинального APK Rusted Warfare (выберите APK в библиотеке шаблонов карт или создайте резервную копию в endmce)."
+        )
 
         // 地图 gid -> 图集块/局部坐标
         val tsList = ArrayList<TsDef>()
@@ -213,7 +229,7 @@ object RwImport {
             val a = attrs(m.groupValues[1])
             val firstgid = a["firstgid"]?.toIntOrNull() ?: return@forEach
             val src = a["source"]
-            val ts = if (!src.isNullOrBlank()) loadTsx(apk, src, firstgid) else {
+            val ts = if (!src.isNullOrBlank()) loadTsx(apk, src, firstgid) { fallbackApk() } else {
                 val body = m.groupValues[2]
                 val imgTag = Regex("<image\\b[^>]*>").find(body)?.value ?: ""
                 TsDef(
@@ -230,7 +246,12 @@ object RwImport {
             }
             if (ts != null) tsList.add(ts)
         }
-        if (tsList.isEmpty()) throw IllegalStateException(i18n("没有地块集定义"))
+        if (tsList.isEmpty()) {
+            val external = Regex("<tileset\\b[^>]*\\bsource\\s*=").containsMatchIn(xml)
+            throw IllegalStateException(
+                if (external && fallbackResolved && fallbackFile == null) needSampleMessage()
+                else i18n("没有地块集定义"))
+        }
 
         // 读图层
         val rawLayers = ArrayList<RwLayerData>()
@@ -350,7 +371,7 @@ object RwImport {
         var totalRows = 0
         var atlasCols = 1
         for (ts in usedTs) {
-            val src = loadTilesetBitmap(apk, ts)
+            val src = loadTilesetBitmap(apk, ts) { fallbackApk() }
             if (src == null) {
                 warnings.add(i18n("缺少图集图片 ${ts.image}",
                     "Missing atlas image ${ts.image}", "Gambar atlas ${ts.image} tidak ditemukan", "Отсутствует изображение атласа ${ts.image}"))
@@ -372,7 +393,10 @@ object RwImport {
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
-        if (blocks.isEmpty()) throw IllegalStateException(i18n("没有可用的地块集图片"))
+        if (blocks.isEmpty()) throw IllegalStateException(
+            if (fallbackResolved && fallbackFile == null) needSampleMessage()
+            else i18n("没有可用的地块集图片",
+                "No usable tileset image", "Gambar tileset tidak tersedia", "Нет изображения набора плиток"))
         val atlasW = atlasCols * tileW
         val atlasH = totalRows * tileH
         if (atlasW > 16383 || atlasH > 16383) {
@@ -817,13 +841,31 @@ object RwImport {
 
     private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
 
-    private fun loadTsx(apk: File, source: String, firstgid: Int): TsDef? {
-        val path = resolveEntry(apk, "assets/tilesets/$source", source)
-        if (path == null) return null
-        val xml = ZipFile(apk).use { zip ->
-            val e = zip.getEntry(path) ?: return null
-            zip.getInputStream(e).use { it.readBytes() }
-        }
+    /** 在 zip/apk 中按主路径或同名文件读取条目; 读不到返回 null. */
+    private fun readZipEntryBytes(zipFile: File, primary: String, baseName: String = ""): ByteArray? {
+        if (!zipFile.isFile || zipFile.length() <= 0L) return null
+        return try {
+            ZipFile(zipFile).use { zip ->
+                var e = zip.getEntry(primary)
+                if (e == null && baseName.isNotEmpty()) {
+                    val en = zip.entries()
+                    while (en.hasMoreElements()) {
+                        val cand = en.nextElement()
+                        if (!cand.isDirectory && cand.name.substringAfterLast('/').equals(baseName, true)) {
+                            e = cand; break
+                        }
+                    }
+                }
+                if (e == null) null else zip.getInputStream(e).use { it.readBytes() }
+            }
+        } catch (_: Throwable) { null }
+    }
+
+    private fun loadTsx(apk: File, source: String, firstgid: Int, fallback: (() -> File?)? = null): TsDef? {
+        val base = source.substringAfterLast('/').substringAfterLast('\\')
+        val xml = readZipEntryBytes(apk, "assets/tilesets/$source", base)
+            ?: fallback?.invoke()?.let { fb -> readZipEntryBytes(fb, "assets/tilesets/$source", base) }
+            ?: return null
         val text = String(xml, Charsets.UTF_8)
         val tag = Regex("<tileset\\b[^>]*>").find(text)?.value ?: return null
         val a = attrs(tag)
@@ -841,20 +883,7 @@ object RwImport {
         )
     }
 
-    private fun resolveEntry(apk: File, primary: String, source: String): String? {
-        ZipFile(apk).use { zip ->
-            if (zip.getEntry(primary) != null) return primary
-            val base = source.substringAfterLast('/').substringAfterLast('\\')
-            val en = zip.entries()
-            while (en.hasMoreElements()) {
-                val e = en.nextElement()
-                if (!e.isDirectory && e.name.substringAfterLast('/').equals(base, true)) return e.name
-            }
-        }
-        return null
-    }
-
-    private fun loadTilesetBitmap(apk: File, ts: TsDef): Bitmap? {
+    private fun loadTilesetBitmap(apk: File, ts: TsDef, fallback: (() -> File?)? = null): Bitmap? {
         // 内嵌图集优先: 不依赖外部文件, 透明通道已在 PNG 里
         ts.embedded?.let { return decodeTileset(it, ts.trans) }
         if (ts.image.isBlank()) return null
@@ -863,21 +892,29 @@ object RwImport {
             "assets/tilesets/bitmaps/$base",
             "assets/tilesets/${ts.image}",
         )
-        ZipFile(apk).use { zip ->
-            var entry = candidates.firstOrNull { zip.getEntry(it) != null }?.let { zip.getEntry(it) }
-            if (entry == null) {
-                val en = zip.entries()
-                while (en.hasMoreElements()) {
-                    val e = en.nextElement()
-                    if (!e.isDirectory && e.name.substringAfterLast('/').equals(base, true)) {
-                        entry = e; break
+        fun fromZip(z: File): ByteArray? {
+            if (!z.isFile || z.length() <= 0L) return null
+            return try {
+                ZipFile(z).use { zip ->
+                    var entry = candidates.firstNotNullOfOrNull { zip.getEntry(it) }
+                    if (entry == null) {
+                        val en = zip.entries()
+                        while (en.hasMoreElements()) {
+                            val e = en.nextElement()
+                            if (!e.isDirectory && e.name.substringAfterLast('/').equals(base, true)) {
+                                entry = e; break
+                            }
+                        }
                     }
+                    if (entry == null) null else zip.getInputStream(entry).use { it.readBytes() }
                 }
-            }
-            if (entry == null) return null
-            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-            return decodeTileset(bytes, ts.trans)
+            } catch (_: Throwable) { null }
         }
+        val primary = fromZip(apk)
+        if (primary != null) return decodeTileset(primary, ts.trans)
+        val fb = fallback?.invoke() ?: return null
+        val bytes = fromZip(fb) ?: return null
+        return decodeTileset(bytes, ts.trans)
     }
 
     /** 解码图集 PNG, 并把 trans 键控色转成透明(仅外部图集用; 内嵌 PNG 自带 alpha). */

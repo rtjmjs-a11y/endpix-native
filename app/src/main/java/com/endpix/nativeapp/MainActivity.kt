@@ -2625,7 +2625,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(apk, entry)
+                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(apk, entry) {
+                    com.endpix.nativeapp.ui.GameApkCache.resolveForMap(this@MainActivity)
+                }
                 runOnUiThread {
                     if (lv.warnings.isNotEmpty()) {
                         android.widget.Toast.makeText(this, lv.warnings.first(),
@@ -2987,7 +2989,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     item.path, item.name, item.category, item.wTiles, item.hTiles, item.tileW,
                     item.preview
                 )
-                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e)
+                val lv = com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e) {
+                    com.endpix.nativeapp.ui.GameApkCache.resolveForMap(this@MainActivity)
+                }
                 runOnUiThread {
                     if (lv.warnings.isNotEmpty()) {
                         android.widget.Toast.makeText(this, lv.warnings.first(),
@@ -7435,7 +7439,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val e = com.endpix.nativeapp.ui.RwMapEntry(
             "map.tmx", name.substringBeforeLast('.').ifBlank { i18n("地图") }, "", w, h, tw, null
         )
-        return com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e)
+        // 单文件 TMX 常引用原版地块集(TSX/PNG 在游戏安装包里): 缺失时用原版安装包样品兜底
+        return com.endpix.nativeapp.ui.RwImport.loadLevel(zip, e) {
+            com.endpix.nativeapp.ui.GameApkCache.resolveForMap(this)
+        }
     }
 
     private val archiveCacheBusy = java.util.Collections.synchronizedSet(HashSet<String>())

@@ -135,6 +135,102 @@ object GameApkCache {
         return newest
     }
 
+    private fun hasTilesets(f: File): Boolean =
+        f.isFile && f.length() > 1_000_000L && RwImport.hasTilesets(f)
+
+    private fun isOwnSample(ctx: Context, f: File): Boolean {
+        val d = dir(ctx).canonicalFile
+        val c = try { f.canonicalFile } catch (_: Throwable) { f }
+        return c.parentFile == d
+    }
+
+    private fun adopt(ctx: Context, f: File): File {
+        return try {
+            if (isOwnSample(ctx, f)) {
+                setLatest(ctx, f)
+                f
+            } else {
+                val nm = if (f.name.endsWith(".apk", true)) f.name
+                         else f.name.substringBeforeLast('.') + ".apk"
+                saveFile(ctx, f, nm, markLatest = true)
+            }
+        } catch (_: Throwable) { f }
+    }
+
+    /**
+     * 打开地图时解析原版游戏 APK 样品(提供地块集 TSX/PNG):
+     *  1. endpix 自己的样品副本(game_sources / 旧预设路径);
+     *  2. mce(endmce)的样品保存路径(另一项目默认保存位置, 设备可读时直接复用并拷入本应用);
+     *  3. 共享存储 Download / mce 公共目录里的原版安装包(如 RustedWarfare_*.apk / rw_game.apk).
+     * 找到外部文件会复制到 endpix 的 game_sources 并记为最新样品, 之后直接命中.
+     * 必须在后台线程调用.
+     */
+    fun resolveForMap(ctx: Context): File? {
+        // 1) 自己的缓存样品
+        latest(ctx)?.takeIf { hasTilesets(it) }?.let { return it }
+        val ownCands = ArrayList<File>()
+        ctx.getExternalFilesDir(null)?.let { ownCands.add(File(it, "rw_game.apk")) }
+        ownCands.add(File(ctx.cacheDir, "rw_game.apk"))
+        for (f in ownCands) if (hasTilesets(f)) {
+            val a = adopt(ctx, f)
+            if (hasTilesets(a)) return a
+        }
+        // 2) mce 项目的样品路径(应用私有目录通常不可读; 兼容可读环境/新版外置布局)
+        val mceDirs = ArrayList<File>()
+        mceDirs.add(File("/data/user/0/com.endmce.app/files/game_sources"))
+        mceDirs.add(File("/data/data/com.endmce.app/files/game_sources"))
+        @Suppress("DEPRECATION")
+        val extRoot = android.os.Environment.getExternalStorageDirectory()
+        if (extRoot != null) {
+            mceDirs.add(File(extRoot, "Android/data/com.endmce.app/files/game_sources"))
+        }
+        for (d in mceDirs) {
+            val apks = try {
+                d.listFiles { f -> f.isFile && f.length() > 0L &&
+                    f.name.endsWith(".apk", true) && !f.name.startsWith(".tmp") }
+            } catch (_: Throwable) { null } ?: continue
+            for (f in apks.sortedByDescending { it.lastModified() }) if (hasTilesets(f)) {
+                val a = adopt(ctx, f)
+                if (hasTilesets(a)) return a
+            }
+        }
+        // 3) 共享存储里的原版安装包
+        val scanDirs = ArrayList<File>()
+        @Suppress("DEPRECATION")
+        val dl = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        if (dl != null) scanDirs.add(dl)
+        if (extRoot != null) {
+            scanDirs.add(File(extRoot, "Download/endmce"))
+            scanDirs.add(File(extRoot, "Download/Endpix"))
+        }
+        for (d in scanDirs) {
+            val g = File(d, "rw_game.apk")
+            if (hasTilesets(g)) {
+                val a = adopt(ctx, g)
+                if (hasTilesets(a)) return a
+            }
+        }
+        val rwName = Regex("(rusted[ _.-]*warfare|rw[ _.-]*game)", RegexOption.IGNORE_CASE)
+        val namedCands = ArrayList<File>()
+        for (d in scanDirs) {
+            val files = try {
+                d.listFiles { f -> f.isFile && f.length() > 1_000_000L &&
+                    f.name.lowercase().let { it.endsWith(".apk") || it.endsWith(".zip") } }
+            } catch (_: Throwable) { null } ?: continue
+            for (f in files) if (rwName.containsMatchIn(f.name)) namedCands.add(f)
+        }
+        for (f in namedCands.sortedWith(
+            compareByDescending<File> { if (it.name.equals("rw_game.apk", true)) 2 else if (it.name.endsWith(".apk", true)) 1 else 0 }
+                .thenByDescending { it.lastModified() }
+        )) {
+            if (hasTilesets(f)) {
+                val a = adopt(ctx, f)
+                if (hasTilesets(a)) return a
+            }
+        }
+        return null
+    }
+
     private fun prune(ctx: Context) {
         try {
             val files = dir(ctx).listFiles { f ->
