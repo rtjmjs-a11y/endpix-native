@@ -2643,8 +2643,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.showImportInfo = true
                 }
             } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
-                pendingGameApkRetry = { loadRwMap(entry) }
-                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
+                runOnUiThread { toastMissingGameApk() }
             } catch (e: Throwable) {
                 runOnUiThread {
                     android.widget.Toast.makeText(this, i18n("地图解析失败: ${e.message}", "Failed to parse map: ${e.message}", "Gagal mengurai peta: ${e.message}", "Не удалось проанализировать карту: ${e.message}"),
@@ -3010,8 +3009,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.showImportInfo = true
                 }
             } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
-                pendingGameApkRetry = { importFolderMap(tree, item) }
-                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
+                runOnUiThread { toastMissingGameApk() }
             } catch (t: Throwable) {
                 runOnUiThread {
                     android.widget.Toast.makeText(this,
@@ -4468,6 +4466,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         com.endpix.nativeapp.ui.RwImport.onPickApk = { c -> copyAndListRwApk(c.uri) }
+        // 设置 → 游戏安装包: 自动搜索 / 手动添加原版安装包
+        com.endpix.nativeapp.ui.GameApkSampleHub.onPickManual = {
+            try {
+                gameApkPickLauncher?.launch(arrayOf(
+                    "application/vnd.android.package-archive", "application/zip", "*/*"
+                ))
+            } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.GameApkSampleHub.onAutoSearch = { handleAutoSearchGameApk() }
         com.endpix.nativeapp.ui.RwImport.onPickMap = { e -> loadRwMap(e) }
         hub.onLoadFilePick = { pickLoadFile() }
         hub.onLoadFilePickFolder = { loadFileFolderLauncher?.launch(null) }
@@ -7451,92 +7458,64 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    private val pendingGameApkPromptMessage: String
-        get() = i18n(
-            "打开该地图需要原版 Rusted Warfare 安装包来读取地块集，自动搜索未找到可用的安装包。请手动选择安装包，或重新自动搜索。",
-            "Opening this map needs the original Rusted Warfare APK for its tilesets. Automatic search found no usable package. Pick an APK manually, or search again.",
-            "Membuka peta ini memerlukan APK Rusted Warfare asli untuk tileset-nya. Pencarian otomatis tidak menemukan paket yang dapat digunakan. Pilih APK secara manual, atau cari lagi.",
-            "Для открытия этой карты нужен оригинальный APK Rusted Warfare для наборов плиток. Автопоиск не нашёл подходящий пакет. Выберите APK вручную или повторите поиск."
-        )
-
-    /** 显示「需要原版安装包」提示框：手动添加安装包 / 重新自动搜索 / 取消. */
-    private fun showGameApkPrompt(message: String = pendingGameApkPromptMessage) {
-        com.endpix.nativeapp.ui.GameApkPromptHub.show(
-            message = message,
-            onManual = {
-                com.endpix.nativeapp.ui.GameApkPromptHub.hide()
-                try {
-                    gameApkPickLauncher?.launch(arrayOf(
-                        "application/vnd.android.package-archive", "application/zip", "*/*"
-                    ))
-                } catch (_: Throwable) { }
-            },
-            onRetryAuto = {
-                com.endpix.nativeapp.ui.GameApkPromptHub.hide()
-                retryAutoSearchGameApk()
-            },
-            onDismiss = { pendingGameApkRetry = null }
-        )
+    /** 缺少原版安装包时的提示: 不再弹窗, 引导到 设置 → 游戏安装包. */
+    private fun toastMissingGameApk() {
+        android.widget.Toast.makeText(this,
+            i18n("缺少原版 Rusted Warfare 安装包，请到 设置 → 游戏安装包 中自动搜索或手动添加",
+                "Original Rusted Warfare APK missing. Go to Settings → Game APK to search automatically or add it manually.",
+                "APK Rusted Warfare asli tidak ada. Buka Setelan → APK game untuk mencari otomatis atau menambahkan secara manual.",
+                "Оригинальный APK Rusted Warfare отсутствует. Откройте Настройки → APK игры, чтобы найти автоматически или добавить вручную."),
+            android.widget.Toast.LENGTH_LONG).show()
     }
 
+    /** 设置 → 游戏安装包: 手动选择安装包, 校验并保存后更新状态 (不弹窗). */
     private fun handleManualGameApkPick(uri: android.net.Uri) {
         val name = displayName(uri)
-        android.widget.Toast.makeText(this,
-            i18n("正在校验安装包…", "Checking APK…", "Memeriksa APK…", "Проверка APK…"),
-            android.widget.Toast.LENGTH_SHORT).show()
+        val hub = com.endpix.nativeapp.ui.GameApkSampleHub
+        hub.setBusy(i18n("正在校验安装包…", "Checking APK…", "Memeriksa APK…", "Проверка APK…"))
         Thread {
             val saved = com.endpix.nativeapp.ui.GameApkCache.saveManual(this, uri, name)
             runOnUiThread {
                 if (saved != null) {
-                    android.widget.Toast.makeText(this,
-                        i18n("已添加原版安装包：${saved.name}", "Game APK added: ${saved.name}",
-                            "APK game ditambahkan: ${saved.name}", "APK игры добавлен: ${saved.name}"),
-                        android.widget.Toast.LENGTH_SHORT).show()
-                    val r = pendingGameApkRetry
-                    pendingGameApkRetry = null
-                    r?.invoke()
+                    val sizeTxt = String.format(java.util.Locale.US, "%.1f MB", saved.length() / 1048576.0)
+                    hub.setResult(i18n("已添加原版安装包：${saved.name}（$sizeTxt）",
+                        "Game APK added: ${saved.name} ($sizeTxt)",
+                        "APK game ditambahkan: ${saved.name} ($sizeTxt)",
+                        "APK игры добавлен: ${saved.name} ($sizeTxt)"))
+                    hub.bump()
                 } else {
-                    android.widget.Toast.makeText(this,
-                        i18n("所选文件不是有效的原版安装包（缺少地块集），请重新选择",
-                            "The selected file is not a valid game APK (no tilesets). Please pick another.",
-                            "File yang dipilih bukan APK game yang valid (tanpa tileset). Silakan pilih lagi.",
-                            "Выбранный файл не является подходящим APK игры (нет наборов плиток). Выберите другой."),
-                        android.widget.Toast.LENGTH_LONG).show()
-                    if (pendingGameApkRetry != null) showGameApkPrompt()
+                    hub.setResult(i18n("所选文件不是有效的原版安装包（缺少地块集），请重新选择",
+                        "The selected file is not a valid game APK (no tilesets). Please pick another.",
+                        "File yang dipilih bukan APK game yang valid (tanpa tileset). Silakan pilih lagi.",
+                        "Выбранный файл не является подходящим APK игры (нет наборов плиток). Выберите другой."), error = true)
                 }
             }
         }.start()
     }
 
-    private fun retryAutoSearchGameApk() {
-        android.widget.Toast.makeText(this,
-            i18n("正在自动搜索原版安装包…", "Searching for the game APK…", "Mencari APK game…", "Поиск APK игры…"),
-            android.widget.Toast.LENGTH_SHORT).show()
+    /** 设置 → 游戏安装包: 重新自动搜索并添加. */
+    private fun handleAutoSearchGameApk() {
+        val hub = com.endpix.nativeapp.ui.GameApkSampleHub
+        if (hub.busy) return
+        hub.setBusy(i18n("正在自动搜索原版安装包…", "Searching for the game APK…", "Mencari APK game…", "Поиск APK игры…"))
         Thread {
             val f = com.endpix.nativeapp.ui.GameApkCache.resolveForMap(this)
             runOnUiThread {
                 if (f != null && f.length() > 0L) {
-                    android.widget.Toast.makeText(this,
-                        i18n("已找到原版安装包：${f.name}", "Game APK found: ${f.name}",
-                            "APK game ditemukan: ${f.name}", "APK игры найден: ${f.name}"),
-                        android.widget.Toast.LENGTH_SHORT).show()
-                    val r = pendingGameApkRetry
-                    pendingGameApkRetry = null
-                    r?.invoke()
+                    hub.setResult(i18n("已找到并添加：${f.name}", "Game APK found and added: ${f.name}",
+                        "APK game ditemukan dan ditambahkan: ${f.name}", "APK игры найден и добавлен: ${f.name}"))
+                    hub.bump()
                 } else {
-                    android.widget.Toast.makeText(this,
-                        i18n("没有找到原版安装包，请手动添加安装包",
-                            "No game APK found; please add it manually",
-                            "APK game tidak ditemukan; tambahkan secara manual",
-                            "APK игры не найден; добавьте его вручную"),
-                        android.widget.Toast.LENGTH_LONG).show()
-                    if (pendingGameApkRetry != null) showGameApkPrompt()
+                    hub.setResult(i18n("没有找到原版安装包，请手动添加安装包",
+                        "No game APK found; please add it manually",
+                        "APK game tidak ditemukan; tambahkan secara manual",
+                        "APK игры не найден; добавьте его вручную"), error = true)
                 }
             }
         }.start()
     }
 
-    /** 单文件 TMX 加载(含失败后：缺少原版安装包 -> 提示手动添加/重新自动搜索并保留文件重试). */
+    /** 单文件 TMX 加载; 缺少原版安装包时 toast 引导到 设置 → 游戏安装包 (不再弹窗). */
     private fun openSingleTmxFlow(tmp: java.io.File, name: String) {
         Thread {
             try {
@@ -7556,10 +7535,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.showImportInfo = true
                 }
             } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
-                val keep = java.io.File(cacheDir, "pending_map_open.tmx")
-                try { tmp.copyTo(keep, overwrite = true) } catch (_: Throwable) { }
-                pendingGameApkRetry = { openSingleTmxFlow(keep, name) }
-                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
+                runOnUiThread { toastMissingGameApk() }
             } catch (t: Throwable) {
                 android.util.Log.i("EndpixLoad", "tmx parse failed: $t", t)
                 runOnUiThread {
@@ -9911,11 +9887,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (uri != null) loadRwApk(uri)
         }
         gameApkPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val hub = com.endpix.nativeapp.ui.GameApkSampleHub
             if (uri == null) {
-                // 取消手动选择: 若还在等这张地图加载, 回到提示框(可再选或重新自动搜索)
-                if (pendingGameApkRetry != null && !com.endpix.nativeapp.ui.GameApkPromptHub.visible) {
-                    showGameApkPrompt()
-                }
+                if (!hub.busy) hub.setResult(i18n("未选择安装包", "No APK selected", "Tidak ada APK dipilih", "APK не выбран"))
             } else {
                 handleManualGameApkPick(uri)
             }
@@ -11782,9 +11756,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // 模板库「地图」分类: 选 RW 安装包
     private var rwTplApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
-    // 打开地图缺少原版安装包: 手动添加安装包选择器 + 失败后待重试的地图加载
+    // 设置 → 游戏安装包: 手动添加安装包选择器
     private var gameApkPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
-    private var pendingGameApkRetry: (() -> Unit)? = null
     private var tplTmxExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var pendingTplTmxExport: String? = null
     private var dbgLoadDone = false

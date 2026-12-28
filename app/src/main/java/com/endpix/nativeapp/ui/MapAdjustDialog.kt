@@ -58,9 +58,15 @@ fun MapAdjustDialog(onClose: () -> Unit) {
             "pn"
         }
     }
-    val cats = listOf(i18n("地图设置"), i18n("软件声明"), i18n("语言", "Language", "Bahasa", "Язык"))
-    val catIcons = listOf(71, 44, 88)
-    val catDescs = listOf(i18n("背景、棋盘格、网格线与边界"), i18n("版本、权限与免责声明"),
+    val cats = listOf(i18n("地图设置"), i18n("游戏安装包", "Game APK", "APK game", "APK игры"),
+        i18n("软件声明"), i18n("语言", "Language", "Bahasa", "Язык"))
+    val catIcons = listOf(71, 48, 44, 88)
+    val catDescs = listOf(i18n("背景、棋盘格、网格线与边界"),
+        i18n("原版 Rusted Warfare 安装包与地块集",
+            "Original Rusted Warfare APK and tilesets",
+            "APK Rusted Warfare asli dan tileset",
+            "Оригинальный APK Rusted Warfare и наборы плиток"),
+        i18n("版本、权限与免责声明"),
         i18n("ZH / EN / ID / RU · 跟随设备", "ZH / EN / ID / RU · Follow device", "ZH / EN / ID / RU · Ikuti perangkat", "ZH / EN / ID / RU · По устройству"))
 
     Dialog(
@@ -164,7 +170,8 @@ fun MapAdjustDialog(onClose: () -> Unit) {
                         ) {
                             when (cat) {
                                 0 -> MapAdjustMapSettings { colorTarget = it }
-                                1 -> DeclarationCategory(versionName)
+                                1 -> GameApkSettingsCategory()
+                                2 -> DeclarationCategory(versionName)
                                 else -> LanguageSettingsCategory(ctx)
                             }
                         }

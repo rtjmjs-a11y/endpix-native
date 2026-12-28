@@ -904,9 +904,10 @@ fun AdjustSettingsDialog(
     fun cancelColors() { restoreColors(); onClose() }
     val cats = listOf(i18n("导出与保存"), i18n("绘画与操作"), i18n("文件与抽屉"), i18n("画布外观"), i18n("水印与横屏"), i18n("软件声明")) +
         (if (showMapCategory) listOf(i18n("地图")) else emptyList()) +
+        listOf(i18n("游戏安装包", "Game APK", "APK game", "APK игры")) +
         listOf(i18n("语言", "Language", "Bahasa", "Язык"))
     val catIcons = listOf(41, 0, 31, 13, 37, 44) +
-        (if (showMapCategory) listOf(71) else emptyList()) + listOf(88)
+        (if (showMapCategory) listOf(71) else emptyList()) + listOf(48, 88)
     val catDescs = listOf(
         i18n("自动保存、导出与项目文件"),
         i18n("界面操作、画笔与输入反馈"),
@@ -915,12 +916,17 @@ fun AdjustSettingsDialog(
         i18n("横屏水印、方向与画布签名"),
         i18n("版本、权限与免责声明")
     ) + (if (showMapCategory) listOf(i18n("地图背景与地图边界")) else emptyList()) +
+        listOf(i18n("原版 Rusted Warfare 安装包与地块集",
+            "Original Rusted Warfare APK and tilesets",
+            "APK Rusted Warfare asli dan tileset",
+            "Оригинальный APK Rusted Warfare и наборы плиток")) +
         listOf(i18n("ZH / EN / ID / RU · 跟随设备", "ZH / EN / ID / RU · Follow device", "ZH / EN / ID / RU · Ikuti perangkat", "ZH / EN / ID / RU · По устройству"))
-    // 画布保留原五个功能大纲; 地图模式作为额外大纲; 语言始终排在最后
-    // 索引: 无地图=0..5, 6=语言; 有地图=0..5, 6=地图, 7=语言
+    // 画布保留原五个功能大纲; 地图模式作为额外大纲; 游戏安装包与语言排在后面
+    // 索引: 无地图=0..5, 6=游戏安装包, 7=语言; 有地图=0..5, 6=地图, 7=游戏安装包, 8=语言
     val langCat = cats.lastIndex
+    val gameCat = langCat - 1
     val catOrder = listOf(1, 3, 0, 2, 4, 5) +
-        (if (showMapCategory) listOf(6) else emptyList()) + listOf(langCat)
+        (if (showMapCategory) listOf(6) else emptyList()) + listOf(gameCat, langCat)
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
             // 点面板外不关闭: 只能点 ✕ / 关闭 / 保存更改; 这里只吃点击防止误触画布
@@ -1355,7 +1361,8 @@ fun AdjustSettingsDialog(
                         6 -> if (showMapCategory) MapSettingsCategory(
                             onPickBg = { colorTarget = 7 },
                             onPickBorder = { colorTarget = 8 }
-                        ) else LanguageSettingsCategory(settingsCtx)
+                        ) else GameApkSettingsCategory()
+                        7 -> if (showMapCategory) GameApkSettingsCategory() else LanguageSettingsCategory(settingsCtx)
                         else -> LanguageSettingsCategory(settingsCtx)
                     }
                 }
