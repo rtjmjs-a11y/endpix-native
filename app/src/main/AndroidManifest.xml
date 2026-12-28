@@ -16,6 +16,14 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <queries>
         <package android:name="com.endmce.app" />
+        <!-- 打开地图时自动查找已安装的 Rusted Warfare 安装包作地块集样品 -->
+        <package android:name="com.corrodinggames.rts" />
+        <package android:name="com.corrodinggames.rtsdemo" />
+        <package android:name="com.corrodinggames.rts.premium" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
     <application
         android:label="endpix"

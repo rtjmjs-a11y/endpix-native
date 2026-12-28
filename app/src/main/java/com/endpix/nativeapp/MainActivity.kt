@@ -2642,6 +2642,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.onConfirmImport = { importRwLevel(lv) }
                     hub.showImportInfo = true
                 }
+            } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
+                pendingGameApkRetry = { loadRwMap(entry) }
+                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
             } catch (e: Throwable) {
                 runOnUiThread {
                     android.widget.Toast.makeText(this, i18n("地图解析失败: ${e.message}", "Failed to parse map: ${e.message}", "Gagal mengurai peta: ${e.message}", "Не удалось проанализировать карту: ${e.message}"),
@@ -3006,6 +3009,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hub.onConfirmImport = { importRwLevel(lv) }
                     hub.showImportInfo = true
                 }
+            } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
+                pendingGameApkRetry = { importFolderMap(tree, item) }
+                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
             } catch (t: Throwable) {
                 runOnUiThread {
                     android.widget.Toast.makeText(this,
@@ -7445,6 +7451,127 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private val pendingGameApkPromptMessage: String
+        get() = i18n(
+            "打开该地图需要原版 Rusted Warfare 安装包来读取地块集，自动搜索未找到可用的安装包。请手动选择安装包，或重新自动搜索。",
+            "Opening this map needs the original Rusted Warfare APK for its tilesets. Automatic search found no usable package. Pick an APK manually, or search again.",
+            "Membuka peta ini memerlukan APK Rusted Warfare asli untuk tileset-nya. Pencarian otomatis tidak menemukan paket yang dapat digunakan. Pilih APK secara manual, atau cari lagi.",
+            "Для открытия этой карты нужен оригинальный APK Rusted Warfare для наборов плиток. Автопоиск не нашёл подходящий пакет. Выберите APK вручную или повторите поиск."
+        )
+
+    /** 显示「需要原版安装包」提示框：手动添加安装包 / 重新自动搜索 / 取消. */
+    private fun showGameApkPrompt(message: String = pendingGameApkPromptMessage) {
+        com.endpix.nativeapp.ui.GameApkPromptHub.show(
+            message = message,
+            onManual = {
+                com.endpix.nativeapp.ui.GameApkPromptHub.hide()
+                try {
+                    gameApkPickLauncher?.launch(arrayOf(
+                        "application/vnd.android.package-archive", "application/zip", "*/*"
+                    ))
+                } catch (_: Throwable) { }
+            },
+            onRetryAuto = {
+                com.endpix.nativeapp.ui.GameApkPromptHub.hide()
+                retryAutoSearchGameApk()
+            },
+            onDismiss = { pendingGameApkRetry = null }
+        )
+    }
+
+    private fun handleManualGameApkPick(uri: android.net.Uri) {
+        val name = displayName(uri)
+        android.widget.Toast.makeText(this,
+            i18n("正在校验安装包…", "Checking APK…", "Memeriksa APK…", "Проверка APK…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val saved = com.endpix.nativeapp.ui.GameApkCache.saveManual(this, uri, name)
+            runOnUiThread {
+                if (saved != null) {
+                    android.widget.Toast.makeText(this,
+                        i18n("已添加原版安装包：${saved.name}", "Game APK added: ${saved.name}",
+                            "APK game ditambahkan: ${saved.name}", "APK игры добавлен: ${saved.name}"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                    val r = pendingGameApkRetry
+                    pendingGameApkRetry = null
+                    r?.invoke()
+                } else {
+                    android.widget.Toast.makeText(this,
+                        i18n("所选文件不是有效的原版安装包（缺少地块集），请重新选择",
+                            "The selected file is not a valid game APK (no tilesets). Please pick another.",
+                            "File yang dipilih bukan APK game yang valid (tanpa tileset). Silakan pilih lagi.",
+                            "Выбранный файл не является подходящим APK игры (нет наборов плиток). Выберите другой."),
+                        android.widget.Toast.LENGTH_LONG).show()
+                    if (pendingGameApkRetry != null) showGameApkPrompt()
+                }
+            }
+        }.start()
+    }
+
+    private fun retryAutoSearchGameApk() {
+        android.widget.Toast.makeText(this,
+            i18n("正在自动搜索原版安装包…", "Searching for the game APK…", "Mencari APK game…", "Поиск APK игры…"),
+            android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val f = com.endpix.nativeapp.ui.GameApkCache.resolveForMap(this)
+            runOnUiThread {
+                if (f != null && f.length() > 0L) {
+                    android.widget.Toast.makeText(this,
+                        i18n("已找到原版安装包：${f.name}", "Game APK found: ${f.name}",
+                            "APK game ditemukan: ${f.name}", "APK игры найден: ${f.name}"),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                    val r = pendingGameApkRetry
+                    pendingGameApkRetry = null
+                    r?.invoke()
+                } else {
+                    android.widget.Toast.makeText(this,
+                        i18n("没有找到原版安装包，请手动添加安装包",
+                            "No game APK found; please add it manually",
+                            "APK game tidak ditemukan; tambahkan secara manual",
+                            "APK игры не найден; добавьте его вручную"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                    if (pendingGameApkRetry != null) showGameApkPrompt()
+                }
+            }
+        }.start()
+    }
+
+    /** 单文件 TMX 加载(含失败后：缺少原版安装包 -> 提示手动添加/重新自动搜索并保留文件重试). */
+    private fun openSingleTmxFlow(tmp: java.io.File, name: String) {
+        Thread {
+            try {
+                val lv = loadSingleTmx(tmp, name)
+                runOnUiThread {
+                    if (lv.warnings.isNotEmpty()) {
+                        android.widget.Toast.makeText(this, lv.warnings.first(),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    val hub = com.endpix.nativeapp.ui.MapHub
+                    hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
+                        lv.name, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
+                        lv.layers.size, lv.atlas.width, lv.atlas.height,
+                        i18n("TMX 地图", "TMX map", "Peta TMX", "Карта ТМХ"), ""
+                    )
+                    hub.onConfirmImport = { importRwLevel(lv) }
+                    hub.showImportInfo = true
+                }
+            } catch (g: com.endpix.nativeapp.ui.GameApkRequiredException) {
+                val keep = java.io.File(cacheDir, "pending_map_open.tmx")
+                try { tmp.copyTo(keep, overwrite = true) } catch (_: Throwable) { }
+                pendingGameApkRetry = { openSingleTmxFlow(keep, name) }
+                runOnUiThread { showGameApkPrompt(g.message ?: pendingGameApkPromptMessage) }
+            } catch (t: Throwable) {
+                android.util.Log.i("EndpixLoad", "tmx parse failed: $t", t)
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        i18n("地图解析失败: ${t.message}", "Failed to parse map: ${t.message}",
+                            "Gagal mengurai peta: ${t.message}", "Не удалось проанализировать карту: ${t.message}"),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private val archiveCacheBusy = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private fun archiveCacheBase(displayName: String, f: java.io.File): String {
@@ -7850,31 +7977,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 android.util.Log.i("EndpixLoad", "doLoadFile name=$name copied=$copied size=${tmp.length()}")
                 if (lower.endsWith(".tmx") && copied) {
                     // 地图方面优先加载 TMX(即使没有 _map.png/图像也按地图解析)
-                    try {
-                        val lv = loadSingleTmx(tmp, name)
-                        runOnUiThread {
-                            if (lv.warnings.isNotEmpty()) {
-                                android.widget.Toast.makeText(this, lv.warnings.first(),
-                                    android.widget.Toast.LENGTH_LONG).show()
-                            }
-                            val hub = com.endpix.nativeapp.ui.MapHub
-                            hub.importInfo = com.endpix.nativeapp.ui.MapImportInfo(
-                                lv.name, lv.wTiles, lv.hTiles, lv.tileW, lv.tileH,
-                                lv.layers.size, lv.atlas.width, lv.atlas.height,
-                                i18n("TMX 地图", "TMX map", "Peta TMX", "Карта ТМХ"), ""
-                            )
-                            hub.onConfirmImport = { importRwLevel(lv) }
-                            hub.showImportInfo = true
-                        }
-                    } catch (t: Throwable) {
-                        android.util.Log.i("EndpixLoad", "tmx parse failed: $t", t)
-                        runOnUiThread {
-                            android.widget.Toast.makeText(this,
-                                i18n("地图解析失败: ${t.message}", "Failed to parse map: ${t.message}",
-                                    "Gagal mengurai peta: ${t.message}", "Не удалось проанализировать карту: ${t.message}"),
-                                android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }
+                    openSingleTmxFlow(tmp, name)
                 } else if (copied && com.endpix.nativeapp.ui.ReplayIO.isReplay(tmp)) {
                     // 回放唯一入口: 加载文件(旧 .replay 与新导出的 EPREPLAY 都走这里)
                     val stable = java.io.File(cacheDir, "endpix_replay_view.replay")
@@ -9807,6 +9910,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         rwApkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) loadRwApk(uri)
         }
+        gameApkPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) {
+                // 取消手动选择: 若还在等这张地图加载, 回到提示框(可再选或重新自动搜索)
+                if (pendingGameApkRetry != null && !com.endpix.nativeapp.ui.GameApkPromptHub.visible) {
+                    showGameApkPrompt()
+                }
+            } else {
+                handleManualGameApkPick(uri)
+            }
+        }
         rwTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) loadRwFolder(uri)
         }
@@ -11669,6 +11782,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // 模板库「地图」分类: 选 RW 安装包
     private var rwTplApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    // 打开地图缺少原版安装包: 手动添加安装包选择器 + 失败后待重试的地图加载
+    private var gameApkPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var pendingGameApkRetry: (() -> Unit)? = null
     private var tplTmxExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var pendingTplTmxExport: String? = null
     private var dbgLoadDone = false

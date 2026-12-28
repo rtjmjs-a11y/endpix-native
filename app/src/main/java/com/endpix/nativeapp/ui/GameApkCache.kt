@@ -135,8 +135,9 @@ object GameApkCache {
         return newest
     }
 
+    /** 校验文件是否像可用的原版安装包（含 assets/tilesets 下的 .tsx，大小 1MB..600MB）。 */
     private fun hasTilesets(f: File): Boolean =
-        f.isFile && f.length() > 1_000_000L && RwImport.hasTilesets(f)
+        f.isFile && f.length() in 1_000_000L..600_000_000L && RwImport.hasTilesets(f)
 
     private fun isOwnSample(ctx: Context, f: File): Boolean {
         val d = dir(ctx).canonicalFile
@@ -144,29 +145,135 @@ object GameApkCache {
         return c.parentFile == d
     }
 
-    private fun adopt(ctx: Context, f: File): File {
+    private fun adopt(ctx: Context, f: File, displayName: String? = null): File {
         return try {
             if (isOwnSample(ctx, f)) {
                 setLatest(ctx, f)
                 f
             } else {
-                val nm = if (f.name.endsWith(".apk", true)) f.name
-                         else f.name.substringBeforeLast('.') + ".apk"
+                val rawName = displayName?.takeIf { it.isNotBlank() } ?: f.name
+                val nm = if (rawName.endsWith(".apk", true)) rawName
+                         else rawName.substringBeforeLast('.') + ".apk"
                 saveFile(ctx, f, nm, markLatest = true)
             }
         } catch (_: Throwable) { f }
     }
 
+    /** 从已安装应用里找 Rusted Warfare（固定包名 / 标签匹配）并取其 APK 文件。 */
+    private fun findInstalledGameApk(ctx: Context): File? {
+        val pm = try { ctx.packageManager } catch (_: Throwable) { null } ?: return null
+        val cands = ArrayList<File>()
+        fun addApp(pkg: String) {
+            try {
+                val ai = pm.getApplicationInfo(pkg, 0)
+                ai.sourceDir?.let { cands.add(File(it)) }
+                ai.splitSourceDirs?.forEach { cands.add(File(it)) }
+                ai.splitPublicSourceDirs?.forEach { cands.add(File(it)) }
+            } catch (_: Throwable) { }
+        }
+        addApp("com.corrodinggames.rts")
+        addApp("com.corrodinggames.rtsdemo")
+        addApp("com.corrodinggames.rts.premium")
+        try {
+            for (ai in pm.getInstalledApplications(0)) {
+                val pn = ai.packageName.lowercase()
+                val label = try { ai.loadLabel(pm).toString().lowercase() } catch (_: Throwable) { "" }
+                if (pn.contains("corrodinggames") || label.contains("rusted warfare") ||
+                    label.contains("rustedwarfare")) {
+                    ai.sourceDir?.let { cands.add(File(it)) }
+                    ai.splitSourceDirs?.forEach { cands.add(File(it)) }
+                }
+            }
+        } catch (_: Throwable) { }
+        val seen = HashSet<String>()
+        for (f in cands) {
+            val key = try { f.canonicalPath } catch (_: Throwable) { f.absolutePath }
+            if (!seen.add(key)) continue
+            if (hasTilesets(f)) return f
+        }
+        return null
+    }
+
     /**
-     * 打开地图时解析原版游戏 APK 样品(提供地块集 TSX/PNG):
-     *  1. endpix 自己的样品副本(game_sources / 旧预设路径);
-     *  2. mce(endmce)的样品保存路径(另一项目默认保存位置, 设备可读时直接复用并拷入本应用);
-     *  3. 共享存储 Download / mce 公共目录里的原版安装包(如 RustedWarfare_*.apk / rw_game.apk).
-     * 找到外部文件会复制到 endpix 的 game_sources 并记为最新样品, 之后直接命中.
-     * 必须在后台线程调用.
+     * 自动搜索设备里可用的原版安装包：
+     *  1. Download/Documents/Desktop/QQ、TIM 接收目录等常见位置；
+     *  2. 名字像 Rusted Warfare / rw_game 的 apk/zip 优先；
+     *  3. Download 下其余 apk（最多 40 个）逐个校验 zip 内是否存在 assets/tilesets 下的 .tsx。
+     * 必须在后台线程调用。
+     */
+    private fun findGameApkOnStorage(): File? {
+        @Suppress("DEPRECATION")
+        val root = android.os.Environment.getExternalStorageDirectory() ?: return null
+        val scanDirs = ArrayList<File>()
+        scanDirs.add(File(root, "Download"))
+        scanDirs.add(File(root, "Downloads"))
+        scanDirs.add(File(root, "Documents"))
+        scanDirs.add(File(root, "Desktop"))
+        scanDirs.add(File(root, "tencent/QQfile_recv"))
+        scanDirs.add(File(root, "tencent/TIMfile_recv"))
+        scanDirs.add(File(root, "Android/data/com.tencent.mobileqq/Tencent/QQfile_recv"))
+        scanDirs.add(File(root, "Android/data/com.tencent.tim/Tencent/TIMfile_recv"))
+        // 先看固定文件名
+        for (d in scanDirs) {
+            val g = File(d, "rw_game.apk")
+            if (hasTilesets(g)) return g
+        }
+        val nameRe = Regex("(rusted[ _.-]*warfare|rw[ _.-]*game|corroding)", RegexOption.IGNORE_CASE)
+        val named = ArrayList<File>()
+        val otherApks = ArrayList<File>()
+        val visited = HashSet<String>()
+        val downloadDir = File(root, "Download")
+        var visitedDirs = 0
+        fun walk(dir: File, depth: Int) {
+            if (depth < 0 || visitedDirs > 3000) return
+            val key = try { dir.canonicalPath } catch (_: Throwable) { dir.absolutePath }
+            if (!visited.add(key)) return
+            val children = try { dir.listFiles() } catch (_: Throwable) { null } ?: return
+            visitedDirs++
+            for (f in children) {
+                val nm = f.name
+                if (nm.startsWith(".")) continue
+                if (f.isDirectory) {
+                    val low = nm.lowercase()
+                    if (low == "android" || low == "dcim" || low == "movies" || low == "music" ||
+                        low == "pictures" || low == "cache" || low == "obb" || low == "miui" ||
+                        low == "backups" || low == "alarms" || low == "notifications" ||
+                        low == "ringtones" || low == "podcasts" || low == "audiobooks") continue
+                    if (depth > 0) walk(f, depth - 1)
+                } else if (f.isFile && f.length() in 1_000_000L..600_000_000L) {
+                    val low = nm.lowercase()
+                    if (low.endsWith(".apk") || low.endsWith(".zip")) {
+                        if (nameRe.containsMatchIn(nm)) named.add(f)
+                        else if (low.endsWith(".apk") && dir == downloadDir) otherApks.add(f)
+                    }
+                }
+            }
+        }
+        for (d in scanDirs) walk(d, 3)
+        // 根目录一层（有的用户把安装包放 /sdcard 根下）
+        walk(root, 1)
+        for (f in named.sortedWith(
+            compareByDescending<File> { if (it.name.equals("rw_game.apk", true)) 2 else if (it.name.endsWith(".apk", true)) 1 else 0 }
+                .thenByDescending { it.lastModified() }
+        )) {
+            if (hasTilesets(f)) return f
+        }
+        for (f in otherApks.sortedByDescending { it.lastModified() }.take(40)) {
+            if (hasTilesets(f)) return f
+        }
+        return null
+    }
+
+    /**
+     * 打开地图时自动搜索并加载原版游戏 APK 样品（提供地块集 TSX/PNG）：
+     *  1. endpix 自己的样品副本 / 旧预设路径；
+     *  2. 已安装的 Rusted Warfare 应用 APK；
+     *  3. 设备存储自动搜索（Download、QQ/TIM 目录、常见目录与 /sdcard 根）。
+     * 找到外部文件会自动复制到 endpix 的 game_sources 并记为最新样品；都找不到返回 null（由 UI 提示手动添加/重新搜索）。
+     * 必须在后台线程调用。
      */
     fun resolveForMap(ctx: Context): File? {
-        // 1) 自己的缓存样品
+        // 1) 自己的缓存样品 / 旧预设
         latest(ctx)?.takeIf { hasTilesets(it) }?.let { return it }
         val ownCands = ArrayList<File>()
         ctx.getExternalFilesDir(null)?.let { ownCands.add(File(it, "rw_game.apk")) }
@@ -175,60 +282,31 @@ object GameApkCache {
             val a = adopt(ctx, f)
             if (hasTilesets(a)) return a
         }
-        // 2) mce 项目的样品路径(应用私有目录通常不可读; 兼容可读环境/新版外置布局)
-        val mceDirs = ArrayList<File>()
-        mceDirs.add(File("/data/user/0/com.endmce.app/files/game_sources"))
-        mceDirs.add(File("/data/data/com.endmce.app/files/game_sources"))
-        @Suppress("DEPRECATION")
-        val extRoot = android.os.Environment.getExternalStorageDirectory()
-        if (extRoot != null) {
-            mceDirs.add(File(extRoot, "Android/data/com.endmce.app/files/game_sources"))
+        // 2) 已安装的 Rusted Warfare
+        findInstalledGameApk(ctx)?.let { f ->
+            val a = adopt(ctx, f, "rw_game.apk")
+            if (hasTilesets(a)) return a
         }
-        for (d in mceDirs) {
-            val apks = try {
-                d.listFiles { f -> f.isFile && f.length() > 0L &&
-                    f.name.endsWith(".apk", true) && !f.name.startsWith(".tmp") }
-            } catch (_: Throwable) { null } ?: continue
-            for (f in apks.sortedByDescending { it.lastModified() }) if (hasTilesets(f)) {
-                val a = adopt(ctx, f)
-                if (hasTilesets(a)) return a
-            }
-        }
-        // 3) 共享存储里的原版安装包
-        val scanDirs = ArrayList<File>()
-        @Suppress("DEPRECATION")
-        val dl = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-        if (dl != null) scanDirs.add(dl)
-        if (extRoot != null) {
-            scanDirs.add(File(extRoot, "Download/endmce"))
-            scanDirs.add(File(extRoot, "Download/Endpix"))
-        }
-        for (d in scanDirs) {
-            val g = File(d, "rw_game.apk")
-            if (hasTilesets(g)) {
-                val a = adopt(ctx, g)
-                if (hasTilesets(a)) return a
-            }
-        }
-        val rwName = Regex("(rusted[ _.-]*warfare|rw[ _.-]*game)", RegexOption.IGNORE_CASE)
-        val namedCands = ArrayList<File>()
-        for (d in scanDirs) {
-            val files = try {
-                d.listFiles { f -> f.isFile && f.length() > 1_000_000L &&
-                    f.name.lowercase().let { it.endsWith(".apk") || it.endsWith(".zip") } }
-            } catch (_: Throwable) { null } ?: continue
-            for (f in files) if (rwName.containsMatchIn(f.name)) namedCands.add(f)
-        }
-        for (f in namedCands.sortedWith(
-            compareByDescending<File> { if (it.name.equals("rw_game.apk", true)) 2 else if (it.name.endsWith(".apk", true)) 1 else 0 }
-                .thenByDescending { it.lastModified() }
-        )) {
-            if (hasTilesets(f)) {
-                val a = adopt(ctx, f)
-                if (hasTilesets(a)) return a
-            }
+        // 3) 存储自动搜索
+        findGameApkOnStorage()?.let { f ->
+            val a = adopt(ctx, f)
+            if (hasTilesets(a)) return a
         }
         return null
+    }
+
+    /** 手动添加安装包：保存并校验含 assets/tilesets 下的 .tsx 后设为最新样品；无效返回 null（不保留坏文件）。 */
+    fun saveManual(ctx: Context, uri: Uri, displayName: String): File? {
+        val saved = try {
+            save(ctx, uri, displayName.ifBlank { "game.apk" }, markLatest = false)
+        } catch (_: Throwable) { null } ?: return null
+        if (!hasTilesets(saved)) {
+            try { saved.delete() } catch (_: Throwable) { }
+            return null
+        }
+        setLatest(ctx, saved)
+        prune(ctx)
+        return saved
     }
 
     private fun prune(ctx: Context) {

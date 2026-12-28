@@ -1240,6 +1240,8 @@ fun MainScreen(
         }
         // 关闭画布标签: 关闭提示 + 导出 / 保留缓存(完整快照)
         CloseTabDialogHost()
+        // 打开地图缺少原版安装包: 手动添加安装包 / 重新自动搜索
+        GameApkPromptHost()
         // 地图新建/导入地块集对话框(不依赖地图层是否可见)
         MapDialogs()
         // 地块集总览铺在最上层(盖住标签栏), 避免 Dialog 窗口被系统栏挤到屏幕外

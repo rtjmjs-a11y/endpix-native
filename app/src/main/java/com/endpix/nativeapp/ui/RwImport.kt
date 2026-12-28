@@ -88,6 +88,9 @@ data class RwLevelData(
     val triggerLayers: List<RwTriggerLayerData> = emptyList(),
 )
 
+/** 地图引用了原版地块集（TSX/PNG 在游戏安装包里），但当前没有可用的原版安装包样品. */
+class GameApkRequiredException(message: String) : IllegalStateException(message)
+
 /**
  * Rusted Warfare 地图导入: 游戏里地图是 Tiled TMX + 多图集(terrain/ridges/units)。
  * 这里只读取用户自己提供的游戏 APK / 地图文件, 不内置、不打包任何游戏素材。
@@ -217,10 +220,10 @@ object RwImport {
             return fallbackFile
         }
         fun needSampleMessage(): String = i18n(
-            "需要原版 Rusted Warfare 安装包样品才能读取地块集（可在模板库地图分类选择安装包，或在 endmce 备份游戏安装包样品）",
-            "The original Rusted Warfare APK sample is required to read tilesets (pick the APK in the map template library, or back it up in endmce).",
-            "Sampel APK Rusted Warfare asli diperlukan untuk membaca tileset (pilih APK di pustaka templat peta, atau cadangkan di endmce).",
-            "Для чтения наборов плиток требуется образец оригинального APK Rusted Warfare (выберите APK в библиотеке шаблонов карт или создайте резервную копию в endmce)."
+            "需要原版 Rusted Warfare 安装包才能读取地块集；自动搜索未找到，可手动添加安装包或重新自动搜索。",
+            "The original Rusted Warfare APK is required to read tilesets. Automatic search found none; add an APK manually or search again.",
+            "APK Rusted Warfare asli diperlukan untuk membaca tileset. Pencarian otomatis tidak menemukan; tambahkan APK secara manual atau cari lagi.",
+            "Для чтения наборов плиток требуется оригинальный APK Rusted Warfare. Автопоиск не нашёл его; добавьте APK вручную или повторите поиск."
         )
 
         // 地图 gid -> 图集块/局部坐标
@@ -248,9 +251,9 @@ object RwImport {
         }
         if (tsList.isEmpty()) {
             val external = Regex("<tileset\\b[^>]*\\bsource\\s*=").containsMatchIn(xml)
-            throw IllegalStateException(
-                if (external && fallbackResolved && fallbackFile == null) needSampleMessage()
-                else i18n("没有地块集定义"))
+            if (external && fallbackResolved && fallbackFile == null)
+                throw GameApkRequiredException(needSampleMessage())
+            throw IllegalStateException(i18n("没有地块集定义"))
         }
 
         // 读图层
@@ -393,10 +396,12 @@ object RwImport {
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
-        if (blocks.isEmpty()) throw IllegalStateException(
-            if (fallbackResolved && fallbackFile == null) needSampleMessage()
-            else i18n("没有可用的地块集图片",
+        if (blocks.isEmpty()) {
+            if (fallbackResolved && fallbackFile == null)
+                throw GameApkRequiredException(needSampleMessage())
+            throw IllegalStateException(i18n("没有可用的地块集图片",
                 "No usable tileset image", "Gambar tileset tidak tersedia", "Нет изображения набора плиток"))
+        }
         val atlasW = atlasCols * tileW
         val atlasH = totalRows * tileH
         if (atlasW > 16383 || atlasH > 16383) {
