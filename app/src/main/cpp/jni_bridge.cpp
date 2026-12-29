@@ -858,6 +858,31 @@ Java_com_endpix_nativeapp_MainActivity_nativeSelStroke(JNIEnv*, jobject, jint mo
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSelGradient(JNIEnv* env, jobject,
+        jint type, jfloat angleDeg, jint steps, jint dither,
+        jintArray colors, jfloatArray positions, jboolean commit) {
+    if (!gEngine) return;
+    std::vector<uint32_t> cols;
+    std::vector<float> pos;
+    if (colors) {
+        const jsize n = env->GetArrayLength(colors);
+        if (n > 0) {
+            cols.resize((size_t)n);
+            env->GetIntArrayRegion(colors, 0, n, (jint*)cols.data());
+        }
+    }
+    if (positions) {
+        const jsize n = env->GetArrayLength(positions);
+        if (n > 0) {
+            pos.resize((size_t)n);
+            env->GetFloatArrayRegion(positions, 0, n, pos.data());
+        }
+    }
+    gEngine->requestSelGradient((int)type, (float)angleDeg, (int)steps, (int)dither,
+                                cols, pos, commit == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSelRestore(JNIEnv*, jobject) {
     if (gEngine) gEngine->requestSelRestore();
 }

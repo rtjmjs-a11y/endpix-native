@@ -6621,6 +6621,19 @@ void Engine::requestSelStroke(int mode, int size, int dirMask, bool outer, float
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({87, 0, 0, 0});
 }
+void Engine::requestSelGradient(int type, float angleDeg, int steps, int dither,
+                                const std::vector<uint32_t>& colors,
+                                const std::vector<float>& positions, bool commit) {
+    {
+        std::lock_guard<std::mutex> lk(selOpMu_);
+        selGradType_ = type; selGradAngle_ = angleDeg;
+        selGradSteps_ = steps; selGradDither_ = dither;
+        selGradColors_ = colors; selGradPositions_ = positions;
+        selGradCommit_ = commit; selGradPending_ = true;
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({168, 0, 0, 0});
+}
 void Engine::requestSelRestore() {
     {
         std::lock_guard<std::mutex> lk(selOpMu_);
@@ -9195,6 +9208,28 @@ void Engine::drainInput() {
                     if (commit) { sel_.commitFloat(); sel_.deselect(); }
                     endStrokeRecord();
                 }
+            }
+            if (commit) screenFull_ = true;
+            continue;
+        }
+        if (e.action == 168) {   // 抽屉: 渐变生成器(可预览, commit=应用)
+            int type, steps, dither; float angle; bool commit, pending;
+            std::vector<uint32_t> colors;
+            std::vector<float> positions;
+            {
+                std::lock_guard<std::mutex> lk(selOpMu_);
+                type = selGradType_; angle = selGradAngle_;
+                steps = selGradSteps_; dither = selGradDither_;
+                colors = selGradColors_; positions = selGradPositions_;
+                commit = selGradCommit_; pending = selGradPending_; selGradPending_ = false;
+            }
+            if (!pending) continue;
+            if (sel_.active() && !colors.empty()) {
+                beginStrokeRecord();
+                sel_.materializeExt();
+                sel_.applyGradient(type, angle, steps, dither, colors, positions);
+                if (commit) { sel_.commitFloat(); sel_.deselect(); }
+                endStrokeRecord();
             }
             if (commit) screenFull_ = true;
             continue;

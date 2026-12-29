@@ -10055,6 +10055,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             // Compose ARGB → 引擎 ABGR; 之前直接传会把红/蓝互换(选青色画出黄色)
             nativeSelStroke(mode, size, dir, outer, depth, toNativeColor(color), commit)
         }
+        com.endpix.nativeapp.ui.SelOps.gradient = { type, angle, steps, dither, colors, positions, commit ->
+            val nativeColors = IntArray(colors.size) { toNativeColor(colors[it]) }
+            nativeSelGradient(type, angle, steps, dither, nativeColors, positions, commit)
+        }
         com.endpix.nativeapp.ui.SelOps.restore = { nativeSelRestore() }
         com.endpix.nativeapp.ui.SelOps.cancelPreview = { nativeSelCancelPreview() }
         com.endpix.nativeapp.ui.TextOps.create = { text, fontIdx, mult, color ->
@@ -12607,6 +12611,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeCancelSel()
     private external fun nativeSelAdjust(h: Float, s: Float, b: Float, a: Float, blur: Float, sepOn: Boolean, sepY: Float, sepOrbit: Float, sepAngle: Float, commit: Boolean)
     private external fun nativeSelStroke(mode: Int, size: Int, dir: Int, outer: Boolean, depth: Float, color: Int, commit: Boolean)
+    private external fun nativeSelGradient(type: Int, angle: Float, steps: Int, dither: Int, colors: IntArray, positions: FloatArray, commit: Boolean)
     private external fun nativeSelRestore()
     private external fun nativeSelCancelPreview()
     private external fun nativeFloatToViewCenter()

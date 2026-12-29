@@ -168,14 +168,15 @@ void SelectionTool::handle(int action, int cx, int cy) {
     }
     // 套索: 空白处起笔走折线; 已有选区内部仍是拖动
     if (selShape_ == 1 && !floating_) {
+        // 套索绘制中: 移动/抬手必须交给套索。松手点一定落在已扩张的包围盒内,
+        // 若先按 inSel(maskAt 空蒙版恒真) 判断会被吞掉, 导致 lassoFinish 永远不执行、蒙版为空
+        if (!lassoPts_.empty()) {
+            if (action == 1) { lassoAdd(cx, cy); return; }
+            if (action == 2 || action == 3) { lassoFinish(); return; }
+        }
         const bool inSel = active_ && cx >= x0_ && cx <= x1_ && cy >= y0_ && cy <= y1_ && maskAt(cx, cy);
         if (!inSel) {
             if (action == 0) { hold_ = Hold::None; lassoBegin(cx, cy); return; }
-            if (action == 1 && !lassoPts_.empty()) { lassoAdd(cx, cy); return; }
-            if ((action == 2 || action == 3) && !lassoPts_.empty()) {
-                lassoFinish();
-                return;
-            }
         }
     }
 
@@ -3043,4 +3044,165 @@ void SelectionTool::applyStroke(int mode, int size, int dirMask, bool outer, flo
         fullDirty_ = true;
     }
 }
+
+// ===== 抽屉渐变生成器 =====
+// 有序抖动阈值: n=2/4/8 的 Bayer 矩阵 (0..1); 递归 B_{2n}=[[4B+0,4B+2],[4B+3,4B+1]]
+static inline float gradBayerThreshold(int x, int y, int n) {
+    int v = 0;
+    for (int size = 2; size <= n; size <<= 1) {
+        const int half = size >> 1;
+        const int xb = (x & half) ? 1 : 0;
+        const int yb = (y & half) ? 1 : 0;
+        const int q = xb ? (yb ? 1 : 2) : (yb ? 3 : 0);
+        v = v * 4 + q;
+    }
+    return (v + 0.5f) / (float)(n * n);
+}
+
+static inline float gradDitherThreshold(int mode, int x, int y) {
+    switch (mode) {
+        case 1: return ((x + y) & 1) ? 0.75f : 0.25f;   // 棋盘
+        case 2: return gradBayerThreshold(x, y, 2);      // 2×2
+        case 3: return gradBayerThreshold(x, y, 4);      // 4×4
+        case 4: return gradBayerThreshold(x, y, 8);      // 8×8
+        default: return 0.f;
+    }
+}
+
+void SelectionTool::applyGradient(int type, float angleDeg, int steps, int dither,
+                                  const std::vector<uint32_t>& colors,
+                                  const std::vector<float>& positions) {
+    if (!extActive_ || !canvas_ || colors.empty()) return;
+    const int selW = x1_ - x0_ + 1, selH = y1_ - y0_ + 1;
+    if (selW <= 0 || selH <= 0) return;
+    if (origSaved_ && (origExtW_ != selW || origExtH_ != selH ||
+                       origExt_.size() != (size_t)selW * (size_t)selH)) {
+        origSaved_ = false;
+        origExt_.clear();
+        origExtW_ = origExtH_ = 0;
+    }
+    if (!origSaved_) {
+        if (extW_ != selW || extH_ != selH || ext_.size() != (size_t)selW * (size_t)selH)
+            return;
+        origExt_ = ext_;
+        origExtW_ = selW; origExtH_ = selH;
+        origSaved_ = true;
+    }
+    int oldBx0 = 0, oldBy0 = 0, oldBx1 = -1, oldBy1 = -1;
+    transformedBBox(fx_, fy_, &oldBx0, &oldBy0, &oldBx1, &oldBy1);
+
+    const int n = (int)colors.size();
+    std::vector<std::pair<float, uint32_t>> stops(n);
+    for (int i = 0; i < n; i++) {
+        float p = i < (int)positions.size() ? positions[i]
+                : (n <= 1 ? 0.f : (float)i / (float)(n - 1));
+        p = std::max(0.f, std::min(1.f, p));
+        stops[i] = {p, colors[i]};
+    }
+    std::sort(stops.begin(), stops.end(),
+              [](const std::pair<float, uint32_t>& a, const std::pair<float, uint32_t>& b) {
+                  return a.first < b.first;
+              });
+    auto unpack = [](uint32_t c, float& a, float& r, float& g, float& b) {
+        a = (float)((c >> 24) & 255u) / 255.f;
+        r = (float)(c & 255u) / 255.f;
+        g = (float)((c >> 8) & 255u) / 255.f;
+        b = (float)((c >> 16) & 255u) / 255.f;
+    };
+    auto sample = [&](float t) -> uint32_t {
+        float a, r, g, b;
+        if (n == 1 || t <= stops.front().first) {
+            unpack(stops.front().second, a, r, g, b);
+        } else if (t >= stops.back().first) {
+            unpack(stops.back().second, a, r, g, b);
+        } else {
+            int k = 0;
+            for (int i = 0; i < n - 1; i++) {
+                if (t >= stops[i].first && t <= stops[i + 1].first) { k = i; break; }
+            }
+            const float p0 = stops[k].first, p1 = stops[k + 1].first;
+            const float u = p1 > p0 ? (t - p0) / (p1 - p0) : 1.f;
+            float a0, r0, g0, b0, a1, r1, g1, b1;
+            unpack(stops[k].second, a0, r0, g0, b0);
+            unpack(stops[k + 1].second, a1, r1, g1, b1);
+            a = a0 + (a1 - a0) * u;
+            r = r0 + (r1 - r0) * u;
+            g = g0 + (g1 - g0) * u;
+            b = b0 + (b1 - b0) * u;
+        }
+        a = std::max(0.f, std::min(1.f, a));
+        r = std::max(0.f, std::min(1.f, r));
+        g = std::max(0.f, std::min(1.f, g));
+        b = std::max(0.f, std::min(1.f, b));
+        const uint32_t aa = (uint32_t)std::lround(a * 255.f);
+        const uint32_t rr = (uint32_t)std::lround(r * a * 255.f);
+        const uint32_t gg = (uint32_t)std::lround(g * a * 255.f);
+        const uint32_t bb = (uint32_t)std::lround(b * a * 255.f);
+        return (aa << 24) | (bb << 16) | (gg << 8) | rr;
+    };
+
+    const int useSteps = steps >= 2 ? std::min(steps, 64) : 0;
+    const int dith = useSteps > 0 ? dither : 0;
+    const float ang = angleDeg * 3.14159265f / 180.f;
+    const float cs = std::cos(ang), sn = std::sin(ang);
+    const float linHalf = 0.5f * (std::fabs(cs) + std::fabs(sn));
+    const float diaNorm = std::max(1e-4f, std::fabs(cs) + std::fabs(sn));
+    const float radNorm = 0.70710678f;   // sqrt(0.5^2+0.5^2)
+
+    const bool hasMask = !mask_.empty();
+    std::vector<uint32_t> out((size_t)selW * (size_t)selH, 0u);
+    for (int y = 0; y < selH; y++) {
+        const float fy = ((float)y + 0.5f) / (float)selH - 0.5f;
+        for (int x = 0; x < selW; x++) {
+            if (hasMask && !maskAt(x0_ + x, y0_ + y)) continue;
+            const float fx = ((float)x + 0.5f) / (float)selW - 0.5f;
+            float t;
+            if (type == 1) {             // 径向
+                t = std::sqrt(fx * fx + fy * fy) / radNorm;
+            } else if (type == 2) {      // 角度/锥形(0°=右, 顺时针)
+                float a2 = std::atan2(fy, fx) - ang;
+                a2 = a2 / 6.283185307f;
+                a2 -= std::floor(a2);
+                t = a2;
+            } else if (type == 3) {      // 菱形
+                const float rx = fx * cs + fy * sn;
+                const float ry = -fx * sn + fy * cs;
+                t = (std::fabs(rx) + std::fabs(ry)) / diaNorm;
+            } else {                     // 线性(0°=→, 90°=↓)
+                const float p = fx * cs + fy * sn;
+                t = 0.5f + p / (2.f * std::max(linHalf, 1e-6f));
+            }
+            t = std::max(0.f, std::min(1.f, t));
+            if (useSteps > 0) {
+                const float f = std::max(0.f, std::min(0.999999f, t)) * (float)useSteps;
+                int band = (int)std::floor(f);
+                const float frac = f - (float)band;
+                if (dith > 0 && frac > 0.f) {
+                    const float th = gradDitherThreshold(dith, x0_ + x, y0_ + y);
+                    if (frac > th) band++;
+                }
+                band = std::max(0, std::min(useSteps - 1, band));
+                t = ((float)band + 0.5f) / (float)useSteps;
+            }
+            out[(size_t)y * (size_t)selW + (size_t)x] = sample(t);
+        }
+    }
+    ext_ = std::move(out);
+    extW_ = selW; extH_ = selH;
+    fx_ = x0_; fy_ = y0_; fw_ = selW; fh_ = selH;
+    extPadded_ = false;
+    extActive_ = true;
+    int nbx0 = 0, nby0 = 0, nbx1 = -1, nby1 = -1;
+    transformedBBox(fx_, fy_, &nbx0, &nby0, &nbx1, &nby1);
+    int ux0 = std::min(oldBx0, nbx0); int uy0 = std::min(oldBy0, nby0);
+    int ux1 = std::max(oldBx1, nbx1); int uy1 = std::max(oldBy1, nby1);
+    ux0 = std::max(0, ux0); uy0 = std::max(0, uy0);
+    const int cw = canvas_->width(), ch = canvas_->height();
+    ux1 = std::min(cw - 1, ux1); uy1 = std::min(ch - 1, uy1);
+    if (ux0 <= ux1 && uy0 <= uy1) {
+        if (markScreen_) markScreen_(ux0, uy0, ux1, uy1);
+        fullDirty_ = true;
+    }
+}
+
 } // namespace endpix

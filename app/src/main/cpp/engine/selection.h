@@ -338,6 +338,9 @@ public:
                     bool sepOn = false, float sepY = 0.f, float sepOrbitDeg = 0.f,
                     float sepAngle = 0.f);
     void applyStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color);
+    // 抽屉渐变生成器: 按选区矩形/蒙版渲染多色标渐变(线性/径向/角度/菱形 + 色阶 + 抖动)
+    void applyGradient(int type, float angleDeg, int steps, int dither,
+                       const std::vector<uint32_t>& colors, const std::vector<float>& positions);
     int extW_ = 0, extH_ = 0;
     bool extActive_ = false;
     bool extPadded_ = false;   // 外发光: ext 已向选区外扩过边距(仅发光路径)

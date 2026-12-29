@@ -63,10 +63,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
-// 抽屉: 颜色调整 / 像素描边(有选区时才可用)
+// 抽屉: 颜色调整 / 像素描边 / 渐变(有选区时才可用)
 object SelDrawer {
     var open by mutableStateOf(false)
-    var tab by mutableIntStateOf(0)          // 0=颜色调整 1=像素描边
+    var tab by mutableIntStateOf(0)          // 0=颜色调整 1=像素描边 2=文字(无选区) 3=渐变
     var dirty by mutableStateOf(false)       // 是否已发出过预览(用于取消还原)
     var strokeColor by mutableIntStateOf(0)  // 描边/发光上次使用的颜色(含 HSV 调色板选色; 0=跟随画笔)
 }
@@ -74,6 +74,8 @@ object SelDrawer {
 object SelOps {
     var adjust: ((Float, Float, Float, Float, Float, Boolean, Float, Float, Float, Boolean) -> Unit)? = null
     var stroke: ((Int, Int, Int, Boolean, Float, Int, Boolean) -> Unit)? = null
+    // 渐变生成器: type 0=线性 1=径向 2=角度 3=菱形; colors=ARGB; positions=0..1; commit=应用
+    var gradient: ((Int, Float, Int, Int, IntArray, FloatArray, Boolean) -> Unit)? = null
     var restore: (() -> Unit)? = null
     var cancelPreview: (() -> Unit)? = null
 }
@@ -85,7 +87,7 @@ fun closeDrawerRestore() {
     SelDrawer.strokeColor = 0
 }
 
-private fun cancelRestore() {
+internal fun cancelRestore() {
     if (SelDrawer.dirty) SelOps.restore?.invoke()
     SelDrawer.dirty = false
     SelDrawer.open = false
@@ -142,6 +144,13 @@ fun SelectionDrawer(
                     }
                     SelDrawer.open = true; SelDrawer.tab = 1
                 }
+                Spacer(Modifier.width(5.dp))
+                DrawerTab(i18n("渐变", "Gradient", "Gradien", "Градиент"), curTab == 3) {
+                    if (SelDrawer.tab != 3) {
+                        SelOps.cancelPreview?.invoke(); SelDrawer.dirty = false
+                    }
+                    SelDrawer.open = true; SelDrawer.tab = 3
+                }
             }
             Spacer(Modifier.weight(1f))
             Box(
@@ -160,6 +169,7 @@ fun SelectionDrawer(
             when (curTab) {
                 0 -> AdjustTab(selHeight())
                 1 -> StrokeTab(brushColor)
+                3 -> GradientTab(brushColor)
                 else -> TextTab(brushColor, onBrushColor, alphaLock, onAlphaLock)
             }
         }

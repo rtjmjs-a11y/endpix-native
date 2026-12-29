@@ -779,6 +779,9 @@ public:
     void requestSelAdjust(float h, float s, float b, float a, float blur,
                           bool sepOn, float sepY, float sepOrbit, float sepAngle, bool commit);
     void requestSelStroke(int mode, int size, int dirMask, bool outer, float depth, uint32_t color, bool commit);
+    void requestSelGradient(int type, float angleDeg, int steps, int dither,
+                            const std::vector<uint32_t>& colors,
+                            const std::vector<float>& positions, bool commit);
     void requestSelRestore();
     void requestSelCancelPreview();
     void requestFloatToViewCenter();
@@ -1403,6 +1406,12 @@ private:
     float selStDepth_ = 0.3f;
     uint32_t selStColor_ = 0xFF000000u;
     bool selStCommit_ = false;
+    bool selGradPending_ = false;
+    int selGradType_ = 0, selGradSteps_ = 0, selGradDither_ = 0;
+    float selGradAngle_ = 0.f;
+    std::vector<uint32_t> selGradColors_;
+    std::vector<float> selGradPositions_;
+    bool selGradCommit_ = false;
     bool selRestorePending_ = false;
     // 图层属性/2.5D 待执行参数
     std::mutex layerOpMu_;
