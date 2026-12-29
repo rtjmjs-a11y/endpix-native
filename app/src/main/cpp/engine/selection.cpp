@@ -2628,6 +2628,26 @@ void SelectionTool::restoreOrig() {
     }
 }
 
+void SelectionTool::updateTextColor(uint32_t color) {
+    if (!textFloatActive() || !canvas_) return;
+    const uint32_t rgb = color & 0x00FFFFFFu;
+    // 文字像素为不透明二值 alpha: 只换 RGB 保留字形 alpha
+    for (auto& v : buf_) {
+        if ((v >> 24) != 0) v = 0xFF000000u | rgb;
+    }
+    // 画布/mip 内容没变, 只重绘浮层覆盖的屏幕区域(与抽屉预览同路径)
+    fullDirty_ = true;
+    if (markScreen_) {
+        int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+        transformedBBox(fx_, fy_, &bx0, &by0, &bx1, &by1);
+        bx0 = std::max(0, bx0); by0 = std::max(0, by0);
+        bx1 = std::min(canvas_->width() - 1, bx1);
+        by1 = std::min(canvas_->height() - 1, by1);
+        if (bx0 <= bx1 && by0 <= by1) markScreen_(bx0, by0, bx1, by1);
+        else markScreen_(0, 0, canvas_->width() - 1, canvas_->height() - 1);
+    }
+}
+
 void SelectionTool::markExtDirty() {
     // 抽屉预览只改 ext_ 覆盖层, 画布/mip 没变: 标屏幕矩形就够, 不要整屏重合成
     if (!display_) return;

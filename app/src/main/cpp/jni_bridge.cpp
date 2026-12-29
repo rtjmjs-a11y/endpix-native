@@ -1003,6 +1003,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeDropTabHistory(JNIEnv*, jobject, ji
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetTextColor(JNIEnv*, jobject, jint rgb) {
+    if (gEngine) gEngine->requestTextColor((uint32_t)rgb);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeImportTextImage(JNIEnv* env, jobject, jint w, jint h, jintArray px) {
     if (!gEngine || !px) return;
     const jsize n = env->GetArrayLength(px);

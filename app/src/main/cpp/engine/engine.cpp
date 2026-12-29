@@ -9125,6 +9125,16 @@ void Engine::drainInput() {
             continue;
         }
         if (e.action == 16) { sel_.deselect(); continue; }
+        if (e.action == 172) {   // 添加文字浮层实时换色: 最新颜色覆盖, 不打断拖动/确认/取消
+            uint32_t rgb = 0; bool pending = false;
+            {
+                std::lock_guard<std::mutex> lk(selOpMu_);
+                pending = textColorPending_;
+                if (pending) { rgb = textColor_; textColorPending_ = false; }
+            }
+            if (pending) sel_.updateTextColor(rgb);
+            continue;
+        }
         if (e.action == 17) { sel_.selectAll(); continue; }
         if (e.action == 18) {   // 回中心: 同时放弃非2.5D临时查看旋转
             viewAnimActive_ = false;
@@ -10643,7 +10653,8 @@ void Engine::loop() {
                     (sel_.stretchMode() ? 4 : 0) | (sel_.xformActive() ? 8 : 0) |
                     ((sel_.hasCropTarget() && (sel_.floating() || sel_.holdFloat())) ? 16 : 0) |
                     (sel_.perspectiveMode() ? 32 : 0) |
-                    (sel_.magnifierShown() ? 64 : 0);
+                    (sel_.magnifierShown() ? 64 : 0) |
+                    (sel_.textFloatActive() ? 128 : 0);
             // 尺寸标签显示选区原始宽高(浮起时=裁剪内容大小); 旋转期间不跟着包围盒跳数字
             ui[15] = sel_.labelW();
             ui[16] = sel_.labelH();
@@ -12257,6 +12268,16 @@ void Engine::applyLevelsImpl(int channel, int black, int white, float gamma, int
 void Engine::requestDeselect() {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({16, 0.0f, 0.0f, 0.0f});
+}
+
+void Engine::requestTextColor(uint32_t nativeRgb) {
+    {
+        std::lock_guard<std::mutex> lk(selOpMu_);
+        textColor_ = nativeRgb & 0x00FFFFFFu;
+        textColorPending_ = true;
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (queue_.size() < 4096) queue_.push_back({172, 0.0f, 0.0f, 0.0f});
 }
 
 void Engine::requestUndo() {

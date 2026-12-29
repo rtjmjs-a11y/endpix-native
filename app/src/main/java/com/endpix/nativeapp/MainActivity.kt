@@ -8713,7 +8713,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val native = rgb or (brushAlphaState.intValue shl 24)
         val px = if (toolState.intValue == 2) eraserPxState.floatValue else brushPxState.floatValue
         nativeSetBrush(px, native)
+        syncTextFloatColor(rgb)
         applyBrushStyle()
+    }
+
+    // 添加文字浮层实时跟随当前调色板/HSV 颜色(原生只在文字浮层存在时生效, 不打断拖动/确认)
+    private fun syncTextFloatColor(nativeRgb: Int) {
+        try { nativeSetTextColor(nativeRgb and 0xFFFFFF) } catch (_: Throwable) { }
     }
 
     private fun applyBrushStyle() {
@@ -11372,7 +11378,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     1 -> applyMixColor(MixPickHub.colorA.intValue, c)
                     else -> {
                         brushColorState.intValue = c
-                        nativeSetBrush(brushPxState.floatValue, toNativeColor(c))
+                        val nrgb = toNativeColor(c)
+                        nativeSetBrush(brushPxState.floatValue, nrgb)
+                        syncTextFloatColor(nrgb)
                         pickingState.value = false
                     }
                 }
@@ -11387,7 +11395,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val mid = mixMidpointColor(a, b)
         brushColorState.intValue = mid
         brushAlphaState.intValue = (mid ushr 24) and 0xFF
-        nativeSetBrush(brushPxState.floatValue, toNativeColor(mid))
+        val nrgb = toNativeColor(mid)
+        nativeSetBrush(brushPxState.floatValue, nrgb)
+        syncTextFloatColor(nrgb)
         MixPickHub.stage.intValue = -1
         pickingState.value = false
         android.widget.Toast.makeText(
@@ -12665,6 +12675,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeReplaySetFrame(w: Int, h: Int, px: IntArray)
     private external fun nativeReplayClear()
     private external fun nativeImportTextImage(w: Int, h: Int, px: IntArray)
+    private external fun nativeSetTextColor(rgb: Int)
     private external fun nativeSelectAll()
     private external fun nativeZoomFit()
     private external fun nativeFlip(horizontal: Int)

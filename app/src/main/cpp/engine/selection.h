@@ -204,6 +204,9 @@ public:
     bool dbgGpuFloat() const { return gpuFloat_; }
     bool dbgCopyFloat() const { return copyFloat_; }
     bool dbgTextFloat() const { return textFloat_; }
+    bool textFloatActive() const { return active_ && bufFloat_ && textFloat_ && !buf_.empty(); }
+    // 添加文字浮层实时跟随当前调色板/HSV 颜色: 只改 buf_ 像素与屏幕脏区, 不打断拖动/变换
+    void updateTextColor(uint32_t nativeRgb);
     size_t dbgBufSize() const { return buf_.size(); }
     // 导入浮层移动时强制整屏重绘(脏矩形边界在某些缩放下会留残影)
     bool consumeFullDirty() { const bool b = fullDirty_; fullDirty_ = false; return b; }

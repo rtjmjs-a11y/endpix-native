@@ -351,6 +351,9 @@ fun MainScreen(
     LaunchedEffect(palCount) {
         if (paletteSelIdx >= palCount) paletteSelIdx = 0
     }
+    // 添加文字浮层中(selFlag bit128): 打开 HSV/取色/切换调色板都不打断文字流程
+    val textFloatActive: () -> Boolean = { (selFlag.value and 128) != 0 }
+    PaletteTextColorSync(sidePalette, selFlag, { paletteSelIdx }, onColor)
     var toolMenu by remember { mutableIntStateOf(-1) }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var showNoisePanel by remember { mutableStateOf(false) }
@@ -683,7 +686,7 @@ fun MainScreen(
             onFlipH = { onFlip(true) },
             onFlipV = { onFlip(false) },
             onGray = onGrayscale,
-            onHideColor = { onDeselect(); onCancelPick(); hsvStartMode = 2; showHsv = true },
+            onHideColor = { if (!textFloatActive()) onDeselect(); onCancelPick(); hsvStartMode = 2; showHsv = true },
             onLevels = { showLevels = true },
             minimapOn = minimapOn, onMinimapOn = onMinimapOn,
             refOn = refOn, onRefOn = onRefOn,
@@ -742,15 +745,15 @@ fun MainScreen(
                 .offset(y = ToolPaletteLayout.colorMenuY(visPalette.size, selIdx, toolYDp)), side = 1) {
             ColorOptionsMenu(
                 modifier = Modifier,
-                onPick = { colorMenu = false; onDeselect(); onPickRequested(); ReplayHub.log(i18n("取色器")) },
+                onPick = { colorMenu = false; if (!textFloatActive()) onDeselect(); onPickRequested(); ReplayHub.log(i18n("取色器")) },
                 onMix = {
                     colorMenu = false
-                    onDeselect()
+                    if (!textFloatActive()) onDeselect()
                     if (panMode) onMove()
                     MixPickHub.onStart?.invoke()
                     ReplayHub.log(i18n("两色混合"))
                 },
-                onHsv = { colorMenu = false; onDeselect(); onCancelPick(); hsvStartMode = 0; showHsv = true; ReplayHub.log(i18n("打开 HSV")) },
+                onHsv = { colorMenu = false; if (!textFloatActive()) onDeselect(); onCancelPick(); hsvStartMode = 0; showHsv = true; ReplayHub.log(i18n("打开 HSV")) },
             )
             }
         }
@@ -778,7 +781,17 @@ fun MainScreen(
                     ReplayHub.log(i18n("保存调色板预设 $name", "Save palette preset $name", "Simpan preset palet $name", "Сохранить предустановку палитры $name"))
                     onPresetSave(name)
                 },
-                onPresetApply = { i -> ReplayHub.log(i18n("应用调色板预设 $i", "Apply palette preset $i", "Terapkan preset palet $i", "Применить предустановку палитры $i")); onPresetApply(i) },
+                onPresetApply = { i ->
+                    ReplayHub.log(i18n("应用调色板预设 $i", "Apply palette preset $i", "Terapkan preset palet $i", "Применить предустановку палитры $i"))
+                    onPresetApply(i)
+                    // 切换调色板后当前色槽跟随新调色板同槽颜色(添加文字预览/浮层一起换色)
+                    val pr = palettePresets.getOrNull(i)
+                    if (pr != null && pr.colors.isNotEmpty()) {
+                        val idx = paletteSelIdx.coerceIn(0, minOf(pr.colors.size, 60) - 1)
+                        paletteSelIdx = idx
+                        onColor(pr.colors[idx])
+                    }
+                },
                 onPresetDelete = { i -> ReplayHub.log(i18n("删除调色板预设 $i", "Delete palette preset $i", "Hapus preset palet $i", "Удалить предустановку палитры $i")); onPresetDelete(i) },
                 onPresetImport = { ReplayHub.log(i18n("导入调色板预设")); onPresetImport() },
                 onPresetExport = { ReplayHub.log(i18n("导出调色板预设")); onPresetExport() },
@@ -1557,6 +1570,26 @@ private fun MeasurePanelHost(
         onSetStart = onSetStart, onCenter = onCenter, onFinger = onFinger,
         modifier = modifier
     )
+}
+
+// 调色板内容/预设切换时: 若正在放置文字(框选浮层), 文字颜色实时跟随新调色板当前选中色
+@Composable
+private fun PaletteTextColorSync(
+    palette: IntArray,
+    selFlag: androidx.compose.runtime.State<Int>,
+    selIdx: () -> Int,
+    onColor: (Int) -> Unit,
+) {
+    var prev by remember { mutableStateOf<IntArray?>(null) }
+    LaunchedEffect(palette) {
+        val old = prev
+        prev = palette
+        if (old == null || old.contentEquals(palette)) return@LaunchedEffect
+        if ((selFlag.value and 128) == 0) return@LaunchedEffect
+        if (palette.isEmpty()) return@LaunchedEffect
+        val i = selIdx().coerceIn(0, palette.size - 1)
+        onColor(palette[i])
+    }
 }
 
 @Composable

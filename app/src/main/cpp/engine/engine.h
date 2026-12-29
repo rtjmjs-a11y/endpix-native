@@ -748,6 +748,7 @@ public:
     void requestRedo();
     void requestOverlay(bool checker, bool grid);   // 棋盘格/网格开关
     void requestDeselect();                          // 结束当前选区(操作上下文切换)
+    void requestTextColor(uint32_t nativeRgb);       // 添加文字浮层实时跟随调色板/HSV 换色
     void requestSelectAll();
     void requestQuickGrab();                         // 快速抓取: 选区收紧到选区内像素最大范围
     void requestZoomFit();
@@ -1408,6 +1409,8 @@ private:
                                 const std::vector<std::string>& names);
     // 抽屉颜色调整/像素描边参数
     std::mutex selOpMu_;
+    bool textColorPending_ = false;
+    uint32_t textColor_ = 0x000000u;
     bool selAdjPending_ = false;
     float selAdjH_ = 0, selAdjS_ = 1, selAdjB_ = 1, selAdjA_ = 1, selAdjBlur_ = 0;
     bool selAdjSepOn_ = false;
