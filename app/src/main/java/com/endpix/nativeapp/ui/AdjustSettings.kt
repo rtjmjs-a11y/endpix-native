@@ -497,20 +497,68 @@ private fun CanvasLayerTabBadge(
     }
 }
 
-/** 当前地图层显示: 附在标签栏左下角, 继承标签栏同样的柔和外阴影. */
+/** 标签栏下方图层信息条: 地图=当前地图层(含 Ground 铺满/未满); 组装块=当前组装块集与当前组装层. */
 @Composable
 private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
     if (ReplayHub.visible) return
+    val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+    fun short8(raw: String): String = if (raw.length > 8) raw.take(8) + "…" else raw
+
+    // 组装块工作区: 显示组装块当前集与当前层(独立于地图编辑器的 activeLayer)
+    if (MapHub.draftKind == 2) {
+        val set = MapHub.activeAssembleSet()
+        val layers = MapHub.activeAssembleLayerList()
+        val ln = layers.size
+        val rawLayer = MapHub.assembleActiveLayer.takeIf { it in layers } ?: layers.firstOrNull() ?: 0
+        val pos = layers.indexOf(rawLayer).let { if (it < 0) 0 else it }
+        val la = if (ln > 0) (pos + 1).coerceIn(1, ln) else 0
+        val layerShort = short8(MapHub.tileLayerName(rawLayer))
+        val setRaw = set?.let {
+            it.name.ifBlank {
+                i18n("组装地块集${it.id}", "Assembled tileset ${it.id}", "Tileset rakitan ${it.id}", "Собранный тайлсет ${it.id}")
+            }
+        }
+        val layerTxt = when {
+            ln <= 0 -> i18n("组装块·无地块层", "Assembly·No tile layers",
+                "Rakitan·Tidak ada lapisan ubin", "Сборка·Нет слоёв плиток")
+            setRaw != null -> {
+                val setShort = short8(setRaw)
+                i18n("组装块·$setShort·$layerShort 层$la/$ln",
+                    "Assembly·$setShort·$layerShort Layer $la/$ln",
+                    "Rakitan·$setShort·$layerShort Lap. $la/$ln",
+                    "Сборка·$setShort·$layerShort Слой $la/$ln")
+            }
+            else -> i18n("组装块·$layerShort 层$la/$ln",
+                "Assembly·$layerShort Layer $la/$ln",
+                "Rakitan·$layerShort Lap. $la/$ln",
+                "Сборка·$layerShort Слой $la/$ln")
+        }
+        Row(
+            modifier
+                .epSoftShadow(shape, elevation = 8.dp)
+                .clip(shape)
+                .background(Color(0xE6161B22), shape)
+                .border(1.dp, Ep.Line, shape)
+                .padding(start = 10.dp, end = 11.dp, top = 4.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(layerTxt, color = Ep.Text, fontSize = 11.sp, lineHeight = 13.sp,
+                maxLines = 1, softWrap = false)
+        }
+        return
+    }
+
+    // 地图工作区
     val ln = MapHub.layerCount.coerceAtLeast(1)
     val la = (MapHub.activeLayer + 1).coerceIn(1, ln)
     val meta = MapHub.layerMeta.getOrNull(la - 1)
     val rawName = meta?.name?.ifBlank { i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la") }
         ?: i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la")
-    val shortName = if (rawName.length > 8) rawName.take(8) + "…" else rawName
+    val shortName = short8(rawName)
     val typeName = if ((meta?.type ?: 0) == 1) i18n("触发") else i18n("地块")
-    val layerTxt = i18n("$shortName·$typeName 层$la/$ln",
-        "$shortName·$typeName Layer $la/$ln",
-        "$shortName·$typeName Lap. $la/$ln", "$shortName·$typeName Слой $la/$ln")
+    val layerTxt = i18n("地图·$shortName·$typeName 层$la/$ln",
+        "Map·$shortName·$typeName Layer $la/$ln",
+        "Peta·$shortName·$typeName Lap. $la/$ln", "Карта·$shortName·$typeName Слой $la/$ln")
     val gs: Pair<String, Color>? = if (MapHub.draftKind == 0 && MapHub.groundLayer >= 0 &&
         MapHub.activeLayer == MapHub.groundLayer && MapHub.groundTotal > 0) {
         val full = MapHub.groundMissing <= 0
@@ -520,7 +568,6 @@ private fun MapLayerTabBadge(modifier: Modifier = Modifier) {
     } else null
     // 未满时可点击: 平滑移动/缩放到未填充区域并红白闪烁
     val groundNotFull = gs != null && MapHub.groundMissing > 0
-    val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
     Row(
         modifier
             .epSoftShadow(shape, elevation = 8.dp)

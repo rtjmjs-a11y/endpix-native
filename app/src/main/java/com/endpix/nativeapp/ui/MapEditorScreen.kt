@@ -455,7 +455,7 @@ fun MapEditorScreen(
                     ) {
                         Text(
                             if (MapHub.draftKind == 2)
-                                i18n("组装块 · 分层", "Assembly blocks · Layers", "Blok rakitan · Lapisan", "Сборочные блоки · Слои")
+                                i18n("组装块（独立尺寸·独立存档）", "Assembly blocks (separate size · separately saved)", "Blok rakitan (ukuran terpisah · tersimpan terpisah)", "Сборочные блоки (отдельный размер · сохраняется отдельно)")
                             else
                                 i18n("平铺化（独立尺寸·单层·独立存档）", "Tiling draft (separate size · single layer · separately saved)", "Draf penataan (ukuran terpisah · satu lapisan · tersimpan terpisah)", "Чертеж плитки (отдельный размер · один слой · сохраняется отдельно)"),
                             color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Medium
