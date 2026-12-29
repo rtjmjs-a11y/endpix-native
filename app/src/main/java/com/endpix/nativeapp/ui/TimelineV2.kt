@@ -45,24 +45,29 @@ import kotlinx.coroutines.launch
 
 // ---- 面板高度预算(单位 dp; 布局代码与可视行数公式共用同一组常量, 保证不溢出/不重叠) ----
 private const val TL_LAYER_W = 142f       // 图层列固定宽(名称 + 显隐/锁/设置 + 状态文字整行)
-private const val TL_PAD_DP = 16f         // 面板上下内边距 8+8
-private const val TL_HANDLE_DP = 14f      // 顶部拖把手(加大热区)
-private const val TL_TITLE_DP = 38f       // 标题行: 标题 + 状态 + 翻页 + ✕
-private const val TL_PRIMARY_DP = 46f     // 主操作行(6 个大按钮)
-private const val TL_STRIP_DP = 44f       // 可横滑工具条(洋葱/画笔/重排/循环快捷/格子)
-private const val TL_SPEED_DP = 32f       // 速度行
-private const val TL_LOOP_DP = 40f        // 循环行(数字输入框 + 拖动条)
-private const val TL_GAP_DP = 4f          // 行间距
-private const val TL_HEAD_DP = 26f        // 帧头行高
+private const val TL_PAD_DP = 16f         // 面板左右内边距 8+8(只参与宽度预算, 不参与高度)
+private const val TL_VPAD_DP = 6f         // 面板上下内边距 3+3
+private const val TL_HANDLE_DP = 10f      // 顶部拖把手(紧凑版热区)
+private const val TL_TITLE_DP = 30f       // 标题行: 标题 + 状态 + 翻页 + ✕
+private const val TL_PRIMARY_DP = 30f     // 主操作行(6 个按钮, 图标 + 文字)
+private const val TL_STRIP_DP = 30f       // 可横滑工具条(洋葱/画笔/重排/循环快捷/格子)
+private const val TL_SPEED_DP = 24f       // 速度行
+private const val TL_LOOP_DP = 28f        // 循环行(数字输入框 + 拖动条)
+private const val TL_GAP_DP = 3f          // 行间距
+private const val TL_HEAD_DP = 20f        // 帧头行高
 private const val TL_HEAD_GAP_DP = 2f     // 帧头与网格间距
-private const val TL_SCROLL_DP = 14f      // 滚动条粗细(加粗, 好拖)
+private const val TL_SCROLL_DP = 14f      // 滚动条粗细(加粗, 好拖; 参与宽度预算, 不压缩网格)
 private const val TL_SCROLL_GAP_DP = 6f   // 滚动条与网格间距
 private const val TL_GRID_GAP_DP = 6f     // 图层列与网格间距
 
-// 控制区 + 矩阵固定开销(不含可视行)
+// 控制区 + 矩阵固定开销(不含可视行) = 215dp(旧版 298dp)
 private const val TL_FIXED_DP =
-    TL_HANDLE_DP + TL_TITLE_DP + TL_PRIMARY_DP + TL_STRIP_DP + TL_SPEED_DP + TL_LOOP_DP +
-        5f * TL_GAP_DP + TL_PAD_DP + TL_HEAD_DP + TL_HEAD_GAP_DP + TL_SCROLL_GAP_DP + TL_SCROLL_DP
+    TL_VPAD_DP + TL_HANDLE_DP + TL_TITLE_DP + TL_PRIMARY_DP + TL_STRIP_DP + TL_SPEED_DP +
+        TL_LOOP_DP + 5f * TL_GAP_DP + TL_HEAD_DP + TL_HEAD_GAP_DP + TL_SCROLL_GAP_DP + TL_SCROLL_DP
+
+// 面板高度存储版本: v4 = 紧凑控制区; v3 = 旧控制区(298dp), 迁移时按差值把旧高度减下来
+private const val TL_PANEL_H_VER = 4
+private const val TL_FIXED_DP_V3 = 298f
 
 // 格子大小三档(目标最小边长 dp; 实际边长 = 可用宽 / 列数)
 private val TL_CELL_TARGETS = floatArrayOf(34f, 40f, 54f)
@@ -88,10 +93,13 @@ object TimelineHub {
     var curFrame by mutableIntStateOf(-1)
     var curFrameCount by mutableIntStateOf(0)
     var curLayer by mutableIntStateOf(-1)
+    var curLayerCount by mutableIntStateOf(0)
     var curMapPlaying by mutableStateOf(false)
     // 时间轴面板当前高度(dp): TimelineSheet 实时写入; MainActivity 的
     // fitCanvasAboveTimeline 用它把画布居中到"性能栏下～时间轴上沿"的空区域
     var panelHDp by mutableFloatStateOf(394f)
+    // 面板首帧量出真实高度后回调(时间轴刚打开且尚未按真实高度 fit 时, MainActivity 用来精确重摆画布)
+    var onPanelMeasured: ((Float) -> Unit)? = null
     fun setFit(v: Boolean) {
         fitOnOpen = v
         persistFit?.invoke(v)
@@ -183,25 +191,88 @@ fun TimelinePanel2(
         mutableFloatStateOf(
             run {
                 val ver = uiPrefs.getInt("tlPanelHVer", 0)
-                val saved = if (ver >= 3) uiPrefs.getFloat("tlPanelHDp3", 0f) else 0f
-                (if (saved < minPanelH) defPanelH else saved).coerceIn(minPanelH, maxPanelH)
+                val saved = uiPrefs.getFloat("tlPanelHDp3", 0f)
+                when {
+                    // v4+: 直接沿用存的高度
+                    ver >= TL_PANEL_H_VER -> if (saved < minPanelH) defPanelH else saved
+                    // v3 旧用户: 控制区变矮了 → 面板按差值减下来, 底部可见行数尽量不变
+                    ver == 3 && saved > 0f -> saved - (TL_FIXED_DP_V3 - TL_FIXED_DP)
+                    // 没存过 / 更早版本: 用新默认(控制区 + 4 行格子)
+                    else -> defPanelH
+                }.coerceIn(minPanelH, maxPanelH)
             }
         )
     }
     LaunchedEffect(Unit) {
-        if (uiPrefs.getInt("tlPanelHVer", 0) < 3) {
-            uiPrefs.edit().putInt("tlPanelHVer", 3).putFloat("tlPanelHDp3", panelH).apply()
+        if (uiPrefs.getInt("tlPanelHVer", 0) < TL_PANEL_H_VER) {
+            uiPrefs.edit().putInt("tlPanelHVer", TL_PANEL_H_VER)
+                .putFloat("tlPanelHDp3", panelH).apply()
         }
     }
     LaunchedEffect(minPanelH, maxPanelH) { panelH = panelH.coerceIn(minPanelH, maxPanelH) }
-    LaunchedEffect(panelH) { TimelineHub.panelHDp = panelH }
+    // 面板高度变化 → 立刻同步给 MainActivity(画布居中) + 去抖落盘(后台/旋转/重建不丢)
+    LaunchedEffect(panelH) {
+        TimelineHub.panelHDp = panelH
+        TimelineHub.onPanelMeasured?.invoke(panelH)
+        kotlinx.coroutines.delay(200)
+        uiPrefs.edit().putInt("tlPanelHVer", TL_PANEL_H_VER)
+            .putFloat("tlPanelHDp3", panelH).apply()
+    }
+    // 面板被移除(关闭/后台/重建)时再兜底存一次, 防止去抖还没来得及写
+    val panelHLatest = rememberUpdatedState(panelH)
+    DisposableEffect(Unit) {
+        onDispose {
+            uiPrefs.edit().putInt("tlPanelHVer", TL_PANEL_H_VER)
+                .putFloat("tlPanelHDp3", panelHLatest.value).apply()
+        }
+    }
 
     // 矩阵可视行数: 由面板实际剩余高度算, 向下取整 → 网格永远刚好填满, 不溢出面板
     val rowsWin = ((panelH - TL_FIXED_DP) / cellDp + 0.05f).toInt().coerceIn(1, 16)
     val maxWinF = (frameCount - cols).coerceAtLeast(0)
     val maxWinL = (layers - rowsWin).coerceAtLeast(0)
-    var winF by remember { mutableIntStateOf(0) }
-    var winL by remember { mutableIntStateOf(0) }
+    // 矩阵滚动窗口: 后台/Activity 重建后从 prefs 恢复; 用引擎 tick 的真实帧/层数夹紧,
+    // 避免冷启动 stats 还没到(默认 1 帧)时把恢复值夹成 0; 就绪前不让 TlWindowFollow 抢窗口
+    val savedWinF = remember { uiPrefs.getInt("tlWinF", 0).coerceAtLeast(0) }
+    val savedWinL = remember { uiPrefs.getInt("tlWinL", 0).coerceAtLeast(0) }
+    val tickCountsReady = TimelineHub.tickSeen && TimelineHub.curFrameCount > 0 && TimelineHub.curLayerCount > 0
+    var winF by remember {
+        mutableIntStateOf(
+            if (tickCountsReady) savedWinF.coerceIn(0, (TimelineHub.curFrameCount - cols).coerceAtLeast(0))
+            else 0
+        )
+    }
+    var winL by remember {
+        mutableIntStateOf(
+            if (tickCountsReady) savedWinL.coerceIn(0, (TimelineHub.curLayerCount - rowsWin).coerceAtLeast(0))
+            else 0
+        )
+    }
+    var winRestored by remember { mutableStateOf(tickCountsReady) }
+    LaunchedEffect(TimelineHub.tickSeen, TimelineHub.curFrameCount, TimelineHub.curLayerCount) {
+        if (!winRestored && TimelineHub.tickSeen &&
+            TimelineHub.curFrameCount > 0 && TimelineHub.curLayerCount > 0
+        ) {
+            winF = savedWinF.coerceIn(0, (TimelineHub.curFrameCount - cols).coerceAtLeast(0))
+            winL = savedWinL.coerceIn(0, (TimelineHub.curLayerCount - rowsWin).coerceAtLeast(0))
+            winRestored = true
+        }
+    }
+    LaunchedEffect(winF, winL, winRestored, frameCount, layers) {
+        if (!winRestored || frameCount <= 0 || layers <= 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(200)
+        uiPrefs.edit().putInt("tlWinF", winF).putInt("tlWinL", winL).apply()
+    }
+    val winFLatest = rememberUpdatedState(winF)
+    val winLLatest = rememberUpdatedState(winL)
+    val winRestoredLatest = rememberUpdatedState(winRestored)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (winRestoredLatest.value) {
+                uiPrefs.edit().putInt("tlWinF", winFLatest.value).putInt("tlWinL", winLLatest.value).apply()
+            }
+        }
+    }
 
     // ---- 活状态(引擎 40ms tick): 只在子组件里读, 避免整面板每 tick 重组 ----
     fun frameNow(): Int =
@@ -419,7 +490,7 @@ fun TimelinePanel2(
         frameCount = frameCount, layers = layers, cols = cols, rowsWin = rowsWin,
         maxWinF = maxWinF, maxWinL = maxWinL,
         winF = winF, winL = winL,
-        hold = panActive || dragKind != 0,
+        hold = panActive || dragKind != 0 || !winRestored,
         onWin = { f, l -> winF = f; winL = l },
     )
 
@@ -435,15 +506,15 @@ fun TimelinePanel2(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelH.dp)
                 .background(Ep.Panel, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = (TL_VPAD_DP / 2f).dp)
         ) {
-            // 活动把手: 上下拖动改时间轴高度(记住高度), 松手落盘; 热区 14dp, 整条可拖
+            // 活动把手: 上下拖动改时间轴高度(记住高度), 松手落盘; 热区 10dp, 整条可拖
             Box(
                 Modifier.fillMaxWidth().height(TL_HANDLE_DP.dp)
                     .pointerInput(minPanelH, maxPanelH) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                uiPrefs.edit().putInt("tlPanelHVer", 3)
+                                uiPrefs.edit().putInt("tlPanelHVer", TL_PANEL_H_VER)
                                     .putFloat("tlPanelHDp3", panelH).apply()
                             },
                             onVerticalDrag = { _, dy ->
@@ -455,8 +526,8 @@ fun TimelinePanel2(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.width(56.dp).height(5.dp)
-                    .background(Ep.Sub.copy(alpha = 0.6f), RoundedCornerShape(3.dp)))
+                Box(Modifier.width(44.dp).height(4.dp)
+                    .background(Ep.Sub.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
             }
 
             // ---- 标题行: 标题 + 帧/层状态 + 播放中 + 帧窗口翻页 + 关闭(只能点 ✕ 关闭) ----
@@ -464,7 +535,7 @@ fun TimelinePanel2(
                 Modifier.fillMaxWidth().height(TL_TITLE_DP.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(i18n("时间轴"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(i18n("时间轴"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(6.dp))
                 TlStatusChips(
                     frameNow = ::frameNow, layerNow = ::layerNow,
@@ -474,32 +545,32 @@ fun TimelinePanel2(
                 TlToolButton(
                     TlIc.PAGE_PREV,
                     onClick = { winF = (winF - cols).coerceAtLeast(0) },
-                    size = 32.dp, iconSize = 16.dp, enabled = winF > 0, tint = Ep.Text,
+                    size = 26.dp, iconSize = 14.dp, enabled = winF > 0, tint = Ep.Text,
                     background = Ep.Panel2, borderColor = Ep.Line,
                 )
                 Text(
                     "${winF + 1}–${minOf(frameCount, winF + cols)}",
-                    color = Ep.Sub, fontSize = 10.5.sp, maxLines = 1,
+                    color = Ep.Sub, fontSize = 10.sp, maxLines = 1,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
                 TlToolButton(
                     TlIc.PAGE_NEXT,
                     onClick = { winF = (winF + cols).coerceAtMost(maxWinF) },
-                    size = 32.dp, iconSize = 16.dp, enabled = winF < maxWinF, tint = Ep.Text,
+                    size = 26.dp, iconSize = 14.dp, enabled = winF < maxWinF, tint = Ep.Text,
                     background = Ep.Panel2, borderColor = Ep.Line,
                 )
                 Spacer(Modifier.width(4.dp))
                 Box(
-                    Modifier.size(32.dp)
+                    Modifier.size(26.dp)
                         .background(Ep.Danger.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
                         .border(1.dp, Ep.Danger.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                         .epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { TlIcon(TlIc.CLOSE, Ep.DangerSoft, size = 18.dp) }
+                ) { TlIcon(TlIc.CLOSE, Ep.DangerSoft, size = 14.dp) }
             }
             Spacer(Modifier.height(TL_GAP_DP.dp))
 
-            // ---- 主操作行: 播放/暂停 + 帧增删复制 + 层增删(6 个 46dp 大按钮) ----
+            // ---- 主操作行: 播放/暂停 + 帧增删复制 + 层增删(6 个 30dp 紧凑按钮, 图标 + 文字) ----
             Row(
                 Modifier.fillMaxWidth().height(TL_PRIMARY_DP.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -514,6 +585,7 @@ fun TimelinePanel2(
                     },
                     modifier = Modifier.weight(1.25f),
                     selected = playingNow,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
                 TlBigButton(
                     label = i18n("+帧", "+Frame", "+Bingkai", "+Кадр"),
@@ -521,6 +593,7 @@ fun TimelinePanel2(
                     onClick = { onFrameOp(0, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
                 TlBigButton(
                     label = i18n("复制", "Copy", "Salin", "Копия"),
@@ -528,6 +601,7 @@ fun TimelinePanel2(
                     onClick = { onFrameOp(1, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
                 TlBigButton(
                     label = i18n("删帧", "Delete", "Hapus", "Удалить"),
@@ -536,6 +610,7 @@ fun TimelinePanel2(
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
                     danger = true,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
                 TlBigButton(
                     label = i18n("+层", "+Layer", "+Lapisan", "+Слой"),
@@ -543,6 +618,7 @@ fun TimelinePanel2(
                     onClick = { onLayerOp(0, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
                 TlBigButton(
                     label = i18n("−层", "−Layer", "−Lapisan", "−Слой"),
@@ -551,6 +627,7 @@ fun TimelinePanel2(
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow && layers > 1,
                     danger = true,
+                    height = TL_PRIMARY_DP.dp, iconSize = 15.dp, fontSize = 10.sp,
                 )
             }
             Spacer(Modifier.height(TL_GAP_DP.dp))
@@ -570,12 +647,14 @@ fun TimelinePanel2(
                         icon = TlIc.ONION,
                         onClick = { onOnion(!onion) },
                         selected = onion,
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("播放画笔", "Play brush", "Kuas putar", "Кисть воспр."),
                         icon = TlIc.PLAY_BRUSH,
                         onClick = { onPlayBrush(!playBrush) },
                         selected = playBrush,
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = if (swapMode)
@@ -599,6 +678,7 @@ fun TimelinePanel2(
                         },
                         enabled = !playingNow,
                         selected = swapMode,
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("图层设置", "Layer settings", "Setelan lapisan", "Настройки слоя"),
@@ -609,6 +689,7 @@ fun TimelinePanel2(
                             settingsLayer = l
                         },
                         enabled = layers > 0,
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("格子", "Cells", "Sel", "Ячейки") + "·" + when (zoom) {
@@ -621,21 +702,25 @@ fun TimelinePanel2(
                             zoom = (zoom + 1) % 3
                             uiPrefs.edit().putInt("tlCellZoom", zoom).apply()
                         },
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("起点=当前", "Start=current", "Awal=saat ini", "Нач.=текущий"),
                         icon = TlIc.LOOP_IN,
                         onClick = { loopStartToCurrent() },
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("终点=当前", "End=current", "Akhir=saat ini", "Кон.=текущий"),
                         icon = TlIc.LOOP_OUT,
                         onClick = { loopEndToCurrent() },
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                     TlChip(
                         label = i18n("全部帧", "All frames", "Semua bingkai", "Все кадры"),
                         icon = TlIc.LOOP_ALL,
                         onClick = { loopAll() },
+                        height = 28.dp, iconSize = 14.dp, fontSize = 10.sp,
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -647,7 +732,7 @@ fun TimelinePanel2(
                         else (stripScroll.value + 260).coerceAtMost(maxV)
                         scope.launch { stripScroll.animateScrollTo(target) }
                     },
-                    size = 36.dp, iconSize = 16.dp, tint = Ep.Text,
+                    size = 26.dp, iconSize = 14.dp, tint = Ep.Text,
                     background = Ep.Panel2, borderColor = Ep.Line,
                 )
             }
@@ -668,14 +753,14 @@ fun TimelinePanel2(
             ) {
                 val all = loopA <= 0 && loopB >= frameCount - 1
                 Box(
-                    Modifier.width(86.dp).height(32.dp)
+                    Modifier.width(86.dp).height(26.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                         .epClickable(interactionSource = null, indication = null) { showLoopMenu = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TlIcon(TlIc.LOOP, Ep.Sub, size = 14.dp)
+                        TlIcon(TlIc.LOOP, Ep.Sub, size = 13.dp)
                         Spacer(Modifier.width(3.dp))
                         Text(
                             if (all) i18n("循环·全部", "Loop·All", "Ulang·Semua", "Цикл·Все")
@@ -690,14 +775,14 @@ fun TimelinePanel2(
                 TlNumField(
                     value = loopA + 1, min = 1, max = frameCount.coerceAtLeast(1),
                     onCommit = { v -> commitLoopStart(v) },
-                    width = 48.dp, height = 32.dp,
+                    width = 48.dp, height = 26.dp, fontSize = 12.sp,
                 )
                 Text("–", color = Ep.Sub, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 3.dp))
                 TlNumField(
                     value = loopB + 1, min = 1, max = frameCount.coerceAtLeast(1),
                     onCommit = { v -> commitLoopEnd(v) },
-                    width = 48.dp, height = 32.dp,
+                    width = 48.dp, height = 26.dp, fontSize = 12.sp,
                 )
                 Spacer(Modifier.width(4.dp))
                 TlLoopTrack(
@@ -718,21 +803,21 @@ fun TimelinePanel2(
                         Modifier.fillMaxWidth().height(TL_HEAD_DP.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TlIcon(TlIc.LAYER, Ep.Sub, size = 14.dp)
+                        TlIcon(TlIc.LAYER, Ep.Sub, size = 12.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(i18n("图层"), color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
+                        Text(i18n("图层"), color = Ep.Sub, fontSize = 10.sp, maxLines = 1,
                             modifier = Modifier.weight(1f))
                         TlToolButton(
                             TlIc.PAGE_UP,
                             onClick = { winL = (winL - 1).coerceAtLeast(0) },
-                            size = 24.dp, iconSize = 14.dp, enabled = winL > 0,
+                            size = 18.dp, iconSize = 11.dp, enabled = winL > 0,
                             tint = Ep.Text, background = Ep.Panel2, borderColor = Ep.Line,
                         )
                         Spacer(Modifier.width(3.dp))
                         TlToolButton(
                             TlIc.PAGE_DOWN,
                             onClick = { winL = (winL + 1).coerceAtMost(maxWinL) },
-                            size = 24.dp, iconSize = 14.dp, enabled = winL < maxWinL,
+                            size = 18.dp, iconSize = 11.dp, enabled = winL < maxWinL,
                             tint = Ep.Text, background = Ep.Panel2, borderColor = Ep.Line,
                         )
                     }
@@ -1189,9 +1274,9 @@ private fun TlSpeedRow(
         }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        TlIcon(TlIc.SPEED, Ep.Sub, size = 16.dp)
+        TlIcon(TlIc.SPEED, Ep.Sub, size = 14.dp)
         Spacer(Modifier.width(4.dp))
-        Text(i18n("速度"), color = Ep.Sub, fontSize = 11.sp, maxLines = 1)
+        Text(i18n("速度"), color = Ep.Sub, fontSize = 10.sp, maxLines = 1)
         Spacer(Modifier.width(6.dp))
         EpSlider(
             value = dragSpeed, valueRange = 1f..60f,
@@ -1205,7 +1290,7 @@ private fun TlSpeedRow(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            "${dragSpeed.roundToInt()} fps", color = Ep.Text, fontSize = 11.sp,
+            "${dragSpeed.roundToInt()} fps", color = Ep.Text, fontSize = 10.sp,
             maxLines = 1, textAlign = TextAlign.End,
             modifier = Modifier.width(52.dp)
         )
@@ -1378,7 +1463,7 @@ private fun TlFrameHead(
         Text(
             "${frame + 1}",
             color = if (on) Color.Black else Ep.Text,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
         )

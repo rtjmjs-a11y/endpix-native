@@ -395,9 +395,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (z <= 0f) return null
         return floatArrayOf(z, px, py)
     }
+    private fun tabViewTimelineKey(id: Int) = "tabViewTl_$id"
     private fun writeTabView(id: Int, v: FloatArray) {
         if (v.size < 3 || v[0] <= 0f) return
-        prefs?.edit()?.putString(tabViewKey(id), "${v[0]},${v[1]},${v[2]}")?.apply()
+        // 附带记录该视角是否保存于时间轴开启时: 后台回来恢复同一视角时不再强制重新 fit 重置
+        prefs?.edit()?.putString(tabViewKey(id), "${v[0]},${v[1]},${v[2]}")
+            ?.putBoolean(tabViewTimelineKey(id), timelineOpenState.value)?.apply()
     }
     private fun currentView(): FloatArray? {
         if (!started) return null
@@ -7188,9 +7191,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // 时间轴专注模式: 画布缩放到时间轴上方剩余区域(旧 AnimateViewStateFree)
     private fun fitCanvasAboveTimeline(): Boolean {
         try {
-            val m = Regex("""(\d+)x(\d+)""").find(statsState.value) ?: return false
-            val cw = m.groupValues[1].toFloat()
-            val ch = m.groupValues[2].toFloat()
+            // 直接用引擎当前画布尺寸(比等 stats 轮询更可靠, 刚打开/刚启动时也不会漏 fit)
+            var cw = 0f
+            var ch = 0f
+            try {
+                val cs = nativeCanvasSize()
+                if (cs != null && cs.size >= 2) {
+                    cw = cs[0].toFloat(); ch = cs[1].toFloat()
+                }
+            } catch (_: Throwable) { }
+            if (cw < 1f || ch < 1f) {
+                val m = Regex("""(\d+)x(\d+)""").find(statsState.value) ?: return false
+                cw = m.groupValues[1].toFloat()
+                ch = m.groupValues[2].toFloat()
+            }
             if (cw < 1f || ch < 1f) return false
             val dm = resources.displayMetrics
             val density = dm.density * (uiScalePctState.intValue / 100f)
@@ -8562,6 +8576,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private val playBrushState = mutableStateOf(false)
     private var timelinePrevView: FloatArray? = null
+    private var timelineFitPending = false
+    private var timelineFitSeq = 0
     private val minimapOnState = mutableStateOf(false)
     private val minimapBgState = mutableIntStateOf(3)
     private val thumbRevState = mutableIntStateOf(0)
@@ -9124,6 +9140,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             // 时间轴快速刷新: 面板打开时 40ms 读一次引擎 tick, 播放/切帧高亮不再等 500ms stats
             com.endpix.nativeapp.ui.TimelineHub.tickProvider = { nativeTimelineTick() }
+            // 时间轴面板首帧量出真实高度后: 若刚打开且尚未按真实高度摆好画布, 再精确 fit 一次
+            com.endpix.nativeapp.ui.TimelineHub.onPanelMeasured = { _ ->
+                if (timelineOpenState.value && com.endpix.nativeapp.ui.TimelineHub.fitOnOpen &&
+                    timelineFitPending && started) {
+                    timelineFitPending = false
+                    timelineFitSeq++
+                    fitCanvasAboveTimeline()
+                }
+            }
             minimapOnState.value = p.getBoolean("uiMinimapOn", false)
             minimapBgState.intValue = p.getInt("uiMinimapBg", 3).let { if (it in 1..3) it else 3 }
             refOnState.value = p.getBoolean("uiRefOn", false)
@@ -10208,6 +10233,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     val f = (v and 0xFFFF).toInt()
                                     val n = ((v ushr 16) and 0xFFFF).toInt()
                                     val al = ((v ushr 40) and 0xFF).toInt()
+                                    val ln = ((v ushr 48) and 0xFF).toInt()
                                     if (!com.endpix.nativeapp.ui.TimelineHub.tickSeen)
                                         com.endpix.nativeapp.ui.TimelineHub.tickSeen = true
                                     if (com.endpix.nativeapp.ui.TimelineHub.curMapPlaying != pl)
@@ -10220,6 +10246,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                         if (com.endpix.nativeapp.ui.TimelineHub.curLayer != al)
                                             com.endpix.nativeapp.ui.TimelineHub.curLayer = al
                                     }
+                                    if (com.endpix.nativeapp.ui.TimelineHub.curLayerCount != ln)
+                                        com.endpix.nativeapp.ui.TimelineHub.curLayerCount = ln
                                 }
                             }
                         } catch (_: Throwable) { }
@@ -10696,12 +10724,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                                 ?.putFloat("tlPrevPY", pv[2])?.apply()
                                         }
                                     }
+                                    // 面板首帧量出真实高度后 TimelineHub.onPanelMeasured 会再校正一次;
+                                    // 先用已有高度立刻起动画, 并留一个短兜底(面板高度已缓存/回调未触发时)
+                                    timelineFitPending = true
                                     fitCanvasAboveTimeline()
+                                    val seq = ++timelineFitSeq
+                                    surfaceView.postDelayed({
+                                        if (timelineOpenState.value && seq == timelineFitSeq &&
+                                            timelineFitPending && com.endpix.nativeapp.ui.TimelineHub.fitOnOpen) {
+                                            timelineFitPending = false
+                                            fitCanvasAboveTimeline()
+                                        }
+                                    }, 180L)
                                 } else {
                                     // 设置关闭: 不动视角(也不记录"打开前视角", 关闭时无需恢复)
                                     timelinePrevView = null
+                                    timelineFitPending = false
                                 }
                             } else if (com.endpix.nativeapp.ui.TimelineHub.fitOnOpen) {
+                                timelineFitPending = false
+                                timelineFitSeq++
                                 var pv = timelinePrevView
                                 timelinePrevView = null
                                 // 进程被杀后"时间轴开着"的状态会被恢复, 但打开前视角字段没了:
@@ -11665,6 +11707,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             nativeLoadSnapshot(activeTabFile().absolutePath)   // 新引擎: 恢复当前标签的画布
             nativeSetTabHistory(activeTabState.intValue)       // 撤销栈按标签归位
             noteActiveTabSizeLater(600)                        // 冷启动活动标签的尺寸(快照解析失败也能显示)
+            var restoredTabView = false
+            var restoredTimelineView = false
             if (preserveViewOnRotate && hasSavedView && savedViewZoom > 0f &&
                 savedViewTabId == activeTabState.intValue
             ) {
@@ -11681,14 +11725,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } else {
                 // 先恢复该标签自己的视角; 没有记录时沿用后台返回的全局视角, 再不行就 fit
                 val tv = readTabView(activeTabState.intValue)
-                if (tv != null) nativeSetView(tv[0], tv[1], tv[2])
+                if (tv != null) {
+                    nativeSetView(tv[0], tv[1], tv[2])
+                    restoredTabView = true
+                    restoredTimelineView = prefs?.getBoolean(
+                        tabViewTimelineKey(activeTabState.intValue), false
+                    ) == true
+                }
                 else if (hasSavedView && savedViewZoom > 0f && savedViewTabId == activeTabState.intValue)
                     nativeSetView(savedViewZoom, savedViewPanX, savedViewPanY)
                 else nativeResetView()
             }
             flushPendingImport()               // 选图期间引擎被释放时, 这里补导入
-            // 启动/回前台时如果时间轴是开着的: 刚才恢复的是标签全屏视角, 重新摆到性能栏-时间轴中间
-            refitTimelineViewSoon()
+            // 启动/回前台时如果时间轴是开着的: 刚才恢复的是标签全屏视角, 重新摆到性能栏-时间轴中间;
+            // 但若保存的视角本身就是时间轴开启时用户调过的视角, 保持不动(后台回来不重置)
+            if (!(timelineOpenState.value && restoredTabView && restoredTimelineView)) {
+                refitTimelineViewSoon()
+            }
             // 调试: files/import_test.png 存在则直接导入(验证引擎导入链路, 用完自动删)
             try {
                 val f = java.io.File(filesDir, "import_test.png")

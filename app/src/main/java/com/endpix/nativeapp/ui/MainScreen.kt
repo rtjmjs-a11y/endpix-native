@@ -919,6 +919,8 @@ fun MainScreen(
             undoCount = ui.undo, redoCount = ui.redo,
             frameIdx = frameIdx, frameCount = frameCount,
             onFrameSelect = { f -> onFrameOp(3, f) },
+            layerIdx = activeLayer, layerCount = layers,
+            onLayerSelect = { l -> onLayerOp(2, l) },
             panMode = panMode, onMove = onMove,
             modifier = Modifier.align(Alignment.BottomStart)
         )
@@ -2164,6 +2166,8 @@ private fun BottomButtons(
     undoCount: Int = 0, redoCount: Int = 0,
     frameIdx: Int = 0, frameCount: Int = 1,
     onFrameSelect: (Int) -> Unit = {},
+    layerIdx: Int = 0, layerCount: Int = 1,
+    onLayerSelect: (Int) -> Unit = {},
     panMode: Boolean, onMove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2178,10 +2182,12 @@ private fun BottomButtons(
         ShortcutButton(Modifier.align(Alignment.BottomStart)
             .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1))
         BottomIcon(16, Modifier.align(Alignment.BottomStart).padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1), onDrawer)
-        // 右下: 时间轴(短按开关面板 / 长按上下滑切帧) / 撤销 / 重做
+        // 右下: 时间轴(短按开关面板 / 长按上下滑切帧 / 左右滑切图层) / 撤销 / 重做
         TimelineQuickFrameButton(
             frameIdx = frameIdx, frameCount = frameCount,
+            layerIdx = layerIdx, layerCount = layerCount,
             onSelectFrame = onFrameSelect,
+            onSelectLayer = onLayerSelect,
             onClick = onTimeline,
             onHud = { quickFrameHud = it },
             modifier = Modifier.align(Alignment.BottomEnd)
@@ -2220,11 +2226,13 @@ private fun BottomButtons(
 // 撤销/重做步数徽标: 最高显示 99, 超过显示 99+
 private fun stepBadge(n: Int): String = if (n > 99) "99+" else n.toString()
 
-// 时间轴按钮: 短按开关时间轴; 长按 240ms 后手指上下滑, 每 10dp 切一帧(上滑=下一帧, 下滑=上一帧, 首尾停住)
+// 时间轴按钮: 短按开关时间轴; 长按 240ms 后上下滑切帧(上=下一帧/下=上一帧), 左右滑切图层(右=下一层/左=上一层), 每 10dp 一步, 首尾停住
 @Composable
 private fun TimelineQuickFrameButton(
     frameIdx: Int, frameCount: Int,
+    layerIdx: Int = 0, layerCount: Int = 1,
     onSelectFrame: (Int) -> Unit,
+    onSelectLayer: (Int) -> Unit = {},
     onClick: () -> Unit,
     onHud: (String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -2235,7 +2243,10 @@ private fun TimelineQuickFrameButton(
     )
     val frameIdxLatest = rememberUpdatedState(frameIdx)
     val frameCountLatest = rememberUpdatedState(frameCount)
+    val layerIdxLatest = rememberUpdatedState(layerIdx)
+    val layerCountLatest = rememberUpdatedState(layerCount)
     val selectLatest = rememberUpdatedState(onSelectFrame)
+    val selectLayerLatest = rememberUpdatedState(onSelectLayer)
     val clickLatest = rememberUpdatedState(onClick)
     val hudLatest = rememberUpdatedState(onHud)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -2249,10 +2260,15 @@ private fun TimelineQuickFrameButton(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         var long = false
+                        var lastX = down.position.x
                         var lastY = down.position.y
-                        var acc = 0f
+                        var accX = 0f
+                        var accY = 0f
+                        var axis = 0       // 0=未定 1=上下切帧 2=左右切层(锁定主轴, 防斜滑误触)
                         var cur = 0
                         var total = 1
+                        var curL = 0
+                        var totalL = 1
                         val timer = launch {
                             kotlinx.coroutines.delay(240)
                             long = true
@@ -2260,6 +2276,9 @@ private fun TimelineQuickFrameButton(
                                 TimelineHub.curFrameCount else frameCountLatest.value)
                             cur = if (TimelineHub.tickSeen && TimelineHub.curFrame in 0 until total)
                                 TimelineHub.curFrame else frameIdxLatest.value.coerceIn(0, total - 1)
+                            totalL = maxOf(1, layerCountLatest.value)
+                            curL = if (TimelineHub.tickSeen && TimelineHub.curLayer in 0 until totalL)
+                                TimelineHub.curLayer else layerIdxLatest.value.coerceIn(0, totalL - 1)
                             haptics.performHapticFeedback(
                                 androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                             hudLatest.value(quickFrameLabel(cur, total))
@@ -2268,30 +2287,62 @@ private fun TimelineQuickFrameButton(
                             val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
                             ch.consume()
                             if (long) {
-                                acc += ch.position.y - lastY
+                                accX += ch.position.x - lastX
+                                accY += ch.position.y - lastY
+                                lastX = ch.position.x
                                 lastY = ch.position.y
-                                val playingNow = TimelineHub.tickSeen && TimelineHub.curMapPlaying
-                                if (playingNow) acc = 0f   // 播放中不抢帧
-                                // 上滑(负 dy) = 下一帧; 下滑 = 上一帧; 每 10dp 切一帧
-                                while (!playingNow && acc <= -stepPx) {
-                                    acc += stepPx
-                                    if (cur < total - 1) {
-                                        cur++
-                                        TimelineHub.curFrame = cur
-                                        selectLatest.value(cur)
-                                        hudLatest.value(quickFrameLabel(cur, total))
+                                // 主轴判定: 先越过 10dp 的方向决定本次长按时切帧还是切层
+                                if (axis == 0) {
+                                    if (kotlin.math.abs(accX) >= stepPx || kotlin.math.abs(accY) >= stepPx) {
+                                        axis = if (kotlin.math.abs(accX) > kotlin.math.abs(accY)) 2 else 1
+                                        if (axis == 1) accX = 0f else accY = 0f
                                     }
                                 }
-                                while (!playingNow && acc >= stepPx) {
-                                    acc -= stepPx
-                                    if (cur > 0) {
-                                        cur--
-                                        TimelineHub.curFrame = cur
-                                        selectLatest.value(cur)
-                                        hudLatest.value(quickFrameLabel(cur, total))
+                                val playingNow = TimelineHub.tickSeen && TimelineHub.curMapPlaying
+                                if (axis == 1) {
+                                    if (playingNow) accY = 0f   // 播放中不抢帧
+                                    // 上滑(负 dy) = 下一帧; 下滑 = 上一帧; 每 10dp 切一帧
+                                    while (!playingNow && accY <= -stepPx) {
+                                        accY += stepPx
+                                        if (cur < total - 1) {
+                                            cur++
+                                            TimelineHub.curFrame = cur
+                                            selectLatest.value(cur)
+                                            hudLatest.value(quickFrameLabel(cur, total))
+                                        }
+                                    }
+                                    while (!playingNow && accY >= stepPx) {
+                                        accY -= stepPx
+                                        if (cur > 0) {
+                                            cur--
+                                            TimelineHub.curFrame = cur
+                                            selectLatest.value(cur)
+                                            hudLatest.value(quickFrameLabel(cur, total))
+                                        }
+                                    }
+                                } else if (axis == 2) {
+                                    // 右滑(dx>0) = 下一层; 左滑 = 上一层; 每 10dp 切一层
+                                    while (accX >= stepPx) {
+                                        accX -= stepPx
+                                        if (curL < totalL - 1) {
+                                            curL++
+                                            TimelineHub.curLayer = curL
+                                            selectLayerLatest.value(curL)
+                                            hudLatest.value(quickLayerLabel(curL, totalL))
+                                        }
+                                    }
+                                    while (accX <= -stepPx) {
+                                        accX += stepPx
+                                        if (curL > 0) {
+                                            curL--
+                                            TimelineHub.curLayer = curL
+                                            selectLayerLatest.value(curL)
+                                            hudLatest.value(quickLayerLabel(curL, totalL))
+                                        }
                                     }
                                 }
                             } else {
+                                lastX = ch.position.x
                                 lastY = ch.position.y
                             }
                         }
@@ -2309,6 +2360,10 @@ private fun TimelineQuickFrameButton(
 private fun quickFrameLabel(cur: Int, total: Int): String =
     i18n("帧 ${cur + 1}/$total", "Frame ${cur + 1}/$total",
         "Bingkai ${cur + 1}/$total", "Кадр ${cur + 1}/$total")
+
+private fun quickLayerLabel(cur: Int, total: Int): String =
+    i18n("层 ${cur + 1}/$total", "Layer ${cur + 1}/$total",
+        "Lapisan ${cur + 1}/$total", "Слой ${cur + 1}/$total")
 
 @Composable
 private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit,
