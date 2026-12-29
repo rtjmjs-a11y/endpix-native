@@ -136,11 +136,42 @@ object MapInput {
     // 触发器选择锁定(layer,id): layer<0/id<=0 = 自由模式
     var trigLock: ((Int, Int) -> Unit)? = null
     var centerOn: ((Float, Float, Boolean) -> Unit)? = null
+    // 地块吸色器: 屏幕坐标 → 地图该处最上层地块 id (无地块返回 0)
+    var pickTile: ((Float, Float) -> Int)? = null
 }
 
 private suspend fun PointerInputScope.mapGestures() {
     awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false)
+        // 地块吸色器模式: 单指轻点地图吸取该处地块到长按的右侧槽位; 拖动/双指取消吸色, 不落笔
+        if (MapHub.tilePickSlot >= 0) {
+            val slop = viewConfiguration.touchSlop
+            var moved = false
+            var multi = false
+            var upX = first.position.x
+            var upY = first.position.y
+            while (true) {
+                val ev = awaitPointerEvent()
+                val pressed = ev.changes.count { it.pressed }
+                if (pressed >= 2) multi = true
+                val ch = ev.changes.firstOrNull { it.id == first.id } ?: ev.changes.firstOrNull()
+                if (ch != null) {
+                    upX = ch.position.x; upY = ch.position.y
+                    if ((ch.position - first.position).getDistance() > slop) moved = true
+                    if (!ch.pressed) break
+                }
+                if (pressed == 0) break
+                ev.changes.forEach { it.consume() }
+            }
+            if (!moved && !multi && MapHub.tilePickSlot >= 0) {
+                val tid = try { MapInput.pickTile?.invoke(upX, upY) ?: 0 } catch (_: Throwable) { 0 }
+                if (tid > 0) MapHub.applyPickedTile(tid)
+                // 没吸到地块(空白/出界)时保持吸色模式, 可继续点
+            } else {
+                MapHub.cancelTilePick()
+            }
+            return@awaitEachGesture
+        }
         val hand = MapHub.tool == 4
         var painting = !hand
         var downSent = false

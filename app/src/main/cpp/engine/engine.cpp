@@ -768,6 +768,25 @@ bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
     return ok;
 }
 
+int Engine::mapPickTileSync(float sx, float sy) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncPickedOut_ = 0;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return 0;
+        queue_.push_back({171, sx, sy, 0.0f});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(2), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    const int out = ok ? mapSyncPickedOut_ : 0;
+    mapSyncWait_ = false;
+    return out;
+}
+
 bool Engine::mapExportTmxSync(const std::string& path) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
@@ -4739,6 +4758,37 @@ void Engine::handleMapAction(const Ev& e) {
         mapViewDirty_ = true;
         {
             std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
+        return;
+    }
+    if (e.action == 171) {   // 地图吸色器: 屏幕坐标 → 可见最上层地块 id (草稿模式取草稿层)
+        int pid = 0;
+        if (mapDoc_.layerCount > 0) {
+            float fcx = 0.f, fcy = 0.f;
+            display_.screenToCanvasF(e.x, e.y, &fcx, &fcy);
+            const int tx = (int)std::floor(fcx / (float)std::max(1, mapDoc_.tileW));
+            const int ty = (int)std::floor(fcy / (float)std::max(1, mapDoc_.tileH));
+            if (mapScratchMode_) {
+                if (tx >= 0 && ty >= 0 && tx < mapDoc_.scratchW && ty < mapDoc_.scratchH)
+                    pid = (int)mapDoc_.get(MapDoc::SCRATCH_LAYER, tx, ty);
+            } else if (tx >= 0 && ty >= 0 && tx < mapDoc_.wTiles && ty < mapDoc_.hTiles) {
+                const int mode = mapLayerViewMode_.load();
+                for (int l = mapDoc_.layerCount - 1; l >= 0; l--) {
+                    if (mode == 1 && l > mapDoc_.activeLayer) continue;
+                    if (mode == 2 && l != mapDoc_.activeLayer) continue;
+                    const MapDoc::Layer& lay = mapDoc_.layers[(size_t)l];
+                    if (lay.type != 0 || !lay.visible || lay.opacity <= 0.001f) continue;
+                    const uint32_t id = mapDoc_.get(l, tx, ty);
+                    if (id) { pid = (int)id; break; }
+                }
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncPickedOut_ = pid;
             mapSyncOk_ = true;
             mapSyncDone_ = true;
         }
@@ -8816,8 +8866,8 @@ void Engine::drainInput() {
             break;
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
-        if (e.action >= 110 && e.action <= 167 && e.action != 141 && e.action != 142 &&
-            e.action != 145 && e.action != 146) { handleMapAction(e); continue; }
+        if ((e.action >= 110 && e.action <= 167 && e.action != 141 && e.action != 142 &&
+            e.action != 145 && e.action != 146) || e.action == 171) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;

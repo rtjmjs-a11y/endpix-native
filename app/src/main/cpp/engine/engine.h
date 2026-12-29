@@ -239,6 +239,8 @@ public:
     bool mapScratchLoadSync(const std::string& path);
     // 组装块草稿网格快照: 返回 [w,h,count, idx,id,...] (稀疏非空格)
     bool mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out);
+    // 吸色器: 查询屏幕坐标处可见的最上层地块 id (草稿模式取草稿层; 无地块返回 0)
+    int mapPickTileSync(float sx, float sy);
     // 组装块分层叠加显示: 加载活动层下方/上方的只读 EPS 层(按 bottom->top 顺序)
     bool mapSetAssembleOverlaysSync(std::vector<std::string> below, std::vector<std::string> above);
     void requestMapLayer(int op, int layer, int value) {
@@ -1183,6 +1185,7 @@ private:
     std::string mapSyncPath_;
     int mapSyncGridW_ = 0, mapSyncGridH_ = 0;
     std::vector<int32_t> mapSyncGridOut_;
+    int mapSyncPickedOut_ = 0;
     std::vector<uint8_t> mapSyncPngOut_;
     std::vector<std::string> mapOverlayBelowReq_, mapOverlayAboveReq_;
     void handleMapAction(const Ev& e);

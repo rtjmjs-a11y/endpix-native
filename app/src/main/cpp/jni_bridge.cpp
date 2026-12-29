@@ -2432,6 +2432,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapPicked(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapPickTile(JNIEnv*, jobject, jfloat sx, jfloat sy) {
+    return gEngine ? (jint)gEngine->mapPickTileSync((float)sx, (float)sy) : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapUndoCount(JNIEnv*, jobject) {
     return gEngine ? (jint)gEngine->mapUndoCount() : 0;
 }

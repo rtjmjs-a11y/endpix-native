@@ -6,9 +6,11 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -535,7 +538,8 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
                     tileW = tw,
                     tileH = th,
                     tileId = id,
-                    auto = autoIds.contains(id)
+                    auto = autoIds.contains(id),
+                    slotIndex = i
                 )
             } else {
                 // 空槽位保持 3 个快捷按钮的排列稳定; 没有图集时点它直接进图集总览
@@ -629,6 +633,7 @@ private fun mapTileHasPixels(bmp: Bitmap, x0: Int, y0: Int, tileW: Int, tileH: I
     return false
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MapTileCell(
     img: ImageBitmap,
@@ -638,8 +643,15 @@ private fun MapTileCell(
     tileH: Int,
     tileId: Int,
     auto: Boolean = false,
+    slotIndex: Int = -1,
 ) {
     val selected = MapHub.selectedTile == tileId
+    // 长按进入地块吸色器: 该槽位白色外框缓慢闪烁(帧驱动), 直到吸到地块/取消/切走;
+    // 吸色期间该槽位不一定仍是选中地块, 也照样闪.
+    val picking = slotIndex >= 0 && MapHub.tilePickSlot == slotIndex
+    val blink = rememberSlowBlinkPhase(picking)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pressSrc = remember { MutableInteractionSource() }
     val autoFill = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
@@ -660,17 +672,41 @@ private fun MapTileCell(
         Modifier.size(EpLayout.btn)
             .epButtonSurface(Ep.Panel2, RoundedCornerShape(2.dp), 4.dp)
             .border(
-                if (selected) 2.dp else 1.dp,
-                if (selected) Color.White else Ep.Line,
+                if (picking || selected) 2.dp else 1.dp,
+                when {
+                    // 吸色中: 静态边让位, 白色闪烁外框在绘制阶段画(只重绘不重组)
+                    picking -> Color.Transparent
+                    selected -> Color.White
+                    else -> Ep.Line
+                },
                 RoundedCornerShape(2.dp)
             )
-            .epClickable(interactionSource = null, indication = null) {
-                // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
-                if (selected) {
-                    MapHub.showTilesetOverview = true
-                    MapHub.showToolSub = false
-                } else MapHub.chooseTile(tileId)
+            .drawWithContent {
+                drawContent()
+                if (picking) drawSlowBlinkFrame(blink.floatValue, 2.dp, 2.dp)
             }
+            .combinedClickable(
+                interactionSource = pressSrc,
+                indication = null,
+                onLongClick = {
+                    // 长按: 进入/切换地块吸色器; 再长按同一槽位=取消
+                    haptics.performHapticFeedback(
+                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    if (MapHub.tilePickSlot == slotIndex) MapHub.cancelTilePick()
+                    else MapHub.beginTilePick(slotIndex)
+                },
+                onClick = {
+                    UiFeedback.button()
+                    if (MapHub.tilePickSlot >= 0) {
+                        // 吸色中点任意槽位只取消吸色, 不切地块/不进图集总览
+                        MapHub.cancelTilePick()
+                    } else if (selected) {
+                        // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
+                        MapHub.showTilesetOverview = true
+                        MapHub.showToolSub = false
+                    } else MapHub.chooseTile(tileId)
+                }
+            )
     ) {
         Canvas(Modifier.fillMaxSize().padding(3.dp)) {
             val availW = size.width

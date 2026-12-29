@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
@@ -607,6 +608,7 @@ fun MainScreen(
                     showPaletteDialog = true
                     ReplayHub.log(i18n("打开调色板"))
                 },
+                picking = picking,
                 paletteMaxH = rememberPaletteMaxH(),
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = EpLayout.edge)
                     // 6 色整格盘与工具栏一起上下移动; 18/32 色保持居中
@@ -2068,10 +2070,14 @@ private fun ColorColumn(
     colors: IntArray, brushColor: Int, selectedIdx: Int,
     onColor: (Int, Int) -> Unit, onSelectedTap: () -> Unit,
     onLongPress: () -> Unit = {},
+    picking: Boolean = false,
     paletteMaxH: Dp = 600.dp,
     modifier: Modifier = Modifier,
 ) {
     if (ReplayHub.visible) return
+    // 取色器/两色混合取色进行中: 选中色块的白色外框缓慢闪烁(与地图地块槽同款节奏), 帧驱动不依赖系统动画时长
+    val blinkOn = picking && selectedIdx in colors.indices
+    val blink = rememberSlowBlinkPhase(blinkOn)
     // 6 色=43.5dp 与工具栏6键块等高(276dp, 同一偏移一起移动); 18 色=半格; 32 色=小格可滚动
     val small = colors.size > 18
     val cellH = when {
@@ -2088,6 +2094,7 @@ private fun ColorColumn(
     Column(modifier.then(colMod), verticalArrangement = Arrangement.spacedBy(gap)) {
         colors.forEachIndexed { i, c ->
             val selected = i == selectedIdx
+            val blinking = blinkOn && selected
             val shown = if (selected) brushColor else c
             val src = remember(i) { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val border by androidx.compose.animation.animateColorAsState(
@@ -2098,7 +2105,8 @@ private fun ColorColumn(
                 Modifier.width(EpLayout.swatch).height(cellH)
                     .epSoftShadow(RoundedCornerShape(2.dp), elevation = 5.dp)
                     .background(Color(shown))
-                    .border(2.dp, border, RoundedCornerShape(2.dp))
+                    // 闪烁时静态边让位, 白色外框在绘制阶段画(只重绘不重组); 其余情况保持原样
+                    .border(2.dp, if (blinking) Color.Transparent else border, RoundedCornerShape(2.dp))
                     .combinedClickable(
                         interactionSource = src,
                         indication = null,
@@ -2106,6 +2114,10 @@ private fun ColorColumn(
                         onLongClick = onLongPress,
                     )
                     .pressScale(src, pressedScale = 0.92f)
+                    .drawWithContent {
+                        drawContent()
+                        if (blinking) drawSlowBlinkFrame(blink.floatValue, 2.dp, 2.dp)
+                    }
             )
         }
     }

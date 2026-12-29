@@ -239,6 +239,8 @@ object MapHub {
     var lastDrawTool by mutableIntStateOf(0)
     var selectedTile by mutableIntStateOf(0)
     var pickedTile by mutableIntStateOf(0)
+    // 地图地块吸色器: 长按右侧快捷地块槽后进入, >=0 = 正在吸色要写入的槽位 (0..2), -1=未吸色
+    var tilePickSlot by mutableIntStateOf(-1)
     // 画笔/橡皮方形大小(格): 1..8, 只作用于地图画笔/橡皮
     var brushSize by mutableIntStateOf(1)
     var eraseSize by mutableIntStateOf(1)
@@ -623,6 +625,7 @@ object MapHub {
         else if (v == 8) changeTilingMode(1)
         if (v != 4) lastDrawTool = v
         tool = v
+        tilePickSlot = -1
         onToolChanged?.invoke(tool)
     }
 
@@ -657,6 +660,7 @@ object MapHub {
         if (t == draftKind) return
         val prev = draftKind
         draftKind = t
+        tilePickSlot = -1
         syncDraftDims()
         showTilingObjects = false
         showExtraTilesets = false
@@ -1916,6 +1920,7 @@ object MapHub {
 
     /** 切地图标签/新建: 从标签 JSON 恢复平铺对象并刷新 AUTO 标记/启用模板. */
     fun loadTilingObjects(tab: MapTabInfo?) {
+        tilePickSlot = -1
         tilingObjects.clear()
         centerTypes.clear()
         tsTileProps = TileTsProps.fromJson(tab?.tilePropsJson)
@@ -2868,6 +2873,7 @@ object MapHub {
         if (key == quickRailKey) return
         quickRailKey = key
         quickRailIds = base
+        tilePickSlot = -1
     }
 
     fun chooseTile(id: Int) {
@@ -2889,6 +2895,38 @@ object MapHub {
             }
         }
         onTileChanged?.invoke(selectedTile)
+    }
+
+    /** 长按右侧地块槽: 进入地块吸色器模式(再次长按/点槽位可取消). */
+    fun beginTilePick(slot: Int) {
+        if (slot !in 0 until 3) return
+        tilePickSlot = slot
+        showTilesetOverview = false
+        showToolSub = false
+        showLayers = false
+        showTilingObjects = false
+        showExtraTilesets = false
+        showSettingsMenu = false
+        showMoreTools = false
+        showAdjust = false
+        showWorkspaceSwitch = false
+    }
+
+    fun cancelTilePick() {
+        tilePickSlot = -1
+    }
+
+    /** 点击地图吸到地块: 写入目标槽位并选中该地块; tid<=0 时返回 false 并保持吸色模式. */
+    fun applyPickedTile(tid: Int): Boolean {
+        val slot = tilePickSlot
+        if (slot < 0 || tid <= 0) return false
+        tilePickSlot = -1
+        val cur = quickRailIds.toMutableList()
+        while (cur.size <= slot) cur.add(0)
+        cur[slot] = tid
+        quickRailIds = cur
+        chooseTile(tid)
+        return true
     }
 
     /** 手工 PNG/base64/LDtk/追加地块没有分块时, 用一块覆盖整张 atlas. */

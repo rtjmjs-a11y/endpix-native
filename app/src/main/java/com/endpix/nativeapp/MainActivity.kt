@@ -4495,6 +4495,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) nativeMapSetEraseSize(v)
         }
         hub.onRefresh = { refreshMapInfo() }
+        // 地块吸色器: 屏幕坐标 → 该处可见最上层地块 id
+        com.endpix.nativeapp.ui.MapInput.pickTile = { x, y ->
+            if (started) try { nativeMapPickTile(x, y) } catch (_: Throwable) { 0 } else 0
+        }
         com.endpix.nativeapp.ui.MapInput.down = { x, y ->
             if (started) nativeTouch(0, x, y, android.os.SystemClock.uptimeMillis())
         }
@@ -12525,6 +12529,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSaveHistoryAsync(path: String)
     private external fun nativeMapDirty(): Boolean
     private external fun nativeMapPicked(): Int
+    private external fun nativeMapPickTile(sx: Float, sy: Float): Int
     private external fun nativeMapUndoCount(): Int
     private external fun nativeMapRedoCount(): Int
     private external fun nativeMapLayerInfo(): IntArray?
