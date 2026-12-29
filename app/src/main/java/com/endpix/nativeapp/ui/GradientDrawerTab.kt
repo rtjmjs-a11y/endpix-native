@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,33 +14,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -50,249 +49,232 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// ===== 抽屉「渐变」页: 多色标 + 类型/角度 + 色阶/抖动 + 预设, 改一项立刻预览 =====
-// 原生接口: SelOps.gradient(type, angleDeg, steps, dither, colors, positions, commit)
-//   type 0=线性 1=径向 2=角度 3=菱形; steps 0/1=平滑 >=2=色阶; dither 0 无 /1 棋盘 /2 2×2 /3 4×4 /4 8×8
+// ===== 抽屉「渐变」页(无选区时可用): 给当前调色板生成可用颜色 =====
+// 流程: 「+ 添加颜色」→ 项目 HSV 调色板选色 → 颜色成为渐变锚点(按加入顺序)
+//       → 按锚点顺序等间距插值出 N 个色阶 → 「替换色板 / 追加到色板」写进当前调色板
+// 约束: 颜色只能来自 HSV 板(没有 HEX 输入, 没有预置方案); 不碰画布/选区, 不调用 SelOps.gradient。
 
-private const val GRAD_MIN_STOPS = 2
-private const val GRAD_MAX_STOPS = 5
+private const val PG_MIN_ANCHORS = 2      // 至少 2 个锚点才能生成渐变
+private const val PG_MAX_ANCHORS = 12     // 锚点上限(横向可滚动)
+private const val PG_MIN_STEPS = 2
+private const val PG_MAX_STEPS = 16
+private const val PG_PAL_MIN = 6          // 调色板最少格数(与 Palette.kt 一致)
+private const val PG_PAL_MAX = 60         // 调色板最多格数
 
-/** 单个色标: pos=0..1 位置, color=ARGB(始终强制不透明). */
-private data class GradStop(val pos: Float, val color: Int)
-
-private class GradPreset(val label: String, val colors: IntArray, val positions: FloatArray)
-
-/** 强制不透明: 渐变只按色标颜色铺满选区, 半透明色标没有意义. */
-private fun gradOpaque(c: Int): Int = (c and 0x00FFFFFF) or 0xFF000000.toInt()
-
-private fun gradHex(c: Int): String = String.format(
+private fun pgHex(c: Int): String = String.format(
     "#%02X%02X%02X", (c shr 16) and 255, (c shr 8) and 255, c and 255
 )
 
-/** 与原生同款递归 Bayer 阈值(0..1). */
-private fun gradBayerThreshold(x: Int, y: Int, n: Int): Float {
-    var v = 0
-    var size = 2
-    while (size <= n) {
-        val half = size shr 1
-        val xb = (x and half) != 0
-        val yb = (y and half) != 0
-        val q = if (xb) (if (yb) 1 else 2) else (if (yb) 3 else 0)
-        v = v * 4 + q
-        size = size shl 1
-    }
-    return (v + 0.5f) / (n * n).toFloat()
-}
-
-private fun gradDitherThreshold(mode: Int, x: Int, y: Int): Float = when (mode) {
-    1 -> if (((x + y) and 1) != 0) 0.75f else 0.25f
-    2 -> gradBayerThreshold(x, y, 2)
-    3 -> gradBayerThreshold(x, y, 4)
-    4 -> gradBayerThreshold(x, y, 8)
-    else -> 0f
-}
-
-/** 与原生一致的色阶 + 有序抖动量化, 返回量化后的 t. */
-private fun gradQuantize(t: Float, steps: Int, dither: Int, x: Int, y: Int): Float {
-    if (steps < 2) return t
-    val f = t.coerceIn(0f, 0.999999f) * steps
-    var band = f.toInt()
-    val frac = f - band
-    if (dither > 0 && frac > 0f && frac > gradDitherThreshold(dither, x, y)) band++
-    band = band.coerceIn(0, steps - 1)
-    return (band + 0.5f) / steps
-}
-
-private fun gradLerp(a: Int, b: Int, u: Float): Int {
+/** 两个锚点之间插值: RGB 线性(默认) / Lab 感知; alpha 一律线性保留. */
+private fun pgMix(a: Int, b: Int, u: Float, lab: Boolean): Int {
     val uu = u.coerceIn(0f, 1f)
-    fun ch(s: Int): Int {
-        val x = (a shr s) and 255
-        val y = (b shr s) and 255
-        return (x + (y - x) * uu).roundToInt().coerceIn(0, 255)
+    val a0 = (a ushr 24) and 255
+    val b0 = (b ushr 24) and 255
+    val alpha = (a0 + (b0 - a0) * uu).roundToInt().coerceIn(0, 255)
+    if (!lab) {
+        fun ch(s: Int): Int {
+            val x = (a shr s) and 255
+            val y = (b shr s) and 255
+            return (x + (y - x) * uu).roundToInt().coerceIn(0, 255)
+        }
+        return (alpha shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
-    return 0xFF000000.toInt() or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    val la = FloatArray(3)
+    val lb = FloatArray(3)
+    LabColor.rgbToLab(a, la)
+    LabColor.rgbToLab(b, lb)
+    val l = la[0] + (lb[0] - la[0]) * uu
+    val aa = la[1] + (lb[1] - la[1]) * uu
+    val bb = la[2] + (lb[2] - la[2]) * uu
+    val rgb = FloatArray(3)
+    LabColor.toRgbRaw(l, aa, bb, rgb)
+    val opaque = LabColor.clamped(l, aa, bb, rgb)
+    return (alpha shl 24) or (opaque and 0xFFFFFF)
 }
 
-/** 按位置升序的色标上取色(首尾之外钳制到首/尾色), 与原生 sample 一致. */
-private fun gradSampleSorted(sorted: List<GradStop>, t: Float): Int {
-    if (sorted.isEmpty()) return 0xFF000000.toInt()
-    if (t <= sorted.first().pos) return gradOpaque(sorted.first().color)
-    if (t >= sorted.last().pos) return gradOpaque(sorted.last().color)
-    var k = 0
-    for (i in 0 until sorted.size - 1) {
-        if (t >= sorted[i].pos && t <= sorted[i + 1].pos) { k = i; break }
-    }
-    val a = sorted[k]
-    val b = sorted[k + 1]
-    val u = if (b.pos > a.pos) (t - a.pos) / (b.pos - a.pos) else 1f
-    return gradLerp(a.color, b.color, u)
+/**
+ * 锚点按加入顺序均匀分布在 0%..100%, 在 t(0..1) 处取色.
+ * 预览条和最终写入调色板的色阶都走这个函数 → 所见即所得.
+ */
+private fun pgSample(anchors: List<Int>, t: Float, lab: Boolean): Int {
+    if (anchors.isEmpty()) return 0
+    if (anchors.size == 1) return anchors[0]
+    val n = anchors.size
+    val f = t.coerceIn(0f, 1f) * (n - 1)
+    val i = f.toInt().coerceIn(0, n - 2)
+    return pgMix(anchors[i], anchors[i + 1], f - i, lab)
 }
 
-/** 默认色标: 画笔色 → 深色(画笔偏亮时) / 白色(画笔偏暗时). */
-private fun gradDefaultStops(brush: Int): List<GradStop> {
-    val c = gradOpaque(brush)
-    val lum = (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) +
-            0.114f * (c and 255)) / 255f
-    val end = if (lum < 0.45f) 0xFFFFFFFF.toInt() else 0xFF14181F.toInt()
-    return listOf(GradStop(0f, c), GradStop(1f, end))
+/** 生成 steps 个等间距色阶(首=第一个锚点, 尾=最后一个锚点), 含 alpha. */
+private fun pgGenerate(anchors: List<Int>, steps: Int, lab: Boolean): IntArray {
+    if (anchors.isEmpty()) return IntArray(0)
+    val n = steps.coerceIn(PG_MIN_STEPS, PG_MAX_STEPS)
+    if (anchors.size == 1) return IntArray(n) { anchors[0] }
+    return IntArray(n) { i -> pgSample(anchors, i.toFloat() / (n - 1), lab) }
 }
 
-private fun gradTypeLabel(type: Int): String = when (type) {
-    0 -> i18n("线性", "Linear", "Linier", "Линейный")
-    1 -> i18n("径向", "Radial", "Radial", "Радиальный")
-    2 -> i18n("角度", "Angular", "Sudut", "Конусный")
-    else -> i18n("菱形", "Diamond", "Belah", "Ромб")
-}
-
-private fun gradPresets(): List<GradPreset> = listOf(
-    GradPreset(
-        i18n("日落", "Sunset", "Senja", "Закат"),
-        intArrayOf(0xFFFF6A3D.toInt(), 0xFFFFC46B.toInt(), 0xFF8E3A7E.toInt()),
-        floatArrayOf(0f, 0.5f, 1f)
-    ),
-    GradPreset(
-        i18n("海洋", "Ocean", "Samudra", "Океан"),
-        intArrayOf(0xFF0B2A6F.toInt(), 0xFF1E88E5.toInt(), 0xFF7FE7FF.toInt()),
-        floatArrayOf(0f, 0.55f, 1f)
-    ),
-    GradPreset(
-        i18n("火焰", "Fire", "Api", "Огонь"),
-        intArrayOf(0xFF2A0808.toInt(), 0xFFD8321E.toInt(), 0xFFFF9A1F.toInt(), 0xFFFFF2A8.toInt()),
-        floatArrayOf(0f, 0.4f, 0.75f, 1f)
-    ),
-    GradPreset(
-        i18n("森林", "Forest", "Hutan", "Лес"),
-        intArrayOf(0xFF0B2E13.toInt(), 0xFF2E7D32.toInt(), 0xFFA8E063.toInt()),
-        floatArrayOf(0f, 0.5f, 1f)
-    ),
-    GradPreset(
-        i18n("冰霜", "Frost", "Es", "Мороз"),
-        intArrayOf(0xFFEAF6FF.toInt(), 0xFF7CC8F8.toInt(), 0xFF2A6FB0.toInt()),
-        floatArrayOf(0f, 0.5f, 1f)
-    ),
-    GradPreset(
-        i18n("灰阶", "Gray", "Abu", "Серый"),
-        intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
-        floatArrayOf(0f, 1f)
-    ),
-)
+/** 半透明色块底下画棋盘格(不透明色直接跳过). */
+private fun pgAlphaChecker(color: Int, cell: Float = 6f): Modifier =
+    if (((color ushr 24) and 0xFF) < 255) {
+        Modifier.drawBehind {
+            val ca = Color(0xFF3A3F48)
+            val cb = Color(0xFF2A2E35)
+            var y = 0f
+            var row = 0
+            while (y < size.height) {
+                var x = 0f
+                var col = 0
+                while (x < size.width) {
+                    drawRect(
+                        if ((row + col) and 1 == 0) ca else cb,
+                        Offset(x, y),
+                        Size(minOf(cell, size.width - x), minOf(cell, size.height - y))
+                    )
+                    x += cell; col++
+                }
+                y += cell; row++
+            }
+        }
+    } else Modifier
 
 @Composable
-internal fun GradientTab(brushColor: Int) {
-    val stops = remember { gradDefaultStops(brushColor).toMutableStateList() }
-    var sel by remember { mutableIntStateOf(0) }
-    var type by remember { mutableIntStateOf(0) }
-    var angle by remember { mutableFloatStateOf(0f) }
-    var steps by remember { mutableIntStateOf(0) }
-    var dither by remember { mutableIntStateOf(0) }
-    var presetOn by remember { mutableIntStateOf(-1) }
+internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
+    // anchors: 锚点颜色(ARGB), 按加入顺序; 由 SelectionDrawer 持有(切 tab 不丢, 关抽屉即清空)
+    // 初始为空 —— 颜色只能从 HSV 板添加
+    var sel by remember { mutableIntStateOf(-1) }
+    var steps by remember { mutableIntStateOf(8) }
+    var lab by remember { mutableStateOf(false) }
     var hsvOpen by remember { mutableStateOf(false) }
-    var hsvIdx by remember { mutableIntStateOf(0) }
-    var hsvBefore by remember { mutableIntStateOf(0) }
-    var hint by remember { mutableStateOf("") }
+    var hsvIdx by remember { mutableIntStateOf(-1) }          // -1=新增, >=0=改第几个锚点
+    var hsvBefore by remember { mutableIntStateOf(0xFFFFFFFF.toInt()) }
+    var hsvLast by remember { mutableIntStateOf(0xFFFFFFFF.toInt()) }
+    var status by remember { mutableStateOf("") }
+    var statusSeq by remember { mutableIntStateOf(0) }
 
-    val presets = gradPresets()
-    val idx = sel.coerceIn(0, (stops.size - 1).coerceAtLeast(0))
-    val cur = stops[idx]
-
-    fun push(commit: Boolean = false) {
-        val sorted = stops.sortedBy { it.pos }
-        val cols = IntArray(sorted.size) { gradOpaque(sorted[it].color) }
-        val pos = FloatArray(sorted.size) { sorted[it].pos.coerceIn(0f, 1f) }
-        SelOps.gradient?.invoke(type, angle, steps, dither, cols, pos, commit)
-        if (!commit) SelDrawer.dirty = true
+    fun say(text: String) {
+        status = text
+        statusSeq++
     }
 
-    fun moveStop(i: Int, p: Float) {
-        if (i !in stops.indices) return
-        val np = p.coerceIn(0f, 1f)
-        if (abs(stops[i].pos - np) < 0.001f) return
-        stops[i] = stops[i].copy(pos = np)
-        presetOn = -1
-        push()
-    }
-
-    fun addStopAt(p: Float): Int {
-        if (stops.size >= GRAD_MAX_STOPS) return -1
-        val np = p.coerceIn(0f, 1f)
-        stops.add(GradStop(np, gradSampleSorted(stops.sortedBy { it.pos }, np)))
-        val i = stops.size - 1
-        sel = i
-        presetOn = -1
-        push()
-        return i
-    }
-
-    /** 「+ 色标」: 插在当前色标和最近邻之间, 颜色取插值. */
-    fun addStopMid(): Int {
-        val p0 = stops[idx].pos
-        val other = stops.filterIndexed { k, s -> k != idx }.minByOrNull { abs(it.pos - p0) }
-        var p = if (other != null) (p0 + other.pos) / 2f else p0
-        if (abs(p - p0) < 0.02f) p = if (p0 < 0.5f) p0 + 0.1f else p0 - 0.1f
-        return addStopAt(p)
-    }
-
-    fun removeSel() {
-        if (stops.size <= GRAD_MIN_STOPS) return
-        stops.removeAt(idx)
-        sel = (idx - 1).coerceAtLeast(0)
-        presetOn = -1
-        push()
-    }
-
-    fun applyPreset(pi: Int) {
-        val p = presets.getOrNull(pi) ?: return
-        stops.clear()
-        val n = p.colors.size
-        for (k in 0 until n) {
-            val pp = if (k < p.positions.size) p.positions[k]
-                     else k.toFloat() / (n - 1).coerceAtLeast(1)
-            stops.add(GradStop(pp.coerceIn(0f, 1f), gradOpaque(p.colors[k])))
+    LaunchedEffect(statusSeq) {
+        if (statusSeq > 0) {
+            delay(2800)
+            status = ""
         }
-        sel = 0
-        presetOn = pi
-        push()
     }
 
-    fun pickDither(nd: Int) {
-        if (nd > 0 && steps < 2) {
-            steps = 8
-            hint = i18n(
-                "抖动需色阶 ≥ 2，已自动设为 8 阶",
-                "Dither needs 2+ steps, set to 8",
-                "Dither butuh 2+ tingkat, diatur ke 8",
-                "Дизеринг требует 2+ ступеней, установлено 8"
+    val list = anchors.toList()
+    val idx = if (sel in list.indices) sel else -1
+    val out = pgGenerate(list, steps, lab)
+    val palCount = SidePalettePrefs.count.intValue.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
+    val room = (PG_PAL_MAX - palCount).coerceAtLeast(0)
+    val ready = list.size >= PG_MIN_ANCHORS && out.size >= PG_MIN_STEPS
+
+    fun openAdd() {
+        hsvIdx = -1
+        hsvBefore = anchors.lastOrNull() ?: 0xFFFFFFFF.toInt()
+        hsvLast = hsvBefore
+        hsvOpen = true
+    }
+
+    fun openEdit(i: Int) {
+        if (i !in anchors.indices) return
+        hsvIdx = i
+        sel = i
+        hsvBefore = anchors[i]
+        hsvLast = hsvBefore
+        hsvOpen = true
+    }
+
+    fun moveAnchor(i: Int, d: Int) {
+        val j = i + d
+        if (i !in anchors.indices || j !in anchors.indices) return
+        val c = anchors[i]
+        anchors[i] = anchors[j]
+        anchors[j] = c
+        sel = j
+    }
+
+    fun removeAnchor(i: Int) {
+        if (i !in anchors.indices) return
+        anchors.removeAt(i)
+        sel = if (anchors.isEmpty()) -1 else i.coerceAtMost(anchors.lastIndex)
+    }
+
+    fun applyToPalette(replace: Boolean) {
+        if (!ready) return
+        val cb = PaletteHub.onApplyGradient
+        if (cb == null) {
+            say(i18n(
+                "调色板接口未就绪",
+                "Palette hook is not ready",
+                "Kait palet belum siap",
+                "Хук палитры не готов"
+            ))
+            return
+        }
+        val before = SidePalettePrefs.count.intValue.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
+        cb(out.copyOf(), replace)
+        if (replace) {
+            val n = out.size.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
+            say(
+                if (out.size < PG_PAL_MIN) i18n(
+                    "已替换色板（${out.size} 色，不足 $PG_PAL_MIN 格用末色补齐）",
+                    "Palette replaced (${out.size} colors, padded to $PG_PAL_MIN with the last color)",
+                    "Palet diganti (${out.size} warna, diisi sampai $PG_PAL_MIN dengan warna terakhir)",
+                    "Палитра заменена (${out.size} цветов, дополнено до $PG_PAL_MIN последним цветом)"
+                ) else i18n(
+                    "已替换色板（$n 色）",
+                    "Palette replaced ($n colors)",
+                    "Palet diganti ($n warna)",
+                    "Палитра заменена ($n цветов)"
+                )
+            )
+        } else {
+            val add = minOf(out.size, (PG_PAL_MAX - before).coerceAtLeast(0))
+            say(
+                if (add < out.size) i18n(
+                    "已追加 $add 色（超出 $PG_PAL_MAX 格的 ${out.size - add} 色已忽略）",
+                    "Appended $add colors (${out.size - add} beyond $PG_PAL_MAX cells ignored)",
+                    "$add warna ditambahkan (${out.size - add} melebihi $PG_PAL_MAX sel diabaikan)",
+                    "Добавлено $add цветов (${out.size - add} сверх $PG_PAL_MAX ячеек пропущено)"
+                ) else i18n(
+                    "已追加 $add 色到调色板",
+                    "Appended $add colors to the palette",
+                    "$add warna ditambahkan ke palet",
+                    "В палитру добавлено $add цветов"
+                )
             )
         }
-        dither = nd
-        push()
     }
 
-    // 进页立刻按默认参数预览一次, 让用户先看到效果再调
-    LaunchedEffect(Unit) { push() }
-    LaunchedEffect(hint) {
-        if (hint.isNotEmpty()) { delay(2800); hint = "" }
-    }
-
+    // HSV 调色板: 唯一颜色来源.
+    //   onColor  : 拖动时实时回推(编辑模式直接改锚点做实时预览; 新增模式只记到 hsvLast, 不写锚点)
+    //   onConfirm: 只有点「确认」才触发 → 新增模式一定添加(颜色没动也加), 编辑模式保留当前颜色
+    //   onClose  : 只负责关闭; 「取消」/点外部由 onColor(before)+onClose / onDismissRequest 还原
     if (hsvOpen) {
-        val hi = hsvIdx.coerceIn(0, (stops.size - 1).coerceAtLeast(0))
         Dialog(
             onDismissRequest = {
-                if (hi in stops.indices) stops[hi] = stops[hi].copy(color = hsvBefore)
-                push()
+                if (hsvIdx >= 0 && hsvIdx in anchors.indices) anchors[hsvIdx] = hsvBefore
                 hsvOpen = false
             },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             HsvDialog(
-                current = stops[hi].color,
+                current = hsvBefore,
                 onColor = { c ->
-                    if (hi in stops.indices) stops[hi] = stops[hi].copy(color = gradOpaque(c))
-                    presetOn = -1
-                    push()
+                    hsvLast = c
+                    if (hsvIdx >= 0 && hsvIdx in anchors.indices) anchors[hsvIdx] = c
+                },
+                onConfirm = {
+                    if (hsvIdx >= 0) {
+                        if (hsvIdx in anchors.indices) anchors[hsvIdx] = hsvLast
+                    } else if (anchors.size < PG_MAX_ANCHORS) {
+                        anchors.add(hsvLast)
+                        sel = anchors.lastIndex
+                    }
                 },
                 onClose = { hsvOpen = false },
                 startMode = 0
@@ -300,359 +282,355 @@ internal fun GradientTab(brushColor: Int) {
         }
     }
 
-    Spacer(Modifier.height(7.dp))
-    GradBar(
-        stops = stops, sel = idx, steps = steps, dither = dither,
-        onGrab = { hit, p ->
-            if (hit >= 0) { sel = hit; hit } else addStopAt(p)
-        },
-        onDrag = { i, p -> moveStop(i, p) }
-    )
-
-    // ---- 色标编辑: 颜色块(HSV) + HEX + 添加/删除 ----
-    Spacer(Modifier.height(4.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(24.dp)
-                .background(Color(cur.color), RoundedCornerShape(5.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(5.dp))
-                .epClickable(interactionSource = null, indication = null) {
-                    hsvIdx = idx; hsvBefore = cur.color; hsvOpen = true
-                }
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(gradHex(cur.color), color = Ep.Text, fontSize = 9.sp, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        GradChip(
-            i18n("+ 色标", "+ Stop", "+ Titik", "+ Метка"),
-            on = false, enabled = stops.size < GRAD_MAX_STOPS
-        ) { addStopMid() }
-        Spacer(Modifier.width(4.dp))
-        GradChip(
-            i18n("删除", "Delete", "Hapus", "Удалить"),
-            on = false, enabled = stops.size > GRAD_MIN_STOPS
-        ) { removeSel() }
-    }
-
-    // ---- 选中色标位置 ----
-    Spacer(Modifier.height(3.dp))
-    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            i18n("位置", "Position", "Posisi", "Позиция"),
-            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-            modifier = Modifier.width(44.dp)
-        )
-        GradSlider(cur.pos, 0f, 1f, Modifier.weight(1f)) { v ->
-            moveStop(idx, (v * 100f).roundToInt() / 100f)
-        }
-        Spacer(Modifier.width(6.dp))
-        GradPill("${(cur.pos * 100f).roundToInt()}%")
-    }
-
-    Spacer(Modifier.height(5.dp))
-    GradDivider()
-    Spacer(Modifier.height(6.dp))
-
-    // ---- 类型 ----
-    GradLabel(i18n("类型", "Type", "Tipe", "Тип"))
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        for (t in 0..3) {
-            GradTypeChip(t, type == t, Modifier.weight(1f)) { type = t; push() }
-        }
-    }
-
-    // ---- 角度(径向忽略角度, 直接收起) ----
-    if (type != 1) {
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                i18n("角度", "Angle", "Sudut", "Угол"),
-                color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-                modifier = Modifier.width(44.dp)
-            )
-            GradSlider(angle, 0f, 359f, Modifier.weight(1f), snapInt = true) { v ->
-                val na = v.roundToInt().coerceIn(0, 359)
-                if (na != angle.roundToInt()) { angle = na.toFloat(); push() }
-            }
-            Spacer(Modifier.width(6.dp))
-            GradPill("${angle.roundToInt()}°")
-        }
-    }
-
-    Spacer(Modifier.height(5.dp))
-    GradDivider()
-    Spacer(Modifier.height(6.dp))
-
-    // ---- 色阶 ----
-    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            i18n("色阶", "Steps", "Tingkat", "Ступени"),
-            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-            modifier = Modifier.width(44.dp)
-        )
-        GradSlider(steps.toFloat(), 0f, 24f, Modifier.weight(1f), snapInt = true) { v ->
-            val n = v.roundToInt().coerceIn(0, 24)
-            val ns = if (n < 2) 0 else n
-            if (ns != steps) { steps = ns; push() }
-        }
-        Spacer(Modifier.width(6.dp))
-        GradPill(
-            if (steps < 2) i18n("平滑", "Smooth", "Halus", "Плавно")
-            else "$steps" + i18n(" 阶", " steps", " tingkat", " ступ."),
-            width = 56.dp
-        )
-    }
-
-    // ---- 抖动(仅色阶 >= 2 生效) ----
-    Spacer(Modifier.height(3.dp))
-    GradLabel(i18n("抖动", "Dither", "Dither", "Дизеринг"))
-    Row(
-        Modifier.fillMaxWidth().alpha(if (steps >= 2) 1f else 0.6f),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        val labels = listOf(
-            i18n("无", "None", "Tidak", "Нет"),
-            i18n("棋盘", "Checker", "Catur", "Шахм."),
-            "2×2", "4×4", "8×8"
-        )
-        for (d in labels.indices) {
-            GradChip(labels[d], on = dither == d, modifier = Modifier.weight(1f)) { pickDither(d) }
-        }
-    }
-    val note = when {
-        hint.isNotEmpty() -> hint
-        dither > 0 && steps < 2 -> i18n(
-            "色阶 ≥ 2 时抖动才生效",
-            "Dither works only with 2+ steps",
-            "Dither hanya berlaku pada 2+ tingkat",
-            "Дизеринг работает только при 2+ ступенях"
-        )
-        else -> ""
-    }
-    if (note.isNotEmpty()) {
-        Spacer(Modifier.height(3.dp))
-        Text(note, color = Ep.Sub, fontSize = 8.sp, maxLines = 2)
-    }
-
-    // ---- 预设 ----
-    Spacer(Modifier.height(5.dp))
-    GradDivider()
-    Spacer(Modifier.height(6.dp))
-    GradLabel(i18n("预设", "Presets", "Preset", "Пресеты"))
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        for (i in presets.indices) {
-            GradPresetChip(presets[i], presetOn == i, Modifier.weight(1f)) { applyPreset(i) }
-        }
-    }
-
-    // ---- 取消还原 / 确认应用 ----
-    Spacer(Modifier.height(7.dp))
-    GradDivider()
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "${stops.size}/$GRAD_MAX_STOPS " + i18n("色标", "stops", "titik", "меток"),
-            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
-        GradOutlineBtn(i18n("取消还原")) { cancelRestore() }
-        Spacer(Modifier.width(6.dp))
-        GradAccentBtn(i18n("确认应用")) {
-            push(commit = true)
-            SelDrawer.dirty = false
-            SelDrawer.open = false
-        }
-    }
-    Spacer(Modifier.height(2.dp))
-}
-
-/**
- * 渐变预览条 + 色标手柄:
- * - 条内按色标实时绘制(色阶/抖动按像素格还原, 与原生同一套阈值)
- * - 手柄可拖动改位置; 点空白处添加色标(最多 5 个)
- */
-@Composable
-private fun GradBar(
-    stops: SnapshotStateList<GradStop>, sel: Int, steps: Int, dither: Int,
-    onGrab: (Int, Float) -> Int, onDrag: (Int, Float) -> Unit,
-) {
-    val grabS by rememberUpdatedState(onGrab)
-    val dragS by rememberUpdatedState(onDrag)
-    val density = LocalDensity.current
-    val padPx = with(density) { 8.dp.toPx() }
-    val hitPx = with(density) { 13.dp.toPx() }
-
-    Column(
-        Modifier.fillMaxWidth()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val track = (size.width - padPx * 2f).coerceAtLeast(1f)
-                    fun posOf(x: Float) = ((x - padPx) / track).coerceIn(0f, 1f)
-                    var hit = -1
-                    var best = hitPx
-                    stops.forEachIndexed { i, s ->
-                        val d = abs(padPx + s.pos * track - down.position.x)
-                        if (d <= best) { best = d; hit = i }
-                    }
-                    val drag = grabS(hit, posOf(down.position.x))
-                    down.consume()
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) break
-                        if (drag >= 0) dragS(drag, posOf(ch.position.x))
-                        ch.consume()
-                    }
-                }
-            }
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(30.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val sorted = stops.sortedBy { it.pos }
-                val cols = 120
-                val rows = 10
-                val cw = size.width / cols
-                val chh = size.height / rows
-                val track = (size.width - padPx * 2f).coerceAtLeast(1f)
-                for (y in 0 until rows) {
-                    for (x in 0 until cols) {
-                        val t = (((x + 0.5f) * cw - padPx) / track).coerceIn(0f, 1f)
-                        val tq = gradQuantize(t, steps, dither, x, y)
-                        drawRect(
-                            Color(gradSampleSorted(sorted, tq)),
-                            Offset(x * cw, y * chh),
-                            Size(cw + 0.7f, chh + 0.7f)
+            Spacer(Modifier.height(6.dp))
+
+            val hint = when {
+                list.isEmpty() -> i18n(
+                    "还没有颜色：点「+ 添加颜色」从 HSV 调色板选色",
+                    "No colors yet: tap \"+ Add color\" and pick from the HSV palette",
+                    "Belum ada warna: ketuk \"+ Tambah warna\" lalu pilih dari palet HSV",
+                    "Цветов пока нет: нажмите «+ Добавить цвет» и выберите в палитре HSV"
+                )
+                list.size < PG_MIN_ANCHORS -> i18n(
+                    "至少需要 $PG_MIN_ANCHORS 个颜色才能生成渐变",
+                    "At least $PG_MIN_ANCHORS colors are needed to build a gradient",
+                    "Butuh minimal $PG_MIN_ANCHORS warna untuk membuat gradien",
+                    "Для градиента нужно минимум $PG_MIN_ANCHORS цвета"
+                )
+                else -> ""
+            }
+            if (hint.isNotEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                ) {
+                    Text(hint, color = Ep.Sub, fontSize = 9.sp, lineHeight = 12.sp)
+                }
+                Spacer(Modifier.height(5.dp))
+            }
+
+            // ---- 添加颜色(唯一入口: HSV 板) ----
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PgBigButton(
+                    label = i18n("+ 添加颜色", "+ Add color", "+ Tambah warna", "+ Добавить цвет"),
+                    enabled = list.size < PG_MAX_ANCHORS,
+                    accent = true,
+                    modifier = Modifier.weight(1f)
+                ) { openAdd() }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${list.size}/$PG_MAX_ANCHORS",
+                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                )
+                Spacer(Modifier.width(6.dp))
+                PgChip(
+                    i18n("清空", "Clear", "Bersihkan", "Очистить"),
+                    enabled = list.isNotEmpty()
+                ) { anchors.clear(); sel = -1 }
+            }
+
+            // ---- 锚点色块: 点一下只选中; 再点一次(已选中)才打开 HSV 改色 ----
+            Spacer(Modifier.height(5.dp))
+            if (list.isEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().height(34.dp)
+                        .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                        .border(1.dp, Ep.Line, RoundedCornerShape(5.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        i18n("颜色列表为空", "Color list is empty", "Daftar warna kosong", "Список цветов пуст"),
+                        color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    list.forEachIndexed { i, c ->
+                        Box(
+                            Modifier.size(34.dp)
+                                .then(pgAlphaChecker(c))
+                                .background(Color(c), RoundedCornerShape(5.dp))
+                                .border(
+                                    if (i == idx) 2.dp else 1.dp,
+                                    if (i == idx) Ep.Accent else Color.White.copy(alpha = 0.35f),
+                                    RoundedCornerShape(5.dp)
+                                )
+                                .epClickable(interactionSource = null, indication = null) {
+                                    if (i == idx) openEdit(i) else sel = i
+                                }
                         )
                     }
                 }
-            }
-        }
-        Canvas(Modifier.fillMaxWidth().height(22.dp)) {
-            val track = (size.width - padPx * 2f).coerceAtLeast(1f)
-            val cy = size.height * 0.45f
-            stops.forEachIndexed { i, s ->
-                val hx = padPx + s.pos * track
-                val on = i == sel
-                drawLine(
-                    Ep.Sub.copy(alpha = 0.6f), Offset(hx, 0f), Offset(hx, cy - 5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    if (idx >= 0) {
+                        val p = if (list.size > 1) (idx * 100f / (list.size - 1)).roundToInt() else 0
+                        "${pgHex(list[idx])} · " +
+                            i18n("位置", "Pos", "Posisi", "Позиция") + " $p%"
+                    } else i18n(
+                        "点色块选中，再点「改色」或再点一次改色",
+                        "Tap a swatch to select it, then tap Recolor or tap it again",
+                        "Ketuk swatch untuk memilih, lalu ketuk Ubah atau ketuk lagi",
+                        "Нажмите на образец, чтобы выбрать, затем «Изменить» или ещё раз"
+                    ),
+                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
                 )
-                if (on) drawCircle(Ep.Accent, 8.4.dp.toPx(), Offset(hx, cy))
-                drawCircle(Color(0xFF0B1016), 6.5.dp.toPx(), Offset(hx, cy))
-                drawCircle(Color(gradOpaque(s.color)), 5.1.dp.toPx(), Offset(hx, cy))
             }
-        }
-    }
-}
 
-/** 类型小图标: 线性=斜向箭头, 径向=同心圆, 角度=扇形, 菱形=菱形. */
-@Composable
-private fun GradTypeGlyph(type: Int, color: Color) {
-    Canvas(Modifier.size(12.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 1.2.dp.toPx()
-        when (type) {
-            0 -> {
-                drawLine(color, Offset(1.5f, h - 2f), Offset(w - 2.5f, 2.5f), strokeWidth = sw)
-                drawLine(color, Offset(w - 2.5f, 2.5f), Offset(w - 5.5f, 2.5f), strokeWidth = sw)
-                drawLine(color, Offset(w - 2.5f, 2.5f), Offset(w - 2.5f, 5.5f), strokeWidth = sw)
+            // ---- 选中锚点: 改色 / 顺序 / 删除 ----
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                PgChip(
+                    i18n("改色", "Recolor", "Ubah", "Изменить"),
+                    on = idx >= 0, enabled = idx >= 0, modifier = Modifier.weight(1f)
+                ) { openEdit(idx) }
+                PgChip(
+                    i18n("← 前移", "← Earlier", "← Maju", "← Раньше"),
+                    enabled = idx > 0, modifier = Modifier.weight(1f)
+                ) { moveAnchor(idx, -1) }
+                PgChip(
+                    i18n("后移 →", "Later →", "Mundur →", "Позже →"),
+                    enabled = idx >= 0 && idx < list.lastIndex, modifier = Modifier.weight(1f)
+                ) { moveAnchor(idx, 1) }
+                PgChip(
+                    i18n("删除", "Delete", "Hapus", "Удалить"),
+                    enabled = idx >= 0, modifier = Modifier.weight(1f)
+                ) { removeAnchor(idx) }
             }
-            1 -> {
-                drawCircle(color, radius = w * 0.42f, style = Stroke(sw))
-                drawCircle(color, radius = w * 0.14f)
-            }
-            2 -> {
-                drawArc(
-                    color, startAngle = -90f, sweepAngle = 250f, useCenter = false,
-                    topLeft = Offset(1f, 1f), size = Size(w - 2f, h - 2f), style = Stroke(sw)
+
+            Spacer(Modifier.height(6.dp))
+            PgDivider()
+            Spacer(Modifier.height(5.dp))
+
+            // ---- 色阶数量 ----
+            Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    i18n("色阶数量", "Steps", "Tingkat", "Ступеней"),
+                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
+                    modifier = Modifier.width(52.dp)
                 )
-                drawLine(color, Offset(w / 2f, h / 2f), Offset(w / 2f, 1f), strokeWidth = sw)
+                PgStepBtn("−", steps > PG_MIN_STEPS) {
+                    steps = (steps - 1).coerceAtLeast(PG_MIN_STEPS)
+                }
+                PgSlider(
+                    steps.toFloat(), PG_MIN_STEPS.toFloat(), PG_MAX_STEPS.toFloat(),
+                    Modifier.weight(1f), snapInt = true
+                ) { v ->
+                    val n = v.roundToInt().coerceIn(PG_MIN_STEPS, PG_MAX_STEPS)
+                    if (n != steps) steps = n
+                }
+                PgStepBtn("+", steps < PG_MAX_STEPS) {
+                    steps = (steps + 1).coerceAtMost(PG_MAX_STEPS)
+                }
+                Spacer(Modifier.width(4.dp))
+                PgPill("$steps", width = 26.dp)
             }
-            else -> {
-                val p = Path()
-                p.moveTo(w / 2f, 1f)
-                p.lineTo(w - 1f, h / 2f)
-                p.lineTo(w / 2f, h - 1f)
-                p.lineTo(1f, h / 2f)
-                p.close()
-                drawPath(p, color, style = Stroke(sw))
+
+            // ---- 插值方式 ----
+            Spacer(Modifier.height(3.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                PgChip(
+                    i18n("RGB 线性", "RGB linear", "RGB linear", "RGB линейный"),
+                    on = !lab, modifier = Modifier.weight(1f)
+                ) { lab = false }
+                PgChip(
+                    i18n("Lab 感知", "Lab perceptual", "Lab perseptual", "Lab перцептивный"),
+                    on = lab, modifier = Modifier.weight(1f)
+                ) { lab = true }
             }
-        }
-    }
-}
 
-@Composable
-private fun GradTypeChip(type: Int, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.height(33.dp)
-            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        GradTypeGlyph(type, if (on) Color(0xFF0B1016) else Ep.Accent)
+            // ---- 平滑渐变预览条(与色阶同一套取色函数) ----
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier.fillMaxWidth().height(22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Ep.Panel2)
+                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            ) {
+                if (list.isNotEmpty()) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cols = 96
+                        val cw = size.width / cols
+                        for (x in 0 until cols) {
+                            val t = if (cols > 1) x.toFloat() / (cols - 1) else 0f
+                            drawRect(
+                                Color(pgSample(list, t, lab)),
+                                Offset(x * cw, 0f),
+                                Size(cw + 0.8f, size.height)
+                            )
+                        }
+                        if (list.size > 1) {
+                            val tick = Color.White.copy(alpha = 0.55f)
+                            for (i in list.indices) {
+                                val x = (i.toFloat() / (list.size - 1)) * size.width
+                                drawLine(
+                                    tick, Offset(x, 0f), Offset(x, size.height * 0.28f),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- 输出色阶: 色块 + HEX ----
+            Spacer(Modifier.height(5.dp))
+            if (out.isEmpty()) {
+                Text(
+                    i18n("添加颜色后在这里生成色阶", "Steps appear here once colors are added",
+                        "Tingkat muncul di sini setelah warna ditambahkan",
+                        "Ступени появятся здесь после добавления цветов"),
+                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    out.toList().chunked(4).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            row.forEach { c ->
+                                Row(
+                                    Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier.size(20.dp)
+                                            .then(pgAlphaChecker(c))
+                                            .background(Color(c), RoundedCornerShape(3.dp))
+                                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        pgHex(c), color = Ep.Sub, fontSize = 9.sp,
+                                        maxLines = 1, softWrap = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // ---- 底部: 调色板占用 + 状态 + 两个主按钮(不随内容滚走) ----
+        PgDivider()
+        Spacer(Modifier.height(5.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                i18n("当前色板", "Palette", "Palet", "Палитра") + " $palCount/$PG_PAL_MAX",
+                color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                i18n("生成 ${out.size} 色", "${out.size} colors", "${out.size} warna", "${out.size} цветов"),
+                color = if (ready) Ep.Text else Ep.Disabled, fontSize = 9.sp, maxLines = 1
+            )
+        }
+        val note = when {
+            status.isNotEmpty() -> status
+            !ready -> i18n(
+                "至少需要 $PG_MIN_ANCHORS 个颜色才能写入调色板",
+                "At least $PG_MIN_ANCHORS colors are needed to write to the palette",
+                "Butuh minimal $PG_MIN_ANCHORS warna untuk menulis ke palet",
+                "Чтобы записать в палитру, нужно минимум $PG_MIN_ANCHORS цвета"
+            )
+            room <= 0 -> i18n(
+                "调色板已满（$PG_PAL_MAX 色）",
+                "Palette is full ($PG_PAL_MAX colors)",
+                "Palet penuh ($PG_PAL_MAX warna)",
+                "Палитра заполнена ($PG_PAL_MAX цветов)"
+            )
+            out.size > room -> i18n(
+                "可追加 $room 色，超出 $PG_PAL_MAX 格部分忽略",
+                "Only $room colors fit; the rest beyond $PG_PAL_MAX cells is ignored",
+                "Hanya $room warna muat; sisanya diabaikan",
+                "Поместится только $room цветов; остальные пропускаются"
+            )
+            else -> ""
+        }
+        if (note.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(note, color = Ep.Sub, fontSize = 9.sp, maxLines = 2, lineHeight = 12.sp)
+        }
+        Spacer(Modifier.height(5.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PgBigButton(
+                label = i18n("替换色板", "Replace palette", "Ganti palet", "Заменить палитру"),
+                enabled = ready, accent = true, modifier = Modifier.weight(1f)
+            ) { applyToPalette(true) }
+            PgBigButton(
+                label = i18n("追加到色板", "Append to palette", "Tambahkan ke palet", "Добавить в палитру"),
+                enabled = ready && room > 0, accent = false, modifier = Modifier.weight(1f)
+            ) { applyToPalette(false) }
+        }
         Spacer(Modifier.height(2.dp))
-        Text(
-            gradTypeLabel(type),
-            color = if (on) Color.Black else Ep.Text,
-            fontSize = 8.5.sp, maxLines = 1
-        )
     }
 }
 
 @Composable
-private fun GradPresetChip(preset: GradPreset, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.height(34.dp)
-            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 3.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+private fun PgBigButton(
+    label: String, enabled: Boolean, accent: Boolean,
+    modifier: Modifier = Modifier, onClick: () -> Unit,
+) {
+    val bg = when {
+        !enabled -> Ep.Panel2
+        accent -> Ep.Accent
+        else -> Ep.Panel2
+    }
+    val line = when {
+        !enabled -> Ep.Line
+        else -> Ep.Accent
+    }
+    val fg = when {
+        !enabled -> Ep.Disabled
+        accent -> Color(0xFF0B1016)
+        else -> Ep.Accent
+    }
+    Box(
+        modifier.height(38.dp)
+            .background(bg, RoundedCornerShape(5.dp))
+            .border(1.dp, line, RoundedCornerShape(5.dp))
+            .epClickable(interactionSource = null, indication = null, enabled = enabled) { onClick() }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
-        val stops = preset.colors.indices.map { i ->
-            val p = if (i < preset.positions.size) preset.positions[i]
-                    else i.toFloat() / (preset.colors.size - 1).coerceAtLeast(1)
-            p to Color(gradOpaque(preset.colors[i]))
-        }
-        Canvas(Modifier.fillMaxWidth().height(9.dp)) {
-            drawRect(Brush.horizontalGradient(colorStops = stops.toTypedArray()))
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            preset.label,
-            color = if (on) Color.Black else Ep.Text,
-            fontSize = 8.5.sp, maxLines = 1
-        )
+        Text(label, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 @Composable
-private fun GradChip(
-    label: String, on: Boolean, enabled: Boolean = true,
+private fun PgChip(
+    label: String, on: Boolean = false, enabled: Boolean = true,
     modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     Box(
-        modifier.height(24.dp)
+        modifier.height(26.dp)
             .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
             .border(1.dp, if (on) Ep.HighlightSel else Ep.Line, RoundedCornerShape(4.dp))
             .epClickable(interactionSource = null, indication = null, enabled = enabled) { onClick() }
-            .padding(horizontal = 5.dp),
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -662,34 +640,41 @@ private fun GradChip(
                 enabled -> Ep.Text
                 else -> Ep.Disabled
             },
-            fontSize = 9.sp, maxLines = 1
+            fontSize = 9.sp, maxLines = 1, softWrap = false
         )
     }
 }
 
 @Composable
-private fun GradLabel(text: String) {
-    Text(text, color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
-        modifier = Modifier.padding(bottom = 3.dp))
+private fun PgStepBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(30.dp)
+            .background(Ep.Panel2, RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .epClickable(interactionSource = null, indication = null, enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (enabled) Ep.Text else Ep.Disabled, fontSize = 13.sp, maxLines = 1)
+    }
 }
 
 @Composable
-private fun GradDivider() {
+private fun PgDivider() {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line.copy(alpha = 0.4f)))
 }
 
 @Composable
-private fun GradPill(text: String, width: Dp = 38.dp) {
+private fun PgPill(text: String, width: Dp = 38.dp) {
     Box(
-        Modifier.width(width).height(18.dp)
+        Modifier.width(width).height(20.dp)
             .background(Ep.Panel2, RoundedCornerShape(4.dp)),
         contentAlignment = Alignment.Center
-    ) { Text(text, color = Ep.Text, fontSize = 9.sp, maxLines = 1) }
+    ) { Text(text, color = Ep.Text, fontSize = 9.5.sp, maxLines = 1) }
 }
 
 // 自绘滑条(与 Drawer.kt 的 EpSlider 同一套外观/手感): 拖动/点按都立即回调
 @Composable
-private fun GradSlider(
+private fun PgSlider(
     value: Float, min: Float, max: Float, modifier: Modifier = Modifier,
     snapInt: Boolean = false, onChange: (Float) -> Unit,
 ) {
@@ -750,30 +735,5 @@ private fun GradSlider(
             drawCircle(Ep.Accent, 5.dp.toPx(), Offset(tx, cy))
             drawCircle(Color(0xFF0B1016), 1.6.dp.toPx(), Offset(tx, cy))
         }
-    }
-}
-
-@Composable
-private fun GradOutlineBtn(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.height(27.dp)
-            .background(Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = Ep.Text, fontSize = 9.5.sp) }
-}
-
-@Composable
-private fun GradAccentBtn(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.height(27.dp)
-            .background(Ep.Accent, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 13.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color(0xFF0B1016), fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -71,6 +71,8 @@ object HsvHub {
 fun HsvDialog(
     current: Int, onColor: (Int) -> Unit, onClose: () -> Unit,
     startMode: Int = 0,
+    // 点「确认」时额外回调(取消/点外部关闭不触发); 供调色板渐变等需要区分"确认但颜色未改"与"取消"的场景
+    onConfirm: (() -> Unit)? = null,
 ) {
     DisposableEffect(Unit) {
         HsvHub.open = true
@@ -487,6 +489,7 @@ fun HsvDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Btn(i18n("确认"), Ep.Accent, Ep.Bg, Modifier.weight(1f), compact = landscape) {
                     onColor(argb())
+                    onConfirm?.invoke()
                     onClose()
                 }
                 Btn(i18n("取消"), Ep.Panel2, Ep.Text, Modifier.weight(1f), compact = landscape) {

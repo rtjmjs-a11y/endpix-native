@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,10 +64,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
-// 抽屉: 颜色调整 / 像素描边 / 渐变(有选区时才可用)
+// 抽屉: 有选区=颜色调整/像素描边; 无选区=添加文字/调色板渐变生成器
 object SelDrawer {
     var open by mutableStateOf(false)
-    var tab by mutableIntStateOf(0)          // 0=颜色调整 1=像素描边 2=文字(无选区) 3=渐变
+    var tab by mutableIntStateOf(0)          // 0=颜色调整 1=像素描边 2=文字(无选区) 3=调色板渐变(无选区)
     var dirty by mutableStateOf(false)       // 是否已发出过预览(用于取消还原)
     var strokeColor by mutableIntStateOf(0)  // 描边/发光上次使用的颜色(含 HSV 调色板选色; 0=跟随画笔)
 }
@@ -109,9 +110,14 @@ fun SelectionDrawer(
 ) {
     if (ReplayHub.visible) return
     if (!SelDrawer.open) return
-    // 旧项目语义: 无选区=添加文字; 有选区=颜色调整/像素描边
+    // 旧项目语义: 无选区=添加文字/调色板渐变; 有选区=颜色调整/像素描边
     val textMode = !selActive
-    val curTab = if (textMode) 2 else if (SelDrawer.tab == 2) 0 else SelDrawer.tab
+    // 无选区: 2=添加文字(默认) 3=调色板渐变; 有选区只保留 0=颜色 1=描边(旧 2/3 回退到 0)
+    val curTab = when {
+        textMode -> if (SelDrawer.tab == 3) 3 else 2
+        SelDrawer.tab == 0 || SelDrawer.tab == 1 -> SelDrawer.tab
+        else -> 0
+    }
     // 只在"有选区 → 选区消失"时自动收起; 冷启动刚打开时 selActive 还没轮询到,
     // 不能在首次组合就判 false 关闭.
     var wasActive by remember { mutableStateOf(selActive) }
@@ -129,7 +135,14 @@ fun SelectionDrawer(
             Text(i18n("抽屉"), color = Ep.Text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(10.dp))
             if (textMode) {
-                DrawerTab(i18n("添加文字"), true) {}
+                // 无选区: 添加文字 / 调色板渐变生成器(只写调色板, 不碰画布, 不发预览)
+                DrawerTab(i18n("添加文字"), curTab == 2) {
+                    SelDrawer.open = true; SelDrawer.tab = 2
+                }
+                Spacer(Modifier.width(5.dp))
+                DrawerTab(i18n("渐变", "Gradient", "Gradien", "Градиент"), curTab == 3) {
+                    SelDrawer.open = true; SelDrawer.tab = 3
+                }
             } else {
                 DrawerTab(i18n("颜色"), curTab == 0) {
                     if (SelDrawer.tab != 0) {
@@ -144,13 +157,6 @@ fun SelectionDrawer(
                     }
                     SelDrawer.open = true; SelDrawer.tab = 1
                 }
-                Spacer(Modifier.width(5.dp))
-                DrawerTab(i18n("渐变", "Gradient", "Gradien", "Градиент"), curTab == 3) {
-                    if (SelDrawer.tab != 3) {
-                        SelOps.cancelPreview?.invoke(); SelDrawer.dirty = false
-                    }
-                    SelDrawer.open = true; SelDrawer.tab = 3
-                }
             }
             Spacer(Modifier.weight(1f))
             Box(
@@ -162,15 +168,20 @@ fun SelectionDrawer(
         }
         Spacer(Modifier.height(7.dp))
         Divider()
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 340.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            when (curTab) {
-                0 -> AdjustTab(selHeight())
-                1 -> StrokeTab(brushColor)
-                3 -> GradientTab(brushColor)
-                else -> TextTab(brushColor, onBrushColor, alphaLock, onAlphaLock)
+        if (curTab == 3) {
+            // 调色板渐变生成器: 自带滚动区 + 固定底部按钮, 不走下面那个通用滚动容器
+            // 锚点颜色挂在抽屉这一层: 在「添加文字 / 渐变」之间切 tab 不丢, 关抽屉即清空
+            PaletteGradientTab(remember { mutableStateListOf<Int>() })
+        } else {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                when (curTab) {
+                    0 -> AdjustTab(selHeight())
+                    1 -> StrokeTab(brushColor)
+                    else -> TextTab(brushColor, onBrushColor, alphaLock, onAlphaLock)
+                }
             }
         }
     }

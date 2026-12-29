@@ -84,6 +84,9 @@ object PaletteHub {
     var onSetSlot: ((Int, Int) -> Unit)? = null      // (槽位, ARGB) 覆盖色格
     var onRenamePreset: ((Int, String) -> Unit)? = null
     var onCountPersist: ((Int) -> Unit)? = null      // 色格数量变化后立即落盘
+    // 抽屉「渐变」生成器 → 当前调色板: colors=ARGB 渐变生成色 (按顺序)
+    // replace=true 替换当前色板(从第 0 格起, 至少 6 格, 不足用末色补齐); false 追加到当前色板末尾(上限 60)
+    var onApplyGradient: ((IntArray, Boolean) -> Unit)? = null
 }
 
 @Composable

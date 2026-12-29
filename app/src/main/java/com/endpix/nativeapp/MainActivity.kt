@@ -10024,6 +10024,26 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             PaletteHub.onRenamePreset = { i, n -> renamePalettePreset(i, n) }
             PaletteHub.onCountPersist = { persistSidePalette() }
+            // 抽屉「渐变」生成器: 生成的渐变颜色写入当前色板(替换/追加), 立即生效并落盘
+            PaletteHub.onApplyGradient = { cols, replace ->
+                if (cols.isNotEmpty()) {
+                    val full = sidePaletteState.value.copyOf()
+                    if (replace) {
+                        val n = cols.size.coerceIn(6, 60)
+                        for (i in 0 until n) {
+                            full[i] = if (i < cols.size) cols[i] else cols[cols.size - 1]
+                        }
+                        SidePalettePrefs.count.intValue = n
+                    } else {
+                        val cur = SidePalettePrefs.count.intValue.coerceIn(6, 60)
+                        val add = minOf(cols.size, 60 - cur)
+                        for (i in 0 until add) full[cur + i] = cols[i]
+                        SidePalettePrefs.count.intValue = (cur + add).coerceIn(6, 60)
+                    }
+                    sidePaletteState.value = full
+                    persistSidePalette()
+                }
+            }
             // 色板子菜单「两色混合」: 连续吸两色, 第二色落下后合成并应用
             MixPickHub.onStart = {
                 MixPickHub.stage.intValue = 0
