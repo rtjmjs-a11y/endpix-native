@@ -902,6 +902,8 @@ fun MainScreen(
             onUndo = { ReplayHub.log(i18n("撤销")); onUndo() },
             onRedo = { ReplayHub.log(i18n("重做")); onRedo() },
             undoCount = ui.undo, redoCount = ui.redo,
+            frameIdx = frameIdx, frameCount = frameCount,
+            onFrameSelect = { f -> onFrameOp(3, f) },
             panMode = panMode, onMove = onMove,
             modifier = Modifier.align(Alignment.BottomStart)
         )
@@ -2115,11 +2117,14 @@ private fun BottomButtons(
     onZoomIn: () -> Unit, onZoomOut: () -> Unit,
     onUndo: () -> Unit, onRedo: () -> Unit,
     undoCount: Int = 0, redoCount: Int = 0,
+    frameIdx: Int = 0, frameCount: Int = 1,
+    onFrameSelect: (Int) -> Unit = {},
     panMode: Boolean, onMove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (ReplayHub.visible) return
     val showUpdateDot = UpdateHub.hasUpdate || UpdateHub.readyToInstall
+    var quickFrameHud by remember { mutableStateOf<String?>(null) }
     Box(modifier.fillMaxWidth().height(150.dp)) {
         // 左下: 设置(含标签栏) / 快捷键 / 抽屉; 有更新时设置按钮右上角显示绿点
         BottomIcon(10, Modifier.align(Alignment.BottomStart).padding(start = EpLayout.edge, bottom = EpLayout.bottomY2),
@@ -2128,8 +2133,26 @@ private fun BottomButtons(
         ShortcutButton(Modifier.align(Alignment.BottomStart)
             .padding(start = EpLayout.edge, bottom = EpLayout.bottomY1))
         BottomIcon(16, Modifier.align(Alignment.BottomStart).padding(start = EpLayout.edge2, bottom = EpLayout.bottomY1), onDrawer)
-        // 右下: 时间轴 / 撤销 / 重做
-        BottomIcon(19, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge, bottom = EpLayout.bottomY2), onTimeline)
+        // 右下: 时间轴(短按开关面板 / 长按上下滑切帧) / 撤销 / 重做
+        TimelineQuickFrameButton(
+            frameIdx = frameIdx, frameCount = frameCount,
+            onSelectFrame = onFrameSelect,
+            onClick = onTimeline,
+            onHud = { quickFrameHud = it },
+            modifier = Modifier.align(Alignment.BottomEnd)
+                .padding(end = EpLayout.edge, bottom = EpLayout.bottomY2)
+        )
+        // 长按切帧时在按钮左侧显示当前帧号
+        quickFrameHud?.let { txt ->
+            Box(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = EpLayout.edge + EpLayout.btn + 8.dp,
+                        bottom = EpLayout.bottomY2 + 4.dp)
+                    .background(Ep.Panel2, RoundedCornerShape(3.dp))
+                    .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) { Text(txt, color = Ep.Text, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+        }
         BottomIcon(7, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge2, bottom = EpLayout.bottomY1),
             onUndo, badge = stepBadge(undoCount), holdRepeat = true)
         BottomIcon(8, Modifier.align(Alignment.BottomEnd).padding(end = EpLayout.edge, bottom = EpLayout.bottomY1),
@@ -2151,6 +2174,96 @@ private fun BottomButtons(
 
 // 撤销/重做步数徽标: 最高显示 99, 超过显示 99+
 private fun stepBadge(n: Int): String = if (n > 99) "99+" else n.toString()
+
+// 时间轴按钮: 短按开关时间轴; 长按 240ms 后手指上下滑, 每 10dp 切一帧(上滑=下一帧, 下滑=上一帧, 首尾停住)
+@Composable
+private fun TimelineQuickFrameButton(
+    frameIdx: Int, frameCount: Int,
+    onSelectFrame: (Int) -> Unit,
+    onClick: () -> Unit,
+    onHud: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val bg by androidx.compose.animation.animateColorAsState(
+        Ep.Panel2, androidx.compose.animation.core.tween(160), label = "bottom-bg"
+    )
+    val frameIdxLatest = rememberUpdatedState(frameIdx)
+    val frameCountLatest = rememberUpdatedState(frameCount)
+    val selectLatest = rememberUpdatedState(onSelectFrame)
+    val clickLatest = rememberUpdatedState(onClick)
+    val hudLatest = rememberUpdatedState(onHud)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.size(EpLayout.btn)
+            .epButtonSurface(bg, RoundedCornerShape(3.dp), 5.dp)
+            .pointerInput(Unit) {
+                val stepPx = 10.dp.toPx()
+                kotlinx.coroutines.coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var long = false
+                        var lastY = down.position.y
+                        var acc = 0f
+                        var cur = 0
+                        var total = 1
+                        val timer = launch {
+                            kotlinx.coroutines.delay(240)
+                            long = true
+                            total = maxOf(1, if (TimelineHub.tickSeen && TimelineHub.curFrameCount > 0)
+                                TimelineHub.curFrameCount else frameCountLatest.value)
+                            cur = if (TimelineHub.tickSeen && TimelineHub.curFrame in 0 until total)
+                                TimelineHub.curFrame else frameIdxLatest.value.coerceIn(0, total - 1)
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            hudLatest.value(quickFrameLabel(cur, total))
+                        }
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: break
+                            ch.consume()
+                            if (long) {
+                                acc += ch.position.y - lastY
+                                lastY = ch.position.y
+                                val playingNow = TimelineHub.tickSeen && TimelineHub.curMapPlaying
+                                if (playingNow) acc = 0f   // 播放中不抢帧
+                                // 上滑(负 dy) = 下一帧; 下滑 = 上一帧; 每 10dp 切一帧
+                                while (!playingNow && acc <= -stepPx) {
+                                    acc += stepPx
+                                    if (cur < total - 1) {
+                                        cur++
+                                        TimelineHub.curFrame = cur
+                                        selectLatest.value(cur)
+                                        hudLatest.value(quickFrameLabel(cur, total))
+                                    }
+                                }
+                                while (!playingNow && acc >= stepPx) {
+                                    acc -= stepPx
+                                    if (cur > 0) {
+                                        cur--
+                                        TimelineHub.curFrame = cur
+                                        selectLatest.value(cur)
+                                        hudLatest.value(quickFrameLabel(cur, total))
+                                    }
+                                }
+                            } else {
+                                lastY = ch.position.y
+                            }
+                        }
+                        timer.cancel()
+                        if (long) hudLatest.value(null)
+                        else clickLatest.value()
+                    }
+                }
+            }
+            .pressScale(src),
+        contentAlignment = Alignment.Center
+    ) { EpIcon(19, Color.White, size = 22.dp) }
+}
+
+private fun quickFrameLabel(cur: Int, total: Int): String =
+    i18n("帧 ${cur + 1}/$total", "Frame ${cur + 1}/$total",
+        "Bingkai ${cur + 1}/$total", "Кадр ${cur + 1}/$total")
 
 @Composable
 private fun BottomIcon(icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit,

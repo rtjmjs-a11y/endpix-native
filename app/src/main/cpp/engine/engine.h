@@ -943,6 +943,7 @@ private:
     std::atomic<bool> frameBusy_{false};
     std::atomic<bool> frameReady_{false};
     int frameOld_ = -1, frameTarget_ = -1;
+    int framePending_ = -1;   // 切帧进行中又收到新目标(长按快切): 完成后继续切到最新目标
     std::vector<uint8_t> frameOut_;
     std::unique_ptr<Canvas> frameTmp_;
     void startFrameSwitch(int idx);

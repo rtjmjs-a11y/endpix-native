@@ -187,6 +187,7 @@ void Engine::joinExportJobs() {
     if (dbgExportTh_.joinable()) dbgExportTh_.join();
     frameReady_.store(false);
     frameBusy_.store(false);
+    framePending_ = -1;
     exportBusy_.store(false);
     canvasBusy_.store(false);
 }
@@ -9601,9 +9602,15 @@ void Engine::drainInput() {
                         loopEnd_.store(std::max(loopStart_.load(), std::min(loopEnd_.load(), last)));
                 }
             } else if (op == 3) {
-                if (arg >= 0 && arg < (int)frameData_.size() && arg != frame_) {
+                if (arg >= 0 && arg < (int)frameData_.size()) {
                     // 异步切帧: 大画布不再同步 store+load 卡渲染线程; 完成时 loop 里 swap
-                    startFrameSwitch(arg);
+                    if (frameBusy_.load() || canvasBusy_.load()) {
+                        // 长按快切会连续发多个目标: 正在切时记住最新目标, 完成后追过去
+                        // (arg==正在切的目标→取消排队; arg==尚未离开的当前帧→完成后再切回来)
+                        framePending_ = (arg == frameTarget_) ? -1 : arg;
+                    } else if (arg != frame_) {
+                        startFrameSwitch(arg);
+                    }
                 }
                 frameIdx_.store(frame_);
                 frameCount_.store((int)frameData_.size());
@@ -10713,6 +10720,12 @@ void Engine::loop() {
         }
         // 异步切帧就绪: 渲染线程只做一次 tile 指针表 swap
         if (frameReady_.exchange(false)) finishFrameSwitch();
+        // 切帧过程中又来了新目标(长按时间轴按钮快切): 当前切换完成后继续追到最新目标
+        if (!frameBusy_.load() && framePending_ >= 0 && !canvasBusy_.load()) {
+            const int pend = framePending_;
+            framePending_ = -1;
+            if (pend >= 0 && pend < (int)frameData_.size() && pend != frame_) startFrameSwitch(pend);
+        }
         // 画布脏区 → 金字塔局部更新 + 屏幕脏矩形(地图场景不碰画布)
         if (scene_.load(std::memory_order_relaxed) != (int)SceneMode::Map) flushScreenDirty();
         // 剪切蒙版变化(裁剪/落定) → 整屏重绘
