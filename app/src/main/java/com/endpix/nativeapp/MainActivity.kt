@@ -11615,7 +11615,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     mapEngineId = hub.activeId
                 }
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
-                restoreMapView(hub.activeId)
                 refreshMapInfo()
                 reloadMapAtlas()
                 hub.chooseTool(hub.tool)
@@ -11624,6 +11623,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 hub.loadTilingObjects(t)
                 if (t != null) ensureTileProps(t.id)
                 restoreDraftAfterMapLoad()
+                // 视口恢复放最后: 草稿/组装块装载会重置为适配缩放, 这里用切后台前保存的视口覆盖
+                restoreMapView(hub.activeId)
                 if (!already && !mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {
@@ -11721,13 +11722,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (!mok && t != null) try { nativeMapNew(t.wTiles, t.hTiles, t.tileW, t.tileH, 2) } catch (_: Throwable) { }
                 mapEngineId = hub.activeId
                 try { nativeMapSetScene(1) } catch (_: Throwable) { }
-                restoreMapView(hub.activeId)
                 refreshMapInfo(); reloadMapAtlas()
                 hub.chooseTool(hub.tool); hub.chooseTile(hub.selectedTile)
                 try { com.endpix.nativeapp.ui.MapHub.pushTilingMeta() } catch (_: Throwable) { }
                 hub.loadTilingObjects(t)
                 if (t != null) ensureTileProps(t.id)
                 restoreDraftAfterMapLoad()
+                // 视口恢复放最后: 草稿/组装块装载会重置为适配缩放, 这里用切后台前保存的视口覆盖
+                restoreMapView(hub.activeId)
                 if (!mok && mf != null) try { nativeMapSave(mf.absolutePath) } catch (_: Throwable) { }
                 canvasLoadedInEngine = false
             } else {

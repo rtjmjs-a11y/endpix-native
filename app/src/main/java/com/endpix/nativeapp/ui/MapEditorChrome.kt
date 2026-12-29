@@ -1011,8 +1011,8 @@ private fun MapTilingObjectHoldButton(modifier: Modifier = Modifier, active: Boo
  * 组装块额外地块集按钮(右下):
  * - 短按: 开关「额外地块集」面板;
  * - 长按 240ms: 立即弹出面板, 手指继续滑动(上下/左右同一手势衔接, 按每帧主方向判定轴):
- *   上下滑每 10dp 切换创建集(上滑=下一个更新集, 下滑=上一个更旧集);
- *   左右滑每 10dp 切换当前组装图层(左滑=图层列表下一个, 右滑=上一个; 单层集除外);
+ *   上下滑每 10dp 切换当前组装图层(上滑=更上层, 下滑=更下层; 单层集除外);
+ *   左右滑每 10dp 切换创建集(左滑=列表下一个(更旧), 右滑=上一个(更新));
  *   松手收起面板.
  */
 @Composable
@@ -1061,29 +1061,31 @@ private fun MapExtraTilesetHoldButton(modifier: Modifier = Modifier, active: Boo
                                 val dy = ch.position.y - lastY
                                 lastX = ch.position.x
                                 lastY = ch.position.y
-                                // 按当前移动主方向定轴: 竖直 → 切换创建集; 水平 → 切换当前图层.
+                                // 按当前移动主方向定轴: 竖直 → 切换当前组装图层; 水平 → 切换创建集.
                                 // 换方向时清零另一轴累计, 避免斜向抖动误触; 同一长按内可上下/左右衔接切换.
                                 if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
                                     accX += dx
                                     accY = 0f
+                                    // 左滑 = 列表下一个创建集(更旧); 右滑 = 上一个(更新)
                                     while (accX <= -stepPx) {
                                         accX += stepPx
-                                        MapHub.quickStepAssembleLayer(1)
+                                        MapHub.quickStepExtra(-1)
                                     }
                                     while (accX >= stepPx) {
                                         accX -= stepPx
-                                        MapHub.quickStepAssembleLayer(-1)
+                                        MapHub.quickStepExtra(1)
                                     }
                                 } else {
                                     accY += dy
                                     accX = 0f
+                                    // 上滑 = 更上层; 下滑 = 更下层
                                     while (accY <= -stepPx) {
                                         accY += stepPx
-                                        MapHub.quickStepExtra(1)
+                                        MapHub.quickStepAssembleLayer(-1)
                                     }
                                     while (accY >= stepPx) {
                                         accY -= stepPx
-                                        MapHub.quickStepExtra(-1)
+                                        MapHub.quickStepAssembleLayer(1)
                                     }
                                 }
                             } else {

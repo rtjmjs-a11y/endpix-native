@@ -4515,8 +4515,11 @@ void Engine::handleMapAction(const Ev& e) {
         if (mapScratchMode_) {
             const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
             const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+            // 切层/切集触发的尺寸对齐: 保留当前缩放/平移, 不因 resizeCanvas 内置 resetView 强制回适配
+            const float keepZ = display_.zoom(), keepX = display_.panX(), keepY = display_.panY();
             display_.resizeCanvas(mw, mh);
-            display_.resetView();
+            if (keepZ > 0.f) display_.setView(keepZ, keepX, keepY);
+            else display_.resetView();
         }
         mapViewDirty_ = true;
         screenFull_ = true;
@@ -4538,8 +4541,11 @@ void Engine::handleMapAction(const Ev& e) {
         if (mapScratchMode_) {
             const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
             const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+            // 切到尚无文件的组装块层/草稿: 保留当前缩放/平移, 不强制重置视图
+            const float keepZ = display_.zoom(), keepX = display_.panX(), keepY = display_.panY();
             display_.resizeCanvas(mw, mh);
-            display_.resetView();
+            if (keepZ > 0.f) display_.setView(keepZ, keepX, keepY);
+            else display_.resetView();
         }
         mapViewDirty_ = true;
         screenFull_ = true;
@@ -4817,8 +4823,11 @@ void Engine::handleMapAction(const Ev& e) {
             if (mapScratchMode_) {
                 const int mw = std::max(1, mapDoc_.scratchW * mapDoc_.tileW);
                 const int mh = std::max(1, mapDoc_.scratchH * mapDoc_.tileH);
+                // 读取另一组装块层/创建集: 保留当前缩放/平移, 不强制重置视图
+                const float keepZ = display_.zoom(), keepX = display_.panX(), keepY = display_.panY();
                 display_.resizeCanvas(mw, mh);
-                display_.resetView();
+                if (keepZ > 0.f) display_.setView(keepZ, keepX, keepY);
+                else display_.resetView();
             }
             mapViewDirty_ = true;
             screenFull_ = true;

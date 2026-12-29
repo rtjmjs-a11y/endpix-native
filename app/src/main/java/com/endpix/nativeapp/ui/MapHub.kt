@@ -2352,7 +2352,7 @@ object MapHub {
         extraQuickSelId = cur ?: extraTilesets.firstOrNull()?.id ?: EXTRA_QUICK_NONE
     }
 
-    /** 长按滑动一步: dir=+1 向上(下一个集), -1 向下(上一个集). */
+    /** 长按滑动一步: dir=+1 下一个(更新集), -1 上一个(更旧集). */
     fun quickStepExtra(dir: Int) {
         val list = extraTilesets
         if (list.isEmpty()) return
@@ -2373,9 +2373,9 @@ object MapHub {
     }
 
     /**
-     * 组装块图层长按左右滑动: 切换当前地图地块层.
+     * 组装块图层长按上下滑动: 切换当前地图地块层.
      * 仅在多层集内切换(单层集除外, 直接忽略); 顺序按图层列表显示顺序(顶层→底层)循环.
-     * dir=+1 = 下一个(左滑), -1 = 上一个(右滑).
+     * dir=+1 = 更下层(列表下一个), -1 = 更上层(列表上一个).
      */
     fun quickStepAssembleLayer(dir: Int) {
         val ordered = activeAssembleLayerList().reversed()
