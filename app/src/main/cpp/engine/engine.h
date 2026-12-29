@@ -636,6 +636,15 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({59, (float)from, (float)to, 0.0f});
     }
+    // 单层帧交换/重排(只移动指定图层的帧内容, 其它层保持原位)
+    void requestSwapLayerFrames(int layer, int a, int b) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({169, (float)layer, (float)a, (float)b});
+    }
+    void requestReorderLayerFrame(int layer, int from, int to) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({170, (float)layer, (float)from, (float)to});
+    }
     void requestSetPlayBrush(bool on) {
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({60, on ? 1.0f : 0.0f, 0.0f, 0.0f});
@@ -1485,6 +1494,9 @@ private:
     int frameLayerCount_ = 1;   // 旧项目: 图层是跨帧共享的行, 帧只是每层的像素
     void rewriteFramesDropLayer(int idx);
     void rewriteFramesMoveLayer(int from, int to);
+    // 时间轴单层帧交换/重排(仅移动指定图层在帧间的数据与缩略图)
+    void swapLayerFrames(int layer, int a, int b);
+    void reorderLayerFrame(int layer, int from, int to);
     std::atomic<int> frameLimit_{0};
     std::atomic<int> frameCount_{1}, frameIdx_{0}, playing_{0};
     std::atomic<int> playFps_{12};

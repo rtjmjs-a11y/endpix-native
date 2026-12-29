@@ -7,8 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,8 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
@@ -33,33 +33,39 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private const val TL_COLS = 6
+import kotlinx.coroutines.launch
 
 // ---- 面板高度预算(单位 dp; 布局代码与可视行数公式共用同一组常量, 保证不溢出/不重叠) ----
-private const val TL_LAYER_W = 134f        // 图层列固定宽(状态行 4 项要完整显示)
-private const val TL_PAD_DP = 16f          // 面板上下内边距 8+8
-private const val TL_HANDLE_DP = 12f       // 顶部拖把手
-private const val TL_GROUP_PAD_DP = 6f     // 按钮组槽内边距 3+3
-private const val TL_MATRIX_FIXED_DP = 38f // 帧头 20 + 间距 2 + 水平滚动条(6 间距 + 10 条)
-private const val TL_SCROLL_DP = 10f       // 滚动条粗细
-private const val TL_SCROLL_GAP_DP = 6f    // 滚动条与网格间距
-private const val TL_COMPACT_BELOW = 402f  // 面板低于此高度时控制区切紧凑版(按钮/行高变小)
+private const val TL_LAYER_W = 142f       // 图层列固定宽(名称 + 显隐/锁/设置 + 状态文字整行)
+private const val TL_PAD_DP = 16f         // 面板上下内边距 8+8
+private const val TL_HANDLE_DP = 14f      // 顶部拖把手(加大热区)
+private const val TL_TITLE_DP = 38f       // 标题行: 标题 + 状态 + 翻页 + ✕
+private const val TL_PRIMARY_DP = 46f     // 主操作行(6 个大按钮)
+private const val TL_STRIP_DP = 44f       // 可横滑工具条(洋葱/画笔/重排/循环快捷/格子)
+private const val TL_SPEED_DP = 32f       // 速度行
+private const val TL_LOOP_DP = 40f        // 循环行(数字输入框 + 拖动条)
+private const val TL_GAP_DP = 4f          // 行间距
+private const val TL_HEAD_DP = 26f        // 帧头行高
+private const val TL_HEAD_GAP_DP = 2f     // 帧头与网格间距
+private const val TL_SCROLL_DP = 14f      // 滚动条粗细(加粗, 好拖)
+private const val TL_SCROLL_GAP_DP = 6f   // 滚动条与网格间距
+private const val TL_GRID_GAP_DP = 6f     // 图层列与网格间距
 
-// 控制区(把手 + 标题行 + 帧组 + 层组 + 速度行 + 循环行)总高
-private fun tlHeaderDp(compact: Boolean): Float {
-    val btn = if (compact) 28f else 32f
-    val title = if (compact) 24f else 26f
-    val row = if (compact) 20f else 24f
-    val g = if (compact) 2f else 4f
-    return TL_HANDLE_DP + title + g + (btn + TL_GROUP_PAD_DP) + g + (btn + TL_GROUP_PAD_DP) +
-        g + row + g + row + g
-}
+// 控制区 + 矩阵固定开销(不含可视行)
+private const val TL_FIXED_DP =
+    TL_HANDLE_DP + TL_TITLE_DP + TL_PRIMARY_DP + TL_STRIP_DP + TL_SPEED_DP + TL_LOOP_DP +
+        5f * TL_GAP_DP + TL_PAD_DP + TL_HEAD_DP + TL_HEAD_GAP_DP + TL_SCROLL_GAP_DP + TL_SCROLL_DP
+
+// 格子大小三档(目标最小边长 dp; 实际边长 = 可用宽 / 列数)
+private val TL_CELL_TARGETS = floatArrayOf(34f, 40f, 54f)
 
 // 时间轴 ↔ 原生/设置桥(不给 MainScreen 加参数, 防 64K 方法上限):
 // structRev: 引擎真正处理完帧/图层增删、重排、交换、读档后 +1 —— 时间轴所有格子据此重读缩略图,
@@ -105,8 +111,18 @@ private fun tlBlendName(b: Int): String = when (b) {
     else -> i18n("正常")
 }
 
-// [pm970 全矩阵时间轴本地化] 帧×层矩阵: 窗口化5×7, 循环条拖动, 长按帧拖拽重排/交换, 长按图层行拖拽排序,
-// 上下/左右滚动条与翻页, 播放锁, 播放画笔, 缩略图只在选中格刷新
+private fun tlFrameWord(f1: Int): String =
+    i18n("帧 $f1", "Frame $f1", "Bingkai $f1", "Кадр $f1")
+
+private fun tlLayerWord(l1: Int): String =
+    i18n("图层 $l1", "Layer $l1", "Lapisan $l1", "Слой $l1")
+
+private fun tlFastRefresh() {
+    // 动作走引擎队列; 引擎处理完 structRev 才 +1, 这里把 stats/缩略图轮询加快, 不让格子等 500ms
+    StatsHub.fastUntilMs = android.os.SystemClock.elapsedRealtime() + 1500L
+}
+
+// [m4 时间轴重设计] 大按钮 + 可横滑工具条 + 循环数字输入 + 单层帧重排/交换 + 缩略图不闪白
 @Composable
 fun TimelinePanel2(
     layers: Int,
@@ -129,8 +145,8 @@ fun TimelinePanel2(
     onRenameLayer: (Int, String) -> Unit = { _, _ -> },
     onLayerOpacity: (Int, Int) -> Unit = { _, _ -> },
     onLoopRange: (Int, Int) -> Unit,
-    onReorderFrame: (Int, Int) -> Unit,
-    onSwapFrames: (Int, Int) -> Unit,
+    onReorderFrame: (Int, Int, Int) -> Unit,
+    onSwapFrames: (Int, Int, Int) -> Unit,
     onReorderLayer: (Int, Int) -> Unit,
     onOnion: (Boolean) -> Unit,
     onPlayBrush: (Boolean) -> Unit,
@@ -138,91 +154,67 @@ fun TimelinePanel2(
     modifier: Modifier = Modifier,
 ) {
     val d = LocalDensity.current
-    val headH = 20.dp
-    val layerW = TL_LAYER_W.dp
     val uiCtx = androidx.compose.ui.platform.LocalContext.current
     val uiPrefs = remember(uiCtx) {
         uiCtx.getSharedPreferences("endpix", android.content.Context.MODE_PRIVATE)
     }
-    // 引擎 tick 由 MainActivity 顶层 40ms 循环统一刷新(时间轴/顶栏共用), 这里只读
-    val liveFrame = TimelineHub.curFrame
-    val liveLayer = TimelineHub.curLayer
-    val frameNow = if (TimelineHub.tickSeen && liveFrame in 0 until frameCount) liveFrame else frameIdx
-    val layerNow = if (TimelineHub.tickSeen && liveLayer in 0 until layers) liveLayer else active
-    val playingNow = if (TimelineHub.tickSeen) TimelineHub.curMapPlaying else playing
-    // 时间轴"可活动": 拖顶部把手上下拉伸, 面板高度/可见层数随拖动变化并记住。
-    // 固定 440dp 时 7 行; 拉高最多 12 行, 拉低最少 3 行。
-    // → 新版: 默认高度显示 5 行; 拉高最多 12 行, 拉低时控制区切紧凑版, 最低仍留 1~2 行。
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val viewHpx = androidx.compose.ui.platform.LocalView.current.height
-    val screenHdp = if (viewHpx > 0) viewHpx / d.density
-        else cfg.screenHeightDp.toFloat()
-    val maxPanelH = kotlin.math.min(screenHdp * 0.8f, 640f)
-    val minPanelH = 300f
-    // 固定比例铺满左右: 格子边长按“实际可用宽度”均分.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val screenHdp = if (view.height > 0) view.height / d.density else cfg.screenHeightDp.toFloat()
+    // 固定比例铺满左右: 格子边长按"实际可用宽度"均分.
     // 不能用 cfg.screenWidthDp —— 界面大小会通过 LocalDensity 缩放, 配置里的 dp 宽度是未缩放的,
     // 会导致格子算大、面板右侧溢出. 这里用 View 像素宽 / 当前(已缩放的)density.
-    val viewWpx = androidx.compose.ui.platform.LocalView.current.width
-    val screenWdp = if (viewWpx > 0) viewWpx / d.density
-        else cfg.screenWidthDp.toFloat()
-    val cellDp = ((screenWdp - 16f - TL_LAYER_W - 6f - (TL_SCROLL_GAP_DP + TL_SCROLL_DP)) / TL_COLS.toFloat())
-        .coerceIn(26f, 56f)
+    val screenWdp = if (view.width > 0) view.width / d.density else cfg.screenWidthDp.toFloat()
+
+    // ---- 格子大小(可切换, 记住) → 列数按可用宽度自动算, 保证格子够大够好点 ----
+    var zoom by remember { mutableIntStateOf(uiPrefs.getInt("tlCellZoom", 1).coerceIn(0, 2)) }
+    val gridWdp = (screenWdp - TL_PAD_DP - TL_LAYER_W - TL_GRID_GAP_DP -
+        TL_SCROLL_GAP_DP - TL_SCROLL_DP).coerceAtLeast(60f)
+    val cols = (gridWdp / TL_CELL_TARGETS[zoom]).toInt().coerceIn(2, 8)
+    val cellDp = (gridWdp / cols).coerceIn(26f, 72f)
     val cell = cellDp.dp
     val cellPx = with(d) { cell.toPx() }
-    // 新控制区比旧的高: 旧版本存的高度按新布局换算会少行, 用版本标记一次性迁移成新默认值
-    // (仍写 tlPanelHDp3, 高度范围/拖把手/落盘逻辑不变)
-    val fullFixedDp = tlHeaderDp(false) + TL_PAD_DP + TL_MATRIX_FIXED_DP
+
+    // ---- 面板高度: 拖把手上下拉伸, 记住高度 ----
+    val minPanelH = TL_FIXED_DP + cellDp
+    val maxPanelH = kotlin.math.max(minPanelH + 8f, kotlin.math.min(screenHdp * 0.86f, 760f))
+    val defPanelH = (TL_FIXED_DP + 4f * cellDp).coerceIn(minPanelH, maxPanelH)
     var panelH by remember {
         mutableFloatStateOf(
             run {
                 val ver = uiPrefs.getInt("tlPanelHVer", 0)
-                val saved = if (ver >= 2) uiPrefs.getFloat("tlPanelHDp3", 0f) else 0f
-                (if (saved < minPanelH) fullFixedDp + 5f * cellDp else saved)
-                    .coerceIn(minPanelH, maxPanelH)
+                val saved = if (ver >= 3) uiPrefs.getFloat("tlPanelHDp3", 0f) else 0f
+                (if (saved < minPanelH) defPanelH else saved).coerceIn(minPanelH, maxPanelH)
             }
         )
     }
     LaunchedEffect(Unit) {
-        if (uiPrefs.getInt("tlPanelHVer", 0) < 2) {
-            uiPrefs.edit().putInt("tlPanelHVer", 2).putFloat("tlPanelHDp3", panelH).apply()
+        if (uiPrefs.getInt("tlPanelHVer", 0) < 3) {
+            uiPrefs.edit().putInt("tlPanelHVer", 3).putFloat("tlPanelHDp3", panelH).apply()
         }
     }
-    // 控制区紧凑版(面板被拖矮时按钮/行高变小, 把高度让给矩阵)
-    val compact = panelH < TL_COMPACT_BELOW
-    val btnH = if (compact) 28.dp else 32.dp
-    val titleH = if (compact) 24.dp else 26.dp
-    val rowH = if (compact) 20.dp else 24.dp
-    val gapH = if (compact) 2.dp else 4.dp
-    val iconBtn = if (compact) 13.dp else 15.dp
-    val btnFont = if (compact) 8.5.sp else 9.5.sp
-    // 矩阵可视行数: 由面板实际剩余高度算, 向下取整 → 网格永远刚好填满, 不溢出面板
-    // (加 0.05 行余量: 默认高度正好 5 行, 不因浮点误差掉到 4 行)
+    LaunchedEffect(minPanelH, maxPanelH) { panelH = panelH.coerceIn(minPanelH, maxPanelH) }
     LaunchedEffect(panelH) { TimelineHub.panelHDp = panelH }
-    val rowsWin = ((panelH - (tlHeaderDp(compact) + TL_PAD_DP + TL_MATRIX_FIXED_DP)) / cellDp + 0.05f)
-        .toInt().coerceIn(1, 12)
-    val maxWinF = (frameCount - TL_COLS).coerceAtLeast(0)
+
+    // 矩阵可视行数: 由面板实际剩余高度算, 向下取整 → 网格永远刚好填满, 不溢出面板
+    val rowsWin = ((panelH - TL_FIXED_DP) / cellDp + 0.05f).toInt().coerceIn(1, 16)
+    val maxWinF = (frameCount - cols).coerceAtLeast(0)
     val maxWinL = (layers - rowsWin).coerceAtLeast(0)
     var winF by remember { mutableIntStateOf(0) }
     var winL by remember { mutableIntStateOf(0) }
 
-    // 当前帧/活动层离开窗口时最小平移(旧 RefreshTimeline970)
-    LaunchedEffect(frameNow, frameCount) {
-        if (frameCount <= TL_COLS) winF = 0
-        else if (frameNow < winF) winF = frameNow.coerceIn(0, maxWinF)
-        else if (frameNow >= winF + TL_COLS) winF = (frameNow - TL_COLS + 1).coerceIn(0, maxWinF)
-    }
-    LaunchedEffect(layerNow, layers, rowsWin) {
-        val actRow = layers - 1 - layerNow
-        if (layers <= rowsWin) winL = 0
-        else if (actRow < winL) winL = actRow.coerceIn(0, maxWinL)
-        else if (actRow >= winL + rowsWin) winL = (actRow - rowsWin + 1).coerceIn(0, maxWinL)
-    }
-    LaunchedEffect(frameCount, layers, rowsWin) {
-        winF = winF.coerceIn(0, maxWinF)
-        winL = winL.coerceIn(0, maxWinL)
-    }
+    // ---- 活状态(引擎 40ms tick): 只在子组件里读, 避免整面板每 tick 重组 ----
+    fun frameNow(): Int =
+        if (TimelineHub.tickSeen && TimelineHub.curFrame in 0 until frameCount) TimelineHub.curFrame
+        else frameIdx
 
-    // 循环区间本地状态(拖动跟手, 50ms 节流下发)
+    fun layerNow(): Int =
+        if (TimelineHub.tickSeen && TimelineHub.curLayer in 0 until layers) TimelineHub.curLayer
+        else active
+
+    val playingNow = if (TimelineHub.tickSeen) TimelineHub.curMapPlaying else playing
+
+    // ---- 循环区间本地状态(拖动跟手, 50ms 节流下发; 数字输入立即下发) ----
     var loopA by remember { mutableIntStateOf(loopStart.coerceIn(0, (frameCount - 1).coerceAtLeast(0))) }
     var loopB by remember {
         mutableIntStateOf(
@@ -233,6 +225,7 @@ fun TimelinePanel2(
     var loopDragging by remember { mutableStateOf(false) }
     val loopALatest = rememberUpdatedState(loopA)
     val loopBLatest = rememberUpdatedState(loopB)
+    val onLoopRangeLatest = rememberUpdatedState(onLoopRange)
     LaunchedEffect(loopStart, loopEnd, frameCount) {
         if (!loopDragging) {
             val hi = (frameCount - 1).coerceAtLeast(0)
@@ -243,22 +236,48 @@ fun TimelinePanel2(
     LaunchedEffect(loopDragging) {
         if (!loopDragging) return@LaunchedEffect
         while (true) {
-            onLoopRange(loopALatest.value, loopBLatest.value)
+            onLoopRangeLatest.value(loopALatest.value, loopBLatest.value)
             kotlinx.coroutines.delay(50)
         }
     }
     var showLoopMenu by remember { mutableStateOf(false) }
 
-    // 速度: 本地跟手 + 50ms 节流(与旧 SetTlSpeed970 同)
-    var dragSpeed by remember { mutableFloatStateOf(speed.toFloat()) }
-    var speedDragging by remember { mutableStateOf(false) }
-    LaunchedEffect(speed) { if (!speedDragging) dragSpeed = speed.toFloat() }
-    LaunchedEffect(speedDragging) {
-        if (!speedDragging) return@LaunchedEffect
-        while (true) {
-            onFrameOp(5, dragSpeed.roundToInt())
-            kotlinx.coroutines.delay(50)
-        }
+    // 循环输入校验: 1-based 输入 → clamp 到 1..frameCount, 且保证 起点 ≤ 终点(夹到另一端, 不互换)
+    fun commitLoopStart(v1: Int) {
+        val hi = (frameCount - 1).coerceAtLeast(0)
+        val a = (v1 - 1).coerceIn(0, hi).coerceAtMost(loopB)
+        loopA = a
+        onLoopRange(a, loopB)
+    }
+
+    fun commitLoopEnd(v1: Int) {
+        val hi = (frameCount - 1).coerceAtLeast(0)
+        val b = (v1 - 1).coerceIn(0, hi).coerceAtLeast(loopA)
+        loopB = b
+        onLoopRange(loopA, b)
+    }
+
+    fun loopStartToCurrent() {
+        val hi = (frameCount - 1).coerceAtLeast(0)
+        val f = frameNow().coerceIn(0, hi)
+        loopA = f
+        if (loopB < f) loopB = f
+        onLoopRange(loopA, loopB)
+    }
+
+    fun loopEndToCurrent() {
+        val hi = (frameCount - 1).coerceAtLeast(0)
+        val f = frameNow().coerceIn(0, hi)
+        loopB = f
+        if (loopA > f) loopA = f
+        onLoopRange(loopA, loopB)
+    }
+
+    fun loopAll() {
+        val hi = (frameCount - 1).coerceAtLeast(0)
+        loopA = 0
+        loopB = hi
+        onLoopRange(0, hi)
     }
 
     // 重排/交换开关也是工具子菜单选项, 后台回来必须保持
@@ -269,60 +288,140 @@ fun TimelinePanel2(
     var confirmDelLayer by remember { mutableStateOf(false) }
     // 结构版本直接读引擎的: 引擎处理完重排/交换/增删后才 +1, 避免先刷新读到旧缩略图
     val structRev = TimelineHub.structRev
+    // 删除/新增图层后设置浮层可能越界 → 安全关闭
+    LaunchedEffect(layers) { if (settingsLayer >= layers) settingsLayer = -1 }
 
-    // 拖拽状态(只在小范围读取, 避免矩阵每帧重组)
-    var dragKind by remember { mutableIntStateOf(0) } // 1=帧 2=图层
+    // ---- 拖拽状态(只在子组件/回调里读, 避免矩阵每帧重组) ----
+    var dragKind by remember { mutableIntStateOf(0) }     // 1=单层帧 2=图层
     var dragFrom by remember { mutableIntStateOf(-1) }
     var dragTo by remember { mutableIntStateOf(-1) }
-    var dragAccX by remember { mutableFloatStateOf(0f) }
-    var dragAccY by remember { mutableFloatStateOf(0f) }
+    var dragLayer by remember { mutableIntStateOf(-1) }   // kind==1 时作用的图层
     var dragLabel by remember { mutableStateOf("") }
     val ghostPos = remember { mutableStateOf(Offset.Zero) }
     val origins = remember { mutableStateMapOf<String, Offset>() }
     var panelOrigin by remember { mutableStateOf(Offset.Zero) }
-    var matrixOrigin by remember { mutableStateOf(Offset.Zero) }
-    // 图层列表可视区(panel 坐标) + 拖拽自动滚动节流
-    var layerViewTop by remember { mutableFloatStateOf(0f) }
-    var layerViewBottom by remember { mutableFloatStateOf(0f) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    var layerColOrigin by remember { mutableStateOf(Offset.Zero) }
     var lastAutoScrollMs by remember { mutableLongStateOf(0L) }
 
-    val winFLatest = rememberUpdatedState(winF)
-    val winLLatest = rememberUpdatedState(winL)
-    val maxFLatest = rememberUpdatedState(maxWinF)
-    val maxLLatest = rememberUpdatedState(maxWinL)
-    val layersLatest = rememberUpdatedState(layers)
-    val rowsWinLatest = rememberUpdatedState(rowsWin)
-    val playingLatest = rememberUpdatedState(playingNow)
-    val dragKindLatest = rememberUpdatedState(dragKind)
+    // 平移(直接拖网格滚窗口)
+    var panActive by remember { mutableStateOf(false) }
+    var panStartF by remember { mutableIntStateOf(0) }
+    var panStartL by remember { mutableIntStateOf(0) }
+    var panAccX by remember { mutableFloatStateOf(0f) }
+    var panAccY by remember { mutableFloatStateOf(0f) }
 
-    fun beginDrag(kind: Int, from: Int, label: String, key: String, local: Offset) {
-        if (playingNow) return
+    fun beginDrag(kind: Int, from: Int, layer: Int, label: String, key: String, local: Offset): Boolean {
+        if (playingNow) return false
         dragKind = kind
         dragFrom = from
         dragTo = from
-        dragAccX = 0f
-        dragAccY = 0f
+        dragLayer = layer
         dragLabel = label
         val o = origins[key] ?: Offset.Zero
-        ghostPos.value = o - panelOrigin + local
+        ghostPos.value = o + local
+        return true
     }
 
     fun endDrag() {
         val kind = dragKind
         val a = dragFrom
         val b = dragTo
+        val l = dragLayer
         dragKind = 0
         dragFrom = -1
         dragTo = -1
+        dragLayer = -1
         if (a < 0 || b < 0 || a == b) return
         if (kind == 1) {
-            if (swapMode) onSwapFrames(a, b) else onReorderFrame(a, b)
+            // 单层: 只动 layer 这一层的帧, 其它层原地不动
+            if (swapMode) onSwapFrames(l, a, b) else onReorderFrame(l, a, b)
         } else if (kind == 2) {
             onReorderLayer(a, b)
         }
-        // 动作走引擎队列; 引擎处理完 structRev 才 +1, 这里把 stats/缩略图轮询加快, 不让格子等 500ms
-        StatsHub.fastUntilMs = android.os.SystemClock.elapsedRealtime() + 1500L
+        tlFastRefresh()
     }
+
+    fun cancelDrag() {
+        dragKind = 0
+        dragFrom = -1
+        dragTo = -1
+        dragLayer = -1
+    }
+
+    // 帧拖拽: 目标帧 = 幽灵所在列(自动滚动时窗口移动, 目标跟着手指走)
+    fun frameDragMove(delta: Offset) {
+        if (dragKind != 1) return
+        ghostPos.value += delta
+        val gx = ghostPos.value.x
+        val left = gridOrigin.x
+        val right = gridOrigin.x + cols * cellPx
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastAutoScrollMs > 110L) {
+            if (gx < left + cellPx * 0.55f && winF > 0) {
+                winF -= 1; lastAutoScrollMs = now
+            } else if (gx > right - cellPx * 0.55f && winF < maxWinF) {
+                winF += 1; lastAutoScrollMs = now
+            }
+        }
+        val col = ((gx - left) / cellPx).toInt().coerceIn(0, cols - 1)
+        val to = (winF + col).coerceIn(0, (frameCount - 1).coerceAtLeast(0))
+        dragTo = to
+        dragLabel = "L${dragLayer + 1} · " + tlFrameWord(dragFrom + 1) +
+            (if (to != dragFrom) " → " + tlFrameWord(to + 1) else "")
+    }
+
+    // 图层拖拽: 目标层 = 幽灵所在行
+    fun layerDragMove(delta: Offset) {
+        if (dragKind != 2) return
+        ghostPos.value += delta
+        val gy = ghostPos.value.y
+        val top = layerColOrigin.y
+        val bottom = top + rowsWin * cellPx
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastAutoScrollMs > 110L) {
+            if (gy < top + cellPx * 0.55f && winL > 0) {
+                winL -= 1; lastAutoScrollMs = now
+            } else if (gy > bottom - cellPx * 0.55f && winL < maxWinL) {
+                winL += 1; lastAutoScrollMs = now
+            }
+        }
+        val row = ((gy - top) / cellPx).toInt().coerceIn(0, (rowsWin - 1).coerceAtLeast(0))
+        val to = (layers - 1 - (winL + row)).coerceIn(0, (layers - 1).coerceAtLeast(0))
+        dragTo = to
+        dragLabel = tlLayerWord(dragFrom + 1) +
+            (if (to != dragFrom) " → " + tlLayerWord(to + 1) else "")
+    }
+
+    fun panBegin() {
+        panActive = true
+        panStartF = winF
+        panStartL = winL
+        panAccX = 0f
+        panAccY = 0f
+    }
+
+    fun panMove(dx: Float, dy: Float) {
+        panAccX += dx
+        panAccY += dy
+        val nf = (panStartF - (panAccX / cellPx).roundToInt()).coerceIn(0, maxWinF)
+        val nl = (panStartL - (panAccY / cellPx).roundToInt()).coerceIn(0, maxWinL)
+        if (nf != winF) winF = nf
+        if (nl != winL) winL = nl
+    }
+
+    val stripScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+
+    // 窗口自动跟随当前帧/当前层(在子组件里读 tick; 用户正在拖拽/平移时不抢窗口)
+    TlWindowFollow(
+        frameNow = ::frameNow, layerNow = ::layerNow,
+        frameCount = frameCount, layers = layers, cols = cols, rowsWin = rowsWin,
+        maxWinF = maxWinF, maxWinL = maxWinL,
+        winF = winF, winL = winL,
+        hold = panActive || dragKind != 0,
+        onWin = { f, l -> winF = f; winL = l },
+    )
 
     Box(
         modifier.fillMaxSize().onGloballyPositioned {
@@ -334,77 +433,78 @@ fun TimelinePanel2(
             .clickable(interactionSource = null, indication = null) { /* 不关闭 */ })
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelH.dp)
-                .background(Ep.Panel, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                .padding(8.dp)
+                .background(Ep.Panel, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp)
         ) {
-            // 活动把手: 上下拖动改时间轴高度(记住高度), 松手落盘
+            // 活动把手: 上下拖动改时间轴高度(记住高度), 松手落盘; 热区 14dp, 整条可拖
             Box(
                 Modifier.fillMaxWidth().height(TL_HANDLE_DP.dp)
                     .pointerInput(minPanelH, maxPanelH) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                uiPrefs.edit().putInt("tlPanelHVer", 2)
+                                uiPrefs.edit().putInt("tlPanelHVer", 3)
                                     .putFloat("tlPanelHDp3", panelH).apply()
                             },
                             onVerticalDrag = { _, dy ->
                                 panelH = (panelH - dy / d.density)
                                     .coerceIn(minPanelH, maxPanelH)
+                                TimelineHub.panelHDp = panelH
                             }
                         )
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.width(44.dp).height(4.dp)
-                    .background(Ep.Sub.copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
+                Box(Modifier.width(56.dp).height(5.dp)
+                    .background(Ep.Sub.copy(alpha = 0.6f), RoundedCornerShape(3.dp)))
             }
-            // 标题行: 标题 + 当前帧/层 + 播放中徽标 + 帧窗口翻页 + 关闭(只能点 ✕ 关闭)
-            Row(Modifier.fillMaxWidth().height(titleH), verticalAlignment = Alignment.CenterVertically) {
-                Text(i18n("时间轴"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+            // ---- 标题行: 标题 + 帧/层状态 + 播放中 + 帧窗口翻页 + 关闭(只能点 ✕ 关闭) ----
+            Row(
+                Modifier.fillMaxWidth().height(TL_TITLE_DP.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(i18n("时间轴"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(6.dp))
-                Text(i18n(
-                    "帧 ${frameNow + 1}/$frameCount · 层 ${layerNow + 1}/$layers",
-                    "Frame ${frameNow + 1}/$frameCount · Layer ${layerNow + 1}/$layers",
-                    "Bingkai ${frameNow + 1}/$frameCount · Lapisan ${layerNow + 1}/$layers"
-                , "Кадр ${frameNow + 1}/$frameCount · Слой ${layerNow + 1}/$layers"),
-                    color = Ep.Sub, fontSize = 10.sp, modifier = Modifier.weight(1f),
-                    maxLines = 1, softWrap = false,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                if (playingNow) {
-                    Box(
-                        Modifier.height(16.dp)
-                            .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(2.dp))
-                            .padding(horizontal = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(i18n("播放中"), color = Ep.Accent, fontSize = 9.sp, maxLines = 1) }
-                    Spacer(Modifier.width(4.dp))
-                }
+                TlStatusChips(
+                    frameNow = ::frameNow, layerNow = ::layerNow,
+                    frameCount = frameCount, layers = layers, playing = playingNow,
+                    modifier = Modifier.weight(1f),
+                )
                 TlToolButton(
                     TlIc.PAGE_PREV,
-                    onClick = { winF = (winF - TL_COLS).coerceAtLeast(0) },
-                    size = 22.dp, iconSize = 13.dp, enabled = winF > 0, tint = Ep.Sub,
+                    onClick = { winF = (winF - cols).coerceAtLeast(0) },
+                    size = 32.dp, iconSize = 16.dp, enabled = winF > 0, tint = Ep.Text,
+                    background = Ep.Panel2, borderColor = Ep.Line,
                 )
-                Text("${winF + 1}–${minOf(frameCount, winF + TL_COLS)}",
-                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1)
+                Text(
+                    "${winF + 1}–${minOf(frameCount, winF + cols)}",
+                    color = Ep.Sub, fontSize = 10.5.sp, maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
                 TlToolButton(
                     TlIc.PAGE_NEXT,
-                    onClick = { winF = (winF + TL_COLS).coerceAtMost(maxWinF) },
-                    size = 22.dp, iconSize = 13.dp, enabled = winF < maxWinF, tint = Ep.Sub,
+                    onClick = { winF = (winF + cols).coerceAtMost(maxWinF) },
+                    size = 32.dp, iconSize = 16.dp, enabled = winF < maxWinF, tint = Ep.Text,
+                    background = Ep.Panel2, borderColor = Ep.Line,
                 )
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(4.dp))
                 Box(
-                    Modifier.size(26.dp)
-                        .background(Ep.Danger.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
-                        .border(1.dp, Ep.Danger.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                    Modifier.size(32.dp)
+                        .background(Ep.Danger.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                        .border(1.dp, Ep.Danger.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                         .epClickable(interactionSource = null, indication = null) { onClose() },
                     contentAlignment = Alignment.Center
-                ) { TlIcon(TlIc.CLOSE, Ep.DangerSoft, size = 15.dp) }
+                ) { TlIcon(TlIc.CLOSE, Ep.DangerSoft, size = 18.dp) }
             }
-            Spacer(Modifier.height(gapH))
+            Spacer(Modifier.height(TL_GAP_DP.dp))
 
-            // 帧组: 播放/暂停 + 帧增删复制(播放中帧操作禁用)
-            TlGroupRow(Modifier.fillMaxWidth()) {
-                TlActionButton(
+            // ---- 主操作行: 播放/暂停 + 帧增删复制 + 层增删(6 个 46dp 大按钮) ----
+            Row(
+                Modifier.fillMaxWidth().height(TL_PRIMARY_DP.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TlBigButton(
                     label = if (playingNow) i18n("暂停", "Pause", "Jeda", "Пауза")
                     else i18n("播放", "Play", "Putar", "Пуск"),
                     icon = if (playingNow) TlIc.PAUSE else TlIc.PLAY,
@@ -412,545 +512,442 @@ fun TimelinePanel2(
                         TimelineHub.curMapPlaying = !playingNow
                         onFrameOp(4, 0)
                     },
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.weight(1.25f),
                     selected = playingNow,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-                TlActionButton(
+                TlBigButton(
                     label = i18n("+帧", "+Frame", "+Bingkai", "+Кадр"),
                     icon = TlIc.FRAME_ADD,
-                    onClick = { onFrameOp(0, 0) },
+                    onClick = { onFrameOp(0, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-                TlActionButton(
+                TlBigButton(
                     label = i18n("复制", "Copy", "Salin", "Копия"),
                     icon = TlIc.FRAME_COPY,
-                    onClick = { onFrameOp(1, 0) },
+                    onClick = { onFrameOp(1, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-                TlActionButton(
+                TlBigButton(
                     label = i18n("删帧", "Delete", "Hapus", "Удалить"),
                     icon = TlIc.FRAME_DEL,
                     onClick = { confirmDelFrame = true },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
                     danger = true,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-            }
-            Spacer(Modifier.height(gapH))
-
-            // 层组: 层增删 + 洋葱皮 + 播放画笔 + 拖拽重排/交换
-            TlGroupRow(Modifier.fillMaxWidth()) {
-                TlActionButton(
+                TlBigButton(
                     label = i18n("+层", "+Layer", "+Lapisan", "+Слой"),
                     icon = TlIc.LAYER_ADD,
-                    onClick = { onLayerOp(0, 0) },
+                    onClick = { onLayerOp(0, 0); tlFastRefresh() },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-                TlActionButton(
+                TlBigButton(
                     label = i18n("−层", "−Layer", "−Lapisan", "−Слой"),
                     icon = TlIc.LAYER_DEL,
                     onClick = { if (layers > 1) confirmDelLayer = true },
                     modifier = Modifier.weight(1f),
                     enabled = !playingNow && layers > 1,
                     danger = true,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
                 )
-                TlActionButton(
-                    label = i18n("洋葱", "Onion", "Bawang", "Лук"),
-                    icon = TlIc.ONION,
-                    onClick = { onOnion(!onion) },
-                    modifier = Modifier.weight(1f),
-                    selected = onion,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
-                )
-                TlActionButton(
-                    label = i18n("播放画笔", "Play brush", "Kuas putar", "Кисть воспр."),
-                    icon = TlIc.PLAY_BRUSH,
-                    onClick = { onPlayBrush(!playBrush) },
-                    modifier = Modifier.weight(1.15f),
-                    selected = playBrush,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
-                )
-                TlActionButton(
-                    label = if (swapMode) i18n("交换", "Swap", "Tukar", "Обмен")
-                    else i18n("重排", "Reorder", "Susun", "Порядок"),
-                    icon = if (swapMode) TlIc.SWAP else TlIc.REORDER,
+            }
+            Spacer(Modifier.height(TL_GAP_DP.dp))
+
+            // ---- 工具条(可横滑): 洋葱 / 播放画笔 / 单层重排·交换 / 图层设置 / 格子 / 循环快捷 ----
+            Row(
+                Modifier.fillMaxWidth().height(TL_STRIP_DP.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(stripScroll),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TlChip(
+                        label = i18n("洋葱", "Onion", "Bawang", "Лук"),
+                        icon = TlIc.ONION,
+                        onClick = { onOnion(!onion) },
+                        selected = onion,
+                    )
+                    TlChip(
+                        label = i18n("播放画笔", "Play brush", "Kuas putar", "Кисть воспр."),
+                        icon = TlIc.PLAY_BRUSH,
+                        onClick = { onPlayBrush(!playBrush) },
+                        selected = playBrush,
+                    )
+                    TlChip(
+                        label = if (swapMode)
+                            i18n("交换(当前层)", "Swap (layer)", "Tukar (lapisan)", "Обмен (слой)")
+                        else
+                            i18n("重排(当前层)", "Reorder (layer)", "Susun (lapisan)", "Порядок (слой)"),
+                        icon = if (swapMode) TlIc.SWAP else TlIc.REORDER,
+                        onClick = {
+                            swapMode = !swapMode
+                            uiPrefs.edit().putBoolean("uiSwapMode", swapMode).apply()
+                            android.widget.Toast.makeText(
+                                uiCtx,
+                                i18n(
+                                    "长按拖动帧: 只影响当前图层",
+                                    "Long-press drag a frame: affects the current layer only",
+                                    "Tekan lama & seret bingkai: hanya memengaruhi lapisan saat ini",
+                                    "Долгое нажатие и перетаскивание кадра: только текущий слой"
+                                ),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        enabled = !playingNow,
+                        selected = swapMode,
+                    )
+                    TlChip(
+                        label = i18n("图层设置", "Layer settings", "Setelan lapisan", "Настройки слоя"),
+                        icon = TlIc.SETTINGS,
+                        onClick = {
+                            val l = layerNow().coerceIn(0, (layers - 1).coerceAtLeast(0))
+                            settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
+                            settingsLayer = l
+                        },
+                        enabled = layers > 0,
+                    )
+                    TlChip(
+                        label = i18n("格子", "Cells", "Sel", "Ячейки") + "·" + when (zoom) {
+                            0 -> i18n("小", "S", "Kecil", "М")
+                            2 -> i18n("大", "L", "Besar", "Б")
+                            else -> i18n("中", "M", "Sedang", "С")
+                        },
+                        icon = TlIc.CELL,
+                        onClick = {
+                            zoom = (zoom + 1) % 3
+                            uiPrefs.edit().putInt("tlCellZoom", zoom).apply()
+                        },
+                    )
+                    TlChip(
+                        label = i18n("起点=当前", "Start=current", "Awal=saat ini", "Нач.=текущий"),
+                        icon = TlIc.LOOP_IN,
+                        onClick = { loopStartToCurrent() },
+                    )
+                    TlChip(
+                        label = i18n("终点=当前", "End=current", "Akhir=saat ini", "Кон.=текущий"),
+                        icon = TlIc.LOOP_OUT,
+                        onClick = { loopEndToCurrent() },
+                    )
+                    TlChip(
+                        label = i18n("全部帧", "All frames", "Semua bingkai", "Все кадры"),
+                        icon = TlIc.LOOP_ALL,
+                        onClick = { loopAll() },
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                TlToolButton(
+                    TlIc.STRIP_NEXT,
                     onClick = {
-                        swapMode = !swapMode
-                        uiPrefs.edit().putBoolean("uiSwapMode", swapMode).apply()
+                        val maxV = stripScroll.maxValue
+                        val target = if (stripScroll.value >= maxV - 4) 0
+                        else (stripScroll.value + 260).coerceAtMost(maxV)
+                        scope.launch { stripScroll.animateScrollTo(target) }
                     },
-                    modifier = Modifier.weight(1.15f),
-                    enabled = !playingNow,
-                    selected = swapMode,
-                    height = btnH, iconSize = iconBtn, fontSize = btnFont,
+                    size = 36.dp, iconSize = 16.dp, tint = Ep.Text,
+                    background = Ep.Panel2, borderColor = Ep.Line,
                 )
             }
-            Spacer(Modifier.height(gapH))
+            Spacer(Modifier.height(TL_GAP_DP.dp))
 
-            // 速度行: 图标 + 标签 + 滑条 + 数值
-            Row(Modifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
-                TlIcon(TlIc.SPEED, Ep.Sub, size = 13.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(i18n("速度"), color = Ep.Sub, fontSize = 10.sp)
-                Spacer(Modifier.width(6.dp))
-                EpSlider(
-                    value = dragSpeed, valueRange = 1f..60f,
-                    onChange = { speedDragging = true; dragSpeed = it },
-                    onChangeFinished = {
-                        speedDragging = false
-                        onFrameOp(5, dragSpeed.roundToInt())
-                    },
-                    height = rowH,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("${dragSpeed.roundToInt()} fps", color = Ep.Text, fontSize = 10.sp,
-                    maxLines = 1, textAlign = TextAlign.End,
-                    modifier = Modifier.width(48.dp))
-            }
-            Spacer(Modifier.height(gapH))
+            // ---- 速度行: 图标 + 标签 + 滑条 + 数值(状态收在子组件里, 拖动不重组整面板) ----
+            TlSpeedRow(
+                speed = speed,
+                onSpeed = { v -> onFrameOp(5, v) },
+                modifier = Modifier.fillMaxWidth().height(TL_SPEED_DP.dp),
+            )
+            Spacer(Modifier.height(TL_GAP_DP.dp))
 
-            // 循环行(旧 TLLoopDrag1035): 拖两端改起终点, 拖中间整段平移; 右侧数值按钮打开精确设置
-            Row(Modifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
-                TlIcon(TlIc.LOOP, Ep.Sub, size = 13.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(i18n("循环"), color = Ep.Sub, fontSize = 10.sp)
-                Spacer(Modifier.width(6.dp))
-                TlLoopTrack(
-                    loopA = loopA, loopB = loopB, frameCount = frameCount,
-                    onA = { loopA = it }, onB = { loopB = it },
-                    onDragChange = { loopDragging = true },
-                    onDragEnd = { loopDragging = false; onLoopRange(loopA, loopB) },
-                    modifier = Modifier.weight(1f).height(rowH)
-                )
-                Spacer(Modifier.width(6.dp))
+            // ---- 循环行: 区间读数(点开精确面板) + 起点/终点数字输入框 + 拖动条 ----
+            Row(
+                Modifier.fillMaxWidth().height(TL_LOOP_DP.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 val all = loopA <= 0 && loopB >= frameCount - 1
                 Box(
-                    Modifier.width(58.dp).height(rowH - 2.dp)
+                    Modifier.width(86.dp).height(32.dp)
                         .background(Ep.Panel2, RoundedCornerShape(3.dp))
                         .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
                         .epClickable(interactionSource = null, indication = null) { showLoopMenu = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        if (all) i18n("全部") else "${loopA + 1}–${loopB + 1}",
-                        color = Ep.Text, fontSize = 9.5.sp, maxLines = 1
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TlIcon(TlIc.LOOP, Ep.Sub, size = 14.dp)
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            if (all) i18n("循环·全部", "Loop·All", "Ulang·Semua", "Цикл·Все")
+                            else i18n("循环 ${loopA + 1}–${loopB + 1}", "Loop ${loopA + 1}–${loopB + 1}",
+                                "Ulang ${loopA + 1}–${loopB + 1}", "Цикл ${loopA + 1}–${loopB + 1}"),
+                            color = Ep.Text, fontSize = 10.sp, maxLines = 1, softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Spacer(Modifier.width(4.dp))
+                TlNumField(
+                    value = loopA + 1, min = 1, max = frameCount.coerceAtLeast(1),
+                    onCommit = { v -> commitLoopStart(v) },
+                    width = 48.dp, height = 32.dp,
+                )
+                Text("–", color = Ep.Sub, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 3.dp))
+                TlNumField(
+                    value = loopB + 1, min = 1, max = frameCount.coerceAtLeast(1),
+                    onCommit = { v -> commitLoopEnd(v) },
+                    width = 48.dp, height = 32.dp,
+                )
+                Spacer(Modifier.width(4.dp))
+                TlLoopTrack(
+                    loopA = loopA, loopB = loopB, frameCount = frameCount,
+                    onA = { loopA = it }, onB = { loopB = it },
+                    onDragChange = { loopDragging = true },
+                    onDragEnd = { loopDragging = false; onLoopRange(loopA, loopB) },
+                    modifier = Modifier.weight(1f).height(TL_LOOP_DP.dp)
+                )
             }
-            Spacer(Modifier.height(gapH))
+            Spacer(Modifier.height(TL_GAP_DP.dp))
 
-            // 矩阵
+            // ---- 矩阵: 图层列 + 帧头 + 格子窗口 + 竖/横滚动条 ----
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 // 图层列
-                Column(Modifier.width(layerW).fillMaxHeight()) {
-                    Row(Modifier.fillMaxWidth().height(headH), verticalAlignment = Alignment.CenterVertically) {
-                        TlIcon(TlIc.LAYER, Ep.Sub, size = 11.dp)
+                Column(Modifier.width(TL_LAYER_W.dp).fillMaxHeight()) {
+                    Row(
+                        Modifier.fillMaxWidth().height(TL_HEAD_DP.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TlIcon(TlIc.LAYER, Ep.Sub, size = 14.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(i18n("图层"), color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text(i18n("图层"), color = Ep.Sub, fontSize = 11.sp, maxLines = 1,
+                            modifier = Modifier.weight(1f))
                         TlToolButton(
-                            TlIc.LAYER_ADD,
-                            onClick = { onLayerOp(0, 0) },
-                            size = 18.dp, iconSize = 11.dp,
+                            TlIc.PAGE_UP,
+                            onClick = { winL = (winL - 1).coerceAtLeast(0) },
+                            size = 24.dp, iconSize = 14.dp, enabled = winL > 0,
                             tint = Ep.Text, background = Ep.Panel2, borderColor = Ep.Line,
                         )
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(3.dp))
                         TlToolButton(
-                            TlIc.LAYER_DEL,
-                            onClick = { if (layers > 1) confirmDelLayer = true },
-                            size = 18.dp, iconSize = 11.dp,
-                            enabled = layers > 1,
-                            tint = Ep.DangerSoft, background = Ep.Panel2, borderColor = Ep.Line,
+                            TlIc.PAGE_DOWN,
+                            onClick = { winL = (winL + 1).coerceAtMost(maxWinL) },
+                            size = 24.dp, iconSize = 14.dp, enabled = winL < maxWinL,
+                            tint = Ep.Text, background = Ep.Panel2, borderColor = Ep.Line,
                         )
                     }
-                    Box(
+                    Spacer(Modifier.height(TL_HEAD_GAP_DP.dp))
+                    Column(
                         Modifier.fillMaxWidth().weight(1f)
-                            .onGloballyPositioned {
-                                val p = it.positionInRoot()
-                                layerViewTop = p.y - panelOrigin.y
-                                layerViewBottom = layerViewTop + it.size.height
-                            }
-                            .pointerInput(layers, maxWinL) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    var acc = 0f
-                                    var startWin = winL
-                                    var scrolling = false
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (dragKindLatest.value == 2) break   // 长按图层拖拽优先
-                                        acc += ch.positionChange().y
-                                        if (!scrolling && kotlin.math.abs(acc) > 8f) scrolling = true
-                                        if (scrolling) {
-                                            val d = (acc / cellPx).roundToInt()
-                                            winL = (startWin - d).coerceIn(0, maxWinL)
-                                            ch.consume()
-                                        }
-                                        if (!ch.pressed) break
-                                    }
-                                }
-                            }
+                            .onGloballyPositioned { layerColOrigin = it.positionInRoot() - panelOrigin }
                     ) {
-                        Column {
-                            for (r in 0 until rowsWin) {
-                                val l = layers - 1 - (winL + r)
-                                if (l < 0) {
-                                    Box(Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
-                                        .background(Color(0xFF14181E), RoundedCornerShape(2.dp)))
-                                } else {
-                                    val on = l == layerNow
-                                    val vis = (visBits and (1L shl l)) != 0L
-                                    val lck = (lckBits and (1L shl l)) != 0L
-                                    Column(
-                                        Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
-                                            .background(if (on) Ep.HighlightSel else Ep.Panel2,
-                                                RoundedCornerShape(2.dp))
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .onGloballyPositioned { origins["row:$l"] = it.positionInRoot() }
-                                            .border(if (on) 1.dp else 0.dp,
-                                                if (on) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
-                                            .epClickable(interactionSource = null, indication = null) {
-                                                TimelineHub.curLayer = l
-                                                onLayerOp(2, l)
-                                            }
-                                            // 长按拖拽: 手势键固定 Unit(不是 l), 自动滚动改 winL 时这一槽位的
-                                            // 行内容会换成别的层, 但手势节点不重建 -> 拖拽不会"滚一下就断开";
-                                            // 目标层按最新 winL + 幽灵所在行实时换算。
-                                            .pointerInput(Unit) {
-                                                detectDragGesturesAfterLongPress(
-                                                    onDragStart = { p ->
-                                                        if (!playingLatest.value) {
-                                                            val lNow = layersLatest.value - 1 -
-                                                                (winLLatest.value + r)
-                                                            if (lNow in 0 until layersLatest.value)
-                                                                beginDrag(2, lNow, i18n("图层 ${lNow + 1}", "Layer ${lNow + 1}", "Lapisan ${lNow + 1}", "Слой ${lNow + 1}"),
-                                                                    "row:$lNow", p)
-                                                        }
-                                                    },
-                                                    onDrag = { ch, delta ->
-                                                        if (dragKind == 2) {
-                                                            ch.consume()
-                                                            ghostPos.value += delta
-                                                            val now = android.os.SystemClock.uptimeMillis()
-                                                            if (now - lastAutoScrollMs > 110L) {
-                                                                val gy = ghostPos.value.y
-                                                                val rowsNow = rowsWinLatest.value
-                                                                val rowF = (gy - layerViewTop) / cellPx
-                                                                if (rowF < 0.9f && winLLatest.value > 0) {
-                                                                    winL = (winLLatest.value - 1).coerceAtLeast(0)
-                                                                    lastAutoScrollMs = now
-                                                                } else if (rowF > rowsNow - 0.9f &&
-                                                                    winLLatest.value < maxLLatest.value) {
-                                                                    winL = (winLLatest.value + 1)
-                                                                        .coerceAtMost(maxLLatest.value)
-                                                                    lastAutoScrollMs = now
-                                                                }
-                                                            }
-                                                            val rowsNow = rowsWinLatest.value.coerceAtLeast(1)
-                                                            val rowNow = ((ghostPos.value.y - layerViewTop) / cellPx)
-                                                                .toInt().coerceIn(0, rowsNow - 1)
-                                                            dragTo = (layersLatest.value - 1 -
-                                                                (winLLatest.value + rowNow))
-                                                                .coerceIn(0, layersLatest.value - 1)
-                                                        }
-                                                    },
-                                                    onDragEnd = { if (dragKind == 2) endDrag() },
-                                                    onDragCancel = {
-                                                        if (dragKind == 2) {
-                                                            dragKind = 0
-                                                            dragFrom = -1
-                                                            dragTo = -1
-                                                        }
-                                                    }
-                                                )
-                                            },
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        val meta = layerMeta.getOrNull(l)
-                                        val nm = meta?.first?.ifBlank { i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}", "Слой ${l + 1}") }
-                                            ?: i18n("图层 ${l + 1}", "Layer ${l + 1}", "Lapisan ${l + 1}", "Слой ${l + 1}")
-                                        val op = meta?.second ?: 1000
-                                        // 行内两行: 上 = 缩略图 + 名称 + 设置入口; 下 = 显隐 + 锁 + 状态文字
-                                        val fg = if (on) Color.Black else Ep.Text
-                                        val fgDim = if (on) Color.Black.copy(alpha = 0.5f) else Ep.Sub.copy(alpha = 0.7f)
-                                        val nameH = 20.dp
-                                        val statH = (cell - nameH - 2.dp).coerceAtLeast(14.dp)
-                                        val btnS = statH.coerceAtMost(20.dp)
-                                        // 图层状态: 透明度 · 图层模式 · 混合模式 · 当前层(Lx 加粗)
-                                        val lm = TimelineHub.layerModes.getOrElse(l) { 0 }
-                                        val lb = TimelineHub.layerBlends.getOrElse(l) { 0 }
-                                        val status = buildAnnotatedString {
-                                            withStyle(SpanStyle(color = if (on) Color.Black.copy(alpha = 0.72f) else Ep.Sub)) {
-                                                append("${op / 10}% · ${tlLayerModeName(lm)} · ${tlBlendName(lb)} · ")
-                                            }
-                                            withStyle(
-                                                SpanStyle(
-                                                    color = if (on) Color.Black else Ep.Sub,
-                                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            ) { append("L${l + 1}") }
-                                        }
-                                        Row(
-                                            Modifier.fillMaxWidth().height(nameH),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            TlCellThumb(
-                                                frameNow, l, if (l == layerNow) thumbRev else structRev, frameThumb,
-                                                Modifier.size(18.dp).padding(start = 2.dp)
-                                            )
-                                            Spacer(Modifier.width(3.dp))
-                                            Text(
-                                                nm,
-                                                color = fg,
-                                                fontSize = 9.sp, maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            // 图层设置入口(名称/不透明度/模式/混合/2.5D)
-                                            TlToolButton(
-                                                TlIc.SETTINGS,
-                                                onClick = {
-                                                    settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
-                                                    settingsLayer = l
-                                                },
-                                                size = 20.dp, iconSize = 12.dp,
-                                                tint = fgDim, onTint = fg,
-                                            )
-                                        }
-                                        Row(
-                                            Modifier.fillMaxWidth().height(statH),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            // 可见: 眼睛(睁开/闭眼), 点击区比旧版 16dp 大
-                                            TlToolButton(
-                                                if (vis) TlIc.EYE_ON else TlIc.EYE_OFF,
-                                                onClick = { onLayerOp(4, l) },
-                                                size = btnS, iconSize = 12.dp,
-                                                tint = fgDim, onTint = fg, active = vis,
-                                            )
-                                            // 锁定: 锁(锁定用红色提示/解锁压暗)
-                                            TlToolButton(
-                                                if (lck) TlIc.LOCK else TlIc.UNLOCK,
-                                                onClick = { onLayerOp(5, l) },
-                                                size = btnS, iconSize = 12.dp,
-                                                tint = fgDim,
-                                                onTint = if (on) Color.Black else Ep.DangerSoft,
-                                                active = lck,
-                                            )
-                                            Spacer(Modifier.width(2.dp))
-                                            Text(
-                                                status, fontSize = 6.5.sp, lineHeight = 7.5.sp,
-                                                maxLines = 1, softWrap = false,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-
-                // 帧网格
-                Box(Modifier.weight(1f).fillMaxHeight()
-                    .onGloballyPositioned { matrixOrigin = it.positionInRoot() - panelOrigin }) {
-                    Column {
-                        // 帧头
-                        Row(Modifier.height(headH), verticalAlignment = Alignment.CenterVertically) {
-                            for (c in 0 until TL_COLS) {
-                                val f = winF + c
-                                if (f >= frameCount) {
-                                    Box(Modifier.width(cell).height(headH).padding(1.dp)
-                                        .background(Color(0xFF14181E), RoundedCornerShape(2.dp)))
-                                } else {
-                                    val on = f == frameNow
-                                    Box(
-                                        Modifier.width(cell).height(headH).padding(1.dp)
-                                            .background(if (on) Ep.HighlightSel else Ep.Panel2,
-                                                RoundedCornerShape(2.dp))
-                                            .onGloballyPositioned { origins["head:$f"] = it.positionInRoot() }
-                                            .epClickable(interactionSource = null, indication = null) {
-                                                TimelineHub.curFrame = f
-                                                onFrameOp(3, f)
-                                            }
-                                            .pointerInput(f, playingNow) {
-                                                var total = Offset.Zero
-                                                detectDragGesturesAfterLongPress(
-                                                    onDragStart = { p ->
-                                                        total = Offset.Zero
-                                                        beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}", "Кадр ${f + 1}"), "head:$f", p)
-                                                    },
-                                                    onDrag = { ch, delta ->
-                                                        if (dragKind == 1) {
-                                                            ch.consume()
-                                                            ghostPos.value += delta
-                                                            total += delta
-                                                            val curWin = winFLatest.value
-                                                            val dCols = (total.x / cellPx).roundToInt()
-                                                            dragTo = (dragFrom + dCols).coerceIn(0, frameCount - 1)
-                                                        }
-                                                    },
-                                                    onDragEnd = { if (dragKind == 1) endDrag() },
-                                                    onDragCancel = { dragKind = 0 }
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("${f + 1}", color = if (on) Color.Black else Ep.Sub,
-                                            fontSize = 9.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
-                                        // 当前帧: 底部一条播放头色条, 一眼看出"现在是第几帧"
-                                        if (on) {
-                                            Box(
-                                                Modifier.align(Alignment.BottomCenter)
-                                                    .fillMaxWidth().height(2.dp)
-                                                    .background(Ep.Accent, RoundedCornerShape(1.dp))
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        // 格子 + 右侧竖向滚动条: 尺寸按 列×行 精确贴合, 不随网格容器拉伸留空隙
-                        Row {
-                            Box(Modifier.width(cell * TL_COLS).height(cell * rowsWin)) {
-                                for (r in 0 until rowsWin) {
-                                    val l = layers - 1 - (winL + r)
-                                    for (c in 0 until TL_COLS) {
-                                        val f = winF + c
-                                        if (f >= frameCount || l < 0) {
-                                            Box(
-                                                Modifier.offset(x = cell * c, y = cell * r)
-                                                    .size(cell).padding(1.dp)
-                                                    .background(Color(0xFF14181E), RoundedCornerShape(2.dp))
-                                            )
-                                        } else {
-                                            val sel = f == frameNow && l == layerNow
-                                            val fCur = f == frameNow
-                                            TlCell(
-                                                frame = f, layer = l, selected = sel, currentFrame = fCur,
-                                                thumbRev = if (sel) thumbRev else structRev,
-                                                frameThumb = frameThumb,
-                                                cellSize = cell,
-                                                onSelect = {
-                                                    TimelineHub.curFrame = f
-                                                    TimelineHub.curLayer = l
-                                                    onFrameOp(3, f); onLayerOp(2, l)
-                                                },
-                                                onDragStart = { p ->
-                                                    beginDrag(1, f, i18n("帧 ${f + 1}", "Frame ${f + 1}", "Bingkai ${f + 1}", "Кадр ${f + 1}"), "cell:$f:$l", p)
-                                                },
-                                                onDrag = { dx, dy ->
-                                                    if (dragKind == 1) {
-                                                        ghostPos.value += Offset(dx, dy)
-                                                        dragAccX += dx
-                                                        dragTo = (dragFrom + (dragAccX / cellPx).roundToInt())
-                                                            .coerceIn(0, frameCount - 1)
-                                                    }
-                                                },
-                                                onDragEnd = { if (dragKind == 1) endDrag() },
-                                                onDragCancel = { dragKind = 0 },
-                                                playing = playingNow,
-                                                modifier = Modifier.offset(x = cell * c, y = cell * r)
-                                                    .onGloballyPositioned {
-                                                        origins["cell:${f}:$l"] = it.positionInRoot()
-                                                    }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (layers > rowsWin) {
-                                Spacer(Modifier.width(TL_SCROLL_GAP_DP.dp))
-                                TlScrollbar(
-                                    vertical = true,
-                                    thumbFraction = rowsWin.toFloat() / layers,
-                                    startFraction = if (maxWinL <= 0) 0f else winL.toFloat() / maxWinL,
-                                    onFraction = { fr ->
-                                        winL = (fr * maxWinL).roundToInt().coerceIn(0, maxWinL)
+                        for (r in 0 until rowsWin) {
+                            val l = layers - 1 - (winL + r)
+                            if (l < 0) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
+                                        .background(Color(0xFF14181E), RoundedCornerShape(3.dp))
+                                )
+                            } else {
+                                TlLayerRow(
+                                    layer = l,
+                                    layerNow = ::layerNow,
+                                    frameNow = ::frameNow,
+                                    cell = cell,
+                                    vis = (visBits and (1L shl l)) != 0L,
+                                    lck = (lckBits and (1L shl l)) != 0L,
+                                    name = layerMeta.getOrNull(l)?.first?.ifBlank { tlLayerWord(l + 1) }
+                                        ?: tlLayerWord(l + 1),
+                                    opacity = layerMeta.getOrNull(l)?.second ?: 1000,
+                                    mode = TimelineHub.layerModes.getOrElse(l) { 0 },
+                                    blend = TimelineHub.layerBlends.getOrElse(l) { 0 },
+                                    thumbRev = thumbRev,
+                                    structRev = structRev,
+                                    frameThumb = frameThumb,
+                                    onSelect = {
+                                        TimelineHub.curLayer = l
+                                        onLayerOp(2, l)
                                     },
-                                    modifier = Modifier.width(TL_SCROLL_DP.dp).height(cell * rowsWin)
+                                    onToggleVis = { onLayerOp(4, l) },
+                                    onToggleLock = { onLayerOp(5, l) },
+                                    onSettings = {
+                                        settingsLayerOp0 = layerMeta.getOrNull(l)?.second ?: 1000
+                                        settingsLayer = l
+                                    },
+                                    onDown = { panActive = false },
+                                    onLongStart = { p ->
+                                        beginDrag(2, l, l, tlLayerWord(l + 1), "row:$l", p)
+                                    },
+                                    onDrag = { delta -> layerDragMove(delta) },
+                                    onDragEnd = { if (dragKind == 2) endDrag() },
+                                    onDragCancel = { if (dragKind == 2) cancelDrag() },
+                                    onPanStart = { panBegin() },
+                                    onPan = { dx, dy -> panMove(dx, dy) },
+                                    onPanEnd = { panActive = false },
+                                    modifier = Modifier.onGloballyPositioned {
+                                        origins["row:$l"] = it.positionInRoot() - panelOrigin
+                                    },
                                 )
                             }
                         }
-                        // 水平滚动条: 与网格留 6dp 间距, 宽度贴合整个网格列(含竖条占位)
-                        if (frameCount > TL_COLS) {
-                            Spacer(Modifier.height(TL_SCROLL_GAP_DP.dp))
+                    }
+                }
+                Spacer(Modifier.width(TL_GRID_GAP_DP.dp))
+
+                // 帧头 + 格子 + 滚动条
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    // 帧头: 点选帧; 长按拖动 = 当前层单层重排/交换; 直接拖 = 滚窗口
+                    Row(Modifier.height(TL_HEAD_DP.dp)) {
+                        for (c in 0 until cols) {
+                            val f = winF + c
+                            if (f >= frameCount) {
+                                Box(
+                                    Modifier.width(cell).height(TL_HEAD_DP.dp).padding(1.dp)
+                                        .background(Color(0xFF14181E), RoundedCornerShape(3.dp))
+                                )
+                            } else {
+                                TlFrameHead(
+                                    frame = f,
+                                    width = cell,
+                                    frameNow = ::frameNow,
+                                    inLoop = f in loopA..loopB,
+                                    onSelect = {
+                                        TimelineHub.curFrame = f
+                                        onFrameOp(3, f)
+                                    },
+                                    onDown = { panActive = false },
+                                    onLongStart = { p ->
+                                        val ln = layerNow().coerceIn(0, (layers - 1).coerceAtLeast(0))
+                                        beginDrag(
+                                            1, f, ln,
+                                            i18n("当前层", "Current layer", "Lapisan saat ini", "Текущий слой") +
+                                                " L${ln + 1} · " + tlFrameWord(f + 1),
+                                            "head:$f", p
+                                        )
+                                    },
+                                    onDrag = { delta -> frameDragMove(delta) },
+                                    onDragEnd = { if (dragKind == 1) endDrag() },
+                                    onDragCancel = { if (dragKind == 1) cancelDrag() },
+                                    onPanStart = { panBegin() },
+                                    onPan = { dx, dy -> panMove(dx, dy) },
+                                    onPanEnd = { panActive = false },
+                                    modifier = Modifier.onGloballyPositioned {
+                                        origins["head:$f"] = it.positionInRoot() - panelOrigin
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(TL_HEAD_GAP_DP.dp))
+                    // 格子 + 右侧竖向滚动条: 尺寸按 列×行 精确贴合, 不随网格容器拉伸留空隙
+                    Row {
+                        Box(
+                            Modifier.width(cell * cols).height(cell * rowsWin)
+                                .onGloballyPositioned { gridOrigin = it.positionInRoot() - panelOrigin }
+                        ) {
+                            for (r in 0 until rowsWin) {
+                                val l = layers - 1 - (winL + r)
+                                for (c in 0 until cols) {
+                                    val f = winF + c
+                                    if (f >= frameCount || l < 0) {
+                                        Box(
+                                            Modifier.offset(x = cell * c, y = cell * r)
+                                                .size(cell).padding(1.dp)
+                                                .background(Color(0xFF14181E), RoundedCornerShape(3.dp))
+                                        )
+                                    } else {
+                                        TlCell(
+                                            frame = f, layer = l,
+                                            frameNow = ::frameNow, layerNow = ::layerNow,
+                                            thumbRev = thumbRev, structRev = structRev,
+                                            frameThumb = frameThumb,
+                                            cellSize = cell,
+                                            onSelect = {
+                                                TimelineHub.curFrame = f
+                                                TimelineHub.curLayer = l
+                                                onFrameOp(3, f); onLayerOp(2, l)
+                                            },
+                                            onDown = { panActive = false },
+                                            onLongStart = { p ->
+                                                beginDrag(
+                                                    1, f, l,
+                                                    "L${l + 1} · " + tlFrameWord(f + 1),
+                                                    "cell:$f:$l", p
+                                                )
+                                            },
+                                            onDrag = { delta -> frameDragMove(delta) },
+                                            onDragEnd = { if (dragKind == 1) endDrag() },
+                                            onDragCancel = { if (dragKind == 1) cancelDrag() },
+                                            onPanStart = { panBegin() },
+                                            onPan = { dx, dy -> panMove(dx, dy) },
+                                            onPanEnd = { panActive = false },
+                                            modifier = Modifier.offset(x = cell * c, y = cell * r)
+                                                .onGloballyPositioned {
+                                                    origins["cell:$f:$l"] = it.positionInRoot() - panelOrigin
+                                                },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (layers > rowsWin) {
+                            Spacer(Modifier.width(TL_SCROLL_GAP_DP.dp))
                             TlScrollbar(
-                                vertical = false,
-                                thumbFraction = TL_COLS.toFloat() / frameCount,
-                                startFraction = if (maxWinF <= 0) 0f else winF.toFloat() / maxWinF,
+                                vertical = true,
+                                thumbFraction = rowsWin.toFloat() / layers,
+                                startFraction = if (maxWinL <= 0) 0f else winL.toFloat() / maxWinL,
                                 onFraction = { fr ->
-                                    winF = (fr * maxWinF).roundToInt().coerceIn(0, maxWinF)
+                                    winL = (fr * maxWinL).roundToInt().coerceIn(0, maxWinL)
                                 },
-                                modifier = Modifier.fillMaxWidth().height(TL_SCROLL_DP.dp)
+                                modifier = Modifier.width(TL_SCROLL_DP.dp).height(cell * rowsWin)
                             )
                         }
+                    }
+                    // 水平滚动条: 与网格留 6dp 间距
+                    if (frameCount > cols) {
+                        Spacer(Modifier.height(TL_SCROLL_GAP_DP.dp))
+                        TlScrollbar(
+                            vertical = false,
+                            thumbFraction = cols.toFloat() / frameCount,
+                            startFraction = if (maxWinF <= 0) 0f else winF.toFloat() / maxWinF,
+                            onFraction = { fr ->
+                                winF = (fr * maxWinF).roundToInt().coerceIn(0, maxWinF)
+                            },
+                            modifier = Modifier.fillMaxWidth().height(TL_SCROLL_DP.dp)
+                        )
                     }
                 }
             }
         }
 
-        // 拖拽目标高亮 + 幽灵标签
-        if (dragKind == 1) {
-            val col = dragTo - winF
-            if (col in 0 until TL_COLS) {
-                Box(
-                    Modifier.offset {
-                        androidx.compose.ui.unit.IntOffset(
-                            (matrixOrigin.x + col * cellPx).roundToInt(),
-                            matrixOrigin.y.roundToInt()
-                        )
-                    }.size(cell, headH).padding(1.dp)
-                        .background(Ep.Accent.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
-                        .border(1.dp, Ep.Accent, RoundedCornerShape(2.dp))
-                )
-            }
-        } else if (dragKind == 2) {
-            val row = (layers - 1 - dragTo) - winL
-            if (row in 0 until rowsWin) {
-                Box(
-                    Modifier.offset {
-                        androidx.compose.ui.unit.IntOffset(
-                            (matrixOrigin.x - layerW.toPx() - 4.dp.toPx()).roundToInt(),
-                            (matrixOrigin.y + headH.toPx() + 2.dp.toPx() + row * cellPx).roundToInt()
-                        )
-                    }.size(layerW, cell).padding(vertical = 1.dp)
-                        .background(Ep.Accent.copy(alpha = 0.30f), RoundedCornerShape(2.dp))
-                        .border(1.dp, Ep.Accent, RoundedCornerShape(2.dp))
-                )
-            }
-        }
-        if (dragKind != 0) {
-            TlDragGhost(ghostPos, dragLabel)
-        }
+        // 拖拽目标高亮 + 幽灵标签(只在子组件里读拖拽状态)
+        TlDragOverlay(
+            dragKind = { dragKind }, dragTo = { dragTo }, dragLayer = { dragLayer },
+            dragLabel = { dragLabel }, ghostPos = ghostPos,
+            winF = { winF }, winL = { winL },
+            cols = cols, rowsWin = rowsWin, layers = layers, frameCount = frameCount,
+            cell = cell, cellPx = cellPx,
+            gridOrigin = { gridOrigin }, layerColOrigin = { layerColOrigin },
+        )
 
-        // 循环区间精确设置
+        // 循环区间精确设置(大输入框 + 快捷按钮, 居中弹窗, 不被软键盘挡住)
         if (showLoopMenu) {
             TlLoopMenu(
                 frameCount = frameCount, loopA = loopA, loopB = loopB,
-                onChange = { a, b -> loopA = a; loopB = b; onLoopRange(a, b) },
+                onChange = { a, b ->
+                    loopA = a; loopB = b; onLoopRange(a, b)
+                },
+                onStartToCurrent = { loopStartToCurrent() },
+                onEndToCurrent = { loopEndToCurrent() },
                 onClose = { showLoopMenu = false }
             )
         }
-        if (settingsLayer >= 0 && settingsLayer < layers) {
+        if (settingsLayer in 0 until layers) {
             val sl = settingsLayer
             val meta = layerMeta.getOrNull(sl)
             LayerSettingsOverlay(
                 layer = sl,
-                initialName = meta?.first?.ifBlank { i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}", "Слой ${sl + 1}") }
-                    ?: i18n("图层 ${sl + 1}", "Layer ${sl + 1}", "Lapisan ${sl + 1}", "Слой ${sl + 1}"),
+                initialName = meta?.first?.ifBlank { tlLayerWord(sl + 1) } ?: tlLayerWord(sl + 1),
                 initialOpacity = settingsLayerOp0,
                 onRename = onRenameLayer,
                 onOpacity = onLayerOpacity,
@@ -970,6 +967,7 @@ fun TimelinePanel2(
             onConfirm = {
                 confirmDelFrame = false
                 onFrameOp(2, 0)
+                tlFastRefresh()
             }
         )
     }
@@ -980,13 +978,834 @@ fun TimelinePanel2(
                 "将删除当前图层在所有帧上的像素。",
                 "All pixels on the current layer across every frame will be deleted.",
                 "Semua piksel pada lapisan saat ini di semua bingkai akan dihapus."
-            , "Все пиксели текущего слоя в каждом кадре будут удалены."),
+            , "Все пиксели текущего слоя на каждом кадре будут удалены."),
             onDismiss = { confirmDelLayer = false },
             onConfirm = {
                 confirmDelLayer = false
-                if (layers > 1) onLayerOp(1, 0)
+                if (layers > 1) {
+                    onLayerOp(1, 0)
+                    tlFastRefresh()
+                }
             }
         )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 触屏统一手势: 轻点 / 长按拖拽 / 直接拖动平移
+//  - 长按(380ms 不动) → onLongStart, 返回 true 才进入拖拽
+//  - 超过 touchSlop 才动 → 平移(滚窗口), 不触发长按
+//  - 没动就抬手 → 轻点
+// 第一个 down 要求"未被消费": 行内的显隐/锁/设置按钮先吃掉点击, 不会连带选中图层。
+// 回调用 rememberUpdatedState 包住, pointerInput(Unit) 不会因为重组失效。
+// ---------------------------------------------------------------------------
+@Composable
+private fun Modifier.tlTouch(
+    onDown: () -> Unit = {},
+    onTap: () -> Unit = {},
+    onLongStart: (Offset) -> Boolean = { false },
+    onDrag: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    onPanStart: () -> Unit = {},
+    onPan: (Float, Float) -> Unit = { _, _ -> },
+    onPanEnd: () -> Unit = {},
+): Modifier {
+    val downCb = rememberUpdatedState(onDown)
+    val tapCb = rememberUpdatedState(onTap)
+    val longCb = rememberUpdatedState(onLongStart)
+    val dragCb = rememberUpdatedState(onDrag)
+    val endCb = rememberUpdatedState(onDragEnd)
+    val cancelCb = rememberUpdatedState(onDragCancel)
+    val panStartCb = rememberUpdatedState(onPanStart)
+    val panCb = rememberUpdatedState(onPan)
+    val panEndCb = rememberUpdatedState(onPanEnd)
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            val down0 = awaitFirstDown()
+            downCb.value()
+            val slop = viewConfiguration.touchSlop
+            var acc = 0f
+            // 0 = 长按超时, 1 = 抬手(轻点), 2 = 超过 slop(平移), 3 = 指针丢失(什么都不做)
+            val mode = withTimeoutOrNull(380L) {
+                var m = 0
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down0.id }
+                    if (ch == null) { m = 3; break }
+                    if (!ch.pressed) { m = 1; break }
+                    acc += ch.positionChange().getDistance()
+                    if (acc > slop) { m = 2; break }
+                }
+                m
+            } ?: 0
+            if (mode == 1) {
+                tapCb.value()
+                return@awaitEachGesture
+            }
+            if (mode == 3) return@awaitEachGesture
+            var dragging = false
+            if (mode == 0) {
+                dragging = longCb.value(down0.position)
+            } else {
+                panStartCb.value()
+            }
+            var lost = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                val ch = ev.changes.firstOrNull { it.id == down0.id }
+                if (ch == null) { lost = true; break }
+                if (!ch.pressed) break
+                val delta = ch.positionChange()
+                if (dragging) {
+                    ch.consume()
+                    dragCb.value(delta)
+                } else if (mode == 2) {
+                    ch.consume()
+                    panCb.value(delta.x, delta.y)
+                }
+            }
+            if (dragging) {
+                if (lost) cancelCb.value() else endCb.value()
+            } else if (mode == 0) {
+                cancelCb.value()
+            } else {
+                panEndCb.value()
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 窗口自动跟随: 当前帧/当前层离开窗口时最小平移。
+// 放在子组件里读 tick 状态 → 播放时只重组这一小块, 不会拖着整面板一起重组。
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlWindowFollow(
+    frameNow: () -> Int,
+    layerNow: () -> Int,
+    frameCount: Int,
+    layers: Int,
+    cols: Int,
+    rowsWin: Int,
+    maxWinF: Int,
+    maxWinL: Int,
+    winF: Int,
+    winL: Int,
+    hold: Boolean,
+    onWin: (Int, Int) -> Unit,
+) {
+    val f = frameNow()
+    val l = layerNow()
+    LaunchedEffect(f, l, frameCount, layers, cols, rowsWin, hold) {
+        if (hold) return@LaunchedEffect
+        val nf = when {
+            frameCount <= cols -> 0
+            f < winF -> f.coerceIn(0, maxWinF)
+            f >= winF + cols -> (f - cols + 1).coerceIn(0, maxWinF)
+            else -> winF.coerceIn(0, maxWinF)
+        }
+        val actRow = layers - 1 - l
+        val nl = when {
+            layers <= rowsWin -> 0
+            actRow < winL -> actRow.coerceIn(0, maxWinL)
+            actRow >= winL + rowsWin -> (actRow - rowsWin + 1).coerceIn(0, maxWinL)
+            else -> winL.coerceIn(0, maxWinL)
+        }
+        if (nf != winF || nl != winL) onWin(nf, nl)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 标题行状态: 帧 x/N · 层 y/M(在子组件里读 tick, 播放时只重组这一小块)
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlStatusChips(
+    frameNow: () -> Int,
+    layerNow: () -> Int,
+    frameCount: Int,
+    layers: Int,
+    playing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val f = frameNow()
+    val l = layerNow()
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TlMiniChip(
+            i18n("帧 ${f + 1}/$frameCount", "Frame ${f + 1}/$frameCount",
+                "Bingkai ${f + 1}/$frameCount", "Кадр ${f + 1}/$frameCount"),
+            hi = false,
+        )
+        Spacer(Modifier.width(4.dp))
+        TlMiniChip(
+            i18n("层 ${l + 1}/$layers", "Layer ${l + 1}/$layers",
+                "Lapisan ${l + 1}/$layers", "Слой ${l + 1}/$layers"),
+            hi = true,
+        )
+        if (playing) {
+            Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier.height(22.dp)
+                    .background(Ep.Accent.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(i18n("播放中"), color = Ep.Accent, fontSize = 10.sp, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun TlMiniChip(text: String, hi: Boolean) {
+    Box(
+        Modifier.height(22.dp)
+            .background(if (hi) Ep.Panel2 else Color(0xFF11161C), RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = if (hi) Ep.Text else Ep.Sub, fontSize = 10.5.sp, maxLines = 1,
+            softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 速度行: 状态收在自己身上, 拖滑条不会重组整面板
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlSpeedRow(
+    speed: Int,
+    onSpeed: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragSpeed by remember { mutableFloatStateOf(speed.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val cb = rememberUpdatedState(onSpeed)
+    LaunchedEffect(speed) { if (!dragging) dragSpeed = speed.toFloat() }
+    LaunchedEffect(dragging) {
+        if (!dragging) return@LaunchedEffect
+        while (true) {
+            cb.value(dragSpeed.roundToInt())
+            kotlinx.coroutines.delay(50)
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TlIcon(TlIc.SPEED, Ep.Sub, size = 16.dp)
+        Spacer(Modifier.width(4.dp))
+        Text(i18n("速度"), color = Ep.Sub, fontSize = 11.sp, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        EpSlider(
+            value = dragSpeed, valueRange = 1f..60f,
+            onChange = { dragging = true; dragSpeed = it },
+            onChangeFinished = {
+                dragging = false
+                cb.value(dragSpeed.roundToInt())
+            },
+            height = TL_SPEED_DP.dp,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "${dragSpeed.roundToInt()} fps", color = Ep.Text, fontSize = 11.sp,
+            maxLines = 1, textAlign = TextAlign.End,
+            modifier = Modifier.width(52.dp)
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 图层行: 缩略图 + 名称 + 设置 / 显隐 + 锁 + 状态
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlLayerRow(
+    layer: Int,
+    layerNow: () -> Int,
+    frameNow: () -> Int,
+    cell: Dp,
+    vis: Boolean,
+    lck: Boolean,
+    name: String,
+    opacity: Int,
+    mode: Int,
+    blend: Int,
+    thumbRev: Int,
+    structRev: Int,
+    frameThumb: (Int, Int) -> IntArray,
+    onSelect: () -> Unit,
+    onToggleVis: () -> Unit,
+    onToggleLock: () -> Unit,
+    onSettings: () -> Unit,
+    onDown: () -> Unit,
+    onLongStart: (Offset) -> Boolean,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onPanStart: () -> Unit,
+    onPan: (Float, Float) -> Unit,
+    onPanEnd: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val on = layer == layerNow()
+    val f = frameNow()
+    val rowH = ((cell - 2.dp) / 2).coerceAtLeast(16.dp)
+    val btnS = rowH.coerceAtMost(22.dp)
+    // 状态字: 字号随行高自适应(默认 9sp), 最多两行 → 常见组合(带混合模式的长文案)也不出省略号
+    val stFont = if (rowH >= 18.dp) 9.sp else 8.sp
+    val stLine = if (rowH >= 18.dp) 10.sp else 8.5.sp
+    val fg = if (on) Color.Black else Ep.Text
+    val fgDim = if (on) Color.Black.copy(alpha = 0.55f) else Ep.Sub
+    val status = buildAnnotatedString {
+        withStyle(SpanStyle(color = if (on) Color.Black.copy(alpha = 0.75f) else Ep.Sub)) {
+            append("${opacity / 10}% · ${tlLayerModeName(mode)}")
+            if (blend != 0) append(" · ${tlBlendName(blend)}")
+            append(" · ")
+        }
+        withStyle(
+            SpanStyle(
+                color = if (on) Color.Black else Ep.Sub,
+                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+            )
+        ) { append("L${layer + 1}") }
+    }
+    Column(
+        modifier.fillMaxWidth().height(cell).padding(vertical = 1.dp)
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(3.dp))
+            .border(if (on) 1.dp else 0.dp, if (on) Ep.HighlightSel else Color.Transparent,
+                RoundedCornerShape(3.dp))
+            .tlTouch(
+                onDown = onDown,
+                onTap = { UiFeedback.button(); onSelect() },
+                onLongStart = onLongStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onPanStart = onPanStart,
+                onPan = onPan,
+                onPanEnd = onPanEnd,
+            ),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // 第一行: 缩略图 + 名称(留足宽度) + 显隐 + 锁
+        Row(
+            Modifier.fillMaxWidth().height(rowH),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TlCellThumb(
+                f, layer, if (on) thumbRev else structRev, frameThumb,
+                Modifier.size(rowH.coerceAtMost(20.dp)).padding(start = 2.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                name, color = fg, fontSize = 11.sp, maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            TlToolButton(
+                if (vis) TlIc.EYE_ON else TlIc.EYE_OFF,
+                onClick = onToggleVis,
+                size = btnS, iconSize = 14.dp,
+                tint = fgDim, onTint = fg, active = vis,
+            )
+            Spacer(Modifier.width(2.dp))
+            TlToolButton(
+                if (lck) TlIc.LOCK else TlIc.UNLOCK,
+                onClick = onToggleLock,
+                size = btnS, iconSize = 14.dp,
+                tint = fgDim,
+                onTint = if (on) Color.Black else Ep.DangerSoft,
+                active = lck,
+            )
+            Spacer(Modifier.width(3.dp))
+        }
+        // 第二行: 图层设置 + 状态文字(独占整行宽度, 最多两行, 常见组合不出省略号)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = rowH),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TlToolButton(
+                TlIc.SETTINGS, onClick = onSettings,
+                size = btnS, iconSize = 14.dp, tint = fgDim, onTint = fg,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                status, fontSize = stFont, lineHeight = stLine,
+                maxLines = 2, softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 3.dp)
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 帧头: 帧号 + 循环区间标记 + 播放头; 点选 / 长按拖(当前层) / 拖动滚窗口
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlFrameHead(
+    frame: Int,
+    width: Dp,
+    frameNow: () -> Int,
+    inLoop: Boolean,
+    onSelect: () -> Unit,
+    onDown: () -> Unit,
+    onLongStart: (Offset) -> Boolean,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onPanStart: () -> Unit,
+    onPan: (Float, Float) -> Unit,
+    onPanEnd: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val on = frame == frameNow()
+    Box(
+        modifier.width(width).height(TL_HEAD_DP.dp).padding(1.dp)
+            .background(if (on) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (inLoop) Ep.Accent.copy(alpha = 0.55f) else Ep.Line,
+                RoundedCornerShape(3.dp))
+            .tlTouch(
+                onDown = onDown,
+                onTap = { UiFeedback.button(); onSelect() },
+                onLongStart = onLongStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onPanStart = onPanStart,
+                onPan = onPan,
+                onPanEnd = onPanEnd,
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "${frame + 1}",
+            color = if (on) Color.Black else Ep.Text,
+            fontSize = 11.sp,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+        )
+        // 循环区间内: 顶部细条; 当前帧: 底部播放头色条
+        if (inLoop) {
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth().height(2.dp)
+                    .background(Ep.Accent.copy(alpha = 0.75f), RoundedCornerShape(1.dp))
+            )
+        }
+        if (on) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().height(3.dp)
+                    .background(Ep.Accent, RoundedCornerShape(1.dp))
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 矩阵格子: 缩略图 + 选中/当前帧/当前层描边; 点选 / 长按拖(单层帧) / 拖动滚窗口
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlCell(
+    frame: Int,
+    layer: Int,
+    frameNow: () -> Int,
+    layerNow: () -> Int,
+    thumbRev: Int,
+    structRev: Int,
+    frameThumb: (Int, Int) -> IntArray,
+    onSelect: () -> Unit,
+    onDown: () -> Unit,
+    onLongStart: (Offset) -> Boolean,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onPanStart: () -> Unit,
+    onPan: (Float, Float) -> Unit,
+    onPanEnd: () -> Unit = {},
+    cellSize: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+) {
+    val sel = frame == frameNow() && layer == layerNow()
+    val fCur = frame == frameNow()
+    val lCur = layer == layerNow()
+    Box(
+        modifier.size(cellSize).padding(1.dp)
+            .background(if (sel) Ep.HighlightSel else Color(0xFF1A1F27), RoundedCornerShape(3.dp))
+            .border(
+                when {
+                    sel -> 2.dp
+                    fCur || lCur -> 1.5.dp
+                    else -> 1.dp
+                },
+                when {
+                    sel -> Ep.Accent                               // 当前帧×当前层: 最醒目
+                    fCur -> Ep.Accent.copy(alpha = 0.55f)          // 当前帧整列
+                    lCur -> Ep.HighlightSel.copy(alpha = 0.6f)    // 当前层整行
+                    else -> Color(0xFF2A323D)
+                },
+                RoundedCornerShape(3.dp)
+            )
+            .tlTouch(
+                onDown = onDown,
+                onTap = { UiFeedback.button(); onSelect() },
+                onLongStart = onLongStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onPanStart = onPanStart,
+                onPan = onPan,
+                onPanEnd = onPanEnd,
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // 选中格: 缩略图容器本身用选中底色, 透明像素处直接露出选中色
+        // 只有"当前帧×当前层"跟画布笔触走 thumbRev, 其余格子只在结构变化时重读
+        TlCellThumb(
+            frame, layer, if (sel) thumbRev else structRev, frameThumb,
+            Modifier.fillMaxSize().padding(1.dp),
+            bg = if (sel) Ep.HighlightSel else Color(0xFF171B21),
+        )
+    }
+}
+
+// 缩略图: 记住上一张图, 新图就绪才替换 —— rev 变化(删层/重排/交换)不再闪白。
+// 注意: 这里刻意不用 key(frame, layer): 那样每逢格子身份变化就把记住的图清空,
+// 恰好把"删层闪白"重新引回来; 槽位稳定 + 保留旧图 = 不闪白、不错位。
+@Composable
+private fun TlCellThumb(
+    frame: Int, layer: Int, rev: Int,
+    frameThumb: (Int, Int) -> IntArray,
+    modifier: Modifier = Modifier,
+    // 缩略图容器底色: 选中格传选中色, 让"当前帧×当前层"在透明像素处也一眼可辨
+    bg: Color = Color(0xFF171B21),
+) {
+    val thumb = rememberUpdatedState(frameThumb)
+    var bmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(frame, layer, rev) {
+        val nb = try {
+            val px = thumb.value(frame, layer)
+            val argb = IntArray(48 * 48)
+            for (i in 0 until minOf(px.size, argb.size)) {
+                val c = px[i]
+                val a = (c ushr 24) and 0xFF
+                argb[i] = (a shl 24) or (c and 0xFF00FF00.toInt()) or
+                    ((c and 0xFF) shl 16) or ((c ushr 16) and 0xFF)
+            }
+            android.graphics.Bitmap.createBitmap(argb, 48, 48,
+                android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        } catch (_: Throwable) { null }
+        if (nb != null) bmp = nb
+    }
+    Box(modifier.background(bg, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
+        bmp?.let {
+            Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(1.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 拖拽反馈: 目标格/目标行高亮 + 幽灵标签(只在自身重组)
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlDragOverlay(
+    dragKind: () -> Int,
+    dragTo: () -> Int,
+    dragLayer: () -> Int,
+    dragLabel: () -> String,
+    ghostPos: State<Offset>,
+    winF: () -> Int,
+    winL: () -> Int,
+    cols: Int,
+    rowsWin: Int,
+    layers: Int,
+    frameCount: Int,
+    cell: Dp,
+    cellPx: Float,
+    gridOrigin: () -> Offset,
+    layerColOrigin: () -> Offset,
+) {
+    val kind = dragKind()
+    if (kind == 1) {
+        val col = dragTo() - winF()
+        val row = (layers - 1 - dragLayer()) - winL()
+        if (col in 0 until cols && row in 0 until rowsWin) {
+            val o = gridOrigin()
+            Box(
+                Modifier.offset {
+                    IntOffset(
+                        (o.x + col * cellPx).roundToInt(),
+                        (o.y + row * cellPx).roundToInt()
+                    )
+                }.size(cell).padding(1.dp)
+                    .background(Ep.Accent.copy(alpha = 0.30f), RoundedCornerShape(3.dp))
+                    .border(2.dp, Ep.Accent, RoundedCornerShape(3.dp))
+            )
+        }
+    } else if (kind == 2) {
+        val row = (layers - 1 - dragTo()) - winL()
+        if (row in 0 until rowsWin) {
+            val o = layerColOrigin()
+            Box(
+                Modifier.offset {
+                    IntOffset(
+                        o.x.roundToInt(),
+                        (o.y + row * cellPx).roundToInt()
+                    )
+                }.width(TL_LAYER_W.dp).height(cell).padding(vertical = 1.dp)
+                    .background(Ep.Accent.copy(alpha = 0.28f), RoundedCornerShape(3.dp))
+                    .border(2.dp, Ep.Accent, RoundedCornerShape(3.dp))
+            )
+        }
+    }
+    if (kind != 0) {
+        TlDragGhost(ghostPos, dragLabel())
+    }
+}
+
+@Composable
+private fun TlDragGhost(pos: State<Offset>, label: String) {
+    Box(
+        Modifier.offset {
+            IntOffset(
+                (pos.value.x - 48.dp.toPx()).roundToInt(),
+                (pos.value.y - 42.dp.toPx()).roundToInt()
+            )
+        }.height(28.dp).widthIn(min = 84.dp)
+            .background(Color(0xFF152437), RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Accent, RoundedCornerShape(4.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 循环条: 两端手柄 + 中间整段拖动(手柄加大, 好抓)
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlLoopTrack(
+    loopA: Int, loopB: Int, frameCount: Int,
+    onA: (Int) -> Unit, onB: (Int) -> Unit,
+    onDragChange: () -> Unit, onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val aState = rememberUpdatedState(loopA)
+    val bState = rememberUpdatedState(loopB)
+    Canvas(
+        modifier.pointerInput(frameCount) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (frameCount <= 1) return@awaitEachGesture
+                val w = size.width.toFloat().coerceAtLeast(1f)
+                val a0 = aState.value.coerceIn(0, frameCount - 1)
+                val b0 = bState.value.coerceIn(a0, frameCount - 1)
+                val x0 = a0.toFloat() / frameCount * w
+                val x1 = (b0 + 1).toFloat() / frameCount * w
+                val edge = 24.dp.toPx()
+                val mode = if (abs(down.position.x - x0) <= edge) 0
+                else if (abs(down.position.x - x1) <= edge) 1 else 2
+                var a = a0
+                var b = b0
+                val downFrame = down.position.x / w * (frameCount - 1)
+                onDragChange()
+                down.consume()
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    val at = (ch.position.x.coerceIn(0f, w) / w * (frameCount - 1))
+                        .roundToInt().coerceIn(0, frameCount - 1)
+                    when (mode) {
+                        0 -> a = at.coerceIn(0, b0)
+                        1 -> b = at.coerceIn(a0, frameCount - 1)
+                        else -> {
+                            val len = b0 - a0
+                            val ns = (a0 + (at - downFrame).roundToInt())
+                                .coerceIn(0, (frameCount - 1 - len).coerceAtLeast(0))
+                            a = ns; b = ns + len
+                        }
+                    }
+                    onA(a); onB(b)
+                    ch.consume()
+                }
+                onDragEnd()
+            }
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val bandTop = h * 0.34f
+        val bandH = h * 0.32f
+        drawRoundRect(Color(0xFF2A323D), Offset(0f, bandTop), Size(w, bandH),
+            androidx.compose.ui.geometry.CornerRadius(bandH / 2f))
+        val x0 = loopA.toFloat() / frameCount.coerceAtLeast(1) * w
+        val x1 = (loopB + 1).toFloat() / frameCount.coerceAtLeast(1) * w
+        drawRoundRect(Ep.Accent.copy(alpha = 0.55f),
+            Offset(x0, bandTop), Size((x1 - x0).coerceAtLeast(3f), bandH),
+            androidx.compose.ui.geometry.CornerRadius(bandH / 2f))
+        // 两端手柄: 加粗到 6dp, 高度几乎占满, 一眼能看出"这里能拖"
+        drawRoundRect(Ep.Accent, Offset(x0 - 3.dp.toPx(), h * 0.10f),
+            Size(6.dp.toPx(), h * 0.80f),
+            androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+        drawRoundRect(Ep.Accent, Offset(x1 - 3.dp.toPx(), h * 0.10f),
+            Size(6.dp.toPx(), h * 0.80f),
+            androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 滚动条: 加粗到 14dp, 整条可点可拖
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlScrollbar(
+    vertical: Boolean,
+    thumbFraction: Float,
+    startFraction: Float,
+    onFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fracState = rememberUpdatedState(thumbFraction)
+    BoxWithConstraints(
+        modifier.background(Color(0xFF20262E), RoundedCornerShape(5.dp))
+            .pointerInput(vertical) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    fun apply(p: Offset) {
+                        val track = if (vertical) size.height.toFloat() else size.width.toFloat()
+                        val thumb = track * fracState.value.coerceIn(0.05f, 1f)
+                        val travel = (track - thumb).coerceAtLeast(1f)
+                        val pos = if (vertical) p.y else p.x
+                        val f = ((pos - thumb * 0.5f) / travel).coerceIn(0f, 1f)
+                        onFraction(f)
+                    }
+                    apply(down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        apply(ch.position)
+                        ch.consume()
+                    }
+                }
+            }
+    ) {
+        val trackPx = if (vertical) constraints.maxHeight.toFloat() else constraints.maxWidth.toFloat()
+        val thumbPx = (trackPx * thumbFraction.coerceIn(0.05f, 1f)).coerceAtLeast(20f)
+        val startPx = startFraction.coerceIn(0f, 1f) * (trackPx - thumbPx).coerceAtLeast(0f)
+        if (vertical) {
+            Box(
+                Modifier.width(maxWidth)
+                    .height(with(LocalDensity.current) { thumbPx.toDp() })
+                    .offset { IntOffset(0, startPx.roundToInt()) }
+                    .background(Ep.Accent.copy(alpha = 0.75f), RoundedCornerShape(5.dp))
+            )
+        } else {
+            Box(
+                Modifier.height(maxHeight)
+                    .width(with(LocalDensity.current) { thumbPx.toDp() })
+                    .offset { IntOffset(startPx.roundToInt(), 0) }
+                    .background(Ep.Accent.copy(alpha = 0.75f), RoundedCornerShape(5.dp))
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 循环区间精确面板: 大输入框 + ± + 快捷按钮(居中弹窗, 不被软键盘挡)
+// ---------------------------------------------------------------------------
+@Composable
+private fun TlLoopMenu(
+    frameCount: Int, loopA: Int, loopB: Int,
+    onChange: (Int, Int) -> Unit,
+    onStartToCurrent: () -> Unit,
+    onEndToCurrent: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+        .clickable(interactionSource = null, indication = null) { onClose() },
+        contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(300.dp).epMenuBackground(RoundedCornerShape(4.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                .clickable(interactionSource = null, indication = null) {}
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(i18n("循环区间"), color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.size(30.dp)
+                        .background(Ep.Danger.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
+                        .border(1.dp, Ep.Danger.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
+                        .epClickable(interactionSource = null, indication = null) { onClose() },
+                    contentAlignment = Alignment.Center
+                ) { TlIcon(TlIc.CLOSE, Ep.DangerSoft, size = 16.dp) }
+            }
+            Spacer(Modifier.height(10.dp))
+            val hi1 = frameCount.coerceAtLeast(1)
+            // 起点
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(i18n("起点"), color = Ep.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TlSmall("−") {
+                    onChange((loopA - 1).coerceIn(0, loopB), loopB)
+                }
+                Spacer(Modifier.width(6.dp))
+                TlNumField(
+                    value = loopA + 1, min = 1, max = hi1,
+                    onCommit = { v -> onChange((v - 1).coerceIn(0, loopB), loopB) },
+                    width = 58.dp, height = 36.dp, fontSize = 14.sp,
+                )
+                Spacer(Modifier.width(6.dp))
+                TlSmall("+") {
+                    onChange((loopA + 1).coerceIn(0, loopB), loopB)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            // 终点
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(i18n("终点"), color = Ep.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TlSmall("−") {
+                    onChange(loopA, (loopB - 1).coerceIn(loopA, frameCount - 1))
+                }
+                Spacer(Modifier.width(6.dp))
+                TlNumField(
+                    value = loopB + 1, min = 1, max = hi1,
+                    onCommit = { v -> onChange(loopA, (v - 1).coerceIn(loopA, frameCount - 1)) },
+                    width = 58.dp, height = 36.dp, fontSize = 14.sp,
+                )
+                Spacer(Modifier.width(6.dp))
+                TlSmall("+") {
+                    onChange(loopA, (loopB + 1).coerceIn(loopA, frameCount - 1))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TlChip(
+                    label = i18n("起点=当前帧", "Start = current", "Awal = saat ini", "Начало = текущий"),
+                    icon = TlIc.LOOP_IN, onClick = onStartToCurrent,
+                    height = 38.dp, minWidth = 0.dp, fontSize = 10.5.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TlChip(
+                    label = i18n("终点=当前帧", "End = current", "Akhir = saat ini", "Конец = текущий"),
+                    icon = TlIc.LOOP_OUT, onClick = onEndToCurrent,
+                    height = 38.dp, minWidth = 0.dp, fontSize = 10.5.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            TlChip(
+                label = i18n("重置为全部帧", "Reset to all frames", "Setel ke semua bingkai", "Сбросить на все кадры"),
+                icon = TlIc.LOOP_ALL,
+                onClick = { onChange(0, frameCount - 1) },
+                height = 38.dp, minWidth = 0.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(i18n("导出与播放只针对这个区间"), color = Ep.Sub, fontSize = 10.sp)
+        }
     }
 }
 
@@ -1270,286 +2089,9 @@ private fun TlBtn(
 @Composable
 private fun TlSmall(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(18.dp).background(Ep.Panel2, RoundedCornerShape(2.dp))
+        Modifier.size(30.dp).background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
             .epClickable(enabled = enabled, interactionSource = null, indication = null) { onClick() },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 11.sp) }
-}
-
-@Composable
-private fun TlCellThumb(
-    frame: Int, layer: Int, rev: Int,
-    frameThumb: (Int, Int) -> IntArray,
-    modifier: Modifier = Modifier,
-    // 缩略图容器底色: 选中格传选中色, 让"当前帧×当前层"在透明像素处也一眼可辨
-    bg: Color = Color(0xFF171B21),
-) {
-    val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, frame, layer, rev) {
-        value = try {
-            val px = frameThumb(frame, layer)
-            val argb = IntArray(48 * 48)
-            for (i in 0 until minOf(px.size, argb.size)) {
-                val c = px[i]
-                val a = (c ushr 24) and 0xFF
-                argb[i] = (a shl 24) or (c and 0xFF00FF00.toInt()) or
-                    ((c and 0xFF) shl 16) or ((c ushr 16) and 0xFF)
-            }
-            android.graphics.Bitmap.createBitmap(argb, 48, 48,
-                android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-        } catch (_: Throwable) { null }
-    }
-    Box(modifier.background(bg, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
-        bmp?.let {
-            Image(it, contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(1.dp))
-        }
-    }
-}
-
-@Composable
-private fun TlCell(
-    frame: Int, layer: Int, selected: Boolean, currentFrame: Boolean,
-    thumbRev: Int,
-    frameThumb: (Int, Int) -> IntArray,
-    onSelect: () -> Unit,
-    onDragStart: (Offset) -> Unit,
-    onDrag: (Float, Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit,
-    playing: Boolean,
-    cellSize: androidx.compose.ui.unit.Dp = 38.dp,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier.size(cellSize).padding(1.dp)
-            .background(if (selected) Ep.HighlightSel else Color(0xFF1A1F27),
-                RoundedCornerShape(2.dp))
-            .border(
-                if (selected) 2.dp else 1.dp,
-                when {
-                    selected -> Ep.Accent                      // 当前帧×当前层: 蓝色描边最醒目
-                    currentFrame -> Ep.HighlightSel.copy(alpha = 0.6f)  // 当前帧整列
-                    else -> Color(0xFF2A323D)
-                },
-                RoundedCornerShape(2.dp)
-            )
-            .epClickable(interactionSource = null, indication = null) { onSelect() }
-            .pointerInput(frame, layer, playing) {
-                var total = Offset.Zero
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { p -> total = Offset.Zero; onDragStart(p) },
-                    onDrag = { ch, delta ->
-                        if (!playing) {
-                            total += delta
-                            ch.consume()
-                            onDrag(delta.x, delta.y)
-                        }
-                    },
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragCancel
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        // 选中格: 缩略图容器本身用选中底色(原来被深色底盖住, 只剩描边), 透明像素处直接露出选中色
-        TlCellThumb(
-            frame, layer, thumbRev, frameThumb,
-            Modifier.fillMaxSize().padding(1.dp),
-            bg = if (selected) Ep.HighlightSel else Color(0xFF171B21),
-        )
-    }
-}
-
-// 循环条: 两端手柄+中间整段拖动
-@Composable
-private fun TlLoopTrack(
-    loopA: Int, loopB: Int, frameCount: Int,
-    onA: (Int) -> Unit, onB: (Int) -> Unit,
-    onDragChange: () -> Unit, onDragEnd: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val aState = rememberUpdatedState(loopA)
-    val bState = rememberUpdatedState(loopB)
-    Canvas(
-        modifier.pointerInput(frameCount) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                if (frameCount <= 1) return@awaitEachGesture
-                val w = size.width.toFloat().coerceAtLeast(1f)
-                val a0 = aState.value.coerceIn(0, frameCount - 1)
-                val b0 = bState.value.coerceIn(a0, frameCount - 1)
-                val x0 = a0.toFloat() / frameCount * w
-                val x1 = (b0 + 1).toFloat() / frameCount * w
-                val edge = 20.dp.toPx()
-                val mode = if (abs(down.position.x - x0) <= edge) 0
-                else if (abs(down.position.x - x1) <= edge) 1 else 2
-                var a = a0
-                var b = b0
-                val downFrame = down.position.x / w * (frameCount - 1)
-                onDragChange()
-                down.consume()
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!ch.pressed) break
-                    val at = (ch.position.x.coerceIn(0f, w) / w * (frameCount - 1))
-                        .roundToInt().coerceIn(0, frameCount - 1)
-                    when (mode) {
-                        0 -> a = at.coerceIn(0, b0)
-                        1 -> b = at.coerceIn(a0, frameCount - 1)
-                        else -> {
-                            val len = b0 - a0
-                            val ns = (a0 + (at - downFrame).roundToInt())
-                                .coerceIn(0, (frameCount - 1 - len).coerceAtLeast(0))
-                            a = ns; b = ns + len
-                        }
-                    }
-                    onA(a); onB(b)
-                    ch.consume()
-                }
-                onDragEnd()
-            }
-        }
-    ) {
-        val w = size.width
-        val h = size.height
-        drawRoundRect(Color(0xFF2A323D), Offset(0f, h * 0.35f), Size(w, h * 0.3f),
-            androidx.compose.ui.geometry.CornerRadius(h * 0.15f))
-        val x0 = loopA.toFloat() / frameCount * w
-        val x1 = (loopB + 1).toFloat() / frameCount * w
-        drawRoundRect(Color(0xFF58A6FF).copy(alpha = 0.55f),
-            Offset(x0, h * 0.35f), Size((x1 - x0).coerceAtLeast(2f), h * 0.3f),
-            androidx.compose.ui.geometry.CornerRadius(h * 0.15f))
-        drawRoundRect(Color(0xFF58A6FF), Offset(x0 - 2f, h * 0.08f), Size(4f, h * 0.84f),
-            androidx.compose.ui.geometry.CornerRadius(2f))
-        drawRoundRect(Color(0xFF58A6FF), Offset(x1 - 2f, h * 0.08f), Size(4f, h * 0.84f),
-            androidx.compose.ui.geometry.CornerRadius(2f))
-    }
-}
-
-@Composable
-private fun TlScrollbar(
-    vertical: Boolean,
-    thumbFraction: Float,
-    startFraction: Float,
-    onFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val fracState = rememberUpdatedState(thumbFraction)
-    BoxWithConstraints(
-        modifier.background(Color(0xFF20262E), RoundedCornerShape(4.dp))
-            .pointerInput(vertical) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    fun apply(p: Offset) {
-                        val track = if (vertical) size.height.toFloat() else size.width.toFloat()
-                        val thumb = track * fracState.value.coerceIn(0.05f, 1f)
-                        val travel = (track - thumb).coerceAtLeast(1f)
-                        val pos = if (vertical) p.y else p.x
-                        val f = ((pos - thumb * 0.5f) / travel).coerceIn(0f, 1f)
-                        onFraction(f)
-                    }
-                    apply(down.position)
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) break
-                        apply(ch.position)
-                        ch.consume()
-                    }
-                }
-            }
-    ) {
-        val trackPx = if (vertical) constraints.maxHeight.toFloat() else constraints.maxWidth.toFloat()
-        val thumbPx = (trackPx * thumbFraction.coerceIn(0.05f, 1f)).coerceAtLeast(14f)
-        val startPx = startFraction.coerceIn(0f, 1f) * (trackPx - thumbPx).coerceAtLeast(0f)
-        if (vertical) {
-            Box(
-                Modifier.width(maxWidth)
-                    .height(with(LocalDensity.current) { thumbPx.toDp() })
-                    .offset { androidx.compose.ui.unit.IntOffset(0, startPx.roundToInt()) }
-                    .background(Ep.Accent.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-            )
-        } else {
-            Box(
-                Modifier.height(maxHeight)
-                    .width(with(LocalDensity.current) { thumbPx.toDp() })
-                    .offset { androidx.compose.ui.unit.IntOffset(startPx.roundToInt(), 0) }
-                    .background(Ep.Accent.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-            )
-        }
-    }
-}
-
-@Composable
-private fun TlDragGhost(pos: State<Offset>, label: String) {
-    Box(
-        Modifier.offset {
-            androidx.compose.ui.unit.IntOffset(
-                (pos.value.x - 42.dp.toPx()).roundToInt(),
-                (pos.value.y - 34.dp.toPx()).roundToInt()
-            )
-        }.height(24.dp).widthIn(min = 72.dp)
-            .background(Color(0xFF152437), RoundedCornerShape(3.dp))
-            .border(1.dp, Ep.Accent, RoundedCornerShape(3.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color.White, fontSize = 10.sp, maxLines = 1,
-            modifier = Modifier.padding(horizontal = 8.dp))
-    }
-}
-
-@Composable
-private fun TlLoopMenu(
-    frameCount: Int, loopA: Int, loopB: Int,
-    onChange: (Int, Int) -> Unit,
-    onClose: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
-        .clickable(interactionSource = null, indication = null) { onClose() },
-        contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.width(280.dp).epMenuBackground(RoundedCornerShape(4.dp))
-                .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-                .clickable(interactionSource = null, indication = null) {}
-                .padding(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(i18n("循环区间"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f))
-                EpIcon(36, Ep.DangerSoft, modifier = Modifier.epClickable(interactionSource = null, indication = null) { onClose() }, size = 14.dp)
-            }
-            Spacer(Modifier.height(10.dp))
-            for (isStart in listOf(true, false)) {
-                val value = if (isStart) loopA else loopB
-                Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (isStart) i18n("起点 ${value + 1}", "Start ${value + 1}", "Awal ${value + 1}", "Начало ${value + 1}")
-                        else i18n("终点 ${value + 1}", "End ${value + 1}", "Akhir ${value + 1}", "Конец ${value + 1}"),
-                        color = Ep.Text, fontSize = 11.sp, modifier = Modifier.weight(1f)
-                    )
-                    TlSmall("−") {
-                        if (isStart) onChange((loopA - 1).coerceIn(0, loopB), loopB)
-                        else onChange(loopA, (loopB - 1).coerceIn(loopA, frameCount - 1))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    TlSmall("+") {
-                        if (isStart) onChange((loopA + 1).coerceIn(0, loopB), loopB)
-                        else onChange(loopA, (loopB + 1).coerceIn(loopA, frameCount - 1))
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(32.dp)
-                .background(Ep.Panel2, RoundedCornerShape(3.dp))
-                .epClickable(interactionSource = null, indication = null) {
-                    onChange(0, frameCount - 1)
-                }, contentAlignment = Alignment.Center) {
-                Text(i18n("重置为全部帧"), color = Ep.Text, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(i18n("导出与播放只针对这个区间"), color = Ep.Sub, fontSize = 9.sp)
-        }
-    }
+    ) { Text(label, color = if (enabled) Ep.Text else Ep.Sub, fontSize = 14.sp) }
 }

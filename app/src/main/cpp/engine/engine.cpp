@@ -5660,6 +5660,66 @@ void Engine::requestDuplicateSel() {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({54, 0.0f, 0.0f, 0.0f});
 }
+namespace {
+// 帧 blob 格式: [lc, active, count] + count 条 [layer, ti, kind, payload].
+// 单层帧交换/重排: 把指定 layer 的条目从 blob 拆出, 其余条目原样保留, 重组时再拼回。
+struct FrameLayerSplit {
+    uint32_t lc = 0, active = 0;
+    std::vector<uint8_t> rest;
+    uint32_t restCount = 0;
+    std::vector<uint8_t> moved;
+    uint32_t movedCount = 0;
+};
+static void frameSplitLayerBlob(const std::vector<uint8_t>& d, int layer,
+                                int fallbackLc, int fallbackActive, FrameLayerSplit& out) {
+    out.lc = (uint32_t)std::max(0, fallbackLc);
+    out.active = (uint32_t)std::max(0, fallbackActive);
+    out.rest.clear(); out.moved.clear();
+    out.restCount = 0; out.movedCount = 0;
+    if (d.size() < 12) return;   // 空 blob = 空白帧
+    size_t p = 0;
+    auto rd = [&](uint32_t& v) -> bool {
+        if (p + 4 > d.size()) return false;
+        v = (uint32_t)d[p] | ((uint32_t)d[p + 1] << 8) |
+            ((uint32_t)d[p + 2] << 16) | ((uint32_t)d[p + 3] << 24);
+        p += 4;
+        return true;
+    };
+    uint32_t lc = 0, active = 0, count = 0;
+    if (!rd(lc) || !rd(active) || !rd(count)) return;
+    out.lc = lc; out.active = active;
+    for (uint32_t i = 0; i < count; i++) {
+        const size_t es = p;
+        uint32_t lay = 0, ti = 0, kind = 0;
+        if (!rd(lay) || !rd(ti) || !rd(kind)) break;
+        if (kind == 1) {
+            uint32_t col = 0;
+            if (!rd(col)) break;
+        } else {
+            if (p + (size_t)Canvas::TILE_PIX * 4 > d.size()) break;
+            p += (size_t)Canvas::TILE_PIX * 4;
+        }
+        auto& dst = ((int)lay == layer) ? out.moved : out.rest;
+        dst.insert(dst.end(), d.begin() + es, d.begin() + p);
+        if ((int)lay == layer) out.movedCount++; else out.restCount++;
+    }
+}
+static std::vector<uint8_t> frameBuildLayerBlob(uint32_t lc, uint32_t active,
+        const std::vector<uint8_t>& rest, uint32_t restCount,
+        const std::vector<uint8_t>& add, uint32_t addCount) {
+    auto put32 = [](std::vector<uint8_t>& v, uint32_t x) {
+        v.push_back((uint8_t)(x & 255)); v.push_back((uint8_t)((x >> 8) & 255));
+        v.push_back((uint8_t)((x >> 16) & 255)); v.push_back((uint8_t)((x >> 24) & 255));
+    };
+    std::vector<uint8_t> out;
+    out.reserve(12 + rest.size() + add.size());
+    put32(out, lc); put32(out, active); put32(out, restCount + addCount);
+    out.insert(out.end(), rest.begin(), rest.end());
+    out.insert(out.end(), add.begin(), add.end());
+    return out;
+}
+} // namespace
+
 void Engine::rewriteFramesDropLayer(int idx) {
     auto put32 = [](std::vector<uint8_t>& v, uint32_t x) {
         v.push_back((uint8_t)(x & 255)); v.push_back((uint8_t)((x >> 8) & 255));
@@ -6194,6 +6254,113 @@ void Engine::rewriteFramesMoveLayer(int from, int to) {
         }
         frameData_[(size_t)fi] = std::move(out);
     }
+}
+
+// 时间轴单层帧交换: 只交换 layer 在帧 a/b 的内容, 其它图层各自保持原位.
+void Engine::swapLayerFrames(int layer, int a, int b) {
+    if (layer < 0 || layer >= canvas_.layers()) return;
+    if (a == b || a < 0 || b < 0 ||
+        a >= (int)frameData_.size() || b >= (int)frameData_.size()) return;
+    pushDocUndo();          // 内含 storeFrameData(当前帧先落盘)
+    storeFrameData();
+    FrameLayerSplit sa, sb;
+    frameSplitLayerBlob(frameData_[(size_t)a], layer, canvas_.layers(), canvas_.active(), sa);
+    frameSplitLayerBlob(frameData_[(size_t)b], layer, canvas_.layers(), canvas_.active(), sb);
+    frameData_[(size_t)a] = frameBuildLayerBlob(sa.lc, sa.active, sa.rest, sa.restCount,
+                                                sb.moved, sb.movedCount);
+    frameData_[(size_t)b] = frameBuildLayerBlob(sb.lc, sb.active, sb.rest, sb.restCount,
+                                                sa.moved, sa.movedCount);
+    {
+        std::lock_guard<std::mutex> lk(thumbMu_);
+        if (a < (int)frameThumbs_.size() && b < (int)frameThumbs_.size() &&
+            layer < (int)frameThumbs_[(size_t)a].size() &&
+            layer < (int)frameThumbs_[(size_t)b].size()) {
+            std::swap(frameThumbs_[(size_t)a][(size_t)layer],
+                      frameThumbs_[(size_t)b][(size_t)layer]);
+        }
+    }
+    if (frame_ == a || frame_ == b) {
+        const int keepActive = canvas_.active();
+        loadFrameData(frame_);
+        if (keepActive >= 0 && keepActive < canvas_.layers() && canvas_.active() != keepActive) {
+            canvas_.setActive(keepActive);
+            activeLayer_.store(keepActive);
+        }
+    }
+    frameRev_.fetch_add(1);
+    onionGen_.fetch_add(1);
+    thumbRev_.fetch_add(1);
+    structRev_.fetch_add(1, std::memory_order_relaxed);
+    screenFull_ = true;
+    recordReplayFrame();
+}
+
+// 时间轴单层帧重排(插入式): layer 的帧内容从 from 移到 to, 区间内其它层内容不跟随.
+void Engine::reorderLayerFrame(int layer, int from, int to) {
+    if (layer < 0 || layer >= canvas_.layers()) return;
+    const int n = (int)frameData_.size();
+    if (n <= 0 || from < 0 || to < 0 || from >= n || to >= n || from == to) return;
+    pushDocUndo();
+    storeFrameData();
+    FrameLayerSplit prev;
+    frameSplitLayerBlob(frameData_[(size_t)from], layer, canvas_.layers(), canvas_.active(), prev);
+    const std::vector<uint8_t> firstMoved = prev.moved;
+    const uint32_t firstMovedCount = prev.movedCount;
+    if (from < to) {
+        for (int fi = from + 1; fi <= to; fi++) {
+            FrameLayerSplit cur;
+            frameSplitLayerBlob(frameData_[(size_t)fi], layer, canvas_.layers(), canvas_.active(), cur);
+            frameData_[(size_t)(fi - 1)] = frameBuildLayerBlob(prev.lc, prev.active,
+                prev.rest, prev.restCount, cur.moved, cur.movedCount);
+            prev = std::move(cur);
+        }
+    } else {
+        for (int fi = from - 1; fi >= to; fi--) {
+            FrameLayerSplit cur;
+            frameSplitLayerBlob(frameData_[(size_t)fi], layer, canvas_.layers(), canvas_.active(), cur);
+            frameData_[(size_t)(fi + 1)] = frameBuildLayerBlob(prev.lc, prev.active,
+                prev.rest, prev.restCount, cur.moved, cur.movedCount);
+            prev = std::move(cur);
+        }
+    }
+    frameData_[(size_t)to] = frameBuildLayerBlob(prev.lc, prev.active,
+        prev.rest, prev.restCount, firstMoved, firstMovedCount);
+    {
+        std::lock_guard<std::mutex> lk(thumbMu_);
+        auto ok = [&](int fi) {
+            return fi >= 0 && fi < (int)frameThumbs_.size() &&
+                   layer < (int)frameThumbs_[(size_t)fi].size();
+        };
+        if (ok(from) && ok(to)) {
+            auto carried = std::move(frameThumbs_[(size_t)from][(size_t)layer]);
+            if (from < to) {
+                for (int fi = from; fi < to; fi++) {
+                    if (ok(fi + 1)) frameThumbs_[(size_t)fi][(size_t)layer] =
+                        std::move(frameThumbs_[(size_t)(fi + 1)][(size_t)layer]);
+                }
+            } else {
+                for (int fi = from; fi > to; fi--) {
+                    if (ok(fi - 1)) frameThumbs_[(size_t)fi][(size_t)layer] =
+                        std::move(frameThumbs_[(size_t)(fi - 1)][(size_t)layer]);
+                }
+            }
+            frameThumbs_[(size_t)to][(size_t)layer] = std::move(carried);
+        }
+    }
+    if (frame_ >= std::min(from, to) && frame_ <= std::max(from, to)) {
+        const int keepActive = canvas_.active();
+        loadFrameData(frame_);
+        if (keepActive >= 0 && keepActive < canvas_.layers() && canvas_.active() != keepActive) {
+            canvas_.setActive(keepActive);
+            activeLayer_.store(keepActive);
+        }
+    }
+    frameRev_.fetch_add(1);
+    onionGen_.fetch_add(1);
+    thumbRev_.fetch_add(1);
+    structRev_.fetch_add(1, std::memory_order_relaxed);
+    screenFull_ = true;
+    recordReplayFrame();
 }
 
 // 帧 blob 序列化(格式不变): 先算精确总长一次分配, 再顺序 memcpy 写。
@@ -9111,6 +9278,14 @@ void Engine::drainInput() {
             }
             continue;
         }
+        if (e.action == 169) {   // 时间轴: 单层帧交换(layer, a, b)
+            swapLayerFrames((int)std::lround(e.x), (int)std::lround(e.y), (int)std::lround(e.z));
+            continue;
+        }
+        if (e.action == 170) {   // 时间轴: 单层帧重排(layer, from, to)
+            reorderLayerFrame((int)std::lround(e.x), (int)std::lround(e.y), (int)std::lround(e.z));
+            continue;
+        }
         if (e.action == 59) {   // 图层重排到任意位置
             const int from = (int)std::lround(e.x), to = (int)std::lround(e.y);
             if (from != to && from >= 0 && to >= 0 && from < canvas_.layers() && to < canvas_.layers()) {
@@ -9736,7 +9911,14 @@ void Engine::drainInput() {
             layerMetaRev_++;
             refreshLayerMetaCache();
         refreshLayerPropsCache();
-            if (op == 0 || op == 1) { thumbRev_.fetch_add(1); recordReplayFrame(); }
+            if (op == 0 || op == 1) {
+                thumbRev_.fetch_add(1);
+                recordReplayFrame();
+                // 显式失效 mip + 整屏重绘: 只靠 removeLayer 的 tile 标脏时缓存仍留被删层像素, 会闪旧画面
+                onionGen_.fetch_add(1);
+                mip_.invalidateRect(0, 0, canvas_.width() - 1, canvas_.height() - 1);
+                screenFull_ = true;
+            }
             if (op == 0 || op == 1) structRev_.fetch_add(1, std::memory_order_relaxed);   // 图层增删: 行数/槽位变化
             continue;
         }

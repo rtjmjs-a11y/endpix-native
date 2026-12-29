@@ -47,6 +47,15 @@ object TlIc {
     const val SPEED = 20
     const val LAYER = 21
     const val FRAME = 22
+    // ---- m4 新增: 图层窗口翻页 / 循环快捷 / 格子大小 ----
+    const val PAGE_UP = 23
+    const val PAGE_DOWN = 24
+    const val LOOP_IN = 25      // 起点 = 当前帧
+    const val LOOP_OUT = 26     // 终点 = 当前帧
+    const val LOOP_ALL = 27     // 全部帧
+    const val CELL = 28         // 格子大小(2×2 网格)
+    const val CURRENT = 29      // 当前帧/层定位
+    const val STRIP_NEXT = 30   // 工具条右滚
 }
 
 /** 时间轴图标: 按 24×24 视口绘制, 纯色扁平(无渐变/阴影)。 */
@@ -227,6 +236,53 @@ fun TlIcon(kind: Int, tint: Color, modifier: Modifier = Modifier, size: Dp = 16.
             TlIc.FRAME -> {       // 单帧格(顶部一条片头线)
                 rect(4f, 6f, 16f, 12f)
                 line(4f, 10.2f, 20f, 10.2f)
+            }
+
+            TlIc.PAGE_UP -> path({
+                moveTo(5.5f * k, 14.5f * k); lineTo(12f * k, 8f * k); lineTo(18.5f * k, 14.5f * k)
+            })
+
+            TlIc.PAGE_DOWN -> path({
+                moveTo(5.5f * k, 9.5f * k); lineTo(12f * k, 16f * k); lineTo(18.5f * k, 9.5f * k)
+            })
+
+            TlIc.LOOP_IN -> {     // 左括号 + 指向它的箭头(起点=当前帧)
+                line(5f, 4.5f, 5f, 19.5f)
+                line(5f, 4.5f, 9f, 4.5f); line(5f, 19.5f, 9f, 19.5f)
+                line(20f, 12f, 9.5f, 12f)
+                line(13f, 8.5f, 9.5f, 12f); line(13f, 15.5f, 9.5f, 12f)
+            }
+
+            TlIc.LOOP_OUT -> {    // 右括号 + 指向它的箭头(终点=当前帧)
+                line(19f, 4.5f, 19f, 19.5f)
+                line(19f, 4.5f, 15f, 4.5f); line(19f, 19.5f, 15f, 19.5f)
+                line(4f, 12f, 14.5f, 12f)
+                line(11f, 8.5f, 14.5f, 12f); line(11f, 15.5f, 14.5f, 12f)
+            }
+
+            TlIc.LOOP_ALL -> {    // 左右括号 + 中间横条(全部帧)
+                line(4.5f, 4.5f, 4.5f, 19.5f)
+                line(4.5f, 4.5f, 8f, 4.5f); line(4.5f, 19.5f, 8f, 19.5f)
+                line(19.5f, 4.5f, 19.5f, 19.5f)
+                line(19.5f, 4.5f, 16f, 4.5f); line(19.5f, 19.5f, 16f, 19.5f)
+                line(8.5f, 12f, 15.5f, 12f)
+            }
+
+            TlIc.CELL -> {        // 2×2 格子(格子大小)
+                rect(4f, 4f, 7f, 7f); rect(13f, 4f, 7f, 7f)
+                rect(4f, 13f, 7f, 7f); rect(13f, 13f, 7f, 7f)
+            }
+
+            TlIc.CURRENT -> {     // 准星: 定位到当前帧/层
+                drawCircle(tint, 6.2f * k, o(12f, 12f), style = st)
+                line(12f, 2.6f, 12f, 6f); line(12f, 18f, 12f, 21.4f)
+                line(2.6f, 12f, 6f, 12f); line(18f, 12f, 21.4f, 12f)
+                dot(12f, 12f, 1.5f)
+            }
+
+            TlIc.STRIP_NEXT -> {  // 双箭头: 工具条右滚
+                path({ moveTo(6f * k, 6f * k); lineTo(12f * k, 12f * k); lineTo(6f * k, 18f * k) })
+                path({ moveTo(13f * k, 6f * k); lineTo(19f * k, 12f * k); lineTo(13f * k, 18f * k) })
             }
 
             else -> rect(4f, 6f, 16f, 12f)

@@ -773,6 +773,16 @@ Java_com_endpix_nativeapp_MainActivity_nativeReorderFrame(JNIEnv*, jobject, jint
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeReorderLayerFrame(JNIEnv*, jobject, jint layer, jint from, jint to) {
+    if (gEngine) gEngine->requestReorderLayerFrame((int)layer, (int)from, (int)to);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSwapLayerFrames(JNIEnv*, jobject, jint layer, jint a, jint b) {
+    if (gEngine) gEngine->requestSwapLayerFrames((int)layer, (int)a, (int)b);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeSetLoopRange(JNIEnv*, jobject, jint start, jint end) {
     if (gEngine) gEngine->requestSetLoopRange((int)start, (int)end);
 }

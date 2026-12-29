@@ -10703,8 +10703,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             prefs?.edit()?.putBoolean("uiSelAllFrames", on)?.apply()
                         },
                         onLoopRange = { a, b -> nativeSetLoopRange(a, b) },
-                        onReorderFrame = { a, b -> nativeReorderFrame(a, b) },
-                        onSwapFrames = { a, b -> nativeSwapFrames(a, b) },
+                        onReorderFrame = { layer, from, to -> nativeReorderLayerFrame(layer, from, to) },
+                        onSwapFrames = { layer, a, b -> nativeSwapLayerFrames(layer, a, b) },
                         onReorderLayer = { a, b -> nativeReorderLayer(a, b) },
                         selModeInit = selModeState.intValue,
                         onSelMode = { m ->
@@ -12601,6 +12601,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetLoopRange(start: Int, end: Int)
     private external fun nativeReorderFrame(from: Int, to: Int)
     private external fun nativeSwapFrames(a: Int, b: Int)
+    private external fun nativeReorderLayerFrame(layer: Int, from: Int, to: Int)
+    private external fun nativeSwapLayerFrames(layer: Int, a: Int, b: Int)
     private external fun nativeReorderLayer(from: Int, to: Int)
     private external fun nativeSetPlayBrush(on: Int)
     private external fun nativeAnimateViewState(z: Float, px: Float, py: Float)
