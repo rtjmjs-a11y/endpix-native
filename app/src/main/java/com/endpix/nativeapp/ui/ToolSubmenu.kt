@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -207,12 +208,54 @@ fun PenSubmenu(
             }
         }
         if (isPen) {
-            // 完美线条/本层蒙版/叠色与笔刷高级系统无关, 不启用笔刷也始终显示
+            // 完美线条/本层蒙版/叠色/连色与笔刷高级系统无关, 不启用笔刷也始终显示
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 SquareBtn(67, i18n("完美线条"), { onPerfectLine(!perfectLine) }, selected = perfectLine)
                 SquareBtn(57, i18n("本层蒙版"), { onAlphaLock(!alphaLock) }, selected = alphaLock)
                 SquareBtn(70, i18n("叠色"), { onBuildup(!buildup) }, selected = buildup)
+                SquareBtn(
+                    49,
+                    i18n("连色", "Chain colors", "Warna berantai", "Цепь цветов"),
+                    { BrushHub.updateChain(on = !BrushHub.chainOn) },
+                    selected = BrushHub.chainOn
+                )
+            }
+            // 连色参数: 只有开启时才出现, 关闭时界面与原来一致
+            if (BrushHub.chainOn) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    i18n(
+                        "连色调色板：沿笔画按调色板顺序一段一色",
+                        "Chain palette: one palette color per segment along the stroke",
+                        "Palet berantai: satu warna palet per segmen di sepanjang goresan",
+                        "Цепь палитры: один цвет палитры на сегмент вдоль штриха"
+                    ),
+                    color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp
+                )
+                Spacer(Modifier.height(3.dp))
+                SubSlider(
+                    i18n("颜色间隔", "Interval", "Interval", "Интервал"),
+                    ((BrushHub.chainInterval - 2) / 126f).coerceIn(0f, 1f),
+                    "${BrushHub.chainInterval}px",
+                    { f -> BrushHub.updateChain(interval = (2 + f * 126f).roundToInt()) },
+                    gestureKey = "chainInterval",
+                    labelWidth = 40.dp
+                ) {
+                    drawRect(Color(0xFF30363D))
+                    drawRect(Brush.horizontalGradient(listOf(Ep.Accent, Color(0xFF9B7BFF))))
+                }
+                SubSlider(
+                    i18n("渐变深度", "Blend depth", "Kedalaman", "Глубина"),
+                    (BrushHub.chainDepth / 100f).coerceIn(0f, 1f),
+                    "${BrushHub.chainDepth}%",
+                    { f -> BrushHub.updateChain(depth = (f * 100f).roundToInt()) },
+                    gestureKey = "chainDepth",
+                    labelWidth = 40.dp
+                ) {
+                    drawRect(Color(0xFF30363D))
+                    drawRect(Brush.horizontalGradient(listOf(Ep.Accent.copy(alpha = 0.2f), Ep.Accent)))
+                }
             }
         }
     }
@@ -326,6 +369,7 @@ private fun EraseToggle(erase: Boolean, onErase: (Boolean) -> Unit, label: Strin
 fun SubSlider(
     label: String, value: Float, valueText: String,
     onChange: (Float) -> Unit, gestureKey: Any? = Unit,
+    labelWidth: Dp = 28.dp,
     track: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
 ) {
     // 手势 pointerInput(Unit) 会捕获首次组合的 lambda；用 rememberUpdatedState 保证滑杆上限切换后立即生效
@@ -346,7 +390,7 @@ fun SubSlider(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slopPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(26.dp)) {
-        Text(label, color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(28.dp))
+        Text(label, color = Ep.Sub, fontSize = 9.sp, modifier = Modifier.width(labelWidth))
         // 触摸区撑满 26dp(视觉轨道仍 14dp): 细轨道更好按; 消费事件防止父级 verticalScroll
         // 抢走手势。按住 400ms 不动进入"微调": 从当前值开始按 1/5 速度跟手, 不跳值;
         // 轻点(松手)才按点击位置设值; 快速拖动仍是绝对定位。

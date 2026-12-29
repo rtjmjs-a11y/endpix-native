@@ -317,6 +317,26 @@ Java_com_endpix_nativeapp_MainActivity_nativeSetBrushStyle(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetBrushChain(JNIEnv*, jobject, jint on, jint intervalPx, jint depthPct) {
+    if (gEngine) gEngine->setBrushChain((int)on, (int)intervalPx, (int)depthPct);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeSetChainPalette(JNIEnv* env, jobject, jintArray colors) {
+    if (!gEngine || !colors) return;
+    const jsize n = env->GetArrayLength(colors);
+    if (n < 0) return;
+    std::vector<uint32_t> buf((size_t)n);
+    if (n > 0) {
+        jint* src = env->GetIntArrayElements(colors, nullptr);
+        if (!src) return;
+        for (jsize i = 0; i < n; i++) buf[(size_t)i] = (uint32_t)src[i];
+        env->ReleaseIntArrayElements(colors, src, JNI_ABORT);
+    }
+    gEngine->setChainPalette(buf);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeLayerOp(JNIEnv*, jobject, jint op, jint arg) {
     if (gEngine) gEngine->layerOp((int)op, (int)arg);
 }

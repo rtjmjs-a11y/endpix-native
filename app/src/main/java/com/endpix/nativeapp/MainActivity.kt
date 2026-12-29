@@ -429,6 +429,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             for (i in 0 until minOf(60, pal.size)) putInt("sidePal$i", pal[i])
             putInt("sidePalCount", SidePalettePrefs.count.intValue.coerceIn(6, 60))
         }?.apply()
+        pushChainPalette()
+    }
+    // 连色画笔: 把当前可见调色板颜色按顺序下发引擎(原生 ABGR)
+    private fun pushChainPalette() {
+        try {
+            val pal = sidePaletteState.value
+            val n = SidePalettePrefs.count.intValue.coerceIn(6, 60).coerceAtMost(pal.size)
+            val arr = IntArray(n) { toNativeColor(pal[it]) }
+            nativeSetChainPalette(arr)
+        } catch (_: Throwable) { }
     }
     private fun palHex(c: Int): String =
         Integer.toHexString(c).uppercase().padStart(8, '0')
@@ -8742,6 +8752,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val p = com.endpix.nativeapp.ui.BrushHub.current()
         try {
             nativeSetBrushStyle(p.shape, p.hardness, p.spacing, p.scatter, p.aspect, p.angle, p.flow)
+            nativeSetBrushChain(
+                if (com.endpix.nativeapp.ui.BrushHub.chainOn) 1 else 0,
+                com.endpix.nativeapp.ui.BrushHub.chainInterval,
+                com.endpix.nativeapp.ui.BrushHub.chainDepth
+            )
         } catch (_: Throwable) { }
     }
 
@@ -11665,6 +11680,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (started) {
             applyCanvasStyle()
             applyBrush()   // 新引擎: 恢复笔刷大小/颜色/预设
+            pushChainPalette()
             try { nativeSetGrayView(if (com.endpix.nativeapp.ui.GrayViewPrefs.on) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetExtremePerf(if (com.endpix.nativeapp.ui.PerfPrefs.extreme) 1 else 0) } catch (_: Throwable) { }
             try { nativeSetSelHoldMs(com.endpix.nativeapp.ui.SelectionPrefs.holdMs) } catch (_: Throwable) { }
@@ -12603,6 +12619,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeSetInsets(l: Int, t: Int, r: Int, b: Int)
     private external fun nativeSetTool(t: Int)
     private external fun nativeSetBrushBuildup(on: Int)
+    private external fun nativeSetBrushChain(on: Int, intervalPx: Int, depthPct: Int)
+    private external fun nativeSetChainPalette(colors: IntArray)
     private external fun nativeSetBrushStyle(shape: Int, hardness: Int, spacing: Int,
                                              scatter: Int, aspect: Int, angle: Int, flow: Int)
     private external fun nativeSetBrush(px: Float, argb: Int)

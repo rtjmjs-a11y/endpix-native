@@ -50,6 +50,10 @@ object BrushHub {
     var aspect by mutableIntStateOf(100)
     var angle by mutableIntStateOf(0)
     var flow by mutableIntStateOf(100)
+    // 连色: 把当前调色板全部颜色按顺序连成一串，沿笔画一段一个颜色；可调段长(画布px)与渐变深度(%)
+    var chainOn by mutableStateOf(false)
+    var chainInterval by mutableIntStateOf(24)   // 2..128 画布像素/段
+    var chainDepth by mutableIntStateOf(25)      // 0..100 % 段末渐变过渡占比
 
     var onApply: () -> Unit = {}
 
@@ -89,6 +93,13 @@ object BrushHub {
         onApply()
     }
 
+    fun updateChain(on: Boolean = chainOn, interval: Int = chainInterval, depth: Int = chainDepth) {
+        chainOn = on
+        chainInterval = interval.coerceIn(2, 128)
+        chainDepth = depth.coerceIn(0, 100)
+        onApply()
+    }
+
     fun loadStyle(csv: String?, on: Boolean) {
         enabled = on
         val a = csv?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
@@ -100,8 +111,14 @@ object BrushHub {
             aspect = a[4].coerceIn(5, 100)
             angle = ((a[5] % 360) + 360) % 360
             flow = a[6].coerceIn(1, 100)
+            if (a.size >= 10) {
+                chainOn = a[7] != 0
+                chainInterval = a[8].coerceIn(2, 128)
+                chainDepth = a[9].coerceIn(0, 100)
+            }
         }
     }
 
-    fun styleCsv(): String = "$shape,$hardness,$spacing,$scatter,$aspect,$angle,$flow"
+    fun styleCsv(): String =
+        "$shape,$hardness,$spacing,$scatter,$aspect,$angle,$flow,${if (chainOn) 1 else 0},$chainInterval,$chainDepth"
 }

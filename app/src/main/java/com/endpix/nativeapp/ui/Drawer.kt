@@ -105,6 +105,7 @@ private val STROKE_COLORS = intArrayOf(
 fun SelectionDrawer(
     modifier: Modifier = Modifier, selActive: Boolean, brushColor: Int,
     onBrushColor: (Int) -> Unit = {},
+    onGradientReplaceColor: (Int) -> Unit = {},
     alphaLock: Boolean = false, onAlphaLock: (Boolean) -> Unit = {},
     selHeight: () -> Int = { 0 },
 ) {
@@ -171,7 +172,7 @@ fun SelectionDrawer(
         if (curTab == 3) {
             // 调色板渐变生成器: 自带滚动区 + 固定底部按钮, 不走下面那个通用滚动容器
             // 锚点颜色挂在抽屉这一层: 在「添加文字 / 渐变」之间切 tab 不丢, 关抽屉即清空
-            PaletteGradientTab(remember { mutableStateListOf<Int>() })
+            PaletteGradientTab(remember { mutableStateListOf<Int>() }, onGradientReplaceColor)
         } else {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 340.dp)

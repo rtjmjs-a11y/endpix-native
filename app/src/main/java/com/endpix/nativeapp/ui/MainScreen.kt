@@ -955,6 +955,12 @@ fun MainScreen(
                     .padding(start = EpLayout.edge, end = EpLayout.edge,
                         bottom = EpLayout.bottomY1 + EpLayout.btn + 6.dp),
                 selActive = selActive, brushColor = brushColor, onBrushColor = onColor,
+                onGradientReplaceColor = { c ->
+                    val i = paletteSelIdx.coerceIn(0, (visPalette.size - 1).coerceAtLeast(0))
+                    PaletteHub.onSetSlot?.invoke(i, c)
+                    ReplayHub.log(String.format(i18n("渐变颜色替换调色板 #%06X"), c and 0xFFFFFF))
+                    onColor(c)
+                },
                 alphaLock = alphaLock, onAlphaLock = onAlphaLock,
                 selHeight = { selRect.value.getOrNull(16) ?: 0 }
             )

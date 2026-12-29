@@ -271,6 +271,37 @@ void Engine::setBrush(float canvasPx, uint32_t argb) {
     brushColor_.store(argb);
 }
 
+static inline uint32_t chainLerpColor(uint32_t a, uint32_t b, float t, uint32_t alpha) {
+    const int ar = (int)(a & 255u), ag = (int)((a >> 8) & 255u), ab = (int)((a >> 16) & 255u);
+    const int br = (int)(b & 255u), bg = (int)((b >> 8) & 255u), bb = (int)((b >> 16) & 255u);
+    int r = ar + (int)std::lround((float)(br - ar) * t);
+    int g = ag + (int)std::lround((float)(bg - ag) * t);
+    int bl = ab + (int)std::lround((float)(bb - ab) * t);
+    r = std::max(0, std::min(255, r));
+    g = std::max(0, std::min(255, g));
+    bl = std::max(0, std::min(255, bl));
+    return ((alpha & 255u) << 24) | ((uint32_t)bl << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+
+uint32_t Engine::chainColorAt(double dist, uint32_t alphaByte) const {
+    if (chainPal_.empty()) return (alphaByte & 255u) << 24;
+    const int n = (int)chainPal_.size();
+    const double iv = std::max(1.0, (double)chainInterval_);
+    const double pos = std::max(0.0, dist) / iv;
+    const long long seg = (long long)std::floor(pos);
+    const float u = (float)(pos - (double)seg);
+    const int idx = (int)(((seg % n) + n) % n);
+    const int base = (idx + chainStart_) % n;
+    const uint32_t c0 = (chainPal_[base] & 0x00FFFFFFu) | ((alphaByte & 255u) << 24);
+    const float depth = (float)std::max(0, std::min(100, chainDepth_)) / 100.0f;
+    if (depth <= 0.001f) return c0;
+    const float u0 = 1.0f - depth;
+    if (u <= u0) return c0;
+    const float t = (u - u0) / depth;
+    const uint32_t c1 = (chainPal_[(base + 1) % n] & 0x00FFFFFFu) | ((alphaByte & 255u) << 24);
+    return chainLerpColor(c0, c1, t, alphaByte);
+}
+
 void Engine::layerOp(int op, int arg) {
     std::lock_guard<std::mutex> lk(mu_);
     if (queue_.size() < 4096) queue_.push_back({10, (float)op, (float)arg, 0.0f});
@@ -10424,9 +10455,30 @@ void Engine::drainInput() {
         const bool bcustom = !erasing &&
                              (bShape != 0 || bHard < 100 || bSpacing != 10 || bScatter > 0 ||
                               bAspect < 100 || bAngle != 0 || bFlow < 100);
-        // 完美线条: 1 画布像素笔宽走精确回滚路径; 更宽的笔走延迟提交平滑路径
-        const bool ppOn = ppLine_.load() && !erasing && brush <= 1 && !bcustom;
-        const bool ppSmooth = ppLine_.load() && !erasing && brush > 1 && !bcustom;
+        // 连色画笔: 落笔时快照调色板; 从当前画笔色在调色板中的位置开始循环遍历全部颜色
+        if (e.action == 0) {
+            chainStroke_ = false;
+            if (tool == 0 && !erasing && brushChainOn_.load() != 0) {
+                {
+                    std::lock_guard<std::mutex> lk(chainPalMu_);
+                    chainPal_ = chainPalSrc_;
+                }
+                if (!chainPal_.empty()) {
+                    chainInterval_ = std::max(2, std::min(128, brushChainInterval_.load()));
+                    chainDepth_ = std::max(0, std::min(100, brushChainDepth_.load()));
+                    chainStart_ = 0;
+                    const uint32_t rgb = color & 0x00FFFFFFu;
+                    for (int i = 0; i < (int)chainPal_.size(); i++) {
+                        if ((chainPal_[i] & 0x00FFFFFFu) == rgb) { chainStart_ = i; break; }
+                    }
+                    chainDist_ = 0.0;
+                    chainStroke_ = true;
+                }
+            }
+        }
+        // 完美线条: 1 画布像素笔宽走精确回滚路径; 更宽的笔走延迟提交平滑路径 (连色时走逐段混色路径)
+        const bool ppOn = ppLine_.load() && !erasing && brush <= 1 && !bcustom && !chainStroke_;
+        const bool ppSmooth = ppLine_.load() && !erasing && brush > 1 && !bcustom && !chainStroke_;
         if (e.action == 0) {
             // 半透明画笔: 平涂 OFF = 整笔共用一个覆盖掩码(每像素一笔只混一次);
             // 叠色 ON = 按图元历史 + 方向/笔程去重: 直线继续不叠, 回涂/自交才再混。
@@ -10454,7 +10506,13 @@ void Engine::drainInput() {
             ppReset();
             ppPendOk_ = false;
             if (inside) {
-                if (ppOn) ppFeed(cx, cy, color);
+                if (chainStroke_) {
+                    const uint32_t cc = chainColorAt(0.0, (uint32_t)((color >> 24) & 255));
+                    if (bcustom) raster::stampBrushDab(canvas_, (float)cx, (float)cy, (float)brush,
+                        cc, bShape, bHard, bAspect, bAngle, bFlow, (float)bScatter,
+                        false, buildup_.load());
+                    else raster::stampCircle(canvas_, cx, cy, brush, cc, false, buildup_.load());
+                } else if (ppOn) ppFeed(cx, cy, color);
                 else if (ppSmooth) ppFeedSmooth(cx, cy, color, brush);
                 else if (bcustom) raster::stampBrushDab(canvas_, (float)cx, (float)cy, (float)brush,
                     color, bShape, bHard, bAspect, bAngle, bFlow, (float)bScatter,
@@ -10474,7 +10532,42 @@ void Engine::drainInput() {
             prevX_.store(lastX_); prevY_.store(lastY_);
             curX_.store(cx); curY_.store(cy);
             prevDelta_.store(abs(cx - lastX_) + abs(cy - lastY_));
-            if (ppOn && lastX_ >= 0) ppFeedSegment(lastX_, lastY_, cx, cy, color);
+            if (chainStroke_ && lastX_ >= 0) {
+                const float fdx = (float)(cx - lastX_), fdy = (float)(cy - lastY_);
+                const float len = std::sqrt(fdx * fdx + fdy * fdy);
+                if (len > 0.0001f) {
+                    const uint32_t alphaB = (uint32_t)((color >> 24) & 255);
+                    if (bcustom) {
+                        const float rcl = std::max(0.5f, (float)brush);
+                        const float stepPx = std::max(1.0f, rcl * 2.0f * (float)std::max(1, bSpacing) / 100.0f);
+                        const int n = std::max(1, (int)std::ceil(len / stepPx));
+                        for (int i = 1; i <= n; i++) {
+                            const float t = (float)i / (float)n;
+                            const double d = chainDist_ + (double)len * (double)t;
+                            const uint32_t cc = chainColorAt(d, alphaB);
+                            raster::stampBrushDab(canvas_, (float)lastX_ + fdx * t, (float)lastY_ + fdy * t,
+                                (float)brush, cc, bShape, bHard, bAspect, bAngle, bFlow, (float)bScatter,
+                                false, buildup_.load());
+                        }
+                    } else {
+                        // 硬圆笔逐点采样: 笔很细时 1px 一步防断线; 其它按段长自适应(1..8px)
+                        const float stepPx = (brush <= 0) ? 1.0f
+                            : std::max(1.0f, std::min(8.0f, (float)chainInterval_ / 6.0f));
+                        const int n = std::max(1, (int)std::ceil(len / stepPx));
+                        for (int i = 1; i <= n; i++) {
+                            const float t = (float)i / (float)n;
+                            const double d = chainDist_ + (double)len * (double)t;
+                            const uint32_t cc = chainColorAt(d, alphaB);
+                            raster::stampCircle(canvas_,
+                                (int)std::lround((float)lastX_ + fdx * t),
+                                (int)std::lround((float)lastY_ + fdy * t),
+                                brush, cc, false, buildup_.load());
+                        }
+                    }
+                    chainDist_ += (double)len;
+                }
+            }
+            else if (ppOn && lastX_ >= 0) ppFeedSegment(lastX_, lastY_, cx, cy, color);
             else if (ppSmooth && lastX_ >= 0) {
                 // 先在事件之间补点(间距 radius/2), 每个补点走延迟判定
                 const int dx = cx - lastX_, dy = cy - lastY_;
@@ -10514,6 +10607,8 @@ void Engine::drainInput() {
             if (ppSmooth) ppFlushSmooth(color, brush);
             ppReset();
             ppPendOk_ = false;
+            chainStroke_ = false;
+            chainDist_ = 0.0;
             canvas_.endStrokeMask();
             endStrokeRecord();
             inkPixels_.store((int)canvas_.countInk(0));

@@ -38,7 +38,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -53,8 +57,10 @@ import kotlin.math.roundToInt
 
 // ===== 抽屉「渐变」页(无选区时可用): 给当前调色板生成可用颜色 =====
 // 流程: 「+ 添加颜色」→ 项目 HSV 调色板选色 → 颜色成为渐变锚点(按加入顺序)
-//       → 按锚点顺序等间距插值出 N 个色阶 → 「替换色板 / 追加到色板」写进当前调色板
-// 约束: 颜色只能来自 HSV 板(没有 HEX 输入, 没有预置方案); 不碰画布/选区, 不调用 SelOps.gradient。
+//       或「预设」→ 预设面板选一个 → 颜色直接写进锚点
+//       → 按锚点顺序等间距插值出 N 个色阶 → 色带上点选某一段
+//       → 「替换色板」整板写入 / 「颜色替换」把选中色阶写进调色板当前选中格
+// 约束: 颜色只能来自 HSV 板或预设(没有 HEX 输入); 不碰画布/选区, 不调用 SelOps.gradient。
 
 private const val PG_MIN_ANCHORS = 2      // 至少 2 个锚点才能生成渐变
 private const val PG_MAX_ANCHORS = 12     // 锚点上限(横向可滚动)
@@ -118,33 +124,84 @@ private fun pgGenerate(anchors: List<Int>, steps: Int, lab: Boolean): IntArray {
 /** 半透明色块底下画棋盘格(不透明色直接跳过). */
 private fun pgAlphaChecker(color: Int, cell: Float = 6f): Modifier =
     if (((color ushr 24) and 0xFF) < 255) {
-        Modifier.drawBehind {
-            val ca = Color(0xFF3A3F48)
-            val cb = Color(0xFF2A2E35)
-            var y = 0f
-            var row = 0
-            while (y < size.height) {
-                var x = 0f
-                var col = 0
-                while (x < size.width) {
-                    drawRect(
-                        if ((row + col) and 1 == 0) ca else cb,
-                        Offset(x, y),
-                        Size(minOf(cell, size.width - x), minOf(cell, size.height - y))
-                    )
-                    x += cell; col++
-                }
-                y += cell; row++
-            }
-        }
+        Modifier.drawBehind { pgDrawChecker(cell) }
     } else Modifier
 
+/** 画满整块区域的棋盘格(色带/预设条底下用, 不看具体颜色). */
+private fun DrawScope.pgDrawChecker(cell: Float = 6f) {
+    val ca = Color(0xFF3A3F48)
+    val cb = Color(0xFF2A2E35)
+    var y = 0f
+    var row = 0
+    while (y < size.height) {
+        var x = 0f
+        var col = 0
+        while (x < size.width) {
+            drawRect(
+                if ((row + col) and 1 == 0) ca else cb,
+                Offset(x, y),
+                Size(minOf(cell, size.width - x), minOf(cell, size.height - y))
+            )
+            x += cell; col++
+        }
+        y += cell; row++
+    }
+}
+
+/** 渐变预设(pn659 旧面板的 6 个方案): 颜色按顺序写进锚点, positions 只用于预览条. */
+private class PgPreset(
+    val zh: String, val en: String, val id: String, val ru: String,
+    val colors: IntArray, val positions: FloatArray,
+) {
+    fun name(): String = i18n(zh, en, id, ru)
+}
+
+private val PG_PRESETS = listOf(
+    PgPreset(
+        "日落", "Sunset", "Senja", "Закат",
+        intArrayOf(0xFFFF6A3D.toInt(), 0xFFFFC46B.toInt(), 0xFF8E3A7E.toInt()),
+        floatArrayOf(0f, 0.5f, 1f)
+    ),
+    PgPreset(
+        "海洋", "Ocean", "Samudra", "Океан",
+        intArrayOf(0xFF0B2A6F.toInt(), 0xFF1E88E5.toInt(), 0xFF7FE7FF.toInt()),
+        floatArrayOf(0f, 0.55f, 1f)
+    ),
+    PgPreset(
+        "火焰", "Fire", "Api", "Огонь",
+        intArrayOf(
+            0xFF2A0808.toInt(), 0xFFD8321E.toInt(), 0xFFFF9A1F.toInt(), 0xFFFFF2A8.toInt()
+        ),
+        floatArrayOf(0f, 0.4f, 0.75f, 1f)
+    ),
+    PgPreset(
+        "森林", "Forest", "Hutan", "Лес",
+        intArrayOf(0xFF0B2E13.toInt(), 0xFF2E7D32.toInt(), 0xFFA8E063.toInt()),
+        floatArrayOf(0f, 0.5f, 1f)
+    ),
+    PgPreset(
+        "冰霜", "Frost", "Es", "Мороз",
+        intArrayOf(0xFFEAF6FF.toInt(), 0xFF7CC8F8.toInt(), 0xFF2A6FB0.toInt()),
+        floatArrayOf(0f, 0.5f, 1f)
+    ),
+    PgPreset(
+        "灰阶", "Gray", "Abu", "Серый",
+        intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
+        floatArrayOf(0f, 1f)
+    ),
+)
+
 @Composable
-internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
+internal fun PaletteGradientTab(
+    anchors: SnapshotStateList<Int>,
+    onReplaceCurrentColor: (Int) -> Unit = {},
+) {
     // anchors: 锚点颜色(ARGB), 按加入顺序; 由 SelectionDrawer 持有(切 tab 不丢, 关抽屉即清空)
-    // 初始为空 —— 颜色只能从 HSV 板添加
+    // 初始为空 —— 颜色只能从 HSV 板或预设添加
     var sel by remember { mutableIntStateOf(-1) }
     var steps by remember { mutableIntStateOf(8) }
+    var selStep by remember { mutableIntStateOf(0) }      // 色带上选中的色阶段(out 变化时 clamp)
+    var showPresets by remember { mutableStateOf(false) } // true=抽屉内容切成预设面板
     var lab by remember { mutableStateOf(false) }
     var hsvOpen by remember { mutableStateOf(false) }
     var hsvIdx by remember { mutableIntStateOf(-1) }          // -1=新增, >=0=改第几个锚点
@@ -168,8 +225,8 @@ internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
     val list = anchors.toList()
     val idx = if (sel in list.indices) sel else -1
     val out = pgGenerate(list, steps, lab)
+    val stepIdx = selStep.coerceIn(0, (out.size - 1).coerceAtLeast(0))
     val palCount = SidePalettePrefs.count.intValue.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
-    val room = (PG_PAL_MAX - palCount).coerceAtLeast(0)
     val ready = list.size >= PG_MIN_ANCHORS && out.size >= PG_MIN_STEPS
 
     fun openAdd() {
@@ -203,6 +260,7 @@ internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
         sel = if (anchors.isEmpty()) -1 else i.coerceAtMost(anchors.lastIndex)
     }
 
+    /** 整板替换: 把 N 个色阶写进当前调色板. */
     fun applyToPalette(replace: Boolean) {
         if (!ready) return
         val cb = PaletteHub.onApplyGradient
@@ -215,7 +273,6 @@ internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
             ))
             return
         }
-        val before = SidePalettePrefs.count.intValue.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
         cb(out.copyOf(), replace)
         if (replace) {
             val n = out.size.coerceIn(PG_PAL_MIN, PG_PAL_MAX)
@@ -232,25 +289,40 @@ internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
                     "Палитра заменена ($n цветов)"
                 )
             )
-        } else {
-            val add = minOf(out.size, (PG_PAL_MAX - before).coerceAtLeast(0))
-            say(
-                if (add < out.size) i18n(
-                    "已追加 $add 色（超出 $PG_PAL_MAX 格的 ${out.size - add} 色已忽略）",
-                    "Appended $add colors (${out.size - add} beyond $PG_PAL_MAX cells ignored)",
-                    "$add warna ditambahkan (${out.size - add} melebihi $PG_PAL_MAX sel diabaikan)",
-                    "Добавлено $add цветов (${out.size - add} сверх $PG_PAL_MAX ячеек пропущено)"
-                ) else i18n(
-                    "已追加 $add 色到调色板",
-                    "Appended $add colors to the palette",
-                    "$add warna ditambahkan ke palet",
-                    "В палитру добавлено $add цветов"
-                )
-            )
         }
     }
 
-    // HSV 调色板: 唯一颜色来源.
+    /** 颜色替换: 把色带上选中的那一段颜色写进调色板当前选中的那一格(调色板读写由回调负责). */
+    fun replaceCurrentColor() {
+        if (!ready) return
+        val i = stepIdx
+        if (i !in out.indices) return
+        onReplaceCurrentColor(out[i])
+        say(i18n(
+            "已用色阶 ${i + 1} 替换当前调色板颜色",
+            "Replaced the current palette color with step ${i + 1}",
+            "Warna palet saat ini diganti dengan tingkat ${i + 1}",
+            "Текущий цвет палитры заменён ступенью ${i + 1}"
+        ))
+    }
+
+    /** 应用预设: 颜色按顺序写进锚点, 选回渐变面板. */
+    fun applyPreset(p: PgPreset) {
+        anchors.clear()
+        p.colors.forEach { anchors.add(it) }
+        sel = 0
+        selStep = 0
+        showPresets = false
+        val nm = p.name()
+        say(i18n(
+            "已应用预设「$nm」",
+            "Preset \"$nm\" applied",
+            "Preset \"$nm\" diterapkan",
+            "Пресет «$nm» применён"
+        ))
+    }
+
+    // HSV 调色板: 手动加/改锚点的入口(预设面板是另一条来源).
     //   onColor  : 拖动时实时回推(编辑模式直接改锚点做实时预览; 新增模式只记到 hsvLast, 不写锚点)
     //   onConfirm: 只有点「确认」才触发 → 新增模式一定添加(颜色没动也加), 编辑模式保留当前颜色
     //   onClose  : 只负责关闭; 「取消」/点外部由 onColor(before)+onClose / onDismissRequest 还原
@@ -288,304 +360,437 @@ internal fun PaletteGradientTab(anchors: SnapshotStateList<Int>) {
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(6.dp))
+            if (showPresets) {
+                PgPresetsPanel(
+                    onPick = { applyPreset(it) },
+                    onBack = { showPresets = false }
+                )
+            } else {
 
-            val hint = when {
-                list.isEmpty() -> i18n(
-                    "还没有颜色：点「+ 添加颜色」从 HSV 调色板选色",
-                    "No colors yet: tap \"+ Add color\" and pick from the HSV palette",
-                    "Belum ada warna: ketuk \"+ Tambah warna\" lalu pilih dari palet HSV",
-                    "Цветов пока нет: нажмите «+ Добавить цвет» и выберите в палитре HSV"
-                )
-                list.size < PG_MIN_ANCHORS -> i18n(
-                    "至少需要 $PG_MIN_ANCHORS 个颜色才能生成渐变",
-                    "At least $PG_MIN_ANCHORS colors are needed to build a gradient",
-                    "Butuh minimal $PG_MIN_ANCHORS warna untuk membuat gradien",
-                    "Для градиента нужно минимум $PG_MIN_ANCHORS цвета"
-                )
-                else -> ""
-            }
-            if (hint.isNotEmpty()) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 7.dp, vertical = 5.dp)
-                ) {
-                    Text(hint, color = Ep.Sub, fontSize = 9.sp, lineHeight = 12.sp)
+                val hint = when {
+                    list.isEmpty() -> i18n(
+                        "还没有颜色：点「+ 添加颜色」从 HSV 调色板选色，或点「预设」直接载入",
+                        "No colors yet: tap \"+ Add color\" and pick from the HSV palette, or tap \"Presets\"",
+                        "Belum ada warna: ketuk \"+ Tambah warna\" lalu pilih dari palet HSV, atau ketuk \"Preset\"",
+                        "Цветов пока нет: нажмите «+ Добавить цвет» и выберите в палитре HSV или «Пресеты»"
+                    )
+                    list.size < PG_MIN_ANCHORS -> i18n(
+                        "至少需要 $PG_MIN_ANCHORS 个颜色才能生成渐变",
+                        "At least $PG_MIN_ANCHORS colors are needed to build a gradient",
+                        "Butuh minimal $PG_MIN_ANCHORS warna untuk membuat gradien",
+                        "Для градиента нужно минимум $PG_MIN_ANCHORS цвета"
+                    )
+                    else -> ""
                 }
-                Spacer(Modifier.height(5.dp))
-            }
+                if (hint.isNotEmpty()) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Text(hint, color = Ep.Sub, fontSize = 9.sp, lineHeight = 12.sp)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                }
 
-            // ---- 添加颜色(唯一入口: HSV 板) ----
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PgBigButton(
-                    label = i18n("+ 添加颜色", "+ Add color", "+ Tambah warna", "+ Добавить цвет"),
-                    enabled = list.size < PG_MAX_ANCHORS,
-                    accent = true,
-                    modifier = Modifier.weight(1f)
-                ) { openAdd() }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "${list.size}/$PG_MAX_ANCHORS",
-                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
-                )
-                Spacer(Modifier.width(6.dp))
-                PgChip(
-                    i18n("清空", "Clear", "Bersihkan", "Очистить"),
-                    enabled = list.isNotEmpty()
-                ) { anchors.clear(); sel = -1 }
-            }
-
-            // ---- 锚点色块: 点一下只选中; 再点一次(已选中)才打开 HSV 改色 ----
-            Spacer(Modifier.height(5.dp))
-            if (list.isEmpty()) {
-                Box(
-                    Modifier.fillMaxWidth().height(34.dp)
-                        .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
-                        .border(1.dp, Ep.Line, RoundedCornerShape(5.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
+                // ---- 添加颜色(HSV 板) / 预设入口 ----
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PgBigButton(
+                        label = i18n("+ 添加颜色", "+ Add color", "+ Tambah warna", "+ Добавить цвет"),
+                        enabled = list.size < PG_MAX_ANCHORS,
+                        accent = true,
+                        modifier = Modifier.weight(1f)
+                    ) { openAdd() }
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        i18n("颜色列表为空", "Color list is empty", "Daftar warna kosong", "Список цветов пуст"),
+                        "${list.size}/$PG_MAX_ANCHORS",
+                        color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    PgChip(
+                        i18n("清空", "Clear", "Bersihkan", "Очистить"),
+                        enabled = list.isNotEmpty()
+                    ) { anchors.clear(); sel = -1; selStep = 0 }
+                    Spacer(Modifier.width(5.dp))
+                    PgChip(
+                        i18n("预设", "Presets", "Preset", "Пресеты")
+                    ) { showPresets = true }
+                }
+
+                // ---- 锚点色块: 点一下只选中; 再点一次(已选中)才打开 HSV 改色 ----
+                Spacer(Modifier.height(5.dp))
+                if (list.isEmpty()) {
+                    Box(
+                        Modifier.fillMaxWidth().height(34.dp)
+                            .background(Ep.Panel2.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                            .border(1.dp, Ep.Line, RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            i18n("颜色列表为空", "Color list is empty", "Daftar warna kosong", "Список цветов пуст"),
+                            color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        list.forEachIndexed { i, c ->
+                            Box(
+                                Modifier.size(34.dp)
+                                    .then(pgAlphaChecker(c))
+                                    .background(Color(c), RoundedCornerShape(5.dp))
+                                    .border(
+                                        if (i == idx) 2.dp else 1.dp,
+                                        if (i == idx) Ep.Accent else Color.White.copy(alpha = 0.35f),
+                                        RoundedCornerShape(5.dp)
+                                    )
+                                    .epClickable(interactionSource = null, indication = null) {
+                                        if (i == idx) openEdit(i) else sel = i
+                                    }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        if (idx >= 0) {
+                            val p = if (list.size > 1) (idx * 100f / (list.size - 1)).roundToInt() else 0
+                            "${pgHex(list[idx])} · " +
+                                i18n("位置", "Pos", "Posisi", "Позиция") + " $p%"
+                        } else i18n(
+                            "点色块选中，再点「改色」或再点一次改色",
+                            "Tap a swatch to select it, then tap Recolor or tap it again",
+                            "Ketuk swatch untuk memilih, lalu ketuk Ubah atau ketuk lagi",
+                            "Нажмите на образец, чтобы выбрать, затем «Изменить» или ещё раз"
+                        ),
                         color = Ep.Sub, fontSize = 9.sp, maxLines = 1
                     )
                 }
-            } else {
+
+                // ---- 选中锚点: 改色 / 顺序 / 删除 ----
+                Spacer(Modifier.height(4.dp))
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    list.forEachIndexed { i, c ->
-                        Box(
-                            Modifier.size(34.dp)
-                                .then(pgAlphaChecker(c))
-                                .background(Color(c), RoundedCornerShape(5.dp))
-                                .border(
-                                    if (i == idx) 2.dp else 1.dp,
-                                    if (i == idx) Ep.Accent else Color.White.copy(alpha = 0.35f),
-                                    RoundedCornerShape(5.dp)
+                    PgChip(
+                        i18n("改色", "Recolor", "Ubah", "Изменить"),
+                        on = idx >= 0, enabled = idx >= 0, modifier = Modifier.weight(1f)
+                    ) { openEdit(idx) }
+                    PgChip(
+                        i18n("← 前移", "← Earlier", "← Maju", "← Раньше"),
+                        enabled = idx > 0, modifier = Modifier.weight(1f)
+                    ) { moveAnchor(idx, -1) }
+                    PgChip(
+                        i18n("后移 →", "Later →", "Mundur →", "Позже →"),
+                        enabled = idx >= 0 && idx < list.lastIndex, modifier = Modifier.weight(1f)
+                    ) { moveAnchor(idx, 1) }
+                    PgChip(
+                        i18n("删除", "Delete", "Hapus", "Удалить"),
+                        enabled = idx >= 0, modifier = Modifier.weight(1f)
+                    ) { removeAnchor(idx) }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                PgDivider()
+                Spacer(Modifier.height(5.dp))
+
+                // ---- 色阶数量 ----
+                Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        i18n("色阶数量", "Steps", "Tingkat", "Ступеней"),
+                        color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
+                        modifier = Modifier.width(52.dp)
+                    )
+                    PgStepBtn("−", steps > PG_MIN_STEPS) {
+                        steps = (steps - 1).coerceAtLeast(PG_MIN_STEPS)
+                    }
+                    PgSlider(
+                        steps.toFloat(), PG_MIN_STEPS.toFloat(), PG_MAX_STEPS.toFloat(),
+                        Modifier.weight(1f), snapInt = true
+                    ) { v ->
+                        val n = v.roundToInt().coerceIn(PG_MIN_STEPS, PG_MAX_STEPS)
+                        if (n != steps) steps = n
+                    }
+                    PgStepBtn("+", steps < PG_MAX_STEPS) {
+                        steps = (steps + 1).coerceAtMost(PG_MAX_STEPS)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    PgPill("$steps", width = 26.dp)
+                }
+
+                // ---- 插值方式 ----
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PgChip(
+                        i18n("RGB 线性", "RGB linear", "RGB linear", "RGB линейный"),
+                        on = !lab, modifier = Modifier.weight(1f)
+                    ) { lab = false }
+                    PgChip(
+                        i18n("Lab 感知", "Lab perceptual", "Lab perseptual", "Lab перцептивный"),
+                        on = lab, modifier = Modifier.weight(1f)
+                    ) { lab = true }
+                }
+
+                // ---- 平滑渐变预览条(与色阶同一套取色函数) ----
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Ep.Panel2)
+                        .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+                ) {
+                    if (list.isNotEmpty()) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val cols = 96
+                            val cw = size.width / cols
+                            for (x in 0 until cols) {
+                                val t = if (cols > 1) x.toFloat() / (cols - 1) else 0f
+                                drawRect(
+                                    Color(pgSample(list, t, lab)),
+                                    Offset(x * cw, 0f),
+                                    Size(cw + 0.8f, size.height)
                                 )
-                                .epClickable(interactionSource = null, indication = null) {
-                                    if (i == idx) openEdit(i) else sel = i
+                            }
+                            if (list.size > 1) {
+                                val tick = Color.White.copy(alpha = 0.55f)
+                                for (i in list.indices) {
+                                    val x = (i.toFloat() / (list.size - 1)) * size.width
+                                    drawLine(
+                                        tick, Offset(x, 0f), Offset(x, size.height * 0.28f),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // ---- 输出色阶: 只画一条色带(不显示任何颜色代码), 点/拖选某一段 ----
+                Spacer(Modifier.height(5.dp))
+                if (out.isEmpty()) {
+                    Text(
+                        i18n("添加颜色后在这里生成色阶", "Steps appear here once colors are added",
+                            "Tingkat muncul di sini setelah warna ditambahkan",
+                            "Ступени появятся здесь после добавления цветов"),
+                        color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                    )
+                } else {
+                    PgStepBand(out, stepIdx) { selStep = it }
+                    Spacer(Modifier.height(3.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            i18n(
+                                "色阶 ${stepIdx + 1}/${out.size}",
+                                "Step ${stepIdx + 1}/${out.size}",
+                                "Tingkat ${stepIdx + 1}/${out.size}",
+                                "Ступень ${stepIdx + 1}/${out.size}"
+                            ),
+                            color = Ep.Text, fontSize = 9.sp, maxLines = 1
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            i18n(
+                                "点色带选择色阶",
+                                "Tap the band to pick a step",
+                                "Ketuk pita untuk memilih tingkat",
+                                "Нажмите на ленту, чтобы выбрать ступень"
+                            ),
+                            color = Ep.Sub, fontSize = 9.sp, maxLines = 1
                         )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    if (idx >= 0) {
-                        val p = if (list.size > 1) (idx * 100f / (list.size - 1)).roundToInt() else 0
-                        "${pgHex(list[idx])} · " +
-                            i18n("位置", "Pos", "Posisi", "Позиция") + " $p%"
-                    } else i18n(
-                        "点色块选中，再点「改色」或再点一次改色",
-                        "Tap a swatch to select it, then tap Recolor or tap it again",
-                        "Ketuk swatch untuk memilih, lalu ketuk Ubah atau ketuk lagi",
-                        "Нажмите на образец, чтобы выбрать, затем «Изменить» или ещё раз"
-                    ),
-                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
-                )
             }
-
-            // ---- 选中锚点: 改色 / 顺序 / 删除 ----
             Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                PgChip(
-                    i18n("改色", "Recolor", "Ubah", "Изменить"),
-                    on = idx >= 0, enabled = idx >= 0, modifier = Modifier.weight(1f)
-                ) { openEdit(idx) }
-                PgChip(
-                    i18n("← 前移", "← Earlier", "← Maju", "← Раньше"),
-                    enabled = idx > 0, modifier = Modifier.weight(1f)
-                ) { moveAnchor(idx, -1) }
-                PgChip(
-                    i18n("后移 →", "Later →", "Mundur →", "Позже →"),
-                    enabled = idx >= 0 && idx < list.lastIndex, modifier = Modifier.weight(1f)
-                ) { moveAnchor(idx, 1) }
-                PgChip(
-                    i18n("删除", "Delete", "Hapus", "Удалить"),
-                    enabled = idx >= 0, modifier = Modifier.weight(1f)
-                ) { removeAnchor(idx) }
-            }
+        }
 
-            Spacer(Modifier.height(6.dp))
+        // ---- 底部: 调色板占用 + 状态 + 两个主按钮(不随内容滚走; 预设面板时整块收起) ----
+        if (!showPresets) {
             PgDivider()
             Spacer(Modifier.height(5.dp))
-
-            // ---- 色阶数量 ----
-            Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    i18n("色阶数量", "Steps", "Tingkat", "Ступеней"),
+                    i18n("当前色板", "Palette", "Palet", "Палитра") + " $palCount/$PG_PAL_MAX",
                     color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
-                    modifier = Modifier.width(52.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                PgStepBtn("−", steps > PG_MIN_STEPS) {
-                    steps = (steps - 1).coerceAtLeast(PG_MIN_STEPS)
-                }
-                PgSlider(
-                    steps.toFloat(), PG_MIN_STEPS.toFloat(), PG_MAX_STEPS.toFloat(),
-                    Modifier.weight(1f), snapInt = true
-                ) { v ->
-                    val n = v.roundToInt().coerceIn(PG_MIN_STEPS, PG_MAX_STEPS)
-                    if (n != steps) steps = n
-                }
-                PgStepBtn("+", steps < PG_MAX_STEPS) {
-                    steps = (steps + 1).coerceAtMost(PG_MAX_STEPS)
-                }
-                Spacer(Modifier.width(4.dp))
-                PgPill("$steps", width = 26.dp)
-            }
-
-            // ---- 插值方式 ----
-            Spacer(Modifier.height(3.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                PgChip(
-                    i18n("RGB 线性", "RGB linear", "RGB linear", "RGB линейный"),
-                    on = !lab, modifier = Modifier.weight(1f)
-                ) { lab = false }
-                PgChip(
-                    i18n("Lab 感知", "Lab perceptual", "Lab perseptual", "Lab перцептивный"),
-                    on = lab, modifier = Modifier.weight(1f)
-                ) { lab = true }
-            }
-
-            // ---- 平滑渐变预览条(与色阶同一套取色函数) ----
-            Spacer(Modifier.height(6.dp))
-            Box(
-                Modifier.fillMaxWidth().height(22.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Ep.Panel2)
-                    .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-            ) {
-                if (list.isNotEmpty()) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val cols = 96
-                        val cw = size.width / cols
-                        for (x in 0 until cols) {
-                            val t = if (cols > 1) x.toFloat() / (cols - 1) else 0f
-                            drawRect(
-                                Color(pgSample(list, t, lab)),
-                                Offset(x * cw, 0f),
-                                Size(cw + 0.8f, size.height)
-                            )
-                        }
-                        if (list.size > 1) {
-                            val tick = Color.White.copy(alpha = 0.55f)
-                            for (i in list.indices) {
-                                val x = (i.toFloat() / (list.size - 1)) * size.width
-                                drawLine(
-                                    tick, Offset(x, 0f), Offset(x, size.height * 0.28f),
-                                    strokeWidth = 1.dp.toPx()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---- 输出色阶: 色块 + HEX ----
-            Spacer(Modifier.height(5.dp))
-            if (out.isEmpty()) {
                 Text(
-                    i18n("添加颜色后在这里生成色阶", "Steps appear here once colors are added",
-                        "Tingkat muncul di sini setelah warna ditambahkan",
-                        "Ступени появятся здесь после добавления цветов"),
-                    color = Ep.Sub, fontSize = 9.sp, maxLines = 1
+                    i18n("生成 ${out.size} 色", "${out.size} colors", "${out.size} warna", "${out.size} цветов"),
+                    color = if (ready) Ep.Text else Ep.Disabled, fontSize = 9.sp, maxLines = 1
                 )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    out.toList().chunked(4).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            row.forEach { c ->
-                                Row(
-                                    Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        Modifier.size(20.dp)
-                                            .then(pgAlphaChecker(c))
-                                            .background(Color(c), RoundedCornerShape(3.dp))
-                                            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                                    )
-                                    Spacer(Modifier.width(3.dp))
-                                    Text(
-                                        pgHex(c), color = Ep.Sub, fontSize = 9.sp,
-                                        maxLines = 1, softWrap = false,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
             }
-            Spacer(Modifier.height(4.dp))
-        }
-
-        // ---- 底部: 调色板占用 + 状态 + 两个主按钮(不随内容滚走) ----
-        PgDivider()
-        Spacer(Modifier.height(5.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                i18n("当前色板", "Palette", "Palet", "Палитра") + " $palCount/$PG_PAL_MAX",
-                color = Ep.Sub, fontSize = 9.sp, maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                i18n("生成 ${out.size} 色", "${out.size} colors", "${out.size} warna", "${out.size} цветов"),
-                color = if (ready) Ep.Text else Ep.Disabled, fontSize = 9.sp, maxLines = 1
-            )
-        }
-        val note = when {
-            status.isNotEmpty() -> status
-            !ready -> i18n(
-                "至少需要 $PG_MIN_ANCHORS 个颜色才能写入调色板",
-                "At least $PG_MIN_ANCHORS colors are needed to write to the palette",
-                "Butuh minimal $PG_MIN_ANCHORS warna untuk menulis ke palet",
-                "Чтобы записать в палитру, нужно минимум $PG_MIN_ANCHORS цвета"
-            )
-            room <= 0 -> i18n(
-                "调色板已满（$PG_PAL_MAX 色）",
-                "Palette is full ($PG_PAL_MAX colors)",
-                "Palet penuh ($PG_PAL_MAX warna)",
-                "Палитра заполнена ($PG_PAL_MAX цветов)"
-            )
-            out.size > room -> i18n(
-                "可追加 $room 色，超出 $PG_PAL_MAX 格部分忽略",
-                "Only $room colors fit; the rest beyond $PG_PAL_MAX cells is ignored",
-                "Hanya $room warna muat; sisanya diabaikan",
-                "Поместится только $room цветов; остальные пропускаются"
-            )
-            else -> ""
-        }
-        if (note.isNotEmpty()) {
+            val note = when {
+                status.isNotEmpty() -> status
+                !ready -> i18n(
+                    "至少需要 $PG_MIN_ANCHORS 个颜色才能写入调色板",
+                    "At least $PG_MIN_ANCHORS colors are needed to write to the palette",
+                    "Butuh minimal $PG_MIN_ANCHORS warna untuk menulis ke palet",
+                    "Чтобы записать в палитру, нужно минимум $PG_MIN_ANCHORS цвета"
+                )
+                else -> i18n(
+                    "点色带选中色阶，再点「颜色替换」把该色写进调色板当前选中格",
+                    "Pick a step on the band, then tap \"Replace color\" to write it into the selected palette cell",
+                    "Pilih tingkat pada pita, lalu ketuk \"Ganti warna\" untuk menulisnya ke sel palet terpilih",
+                    "Выберите ступень на ленте и нажмите «Заменить цвет», чтобы записать её в выбранную ячейку палитры"
+                )
+            }
             Spacer(Modifier.height(3.dp))
             Text(note, color = Ep.Sub, fontSize = 9.sp, maxLines = 2, lineHeight = 12.sp)
+            Spacer(Modifier.height(5.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PgBigButton(
+                    label = i18n("替换色板", "Replace palette", "Ganti palet", "Заменить палитру"),
+                    enabled = ready, accent = true, modifier = Modifier.weight(1f)
+                ) { applyToPalette(true) }
+                PgBigButton(
+                    label = i18n("颜色替换", "Replace color", "Ganti warna", "Заменить цвет"),
+                    enabled = ready, accent = false, modifier = Modifier.weight(1f)
+                ) { replaceCurrentColor() }
+            }
+            Spacer(Modifier.height(2.dp))
         }
-        Spacer(Modifier.height(5.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    }
+}
+
+/**
+ * 输出色带: N 个色阶等宽横排成一条色带(半透明色底下画棋盘格), 不显示任何颜色代码.
+ * 点/拖选某一段: 选中段白色 2dp 内描边 + 上下指示三角, 其余段压暗.
+ */
+@Composable
+private fun PgStepBand(out: IntArray, selStep: Int, onSelect: (Int) -> Unit) {
+    val n = out.size
+    val onSelectState by rememberUpdatedState(onSelect)
+    Box(
+        Modifier.fillMaxWidth().height(34.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Ep.Panel2)
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .pointerInput(n) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    fun pick(x: Float) {
+                        val w = size.width.toFloat()
+                        if (n <= 0 || w <= 0f) return
+                        onSelectState(((x / w) * n).toInt().coerceIn(0, n - 1))
+                    }
+                    UiFeedback.button()
+                    pick(down.position.x)
+                    down.consume()
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        pick(ch.position.x)
+                        ch.consume()
+                    }
+                }
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (n <= 0) return@Canvas
+            val segW = size.width / n
+            if (out.any { ((it ushr 24) and 0xFF) < 255 }) pgDrawChecker()
+            for (i in 0 until n) {
+                drawRect(Color(out[i]), Offset(i * segW, 0f), Size(segW + 0.8f, size.height))
+            }
+            val sel = selStep.coerceIn(0, n - 1)
+            // 未选中段压暗, 让选中段跳出来
+            if (n > 1) {
+                val dim = Color(0xFF0D1117).copy(alpha = 0.42f)
+                for (i in 0 until n) if (i != sel) {
+                    drawRect(dim, Offset(i * segW, 0f), Size(segW + 0.8f, size.height))
+                }
+            }
+            // 选中段: 白色 2dp 内描边
+            val sw = 2.dp.toPx()
+            val x0 = sel * segW
+            drawRect(
+                Color.White,
+                Offset(x0 + sw / 2f, sw / 2f),
+                Size((segW - sw).coerceAtLeast(1f), (size.height - sw).coerceAtLeast(1f)),
+                style = Stroke(sw)
+            )
+            // 上下指示三角(强调色 + 深色描边, 在任何底色上都看得清)
+            val cx = x0 + segW / 2f
+            val th = 5.dp.toPx()
+            val tw = minOf(segW * 0.55f, 7.dp.toPx())
+            val edge = Color(0xFF0D1117)
+            val top = Path().apply {
+                moveTo(cx - tw / 2f, 0f); lineTo(cx + tw / 2f, 0f); lineTo(cx, th); close()
+            }
+            drawPath(top, Ep.Accent)
+            drawPath(top, edge, style = Stroke(1.dp.toPx()))
+            val bottom = Path().apply {
+                moveTo(cx - tw / 2f, size.height); lineTo(cx + tw / 2f, size.height)
+                lineTo(cx, size.height - th); close()
+            }
+            drawPath(bottom, Ep.Accent)
+            drawPath(bottom, edge, style = Stroke(1.dp.toPx()))
+        }
+    }
+}
+
+/** 预设面板: 标题 + 返回 + 2 列预设卡片(渐变条预览 + 预设名). */
+@Composable
+private fun PgPresetsPanel(onPick: (PgPreset) -> Unit, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            i18n("预设", "Presets", "Preset", "Пресеты"),
+            color = Ep.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        PgChip(i18n("返回", "Back", "Kembali", "Назад")) { onBack() }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        i18n(
+            "点一个预设，把它的颜色写进颜色列表",
+            "Tap a preset to load its colors into the color list",
+            "Ketuk preset untuk memuat warnanya ke daftar warna",
+            "Нажмите на пресет, чтобы загрузить его цвета в список цветов"
+        ),
+        color = Ep.Sub, fontSize = 9.sp, lineHeight = 12.sp
+    )
+    Spacer(Modifier.height(6.dp))
+    PG_PRESETS.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { p ->
+                PgPresetCard(p, Modifier.weight(1f)) { onPick(p) }
+            }
+            if (row.size < 2) Spacer(Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun PgPresetCard(p: PgPreset, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .background(Ep.Panel2, RoundedCornerShape(5.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(5.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(5.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(24.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
         ) {
-            PgBigButton(
-                label = i18n("替换色板", "Replace palette", "Ganti palet", "Заменить палитру"),
-                enabled = ready, accent = true, modifier = Modifier.weight(1f)
-            ) { applyToPalette(true) }
-            PgBigButton(
-                label = i18n("追加到色板", "Append to palette", "Tambahkan ke palet", "Добавить в палитру"),
-                enabled = ready && room > 0, accent = false, modifier = Modifier.weight(1f)
-            ) { applyToPalette(false) }
+            Canvas(Modifier.fillMaxSize()) {
+                val stops = Array(p.positions.size) { i -> p.positions[i] to Color(p.colors[i]) }
+                drawRect(Brush.horizontalGradient(*stops, startX = 0f, endX = size.width))
+            }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(p.name(), color = Ep.Text, fontSize = 9.sp, maxLines = 1, softWrap = false)
     }
 }
 

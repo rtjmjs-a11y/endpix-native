@@ -712,6 +712,16 @@ public:
         brushAngle_.store(((angle % 360) + 360) % 360);
         brushFlow_.store(std::max(1, std::min(100, flow)));
     }
+    // 连色画笔: 沿笔画把当前调色板全部颜色按顺序连成一串(一段一个颜色), 可调段长/渐变深度
+    void setBrushChain(int on, int intervalPx, int depthPct) {
+        brushChainOn_.store(on != 0 ? 1 : 0);
+        brushChainInterval_.store(std::max(2, std::min(128, intervalPx)));
+        brushChainDepth_.store(std::max(0, std::min(100, depthPct)));
+    }
+    void setChainPalette(const std::vector<uint32_t>& cols) {
+        std::lock_guard<std::mutex> lk(chainPalMu_);
+        chainPalSrc_ = cols;
+    }
     void layerOp(int op, int arg);              // 0=加层 1=删活动层 2=选层
     SelectionTool& selTool() { return sel_; }
     void cropToSelection();
@@ -1583,6 +1593,16 @@ private:
     std::atomic<bool> buildup_{false};
     std::atomic<int> brushShape_{0}, brushHardness_{100}, brushSpacing_{10};
     std::atomic<int> brushScatter_{0}, brushAspect_{100}, brushAngle_{0}, brushFlow_{100};
+    // 连色画笔状态(调色板源在 UI 线程更新; 落笔时拷贝到 render 线程 chainPal_)
+    std::atomic<int> brushChainOn_{0}, brushChainInterval_{24}, brushChainDepth_{25};
+    mutable std::mutex chainPalMu_;
+    std::vector<uint32_t> chainPalSrc_;
+    std::vector<uint32_t> chainPal_;
+    bool chainStroke_ = false;
+    double chainDist_ = 0.0;
+    int chainStart_ = 0;
+    int chainInterval_ = 24, chainDepth_ = 25;
+    uint32_t chainColorAt(double dist, uint32_t alphaByte) const;
     std::atomic<int> layerCount_{0}, activeLayer_{0};
     std::atomic<bool> buttonDown_{false};    std::chrono::steady_clock::time_point lastInputT_{};   // 画笔输入时间(空闲时允许后台搬移)
     std::atomic<bool> stress_{false};
