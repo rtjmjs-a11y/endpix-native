@@ -3007,7 +3007,8 @@ private fun MinimapPanel(
         val ds = canvasLabel.split('×', 'x').mapNotNull { it.trim().toIntOrNull() }
         (ds.getOrNull(0) ?: 0) > 500 || (ds.getOrNull(1) ?: 0) > 500
     }
-    val controlsW = if (!tooBig25) 24.dp else 0.dp
+    // 2.5D 控件列加宽到 34dp: 图标/滑条/数值三者分区排布, 不再互相挤压
+    val controlsW = if (!tooBig25) 34.dp else 0.dp
     val controlsGap = if (!tooBig25) 4.dp else 0.dp
     val totalW = panelW + if (!tooBig25) controlsGap + controlsW else 0.dp
     // 面板缩放后拖动上限必须取最新尺寸(pointerInput(Unit) 会捕获旧值, 放大后再缩小会残留旧碰撞区)
@@ -3169,24 +3170,27 @@ private fun MinimapPanel(
         // 2.5D 控件全部放在小地图右侧外部(不遮挡缩略图): 手动旋转=2.5D 开关 / 自转 / 叠层高度滑条
         if (!tooBig25) {
             Spacer(Modifier.width(controlsGap))
+            // 面板最小时(scale=0.8)也要给高度条留出滑动区: 空间不够就压紧按钮和间距
+            val compact = panelH < 150.dp
+            val btn25 = if (compact) 24.dp else 26.dp
             Column(
                 Modifier.width(controlsW).height(panelH),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val manualOn = MinimapNavHub.mode25On
-                MapIconBtn(1, selected = manualOn) {
+                MapIconBtn(1, selected = manualOn, size = btn25) {
                     val on = !manualOn
                     MinimapNavHub.mode25On = on   // 立即反映, 不等下一次轮询
                     MinimapNavHub.set25D?.invoke(on, MinimapNavHub.depth25, MinimapNavHub.dir25)
                     if (!on) MinimapNavHub.autoSpin = false
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(if (compact) 2.dp else 3.dp))
                 MapIconBtn(0, selected = MinimapNavHub.autoSpin && manualOn,
-                    enabled = manualOn) {
+                    enabled = manualOn, size = btn25) {
                     MinimapNavHub.autoSpin = !MinimapNavHub.autoSpin
                 }
                 if (MinimapNavHub.mode25On) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(if (compact) 3.dp else 4.dp))
                     MinimapDepthSlider(Modifier.weight(1f).fillMaxWidth())
                 }
             }
@@ -3194,69 +3198,88 @@ private fun MinimapPanel(
     }
 }
 
-// 小地图 2.5D 图标按钮: 24dp 方钮 + 子AI图标
+// 小地图 2.5D 图标按钮: 方钮(默认 24dp, 小地图右侧用 24~26dp) + 子AI图标
 @Composable
 private fun MapIconBtn(kind: Int, selected: Boolean, enabled: Boolean = true,
-                       onClick: () -> Unit) {
-    Box(Modifier.size(24.dp)
+                       size: Dp = 24.dp, onClick: () -> Unit) {
+    Box(Modifier.size(size)
         .background(if (selected) Ep.HighlightSel else Ep.Panel2.copy(alpha = 0.92f),
             RoundedCornerShape(3.dp))
         .border(1.dp, if (selected) Ep.HighlightSel else Ep.Line, RoundedCornerShape(3.dp))
         .epClickable(interactionSource = null, indication = null, enabled = enabled,
             onClick = onClick),
         contentAlignment = Alignment.Center) {
-        MapIcon(kind, 14.dp, if (selected) Color.Black else if (enabled) Ep.Text else Ep.Sub)
+        MapIcon(kind, size * 0.58f, if (selected) Color.Black else if (enabled) Ep.Text else Ep.Sub)
     }
 }
 
-// 小地图右缘的竖向叠层高度滑条(1..20): 上下拖动即时改 2.5D depth
+// 小地图右缘的竖向叠层高度滑条(1..20): 分区布局 — 上=图标 / 中=滑动区 / 下=数值, 三者互不重叠
 @Composable
 private fun MinimapDepthSlider(modifier: Modifier) {
     val setter = androidx.compose.runtime.rememberUpdatedState(MinimapNavHub.set25D)
-    Box(modifier) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2f
-            val top = 14.dp.toPx()
-            val bottom = size.height - 13.dp.toPx()
-            val th = 3.dp.toPx()
-            val t = ((MinimapNavHub.depth25 - 1) / 19f).coerceIn(0f, 1f)
-            val ky = bottom - (bottom - top) * t
-            drawRoundRect(Ep.Panel2, Offset(cx - th / 2f, top), Size(th, bottom - top),
-                androidx.compose.ui.geometry.CornerRadius(th / 2f))
-            drawRoundRect(Ep.Accent, Offset(cx - th / 2f, ky), Size(th, bottom - ky),
-                androidx.compose.ui.geometry.CornerRadius(th / 2f))
-            drawCircle(Ep.Panel, 6.dp.toPx(), Offset(cx, ky))
-            drawCircle(Ep.Accent, 5.dp.toPx(), Offset(cx, ky))
-            drawCircle(Ep.Bg, 1.8.dp.toPx(), Offset(cx, ky))
+    // 滑动区上下安全边距: 旋钮外圈半径 6dp, 留 7dp 保证 depth=1/20 时旋钮不出区
+    val safe = 7.dp
+    Column(
+        modifier
+            .background(Ep.Panel2.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
+            .padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 上: 叠层高度图标(独立一排, 不叠在滑动区上)
+        Box(Modifier.fillMaxWidth().height(13.dp), contentAlignment = Alignment.Center) {
+            MapIcon(2, 10.dp, Ep.Sub)
         }
-        MapIcon(2, 10.dp, Ep.Sub, Modifier.align(Alignment.TopCenter).padding(top = 1.dp))
-        Text("${MinimapNavHub.depth25}", color = Ep.Sub, fontSize = 7.sp, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomCenter))
-        Box(Modifier.matchParentSize().pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val h = size.height.toFloat().coerceAtLeast(1f)
-                val topPx = 14.dp.toPx()
-                val botPx = h - 13.dp.toPx()
-                fun apply(y: Float) {
-                    // 顶部=20(最厚), 底部=1; 与绘制方向一致
-                    val raw = ((y - topPx) / (botPx - topPx)).coerceIn(0f, 1f)
-                    val d = (20 - (raw * 19f).roundToInt()).coerceIn(1, 20)
-                    if (d != MinimapNavHub.depth25) {
-                        MinimapNavHub.depth25 = d
-                        setter.value?.invoke(true, d, MinimapNavHub.dir25)
+        // 中: 滑动/绘制区, 整块都可点按/拖动
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val m = safe.toPx()
+                val top = m
+                val bottom = (size.height - m).coerceAtLeast(top + 1f)
+                val th = 4.dp.toPx()
+                val t = ((MinimapNavHub.depth25 - 1) / 19f).coerceIn(0f, 1f)
+                val ky = bottom - (bottom - top) * t
+                drawRoundRect(Ep.Line, Offset(cx - th / 2f, top), Size(th, bottom - top),
+                    androidx.compose.ui.geometry.CornerRadius(th / 2f))
+                drawRoundRect(Ep.Accent, Offset(cx - th / 2f, ky), Size(th, bottom - ky),
+                    androidx.compose.ui.geometry.CornerRadius(th / 2f))
+                drawCircle(Ep.Panel, 6.dp.toPx(), Offset(cx, ky))
+                drawCircle(Ep.Accent, 5.dp.toPx(), Offset(cx, ky))
+                drawCircle(Ep.Bg, 1.8.dp.toPx(), Offset(cx, ky))
+            }
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val m = safe.toPx()
+                    val topPx = m
+                    val botPx = (h - m).coerceAtLeast(topPx + 1f)
+                    fun apply(y: Float) {
+                        // 顶部=20(最厚), 底部=1; 与绘制方向一致
+                        val raw = ((y - topPx) / (botPx - topPx)).coerceIn(0f, 1f)
+                        val d = (20 - (raw * 19f).roundToInt()).coerceIn(1, 20)
+                        if (d != MinimapNavHub.depth25) {
+                            MinimapNavHub.depth25 = d
+                            setter.value?.invoke(true, d, MinimapNavHub.dir25)
+                        }
+                    }
+                    apply(down.position.y)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        apply(ch.position.y)
+                        ev.changes.forEach { it.consume() }
                     }
                 }
-                apply(down.position.y)
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!ch.pressed) break
-                    apply(ch.position.y)
-                    ev.changes.forEach { it.consume() }
-                }
-            }
-        })
+            })
+        }
+        // 下: 当前高度数值(10sp 加粗, 34dp 宽足够完整显示 "20")
+        Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
+            Text("${MinimapNavHub.depth25}", color = Ep.Text, fontSize = 10.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center)
+        }
     }
 }
 
