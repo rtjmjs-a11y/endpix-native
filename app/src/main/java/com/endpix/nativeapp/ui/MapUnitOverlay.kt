@@ -126,6 +126,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 image = bmp.asImageBitmap(),
                 team = ent.second,
                 isBuilding = spec.isBuilding,
+                footprint = spec.footprint,
                 cfoot = spec.constructionFootprint,
                 offX = spec.mapOffsetX,
                 offY = spec.mapOffsetY,
@@ -219,8 +220,48 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             )
         }
 
-        // 建筑施工占地(极淡虚线框, 仅提示; 单位/建筑本体仍只占一个地面格)
-        fun drawFootprint(tx: Int, ty: Int, cf: IntArray?, color: Color) {
+        // 完整单位体积/占地(footprint/建筑 constructionFootprint): 显示全部覆盖格与格线
+        fun drawFootprintCells(tx: Int, ty: Int, rect: IntArray?, color: Color,
+                               fillA: Float, lineA: Float, strokeW: Float) {
+            if (rect == null || rect.size < 4) return
+            val l = min(rect[0], rect[2]); val r = max(rect[0], rect[2])
+            val t = min(rect[1], rect[3]); val b = max(rect[1], rect[3])
+            if (l == 0 && t == 0 && r == 0 && b == 0) return   // 默认单格: 由单格锚框表示
+            val x0 = (tx + l) * f.tileW
+            val y0 = (ty + t) * f.tileH
+            val cols = r - l + 1
+            val rows = b - t + 1
+            if (cols <= 0 || rows <= 0) return
+            // 每格淡填充
+            for (yy in 0 until rows) for (xx in 0 until cols) {
+                drawRect(
+                    color = color.copy(alpha = fillA),
+                    topLeft = Offset(cellLeftOf(tx + l + xx), cellTopOf(ty + t + yy)),
+                    size = Size(cellW, cellH)
+                )
+            }
+            // 内部格线(显示完整体积由多少格组成)
+            for (xx in 0..cols) {
+                val sx = (x0 + xx * f.tileW - panX) * zoom + inL
+                drawLine(color.copy(alpha = lineA), Offset(sx, (y0 - panY) * zoom + inT),
+                    Offset(sx, (y0 + rows * f.tileH - panY) * zoom + inT), strokeWidth = strokeW * 0.6f)
+            }
+            for (yy in 0..rows) {
+                val sy = (y0 + yy * f.tileH - panY) * zoom + inT
+                drawLine(color.copy(alpha = lineA), Offset((x0 - panX) * zoom + inL, sy),
+                    Offset((x0 + cols * f.tileW - panX) * zoom + inL, sy), strokeWidth = strokeW * 0.6f)
+            }
+            // 外框
+            drawRect(
+                color = color.copy(alpha = lineA * 1.8f),
+                topLeft = Offset((x0 - panX) * zoom + inL, (y0 - panY) * zoom + inT),
+                size = Size(cols * cellW, rows * cellH),
+                style = Stroke(strokeW)
+            )
+        }
+
+        // 建筑施工占地(虚线框, 与 footprint 不同时额外提示)
+        fun drawFootprintDashed(tx: Int, ty: Int, cf: IntArray?, color: Color, strong: Boolean) {
             if (cf == null || cf.size < 4) return
             val fx0 = ((tx + cf[0]) * f.tileW - panX) * zoom + inL
             val fy0 = ((ty + cf[1]) * f.tileH - panY) * zoom + inT
@@ -228,10 +269,24 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val fh = (cf[3] - cf[1] + 1) * cellH
             if (fw <= 0f || fh <= 0f) return
             drawRect(
-                color = color.copy(alpha = 0.16f),
+                color = color.copy(alpha = if (strong) 0.42f else 0.22f),
                 topLeft = Offset(fx0, fy0),
                 size = Size(fw, fh),
                 style = Stroke(strokePx, pathEffect = dash)
+            )
+        }
+
+        // 完整单位图像体积外框: 包住按游戏比例绘制的整张精灵(含阴影/全部图层)
+        fun drawSpriteVolumeBox(cx: Float, cy: Float, img: ImageBitmap, color: Color, strong: Boolean) {
+            val dw = (img.width.coerceAtLeast(1) * zoom)
+            val dh = (img.height.coerceAtLeast(1) * zoom)
+            val left = cx - dw * 0.5f
+            val top = cy - dh * 0.5f
+            drawRect(
+                color = color.copy(alpha = if (strong) 0.55f else 0.38f),
+                topLeft = Offset(left, top),
+                size = Size(dw, dh),
+                style = Stroke(strokePx * 1.2f)
             )
         }
 
@@ -247,11 +302,20 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val teamArgb = RwUnitCatalog.teamColor(it.team)
             val teamColor = Color(teamArgb)
 
-            if (it.isBuilding) drawFootprint(it.tx, it.ty, it.cfoot, teamColor)
+            // 完整单位体积: ①地面完整占地格(footprint) ②建筑额外施工占地虚线
+            drawFootprintCells(it.tx, it.ty, it.footprint, teamColor, 0.14f, 0.42f, strokePx * 1.2f)
+            if (it.isBuilding || it.cfoot != null) {
+                drawFootprintDashed(it.tx, it.ty, it.cfoot, teamColor, false)
+            }
 
-            // 单格锚框: 该实体只占地面一格
+            // ③单格锚框(实体实际占用的那一格): 淡填充 + 描边
             drawRect(
-                color = teamColor.copy(alpha = 0.30f),
+                color = teamColor.copy(alpha = 0.10f),
+                topLeft = Offset(cellLeft, cellTop),
+                size = Size(cellW, cellH)
+            )
+            drawRect(
+                color = teamColor.copy(alpha = 0.55f),
                 topLeft = Offset(cellLeft, cellTop),
                 size = Size(cellW, cellH),
                 style = Stroke(strokePx)
@@ -260,6 +324,8 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             // 真实实体精灵: 中心**精确**落在 RW 游戏生成点(不再夹进所在格 → 与游戏地图位置一致)
             val cx = spawnXOf(it.tx, it.offX)
             val cy = spawnYOf(it.ty, it.offY)
+            // ④完整单位图像体积外框(整张精灵尺寸)
+            drawSpriteVolumeBox(cx, cy, it.image, teamColor, false)
             drawSpawnMark(cx, cy, teamColor)
             drawSpriteAt(it.image, cx, cy, 1f)
 
@@ -287,7 +353,12 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val cellLeft = cellLeftOf(gtx)
             val cellTop = cellTopOf(gty)
 
-            if (g != null && g.isBuilding) drawFootprint(gtx, gty, g.cfoot, teamColor)
+            if (g != null) {
+                drawFootprintCells(gtx, gty, g.footprint, teamColor, 0.14f, 0.42f, ghostStrokePx)
+                if (g.isBuilding || g.cfoot != null) {
+                    drawFootprintDashed(gtx, gty, g.cfoot, teamColor, true)
+                }
+            }
 
             // 目标格: 淡填充 + 队伍色高亮边框
             drawRect(
@@ -304,6 +375,9 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
 
             val cx = spawnXOf(gtx, g?.offX ?: 10f)
             val cy = spawnYOf(gty, g?.offY ?: 10f)
+            if (g != null) {
+                drawSpriteVolumeBox(cx, cy, g.image, teamColor, true)
+            }
             drawSpawnMark(cx, cy, teamColor)
             if (g != null) drawSpriteAt(g.image, cx, cy, 0.65f)
 
@@ -399,6 +473,7 @@ private fun queryUnitItems(
                 offX = spec.mapOffsetX,
                 offY = spec.mapOffsetY,
                 isBuilding = spec.isBuilding,
+                footprint = spec.footprint,
                 cfoot = spec.constructionFootprint,
             )
         )
@@ -436,6 +511,7 @@ private class UnitDrawItem(
     val offX: Float,
     val offY: Float,
     val isBuilding: Boolean,
+    val footprint: IntArray?,
     val cfoot: IntArray?,
 )
 
@@ -444,6 +520,7 @@ private class UnitGhostSprite(
     val image: ImageBitmap,
     val team: Int,
     val isBuilding: Boolean,
+    val footprint: IntArray?,
     val cfoot: IntArray?,
     val offX: Float,
     val offY: Float,
