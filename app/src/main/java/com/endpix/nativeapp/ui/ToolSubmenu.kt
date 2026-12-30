@@ -720,7 +720,6 @@ private fun DialogBtn(label: String, modifier: Modifier = Modifier, onClick: () 
 fun MoreToolsMenu(
     onFit: () -> Unit, onFlipH: () -> Unit, onFlipV: () -> Unit,
     onGray: () -> Unit, onHideColor: () -> Unit,
-    portraitLock: Boolean = true, onPortraitLock: (Boolean) -> Unit = {},
     recordOn: Boolean = false, recordCount: Int = 0, onRecord: (Boolean) -> Unit = {},
     onLevels: () -> Unit = {},
     minimapOn: Boolean = false, onMinimapOn: (Boolean) -> Unit = {},
@@ -774,7 +773,9 @@ fun MoreToolsMenu(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
+            // 横屏模式: 点按显式切换到横屏模式(不再用竖屏锁/自动旋转)
+            SquareBtn(66, i18n("横屏模式", "Landscape mode", "Mode lanskap", "Ландшафтный режим"),
+                { onClose(); ScreenOrientationHub.onEnterLandscape?.invoke() })
             // 标签栏显示开关(默认打开), 直接改全局 TabBarPrefs, 由 MainActivity 持久化
             SquareBtn(79, i18n("标签栏"), { TabBarPrefs.toggle() }, selected = TabBarPrefs.visible)
         }

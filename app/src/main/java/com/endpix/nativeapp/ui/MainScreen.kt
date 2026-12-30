@@ -187,8 +187,6 @@ fun MainScreen(
     batteryPct: Int,
     charging: Boolean,
     memPct: Int = -1,   // 已改走 StatsHub(避免 2s 一次整屏重组), 旧参数保留默认值
-    portraitLock: Boolean,
-    onPortraitLock: (Boolean) -> Unit,
     selRect: androidx.compose.runtime.State<IntArray>,
     selFlag: androidx.compose.runtime.State<Int>,
     measUi: androidx.compose.runtime.State<IntArray> = androidx.compose.runtime.mutableStateOf(IntArray(12)),
@@ -679,7 +677,6 @@ fun MainScreen(
         )
         MoreToolsOverlay(
             show = showMore,
-            portraitLock = portraitLock, onPortraitLock = onPortraitLock,
             recordOn = recordOn, recordCount = recordInfo?.get(1)?.toIntOrNull() ?: 0,
             onRecord = onRecord,
             onFit = onZoomFit,
@@ -1063,13 +1060,12 @@ fun MainScreen(
                 initialCat = settingsStartCat,
                 showMapCategory = mapOn,
                 canvasLabel = ui.canvas,
-                chkOn = overlayChk, gridOn = overlayGrid, portraitLock = portraitLock,
+                chkOn = overlayChk, gridOn = overlayGrid,
                 projectFolder = projectFolder,
                 onPickProjectFolder = onPickProjectFolder,
                 onClearProjectFolder = onClearProjectFolder,
                 autoSaveMin = autoSaveMin, recordOn = recordOn,
                 onChk = onOverlayChk, onGrid = onOverlayGrid,
-                onPortraitLock = onPortraitLock,
                 onAutoSaveMin = onAutoSaveMin, onRecord = onRecord,
                 perfectLine = perfectLine, onPerfectLine = onPerfectLine,
                 buildup = buildup, onBuildup = onBuildup,
@@ -2854,6 +2850,11 @@ fun LandscapeScreen(
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        // 竖屏模式: 显式转回竖屏(只由按钮切屏幕方向)
+                        LandscapeMenuRow(i18n("竖屏模式", "Portrait mode", "Mode potret", "Портретный режим")) {
+                            menuOpen = false
+                            com.endpix.nativeapp.ui.ScreenOrientationHub.onEnterPortrait?.invoke()
+                        }
                         LandscapeMenuRow((if (wmOn) "● " else "○ ") + i18n("全屏水印")) {
                             onToggleWm()
                         }
@@ -3826,7 +3827,6 @@ private fun SelectOverlay(
 @Composable
 private fun MoreToolsOverlay(
     show: Boolean,
-    portraitLock: Boolean, onPortraitLock: (Boolean) -> Unit,
     recordOn: Boolean, recordCount: Int, onRecord: (Boolean) -> Unit,
     onFit: () -> Unit, onFlipH: () -> Unit, onFlipV: () -> Unit,
     onGray: () -> Unit, onHideColor: () -> Unit, onLevels: () -> Unit,
@@ -3841,7 +3841,6 @@ private fun MoreToolsOverlay(
     MotionPanel(show, modifier.padding(start = EpLayout.btn + 12.dp)
         .offset(y = (EpLayout.btn + EpLayout.btnGap) * 0.5f + toolYDp), side = -1) {
     MoreToolsMenu(
-        portraitLock = portraitLock, onPortraitLock = onPortraitLock,
         recordOn = recordOn, recordCount = recordCount,
         onRecord = { on ->
             if (!on) ReplayHub.log(i18n("停止记录过程"))

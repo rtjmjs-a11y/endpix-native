@@ -435,9 +435,6 @@ object MapHub {
     var terrainPickSlot by mutableIntStateOf(-1)   // 0=选主地块A 1=选次地块B; >=0 时合并集选片写回槽位并关闭
     var terrainConfirm by mutableStateOf(false)
     var terrainBusy by mutableStateOf(false)
-    // 竖屏锁(与画布共用 fixedPortrait 设置): 开=锁定竖屏不随重力转横屏
-    var portraitLock by mutableStateOf(true)
-    var onPortraitLockChanged: ((Boolean) -> Unit)? = null
     // 左栏工具对应子菜单(画笔/橡皮大小、油漆桶清层、触发器提示)
     var showToolSub by mutableStateOf(false)
     // 触发器子菜单「显示属性」: 只读属性内容新UI
@@ -1169,12 +1166,6 @@ object MapHub {
             id = id, name = name, props = "", layerIndex = -1,
             blockName = block.name, centerId = center, tileIds = ids
         )
-    }
-
-    fun changePortraitLock(on: Boolean) {
-        if (portraitLock == on) return
-        portraitLock = on
-        onPortraitLockChanged?.invoke(on)
     }
 
     fun createTilingObject(block: MapTilesetBlock, preferTile: Int = 0): TilingObject {

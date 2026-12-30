@@ -548,8 +548,6 @@ fun MapEditorScreen(
             MapMoreToolsPanel(
                 refOn = refOn, onRefOn = onRefOn,
                 minimapOn = MapHub.showMinimap, onMinimapOn = toggleMapMinimap,
-                portraitLock = MapHub.portraitLock,
-                onPortraitLock = { MapHub.changePortraitLock(it) },
                 onClose = { MapHub.showMoreTools = false },
                 modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = EpLayout.edge + EpLayout.btn + 6.dp)

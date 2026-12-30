@@ -124,8 +124,6 @@ fun MapMoreToolsPanel(
     onRefOn: (Boolean) -> Unit = {},
     minimapOn: Boolean = false,
     onMinimapOn: () -> Unit = {},
-    portraitLock: Boolean = true,
-    onPortraitLock: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier.width(184.dp)
@@ -176,7 +174,10 @@ fun MapMoreToolsPanel(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SquareBtn(66, i18n("竖屏锁"), { onPortraitLock(!portraitLock) }, selected = portraitLock)
+            SquareBtn(66, i18n("横屏模式", "Landscape mode", "Mode lanskap", "Ландшафтный режим"), {
+                onClose()
+                ScreenOrientationHub.onEnterLandscape?.invoke()
+            })
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

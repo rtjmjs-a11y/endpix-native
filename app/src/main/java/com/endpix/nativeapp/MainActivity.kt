@@ -4753,14 +4753,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onClearMapContent = {
             if (started) try { nativeMapClearContent() } catch (_: Throwable) { }
         }
-        // 更多工具·竖屏锁(与画布共用 fixedPortrait 设置): 解锁后地图旋转也走画布同款横屏模式
-        com.endpix.nativeapp.ui.MapHub.portraitLock = portraitLockState.value
-        com.endpix.nativeapp.ui.MapHub.onPortraitLockChanged = { on ->
-            portraitLockState.value = on
-            prefs?.edit()?.putBoolean("fixedPortrait", on)?.apply()
-            requestedOrientation = if (on)
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // 横屏模式/竖屏模式按钮: 显式切换屏幕方向(不随重力自动转, 不再受旧竖屏锁设置影响)
+        com.endpix.nativeapp.ui.ScreenOrientationHub.onEnterLandscape = {
+            try {
+                manualLandscape = true
+                prefs?.edit()?.putBoolean("manualLandscape", true)?.apply()
+                com.endpix.nativeapp.ui.LandscapeRefHub.resetChrome()
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.ScreenOrientationHub.onEnterPortrait = {
+            try {
+                manualLandscape = false
+                prefs?.edit()?.putBoolean("manualLandscape", false)?.apply()
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } catch (_: Throwable) { }
         }
         // 平铺化 13 块自动衔接(中心/8方向/4内角)
         com.endpix.nativeapp.ui.MapInput.tilingApply = {
@@ -8575,7 +8582,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val selModeState = mutableIntStateOf(0)
     private val alphaLockState = mutableStateOf(false)
     private val buildupState = mutableStateOf(false)
-    private val portraitLockState = mutableStateOf(true)
+    private var manualLandscape = false   // 手动横屏模式(只由按钮切; 不再有竖屏锁/自动旋转)
     private val selRectState = mutableStateOf(intArrayOf(0, 0, 0, 0, 0))
     private val selFlagState = mutableIntStateOf(0)
     private val stretchModeState = mutableStateOf(false)
@@ -9665,20 +9672,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (vis) {
                 replaySavedView = try { nativeGetView() } catch (_: Throwable) { null }
                 landscapeModeState.value = false
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                requestedOrientation = if (manualLandscape)
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 try { nativeZoomFit() } catch (_: Throwable) { }
             } else {
                 replaySavedView?.let { v ->
                     if (v.size >= 3) try { nativeSetView(v[0], v[1], v[2]) } catch (_: Throwable) { }
                 }
                 replaySavedView = null
-                val land = !portraitLockState.value &&
+                requestedOrientation = if (manualLandscape)
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                landscapeModeState.value = manualLandscape &&
                     resources.configuration.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                requestedOrientation = if (portraitLockState.value)
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                landscapeModeState.value = land
             }
         }
         pinchUndoMsState.intValue = prefs?.getInt("pinchUndoMs", 3000) ?: 3000
@@ -9695,12 +9703,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             prefs?.edit()?.putBoolean("fastComposeOn", v)?.apply()
             try { nativeSetExtremePerf(if (v) 1 else 0) } catch (_: Throwable) { }
         }
-        portraitLockState.value = prefs?.getBoolean("fixedPortrait", true) ?: true
-        com.endpix.nativeapp.ui.MapHub.portraitLock = portraitLockState.value
-        landscapeModeState.value = !portraitLockState.value &&
+        // 手动方向模式持久化(忽略旧 fixedPortrait 竖屏锁设置); 启动只按上次按钮选择恢复
+        manualLandscape = prefs?.getBoolean("manualLandscape", false) ?: false
+        landscapeModeState.value = manualLandscape &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        requestedOrientation = if (portraitLockState.value)
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        requestedOrientation = if (manualLandscape)
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         presetExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) exportPresetsTo(uri)
         }
@@ -10651,15 +10659,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         },
                         batteryPct = batteryPctState.intValue,
                         charging = chargingState.value,
-                        portraitLock = portraitLockState.value,
-                        onPortraitLock = { on ->
-                            portraitLockState.value = on
-                            com.endpix.nativeapp.ui.MapHub.portraitLock = on
-                            prefs?.edit()?.putBoolean("fixedPortrait", on)?.apply()
-                            requestedOrientation = if (on)
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        },
                         onPasteLastCut = { nativePasteLastCut() },
                         selRect = selRectState,
                         selFlag = selFlagState,
@@ -11585,8 +11584,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 preserveViewOnRotate = true
             }
         } catch (_: Throwable) { }
-        val land = !portraitLockState.value &&
-            newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        // 方向只由按钮显式切换(PORTRAIT/LANDSCAPE), 设备重力旋转不会触发这里的方向翻转
+        val land = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         // HSV 打开时旋转到横屏: 保持 MainScreen, 用紧凑横屏布局显示调色盘
         if (com.endpix.nativeapp.ui.HsvHub.open) {
             landscapeModeState.value = false
