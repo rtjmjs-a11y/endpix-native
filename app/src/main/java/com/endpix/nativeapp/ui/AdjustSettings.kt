@@ -445,8 +445,14 @@ private fun CanvasLayerTabBadge(
     visBits: Long, lckBits: Long, modifier: Modifier = Modifier,
 ) {
     if (ReplayHub.visible) return
-    val ln = layers.coerceAtLeast(1)
-    val la = (activeLayer + 1).coerceIn(1, ln)
+    // 标题栏下方图层条跟随引擎 40ms tick 的实时当前层/层数:
+    // 长按时间轴按钮快速切层、或切帧(帧内自带活动层)时立刻更新, 不等 500ms stats 轮询
+    val tickLn = if (TimelineHub.tickSeen && TimelineHub.curLayerCount > 0) TimelineHub.curLayerCount else layers
+    val ln = tickLn.coerceAtLeast(1)
+    val liveLayer = if (TimelineHub.tickSeen && TimelineHub.curLayer in 0 until ln) {
+        TimelineHub.curLayer
+    } else activeLayer
+    val la = (liveLayer + 1).coerceIn(1, ln)
     val idx = la - 1
     val meta = layerMeta.getOrNull(idx)
     val rawName = meta?.first?.ifBlank { i18n("图层$la", "Layer $la", "Lapisan $la", "Слой $la") }
