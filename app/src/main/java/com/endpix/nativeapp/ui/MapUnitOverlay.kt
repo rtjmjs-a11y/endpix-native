@@ -45,8 +45,9 @@ import kotlin.math.roundToInt
  * - 精灵与 spec 都放 IO 线程加载并按 `name|team` 缓存; 只有位置/属性/视口变化时才发布新快照.
  * - 视口变换与 MapMarqueeOverlay / MapGroundFlashOverlay 一致:
  *   屏幕坐标 = (地图像素 - pan) * zoom + inset.
- * - **位置与游戏地图一致**: 精灵中心精确落在 RW 游戏生成点(地图像素 `tx*tileW+offX, ty*tileH+offY`),
- *   不再夹进所在格; 尺寸仍以**地块格**为基准很小(最长边 ≤ min(cellW,cellH) * 0.9), 等比缩放、最近邻(FilterQuality.None).
+ * - **位置/大小与游戏一致**: 精灵中心精确落在 RW 游戏生成点(地图像素 `tx*tileW+offX, ty*tileH+offY`),
+ *   不夹进所在格; 按**原图像素 × 视口缩放**绘制(与游戏画面同比例, 含完整图层/队伍色/阴影),
+ *   最近邻(FilterQuality.None)保持像素锐利.
  * - 生成点另画一个极小的队伍色十字标记(带深色描边), 让「加载单位的位置」可见.
  * - 单位/建筑都只占一个地面格: 每格画一个很淡的队伍色锚框; 建筑另画极淡的施工占地虚线框.
  * - **幽灵(虚影)**: [MapHub.unitGhostActive] 为 true 时在目标格画半透明精灵(中心同样精确落在生成点)、
@@ -176,15 +177,13 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         fun spawnXOf(tx: Int, offX: Float): Float = (tx * f.tileW + offX - panX) * zoom + inL
         fun spawnYOf(ty: Int, offY: Float): Float = (ty * f.tileH + offY - panY) * zoom + inT
 
-        // 完整 sprite 以生成点为中心等比绘制: 最长边 ≤ min(cellW,cellH) * 0.9, 最近邻
+        // 与 RW 游戏一致: 完整实体精灵按原图像素 × 当前视口缩放绘制(1× 时 1 像素 = 1 地图像素),
+        // 以游戏生成点为中心; 最近邻保持像素锐利, 阴影/全部图层已烘在 sprite 内
         fun drawSpriteAt(img: ImageBitmap, cx: Float, cy: Float, alpha: Float) {
-            val maxSide = min(cellW, cellH) * 0.9f
-            if (maxSide < 1f) return
             val bw = img.width.coerceAtLeast(1)
             val bh = img.height.coerceAtLeast(1)
-            val s = minOf(maxSide / bw.toFloat(), maxSide / bh.toFloat())
-            val dw = (bw * s).roundToInt().coerceAtLeast(1)
-            val dh = (bh * s).roundToInt().coerceAtLeast(1)
+            val dw = (bw * zoom).roundToInt().coerceAtLeast(1)
+            val dh = (bh * zoom).roundToInt().coerceAtLeast(1)
             drawImage(
                 img,
                 dstOffset = IntOffset(
@@ -239,8 +238,8 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         for (it in f.items) {
             val cellLeft = cellLeftOf(it.tx)
             val cellTop = cellTopOf(it.ty)
-            // 视口外剔除(按格子, 留出精灵可能超出格子的余量)
-            val slack = max(cellW, cellH)
+            // 视口外剔除(真实尺寸精灵可能大幅超出单格, 按精灵大小留余量)
+            val slack = max(cellW, cellH) + max(it.bw, it.bh) * zoom * 0.6f + 4f
             if (cellLeft + cellW + slack < 0f || cellLeft - slack > size.width ||
                 cellTop + cellH + slack < 0f || cellTop - slack > size.height
             ) continue
@@ -308,7 +307,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             drawSpawnMark(cx, cy, teamColor)
             if (g != null) drawSpriteAt(g.image, cx, cy, 0.65f)
 
-            // 位置标签(纯 Canvas): 默认在目标格上方, 放不下改放格下方, 并夹在视口内不裁切
+            // 位置标签(纯 Canvas): 默认在幽灵精灵上方, 放不下改放下方, 并夹在视口内不裁切
             val text = "x=$gtx y=$gty"
             labelText.textSize = labelFontPx
             val tw = labelText.measureText(text)
@@ -317,9 +316,10 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val padV = strokePx * 2f
             val boxW = tw + padH * 2f
             val boxH = (fm.descent - fm.ascent) + padV * 2f
-            var bx = cellLeft
-            var by = cellTop - boxH - strokePx * 2f
-            if (by < 0f) by = cellTop + cellH + strokePx * 2f
+            val spriteHalfH = if (g != null) g.image.height * zoom * 0.5f else cellH * 0.5f
+            var bx = cx - boxW * 0.5f
+            var by = cy - spriteHalfH - boxH - strokePx * 2f
+            if (by < 0f) by = cy + spriteHalfH + strokePx * 2f
             bx = bx.coerceIn(0f, (size.width - boxW).coerceAtLeast(0f))
             by = by.coerceIn(0f, (size.height - boxH).coerceAtLeast(0f))
             labelBg.color = 0xE6101418.toInt()

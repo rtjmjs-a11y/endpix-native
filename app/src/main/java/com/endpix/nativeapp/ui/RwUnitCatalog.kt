@@ -25,6 +25,7 @@ import kotlin.math.min
  * 地图生成偏移(getMapOffsetX/Y)、footprint/constructionFootprint 供地图编辑器正确落位。
  */
 /** 单位合成图层(背图/本体/炮塔/腿/手臂): x/y 为相对单位中心的世界像素偏移. */
+/** 单位合成图层(背图/本体/阴影/炮塔/腿/手臂): x/y 为相对单位中心的世界像素偏移(RW 地图放置姿态). */
 data class RwUnitPart(
     val entry: String,
     val x: Float = 0f,
@@ -34,10 +35,14 @@ data class RwUnitPart(
     val frames: Int = 1,
     val frameW: Int = 0,
     val frameH: Int = 0,
-    /** 0=以 (x,y) 为中心绘制; 1=腿部连接段(从脚 x,y 指向身体附着点 attachX/Y). */
+    /** 画布顺时针旋转角度(度): 原版非建筑单位 raw 图需 +90°, 建筑 0°; 炮塔再叠加静止角度. */
+    val rotation: Float = 0f,
+    /** 0=以 (x,y) 为中心绘制; 1=腿部连接段(从脚 x,y 指向身体附着点 attachX/Y, 世界坐标). */
     val mode: Int = 0,
     val attachX: Float = 0f,
     val attachY: Float = 0f,
+    /** 按 alpha 转纯黑剪影(RW AUTO 阴影 / SHADOW: 前缀). */
+    val silhouette: Boolean = false,
 )
 
 data class RwUnitSpec(
@@ -179,15 +184,72 @@ object RwUnitCatalog {
         B("scoutShip", "scout_ship", 17, 31, 1),
     )
 
-    private data class Layer(
-        val bmp: Bitmap, val x: Float, val y: Float, val scale: Float,
-        val mode: Int = 0, val attachX: Float = 0f, val attachY: Float = 0f,
+    /** RW 内置(DEX)单位阴影来源: auto=用本体帧0生成剪影, 其它=APK res/drawable 阴影图名. */
+    private val BUILTIN_SHADOWS: Map<String, String> = mapOf(
+        "builder" to "auto",
+        "tank" to "tank2_shadow",
+        "hovertank" to "hover_tank_shadow",
+        "artillery" to "auto",
+        "helicopter" to "helicopter_shadow",
+        "airship" to "ship_shadow",
+        "gunship" to "gunship_shadow",
+        "missileship" to "auto",
+        "gunboat" to "auto",
+        "lasertank" to "auto",
+        "hovercraft" to "hovercraft_shadow",
+        "battleship" to "auto",
+        "heavytank" to "auto",
+        "heavyhovertank" to "heavy_hover_tank_shadow",
+        "dropship" to "dropship_shadow",
+        "mammothtank" to "auto",
+        "experimentaltank" to "auto",
+        "attacksubmarine" to "auto",
+        "buildership" to "auto",
+        "amphibiousjet" to "amphibious_jet_shadow",
+        "experimentalhovertank" to "auto",
+        "scoutship" to "auto",
     )
 
-    private data class TurDef(
-        val key: String, val entry: String, val x: Float, val y: Float,
-        val tc: Boolean, val attachedTo: String, val size: Float,
+    private data class Layer(
+        val bmp: Bitmap, val x: Float, val y: Float, val scale: Float,
+        val rotation: Float = 0f, val mode: Int = 0,
+        val attachX: Float = 0f, val attachY: Float = 0f,
     )
+
+    private data class RawTurret(
+        val key: String,
+        val entry: String,
+        val silhouette: Boolean,
+        val x: Float,
+        val y: Float,
+        val idleDir: Float,
+        val attachedTo: String,
+        val size: Float,
+        val tc: Boolean,
+        val drawOffX: Float,
+        val drawOffY: Float,
+        val yAxis: Float,
+        val visible: Boolean,
+    )
+
+    private data class TurState(
+        val tur: RawTurret,
+        val wx: Float,
+        val wy: Float,
+        val angle: Float,
+        val depth: Int,
+    )
+
+    private fun cosD(deg: Float): Float = kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat()
+    private fun sinD(deg: Float): Float = kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat()
+    /** RW computeTurretPosition / LegModule: (INI x, INI y) → (cos*y - sin*x, (cos*x + sin*y)*yAxis). */
+    private fun rotX(deg: Float, x: Float, y: Float): Float = cosD(deg) * y - sinD(deg) * x
+    private fun rotY(deg: Float, x: Float, y: Float): Float = cosD(deg) * x + sinD(deg) * y
+    /** Android Canvas.rotate 顺时针旋转点 (x,y). */
+    private fun rotPoint(deg: Float, x: Float, y: Float): Pair<Float, Float> {
+        val c = cosD(deg); val sv = sinD(deg)
+        return (x * c - y * sv) to (x * sv + y * c)
+    }
 
     private data class IniRecord(
         val entry: String,
@@ -447,6 +509,7 @@ object RwUnitCatalog {
         val doc = rec.sections
         val core = doc["core"].orEmpty()
         val g = doc["graphics"].orEmpty()
+        val attackSec = doc["attack"].orEmpty()
         val iniName = core["name"]?.trim().orEmpty().ifEmpty { propName }
         val frames = intOf(g["total_frames"], 1).coerceIn(1, 64)
         val fw = intOf(g["frame_width"] ?: g["framewidth"], 0)
@@ -462,117 +525,243 @@ object RwUnitCatalog {
             "disabled" -> "disabled"
             else -> if (useHue) "hueAdd" else "pureGreen"
         }
-        val teamOnTurret = boolOf(g["teamcolorsonturret"], false) || boolOf(g["image_applyteamcolors"], false)
+        val teamOnTurret = boolOf(g["teamcolorsonturret"], false)
+        val rotateWithDirection = boolOf(g["rotate_with_direction"], true)
+        val lockBodyWithMain = boolOf(
+            g["lock_body_rotation_with_main_turret"] ?: attackSec["lock_body_rotation_with_main_turret"], false)
+        val lockShadowWithMain = boolOf(g["lock_shadow_rotation_with_main_turret"], false)
+        val lockLegWithMain = boolOf(
+            g["lock_leg_rotation_with_main_turret"] ?: attackSec["lock_leg_rotation_with_main_turret"], false)
+        val isBuilding = boolOf(core["isbuilding"], false)
+        // RW 地图放置: 建筑 rotation=-90(原始图正立), 非建筑 rotation=0(原始图顺时针旋转90°)
+        val unitRot = if (isBuilding) -90f else 0f
+        val shadowOffX = floatOf(g["shadowoffsetx"], 0f)
+        val shadowOffY = floatOf(g["shadowoffsety"], 0f)
 
-        // 完整图层读取: 背图 → 腿/手臂 → 本体 → 全部炮塔(读取 INI [graphics]+[turret_*]/[leg_*]/[arm_*])
-        val parts = ArrayList<RwUnitPart>()
-        val rawBack = cleanRaw(g["image_back"])
-        val backEntry = rawBack.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-        if (backEntry.isNotEmpty()) {
-            parts.add(RwUnitPart(backEntry, 0f, 0f, imageScale, false, frames, fw, fh))
-        }
-        for (secKey in doc.keys.filter { it.startsWith("leg_") }.sorted()) {
-            val sec = sectionMerged(doc, secKey, "leg_")
-            if (sec.isEmpty() || boolOf(sec["hidden"], false)) continue
-            val x = floatOf(sec["x"], 0f)
-            val y = floatOf(sec["y"], 0f)
-            val attachX = floatOf(sec["attach_x"], 0f)
-            val attachY = floatOf(sec["attach_y"], 0f)
-            var legRaw = cleanRaw(sec["image_leg"])
-            if (legRaw.isEmpty()) legRaw = cleanRaw(sec["image_middle"])
-            val leg = legRaw.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-            if (leg.isNotEmpty()) {
-                val tc = boolOf(sec["image_leg_teamcolors"] ?: sec["image_middle_teamcolors"], false)
-                parts.add(RwUnitPart(leg, x, y, imageScale, tc, 1, 0, 0, 1, attachX, attachY))
-            }
-            val footRaw = cleanRaw(sec["image_foot"])
-            val foot = footRaw.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-            if (foot.isNotEmpty()) {
-                val tc = boolOf(sec["image_foot_teamcolors"] ?: sec["image_middle_teamcolors"], false)
-                parts.add(RwUnitPart(foot, x, y, imageScale, tc, 1, 0, 0))
-            }
-        }
-        for (secKey in doc.keys.filter { it.startsWith("arm_") }.sorted()) {
-            val sec = sectionMerged(doc, secKey, "arm_")
-            if (sec.isEmpty() || boolOf(sec["hidden"], false)) continue
-            val endRaw = cleanRaw(sec["image_end"])
-            val end = endRaw.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-            if (end.isNotEmpty()) {
-                val x = floatOf(sec["x"], 0f)
-                val y = floatOf(sec["y"], 0f)
-                val tc = boolOf(sec["image_end_teamcolors"] ?: sec["image_applyteamcolors"], false)
-                parts.add(RwUnitPart(end, x, y, imageScale, tc, 1, 0, 0))
-            }
-        }
-        val rawImg = cleanRaw(g["image"])
-        val bodyEntry = rawImg.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-        if (bodyEntry.isNotEmpty()) {
-            parts.add(RwUnitPart(bodyEntry, 0f, 0f, imageScale, true, frames, fw, fh))
-        }
-        val rawGlobalTurret = cleanRaw(g["image_turret"])
-        val globalTurretEntry = rawGlobalTurret.takeIf { it.isNotEmpty() }?.let { resolveAsset(zipEntries, rec.entry, it) }.orEmpty()
-        // 收集全部可见炮塔; attachedTo 的炮塔相对父炮塔叠加位置, 并按父→子顺序绘制
-        val turs = ArrayList<TurDef>()
-        for (secKey in doc.keys.filter { it.startsWith("turret_") }.sorted()) {
-            val sec = sectionMerged(doc, secKey, "turret_")
-            if (sec.isEmpty() || boolOf(sec["invisible"], false) || boolOf(sec["hidden"], false)) continue
+        val bodyEx = resolveAssetEx(zipEntries, rec.entry, g["image"])
+        val bodyEntry = bodyEx?.first.orEmpty()
+        val backEx = resolveAssetEx(zipEntries, rec.entry, g["image_back"])
+        val backAlwaysFull = boolOf(g["image_back_always_use_full_image"], false)
+        val globalTurretEx = resolveAssetEx(zipEntries, rec.entry, g["image_turret"])
+
+        // 解析全部炮塔(按 INI 顺序; 含 invisible 以正确计算 attachedTo 父位置/主炮塔)
+        val rawTurrets = ArrayList<RawTurret>()
+        for (sk in doc.keys.filter { it.startsWith("turret_") }) {
+            val sec = sectionMerged(doc, sk, "turret_")
+            if (sec.isEmpty()) continue
             val secImgRaw = cleanRaw(sec["image"])
-            val entry = if (secImgRaw.isNotEmpty()) {
-                resolveAsset(zipEntries, rec.entry, secImgRaw)
-            } else globalTurretEntry
-            if (entry.isEmpty()) continue
-            val x = floatOf(sec["x"], 0f)
-            val y = floatOf(sec["y"], 0f) + floatOf(sec["image_drawoffsety"], 0f)
-            val tc = boolOf(sec["image_applyteamcolors"], teamOnTurret)
-            val att = cleanRaw(sec["attachedto"]).removePrefix("turret_")
-            turs.add(TurDef(secKey, entry, x, y, tc, att, floatOf(sec["size"], 0f)))
+            val ex = if (secImgRaw.isNotEmpty()) resolveAssetEx(zipEntries, rec.entry, secImgRaw) else globalTurretEx
+            val tc = if (secImgRaw.isNotEmpty()) boolOf(sec["image_applyteamcolors"], teamOnTurret) else teamOnTurret
+            val invisible = boolOf(sec["invisible"], false) || boolOf(sec["hidden"], false)
+            val entry = ex?.first.orEmpty()
+            rawTurrets.add(RawTurret(
+                key = sk,
+                entry = entry,
+                silhouette = ex?.second ?: false,
+                x = floatOf(sec["x"], 0f),
+                y = floatOf(sec["y"], 0f),
+                idleDir = floatOf(sec["idledir"], 0f),
+                attachedTo = cleanRaw(sec["attachedto"]).lowercase(Locale.ROOT).removePrefix("turret_"),
+                size = floatOf(sec["size"], 0f),
+                tc = tc,
+                drawOffX = floatOf(sec["image_drawoffsetx"], 0f),
+                drawOffY = floatOf(sec["image_drawoffsety"], 0f),
+                yAxis = floatOf(sec["yaxisscaling"], 1f),
+                visible = !invisible && entry.isNotEmpty(),
+            ))
         }
-        if (turs.isEmpty() && globalTurretEntry.isNotEmpty()) {
-            parts.add(RwUnitPart(globalTurretEntry, 0f, 0f, turretScale, teamOnTurret, 1, 0, 0))
-        } else if (turs.isNotEmpty()) {
-            val byName = HashMap<String, TurDef>()
-            for (t in turs) {
-                byName[t.key] = t
-                byName[t.key.removePrefix("turret_")] = t
+        if (rawTurrets.isEmpty()) {
+            val entry = globalTurretEx?.first.orEmpty()
+            rawTurrets.add(RawTurret(
+                key = "turret_1", entry = entry, silhouette = globalTurretEx?.second ?: false,
+                x = 0f, y = 0f, idleDir = 0f, attachedTo = "", size = 0f,
+                tc = teamOnTurret, drawOffX = 0f, drawOffY = 0f, yAxis = 1f,
+                visible = entry.isNotEmpty(),
+            ))
+        }
+        val byName = HashMap<String, RawTurret>()
+        for (t in rawTurrets) {
+            byName[t.key] = t
+            byName[t.key.removePrefix("turret_")] = t
+        }
+        val stateMemo = HashMap<String, TurState>()
+        fun stateOf(t: RawTurret, depth: Int = 0, visiting: MutableSet<String> = HashSet()): TurState {
+            stateMemo[t.key]?.let { return it }
+            if (t.attachedTo.isNotEmpty() && depth < 8 && visiting.add(t.key)) {
+                val par = byName[t.attachedTo]
+                if (par != null && par !== t) {
+                    val ps = stateOf(par, depth + 1, visiting)
+                    val wx = ps.wx + rotX(ps.angle, t.x, t.y)
+                    val wy = ps.wy + rotY(ps.angle, t.x, t.y) * t.yAxis
+                    val st = TurState(t, wx, wy, ps.angle + t.idleDir, ps.depth + 1)
+                    visiting.remove(t.key)
+                    stateMemo[t.key] = st
+                    return st
+                }
+                visiting.remove(t.key)
             }
-            val depthMemo = HashMap<String, Int>()
-            fun depthOf(t: TurDef, seen: MutableSet<String> = HashSet()): Int {
-                depthMemo[t.key]?.let { return it }
-                if (t.attachedTo.isEmpty() || !seen.add(t.key)) return 0
-                val p = byName[t.attachedTo]
-                val d = if (p != null && p !== t) depthOf(p, seen) + 1 else 0
-                depthMemo[t.key] = d
-                return d
+            val st = TurState(t, rotX(unitRot, t.x, t.y), rotY(unitRot, t.x, t.y) * t.yAxis,
+                unitRot + t.idleDir, 0)
+            stateMemo[t.key] = st
+            return st
+        }
+        val turStates = rawTurrets.map { stateOf(it) }
+        val mainName = cleanRaw(attackSec["setmainturretas"]).lowercase(Locale.ROOT).removePrefix("turret_")
+        val mainRaw = (if (mainName.isNotEmpty()) byName[mainName] else null)
+            ?: byName["1"] ?: rawTurrets.firstOrNull()
+        val mainState = mainRaw?.let { stateOf(it) }
+
+        val bodyRot = when {
+            !rotateWithDirection -> 0f
+            lockBodyWithMain && mainState != null -> mainState.angle + 90f
+            else -> unitRot + 90f
+        }
+        val shadowRot = when {
+            !rotateWithDirection -> 0f
+            lockShadowWithMain && mainState != null -> mainState.angle + 90f
+            else -> unitRot + 90f
+        }
+        val legRot = if (lockLegWithMain && mainState != null) mainState.angle else unitRot
+
+        val parts = ArrayList<RwUnitPart>()
+        // 1) 背图(建筑正立, 在主体之前绘制)
+        if (backEx != null) {
+            parts.add(RwUnitPart(
+                entry = backEx.first,
+                frames = if (backAlwaysFull) 1 else frames,
+                frameW = if (backAlwaysFull) 0 else fw,
+                frameH = if (backAlwaysFull) 0 else fh,
+                rotation = 0f,
+                scale = imageScale,
+                silhouette = backEx.second,
+            ))
+        }
+        // 2) 腿/手臂: RW 顺序为 脚影 → 脚(默认) → 腿段 → 脚(draw_foot_on_top)
+        val legsUnderAll = ArrayList<RwUnitPart>()
+        val legsUnder = ArrayList<RwUnitPart>()
+        val legsOver = ArrayList<RwUnitPart>()
+        for (sk in doc.keys.filter { it.startsWith("leg_") || it.startsWith("arm_") }) {
+            val prefix = if (sk.startsWith("leg_")) "leg_" else "arm_"
+            val sec = sectionMerged(doc, sk, prefix)
+            if (sec.isEmpty() || boolOf(sec["hidden"], false)) continue
+            val posX = floatOf(sec["x"], 0f)
+            val posY = floatOf(sec["y"], 0f)
+            val attX = floatOf(sec["attach_x"], 0f)
+            val attY = floatOf(sec["attach_y"], 0f)
+            val footWX = rotX(legRot, posX, posY)
+            val footWY = rotY(legRot, posX, posY)
+            val attWX = rotX(legRot, attX, attY)
+            val attWY = rotY(legRot, attX, attY)
+            val drawDir = floatOf(sec["drawdiroffset"], 0f)
+            val endDir = floatOf(sec["enddiroffset"], 0f)
+            val footRot = 90f + drawDir + endDir + legRot
+            val endRaw = cleanRaw(sec["image_end"])
+            val footEx = resolveAssetEx(zipEntries, rec.entry,
+                if (endRaw.isNotEmpty()) endRaw else cleanRaw(sec["image_foot"]))
+            val footTc = boolOf(sec["image_end_teamcolors"], false)
+            val midRaw = cleanRaw(sec["image_middle"])
+            val legEx = resolveAssetEx(zipEntries, rec.entry,
+                if (midRaw.isNotEmpty()) midRaw else cleanRaw(sec["image_leg"]))
+            val legTc = boolOf(sec["image_middle_teamcolors"], false)
+            val endShadowRaw = cleanRaw(sec["image_end_shadow"])
+            val footShadowEx = resolveAssetEx(zipEntries, rec.entry,
+                if (endShadowRaw.isNotEmpty()) endShadowRaw else cleanRaw(sec["image_foot_shadow"]))
+            val drawOver = boolOf(sec["drawoverbody"], false)
+            val underAll = boolOf(sec["drawunderallunits"], false)
+            val footOnTop = boolOf(sec["draw_foot_on_top"], false)
+            val shadowPart = footShadowEx?.let {
+                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
+                    rotation = footRot, silhouette = it.second)
             }
-            fun posOf(t: TurDef, seen: MutableSet<String> = HashSet()): Pair<Float, Float> {
-                if (t.attachedTo.isEmpty() || !seen.add(t.key)) return t.x to t.y
-                val p = byName[t.attachedTo]
-                if (p == null || p === t) return t.x to t.y
-                val pp = posOf(p, seen)
-                return (pp.first + t.x) to (pp.second + t.y)
+            val footPart = footEx?.let {
+                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
+                    teamColored = footTc, rotation = footRot, silhouette = it.second)
             }
-            val ordered = turs.sortedWith(compareBy<TurDef> { depthOf(it) }.thenByDescending { it.size }.thenBy { it.key })
-            for (t in ordered) {
-                val p = posOf(t)
-                parts.add(RwUnitPart(t.entry, p.first, p.second, turretScale, t.tc, 1, 0, 0))
+            val legPart = legEx?.let {
+                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
+                    teamColored = legTc, mode = 1, attachX = attWX, attachY = attWY,
+                    silhouette = it.second)
+            }
+            val dst = when {
+                underAll -> legsUnderAll
+                drawOver -> {
+                    shadowPart?.let { legsUnder.add(it) }
+                    legsOver
+                }
+                else -> {
+                    shadowPart?.let { legsUnder.add(it) }
+                    legsUnder
+                }
+            }
+            if (underAll) shadowPart?.let { dst.add(it) }
+            if (!footOnTop) footPart?.let { dst.add(it) }
+            legPart?.let { dst.add(it) }
+            if (footOnTop) footPart?.let { dst.add(it) }
+        }
+        parts.addAll(legsUnderAll)
+        parts.addAll(legsUnder)
+        // 3) 本体阴影(AUTO=用本体帧0剪影; 自定义路径; NONE/未配置=无阴影)
+        val shadowRaw = cleanRaw(g["image_shadow"])
+        if (shadowRaw.isNotEmpty() && !shadowRaw.equals("NONE", true)) {
+            if (shadowRaw.equals("AUTO", true) || shadowRaw.equals("AUTO_ANIMATED", true)) {
+                if (bodyEntry.isNotEmpty()) {
+                    parts.add(RwUnitPart(
+                        entry = bodyEntry, x = shadowOffX, y = shadowOffY, scale = imageScale,
+                        frames = frames, frameW = fw, frameH = fh,
+                        rotation = shadowRot, silhouette = true,
+                    ))
+                }
+            } else {
+                val ex = resolveAssetEx(zipEntries, rec.entry, shadowRaw)
+                if (ex != null) {
+                    parts.add(RwUnitPart(
+                        entry = ex.first, x = shadowOffX, y = shadowOffY, scale = imageScale,
+                        rotation = shadowRot, silhouette = ex.second,
+                    ))
+                }
             }
         }
+        // 4) 本体
+        if (bodyEntry.isNotEmpty()) {
+            parts.add(RwUnitPart(
+                entry = bodyEntry, frames = frames, frameW = fw, frameH = fh,
+                rotation = bodyRot, scale = imageScale, teamColored = true,
+                silhouette = bodyEx?.second ?: false,
+            ))
+        }
+        // 5) 炮塔(世界坐标/静止角度, 支持 attachedTo 父角度与 image_drawOffset)
+        for (st in turStates) {
+            val t = st.tur
+            if (!t.visible || t.entry.isEmpty()) continue
+            val drawRot = st.angle + 90f
+            val off = rotPoint(drawRot, -t.drawOffX * turretScale, -t.drawOffY * turretScale)
+            parts.add(RwUnitPart(
+                entry = t.entry,
+                x = st.wx + off.first,
+                y = st.wy + off.second,
+                scale = turretScale,
+                teamColored = t.tc,
+                rotation = drawRot,
+                silhouette = t.silhouette,
+            ))
+        }
+        // 6) drawOverBody 腿/臂(在炮塔之上)
+        parts.addAll(legsOver)
         if (parts.none { it.entry.isNotEmpty() }) return null
 
-        val isBuilding = boolOf(core["isbuilding"], false)
         val ox = floatOf(core["buildingtofootprintoffsetx"], 10f)
         val oy = floatOf(core["buildingtofootprintoffsety"], 10f)
         val display = unitDisplayName(propName, core, iniName)
-        val firstTurret = parts.lastOrNull { it.entry != bodyEntry && it.entry != backEntry }?.entry.orEmpty()
+        val firstTurret = turStates.firstOrNull { it.tur.visible && it.tur.entry.isNotEmpty() }?.tur?.entry.orEmpty()
         return RwUnitSpec(
             name = propName,
             displayName = display,
             isBuilding = isBuilding,
             source = "ini",
             iniEntry = rec.entry,
-            bodyEntry = bodyEntry.ifEmpty { firstTurret },
-            backEntry = backEntry,
-            turretEntry = if (bodyEntry.isNotEmpty()) firstTurret else "",
+            bodyEntry = bodyEntry,
+            backEntry = backEx?.first.orEmpty(),
+            turretEntry = firstTurret,
             frameCount = frames,
             frameW = fw,
             frameH = fh,
@@ -592,13 +781,67 @@ object RwUnitCatalog {
 
     private fun fromBuiltin(propName: String, def: BDef): RwUnitSpec {
         val display = TilePropCatalog.unitNameCI(propName) ?: propName
+        val building = def.building
+        val bodyRot = if (building) 0f else 90f
+        val bodyEntry = "res/drawable/${def.body}.png"
+        val key = def.name.lowercase(Locale.ROOT)
+        val parts = ArrayList<RwUnitPart>()
+        if (def.back.isNotEmpty()) {
+            parts.add(RwUnitPart(entry = "res/drawable/${def.back}.png", rotation = 0f))
+        }
+        val extraShadow = ArrayList<RwUnitPart>()
+        val extraParts = ArrayList<RwUnitPart>()
+        if (key == "amphibiousjet") {
+            // RW AmphibiousJet.drawParts: p2 at (7,-12), p1 at (19,0), 随本体旋转90°且吃队伍色
+            extraShadow.add(RwUnitPart("res/drawable/amphibious_jet_p2.png", 7f, -12f, rotation = 90f, silhouette = true))
+            extraShadow.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 19f, 0f, rotation = 90f, silhouette = true))
+            extraParts.add(RwUnitPart("res/drawable/amphibious_jet_p2.png", 7f, -12f, rotation = 90f, teamColored = true))
+            extraParts.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 19f, 0f, rotation = 90f, teamColored = true))
+        }
+        when (val sh = BUILTIN_SHADOWS[key].orEmpty()) {
+            "" -> {}
+            "auto" -> parts.add(RwUnitPart(
+                entry = bodyEntry, frames = def.frames, frameW = def.fw, frameH = def.fh,
+                rotation = bodyRot, silhouette = true,
+            ))
+            else -> parts.add(RwUnitPart(entry = "res/drawable/$sh.png", rotation = bodyRot))
+        }
+        parts.addAll(extraShadow)
+        parts.add(RwUnitPart(
+            entry = bodyEntry, frames = def.frames, frameW = def.fw, frameH = def.fh,
+            rotation = bodyRot, teamColored = true,
+        ))
+        if (def.turret.isNotEmpty()) {
+            val tentry = "res/drawable/${def.turret}.png"
+            val trot = if (building) 0f else 90f
+            when (key) {
+                "experimentaltank" -> {
+                    val pts = listOf(
+                        17.73f to -12.73f, 17.73f to 12.73f,
+                        -12.73f to 12.73f, -12.73f to -12.73f,
+                    )
+                    for ((px, py) in pts) parts.add(RwUnitPart(entry = tentry, x = px, y = py, rotation = trot))
+                }
+                "battleship" -> {
+                    parts.add(RwUnitPart(entry = tentry, x = 22f, y = 0f, rotation = trot))
+                    parts.add(RwUnitPart(entry = tentry, x = 4f, y = 0f, rotation = trot))
+                }
+                "buildership" -> parts.add(RwUnitPart(entry = tentry, x = 8f, y = 0f, rotation = trot))
+                "turret", "antiairturret", "antiairturrett2", "turret_artillery",
+                "turret_flamethrower", "turrett2", "turrett3" -> {
+                    parts.add(RwUnitPart(entry = tentry, x = 0f, y = -5f, rotation = trot))
+                }
+                else -> parts.add(RwUnitPart(entry = tentry, rotation = trot))
+            }
+        }
+        parts.addAll(extraParts)
         return RwUnitSpec(
             name = propName,
             displayName = display,
             isBuilding = def.building,
             source = "dex",
             iniEntry = "BuiltinUnitType.$propName",
-            bodyEntry = "res/drawable/${def.body}.png",
+            bodyEntry = bodyEntry,
             backEntry = if (def.back.isNotEmpty()) "res/drawable/${def.back}.png" else "",
             turretEntry = if (def.turret.isNotEmpty()) "res/drawable/${def.turret}.png" else "",
             frameCount = def.frames,
@@ -612,6 +855,7 @@ object RwUnitCatalog {
             mapOffsetY = def.oy,
             footprint = def.footprint,
             constructionFootprint = def.cfoot,
+            parts = parts,
         )
     }
 
@@ -661,6 +905,30 @@ object RwUnitCatalog {
         val base = cands.lastOrNull()?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
         if (base.isEmpty()) return ""
         return zipEntries.entries.firstOrNull { it.key.substringAfterLast('/') == base }?.value ?: ""
+    }
+
+    /** 解析资源路径并处理 SHADOW: 前缀(加载后转 alpha 黑色剪影). */
+    private fun resolveAssetEx(
+        zipEntries: Map<String, String>, fromEntry: String, raw: String?,
+    ): Pair<String, Boolean>? {
+        var t = cleanRaw(raw)
+        if (t.isEmpty()) return null
+        var silhouette = false
+        var guard = 0
+        while (guard++ < 4) {
+            val up = t.uppercase(Locale.ROOT)
+            if (up == "NONE" || up == "IGNORE") return null
+            if (up.startsWith("SHADOW:")) {
+                silhouette = true
+                t = t.substring(7).trim()
+                continue
+            }
+            break
+        }
+        if (t.isEmpty()) return null
+        val entry = resolveAsset(zipEntries, fromEntry, t)
+        if (entry.isEmpty()) return null
+        return entry to silhouette
     }
 
     /** 解析 turret_ / leg_ / arm_ 分节内的 copyFrom(目标为同前缀分节号或完整分节名). */
@@ -728,102 +996,123 @@ object RwUnitCatalog {
         return cropped
     }
 
+    private fun silhouetteOf(src: Bitmap): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        for (i in px.indices) {
+            val a = (px[i] ushr 24) and 0xFF
+            px[i] = if (a == 0) 0 else (a shl 24)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return out
+    }
+
     private fun composeSprite(apk: File, spec: RwUnitSpec, teamId: Int): Bitmap? {
         val layers = ArrayList<Layer>()
-        if (spec.parts.isNotEmpty()) {
-            for (pt in spec.parts) {
-                val bmp = decodeEntry(apk, pt.entry, pt.frames, pt.frameW, pt.frameH) ?: continue
-                val colored = if (pt.teamColored) recolor(bmp, spec.teamMode, teamId) else bmp
-                layers.add(Layer(colored, pt.x, pt.y, pt.scale, pt.mode, pt.attachX, pt.attachY))
-            }
-        } else {
-            // 兼容 DEX 内置/旧字段: 背图 → 本体 → 炮塔
-            decodeEntry(apk, spec.backEntry, spec.frameCount, spec.frameW, spec.frameH)?.let {
-                layers.add(Layer(it, 0f, 0f, spec.imageScale))
-            }
-            decodeEntry(apk, spec.bodyEntry, spec.frameCount, spec.frameW, spec.frameH)?.let {
-                layers.add(Layer(recolor(it, spec.teamMode, teamId), 0f, 0f, spec.imageScale))
-            }
-            decodeEntry(apk, spec.turretEntry, 1, 0, 0)?.let {
-                val c = if (spec.teamOnTurret) recolor(it, spec.teamMode, teamId) else it
-                layers.add(Layer(c, 0f, 0f, spec.turretScale))
-            }
+        for (pt in spec.parts) {
+            var bmp = decodeEntry(apk, pt.entry, pt.frames, pt.frameW, pt.frameH) ?: continue
+            if (pt.silhouette) bmp = silhouetteOf(bmp)
+            else if (pt.teamColored) bmp = recolor(bmp, spec.teamMode, teamId)
+            layers.add(Layer(bmp, pt.x, pt.y, pt.scale, pt.rotation, pt.mode, pt.attachX, pt.attachY))
         }
         if (layers.isEmpty()) return null
-        // 统一围绕单位中心(0,0)合成: 以最大半边范围定画布, 避免部件偏移/腿部被裁剪
-        var half = 1
+        // 计算世界包围盒(单位中心为原点, 旋转后四角/腿段端点都纳入), 保证完整不裁切
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
         for (l in layers) {
-            val w = max(1, (l.bmp.width * l.scale + 0.5f).toInt())
-            val h = max(1, (l.bmp.height * l.scale + 0.5f).toInt())
-            half = max(half, max((abs(l.x) + w * 0.5f + 1f).toInt(), (abs(l.y) + h * 0.5f + 1f).toInt()))
             if (l.mode == 1) {
-                half = max(half, max((abs(l.attachX) + 1f).toInt(), (abs(l.attachY) + 1f).toInt()))
+                val dx = l.attachX - l.x
+                val dy = l.attachY - l.y
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                val halfH = l.bmp.height * 0.5f
+                val len = min(dist, halfH) * l.scale
+                val hw = l.bmp.width * 0.5f * l.scale
+                val r = kotlin.math.sqrt(hw * hw + len * len) + 2f
+                minX = min(minX, min(l.x, l.attachX) - r + min(0f, 0f))
+                maxX = max(maxX, max(l.x, l.attachX) + r)
+                minY = min(minY, min(l.y, l.attachY) - r)
+                maxY = max(maxY, max(l.y, l.attachY) + r)
+            } else {
+                val w = l.bmp.width * l.scale
+                val h = l.bmp.height * l.scale
+                val rad = Math.toRadians(l.rotation.toDouble())
+                val c = kotlin.math.cos(rad).toFloat()
+                val sv = kotlin.math.sin(rad).toFloat()
+                val hw = w * 0.5f
+                val hh = h * 0.5f
+                val xs = floatArrayOf(-hw, hw, hw, -hw)
+                val ys = floatArrayOf(-hh, -hh, hh, hh)
+                for (i in 0..3) {
+                    val rx = xs[i] * c - ys[i] * sv
+                    val ry = xs[i] * sv + ys[i] * c
+                    minX = min(minX, l.x + rx); maxX = max(maxX, l.x + rx)
+                    minY = min(minY, l.y + ry); maxY = max(maxY, l.y + ry)
+                }
             }
         }
+        val ext = max(max(abs(minX), abs(maxX)), max(abs(minY), abs(maxY))) + 2f
+        val half = kotlin.math.ceil(ext.toDouble()).toInt().coerceAtLeast(1)
         val size = half * 2
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val cv = Canvas(out)
         val paint = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
         for (l in layers) {
-            val sc = l.scale
             if (l.mode == 1) {
-                // 腿部连接段: 对齐 RW LegModule: 从脚(x,y)朝附着点(attachX/Y)方向绘制, 长度 = min(距离, 图半高)
                 val dx = l.attachX - l.x
                 val dy = l.attachY - l.y
                 val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (dist < 0.5f) continue
                 val halfH = l.bmp.height * 0.5f
-                val len = min(dist, halfH)
-                if (len > 0.5f && dist > 0.001f) {
-                    val deg = Math.toDegrees(kotlin.math.atan2((-dx).toDouble(), dy.toDouble())).toFloat()
-                    cv.save()
-                    cv.translate(half + l.x, half + l.y)
-                    cv.rotate(deg)
-                    val topY = (halfH - len).coerceIn(0f, l.bmp.height.toFloat())
-                    val botY = (halfH + len).coerceIn(0f, l.bmp.height.toFloat())
-                    if (botY - topY > 0.5f) {
-                        val dstHalfW = l.bmp.width * 0.5f * sc
-                        val dstHalfLen = len * sc
-                        cv.drawBitmap(l.bmp, Rect(0, topY.toInt(), l.bmp.width, botY.toInt()),
-                            android.graphics.RectF(-dstHalfW, -dstHalfLen, dstHalfW, dstHalfLen), paint)
-                    }
-                    cv.restore()
-                }
-                continue
-            }
-            val rw = max(1, (l.bmp.width * sc + 0.5f).toInt())
-            val rh = max(1, (l.bmp.height * sc + 0.5f).toInt())
-            val left = half + l.x - rw * 0.5f
-            val top = half + l.y - rh * 0.5f
-            if (sc == 1f && left == left.toInt().toFloat() && top == top.toInt().toFloat()) {
-                cv.drawBitmap(l.bmp, left, top, paint)
+                val d = min(dist, halfH)
+                // 对齐 RW LegModule: rotate(angleBetween(foot,attach)+90); 源图上半段朝向附着点
+                val deg = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
+                val topY = (halfH - d).coerceIn(0f, l.bmp.height.toFloat())
+                val botY = (halfH + d).coerceIn(0f, l.bmp.height.toFloat())
+                if (botY - topY <= 0.5f) continue
+                val dstHalfW = l.bmp.width * 0.5f * l.scale
+                val dstHalfLen = d * l.scale
+                cv.save()
+                cv.translate(half + l.x, half + l.y)
+                cv.rotate(deg)
+                cv.drawBitmap(l.bmp, Rect(0, topY.toInt(), l.bmp.width, botY.toInt()),
+                    android.graphics.RectF(-dstHalfW, -dstHalfLen, dstHalfW, dstHalfLen), paint)
+                cv.restore()
             } else {
-                cv.drawBitmap(l.bmp, Rect(0, 0, l.bmp.width, l.bmp.height),
-                    android.graphics.RectF(left, top, left + rw, top + rh), paint)
+                cv.save()
+                cv.translate(half + l.x, half + l.y)
+                if (l.rotation != 0f) cv.rotate(l.rotation)
+                if (l.scale != 1f) cv.scale(l.scale, l.scale)
+                cv.drawBitmap(l.bmp, -l.bmp.width * 0.5f, -l.bmp.height * 0.5f, paint)
+                cv.restore()
             }
         }
         // 按实际非透明像素范围做以单位中心为中心的对称裁剪, 去掉透明边距(位置中心不变)
-        var minX = size
-        var maxX = -1
-        var minY = size
-        var maxY = -1
+        var minPX = size
+        var maxPX = -1
+        var minPY = size
+        var maxPY = -1
         val row = IntArray(size)
         for (y in 0 until size) {
             out.getPixels(row, 0, size, 0, y, size, 1)
             for (x in 0 until size) {
                 if ((row[x] ushr 24) != 0) {
-                    if (x < minX) minX = x
-                    if (x > maxX) maxX = x
-                    if (y < minY) minY = y
-                    if (y > maxY) maxY = y
+                    if (x < minPX) minPX = x
+                    if (x > maxPX) maxPX = x
+                    if (y < minPY) minPY = y
+                    if (y > maxPY) maxPY = y
                 }
             }
         }
-        if (maxX >= minX && maxY >= minY) {
-            val ext = maxOf(half - minX, maxX - half + 1, half - minY, maxY - half + 1, 1)
-            val l = (half - ext).coerceAtLeast(0)
-            val t = (half - ext).coerceAtLeast(0)
-            val r = (half + ext).coerceAtMost(size)
-            val b = (half + ext).coerceAtMost(size)
+        if (maxPX >= minPX && maxPY >= minPY) {
+            val cext = maxOf(half - minPX, maxPX - half + 1, half - minPY, maxPY - half + 1, 1)
+            val l = (half - cext).coerceAtLeast(0)
+            val t = (half - cext).coerceAtLeast(0)
+            val r = (half + cext).coerceAtMost(size)
+            val b = (half + cext).coerceAtMost(size)
             if (r > l && b > t && (r - l < size || b - t < size)) {
                 try {
                     val crop = Bitmap.createBitmap(out, l, t, r - l, b - t)
