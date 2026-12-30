@@ -21,11 +21,13 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -40,10 +42,12 @@ import kotlin.math.roundToInt
  * - 只作用于地图 **Units 层**: 选中的单位由 MainActivity 分配/复用一个 Base64 空图像单位地块,
  *   并写入默认 TSX 属性 `unit` + `team`, 之后切到 Units 层即可在地图里放置.
  * - 单位精灵全部来自用户提供的游戏安装包样本(APK): [RwUnitCatalog.ensureLoaded] 解析 INI/DEX,
- *   [RwUnitCatalog.sprite] 返回已按队伍色着色的**真实实体精灵**(本体+背图+炮塔首帧).
- * - 队伍 id 0..9 直接对应 RW TSX `team` 属性原始值, 颜色取 [RwUnitCatalog.teamColor].
- * - 列表只对可见项解码精灵(produceState + Dispatchers.IO); 每张卡片画一个小的**地面格参考框**(40dp),
- *   精灵等比 fit 进这个格内(最长边 ≤ 格 * 0.9) → 预览很小、形状完整、绝不拉伸.
+ *   [RwUnitCatalog.sprite] 返回已按队伍色着色的**完整实体精灵**(本体+背图+全部可见炮塔+腿段/脚+手臂).
+ * - 队伍 id 取 [RwUnitCatalog.TEAM_IDS] 全部 12 个合法值(-2, -1, 0..9), 直接对应 RW TSX `team` 属性原始值,
+ *   颜色统一走 [RwUnitCatalog.teamColor](-1/-2 返回中性色).
+ * - 列表只对可见项解码精灵(produceState + Dispatchers.IO); 每张卡片画一个小的**地面格参考框**(随列宽自适应),
+ *   精灵等比 fit 进这个格内(最长边 ≤ 格 * 0.9) → 预览很小、形状完整、绝不拉伸; 全部用最近邻(FilterQuality.None).
+ * - 网格列数按可用宽度自适应(约 58dp 一列)且**至少 6 列**, 手机竖屏 360dp 稳定 6 列.
  */
 @Composable
 fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
@@ -158,31 +162,34 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
         }
         Spacer(Modifier.height(6.dp))
 
-        // 队伍选择: 10 个队伍色块, 显示队伍 id 0..9
+        // 队伍选择: 全部 12 个合法队伍(-2, -1, 0..9), 颜色统一走 RwUnitCatalog.teamColor
+        // 负号队伍用胶囊加宽 + 稍小字号, 保证 "-1"/"-2" 放得下; 行可横向滚动防窄屏挤掉
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            for (i in 0 until RwUnitCatalog.TEAM_COUNT) {
-                val sel = team == i
+            for (t in RwUnitCatalog.TEAM_IDS) {
+                val sel = team == t
+                val argb = RwUnitCatalog.teamColor(t)
+                val shape = if (t < 0) RoundedCornerShape(13.dp) else RoundedCornerShape(3.dp)
                 Box(
-                    Modifier.size(26.dp)
-                        .background(Color(RwUnitCatalog.teamColor(i)), RoundedCornerShape(3.dp))
+                    Modifier.height(26.dp).width(if (t < 0) 32.dp else 26.dp)
+                        .background(Color(argb), shape)
                         .border(
                             if (sel) 2.dp else 1.dp,
                             if (sel) Color.White else Ep.Line,
-                            RoundedCornerShape(3.dp)
+                            shape
                         )
                         .epClickable(interactionSource = null, indication = null) {
-                            RwUnitHub.teamId = i
+                            RwUnitHub.teamId = t
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        i.toString(),
-                        color = rwTeamTextColor(RwUnitCatalog.teamColor(i)),
-                        fontSize = 9.sp,
+                        t.toString(),
+                        color = rwTeamTextColor(argb),
+                        fontSize = if (t < 0) 8.sp else 9.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1, softWrap = false
                     )
@@ -250,33 +257,37 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
                     i18n("没有匹配的单位", "No matching units", "Tidak ada unit yang cocok", "Нет подходящих юнитов")
                 )
                 else -> {
-                    val rows = remember(filtered) { filtered.chunked(3) }
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(rows.size) { ri ->
-                            val row = rows[ri]
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                for (spec in row) {
-                                    Box(Modifier.weight(1f)) {
-                                        RwUnitCell(
-                                            spec = spec,
-                                            team = team,
-                                            selected = picked.isNotEmpty() &&
-                                                picked.equals(spec.name, true),
-                                            enabled = !busy
-                                        ) {
-                                            if (!RwUnitHub.busy) {
-                                                RwUnitHub.pick(spec, RwUnitHub.teamId)
+                    // 自适应列数: 约每列 58dp, 至少 6 列(手机竖屏 ~360dp 稳定 6 列)
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val cols = (maxWidth.value / 58f).toInt().coerceAtLeast(6)
+                        val rows = remember(filtered, cols) { filtered.chunked(cols) }
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            items(rows.size) { ri ->
+                                val row = rows[ri]
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    for (spec in row) {
+                                        Box(Modifier.weight(1f)) {
+                                            RwUnitCell(
+                                                spec = spec,
+                                                team = team,
+                                                selected = picked.isNotEmpty() &&
+                                                    picked.equals(spec.name, true),
+                                                enabled = !busy
+                                            ) {
+                                                if (!RwUnitHub.busy) {
+                                                    RwUnitHub.pick(spec, RwUnitHub.teamId)
+                                                }
                                             }
                                         }
                                     }
+                                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -317,7 +328,7 @@ private fun RwUnitChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 单位列表单项: 真实实体精灵(等比居中) + 队伍 id 徽标 + 名称/代号/来源标签. */
+/** 单位列表单项: 完整实体精灵(等比居中, 最近邻) + 队伍 id 徽标 + 名称/代号/来源标签. */
 @Composable
 private fun RwUnitCell(
     spec: RwUnitSpec,
@@ -333,7 +344,6 @@ private fun RwUnitCell(
         }
     }
     val img: ImageBitmap? = remember(bmp) { bmp?.asImageBitmap() }
-    val teamArgb = RwUnitCatalog.teamColor(team)
     val title = spec.displayName.ifBlank { spec.name }
 
     Column(
@@ -352,11 +362,11 @@ private fun RwUnitCell(
                 indication = null,
                 enabled = enabled
             ) { onPick() }
-            .padding(4.dp)
+            .padding(3.dp)
     ) {
-        // 地面格参考框: 小预览(40dp), 精灵等比 fit 进格内(最长边 ≤ 格 * 0.9), 形状完整且很小
+        // 地面格参考框: 随列宽自适应(正方形), 精灵等比 fit 进格内(最长边 ≤ 格 * 0.9), 形状完整且很小
         Box(
-            Modifier.align(Alignment.CenterHorizontally).size(40.dp)
+            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().aspectRatio(1f)
                 .background(Ep.Panel, RoundedCornerShape(2.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
         ) {
@@ -372,6 +382,7 @@ private fun RwUnitCell(
                 val scale = minOf(maxSide / bw.toFloat(), maxSide / bh.toFloat())
                 val dstW = (bw * scale).roundToInt().coerceAtLeast(1)
                 val dstH = (bh * scale).roundToInt().coerceAtLeast(1)
+                // 完整 sprite 整张绘制(不裁剪/不取局部), 最近邻采样保持像素锐利
                 drawImage(
                     i,
                     dstOffset = IntOffset(
@@ -379,53 +390,67 @@ private fun RwUnitCell(
                         ((availH - dstH) * 0.5f).roundToInt()
                     ),
                     dstSize = IntSize(dstW, dstH),
-                    filterQuality = FilterQuality.Low
+                    filterQuality = FilterQuality.None
                 )
             }
-            // 队伍 id 徽标: 基于小格的小圆(10dp)放格角, 不遮单位形状
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .size(10.dp)
-                    .background(Color(teamArgb), CircleShape)
-                    .border(1.dp, Color.Black.copy(alpha = 0.65f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    team.toString(),
-                    color = rwTeamTextColor(teamArgb),
-                    fontSize = 5.5.sp, lineHeight = 5.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1, softWrap = false
-                )
-            }
+            // 队伍 id 徽标: 基于小格的小圆/胶囊(10dp)放格角, 不遮单位形状; -1/-2 用胶囊放得下负号
+            RwTeamBadge(team = team, size = 10.dp, modifier = Modifier.align(Alignment.TopStart))
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
-            title, color = Ep.Text, fontSize = 9.sp, lineHeight = 10.5.sp,
+            title, color = Ep.Text, fontSize = 8.5.sp, lineHeight = 10.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         Text(
-            spec.name, color = Ep.Sub, fontSize = 7.sp, lineHeight = 8.5.sp,
+            spec.name, color = Ep.Sub, fontSize = 6.5.sp, lineHeight = 8.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(2.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            RwUnitTag(if (spec.isBuilding) i18n("建筑", "Bld", "Bgn", "Постр") else i18n("单位", "Unit", "Unit", "Юнит"))
-            RwUnitTag(spec.source.uppercase())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.weight(1f)) {
+                RwUnitTag(if (spec.isBuilding) i18n("建筑", "Bld", "Bgn", "Постр") else i18n("单位", "Unit", "Unit", "Юнит"))
+            }
+            Box(Modifier.weight(1f)) { RwUnitTag(spec.source.uppercase()) }
         }
+    }
+}
+
+/** 队伍 id 小徽标(Compose 版): 0..9 圆底, -1/-2 胶囊底(负号放得下), 颜色走 [RwUnitCatalog.teamColor]. */
+@Composable
+private fun RwTeamBadge(team: Int, size: Dp, modifier: Modifier = Modifier) {
+    val argb = RwUnitCatalog.teamColor(team)
+    val neg = team < 0
+    Box(
+        modifier.height(size)
+            .width(if (neg) size * 1.7f else size)
+            .background(Color(argb), CircleShape)
+            .border(1.dp, Color.Black.copy(alpha = 0.65f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            team.toString(),
+            color = rwTeamTextColor(argb),
+            fontSize = if (neg) 5.sp else 5.5.sp,
+            lineHeight = if (neg) 5.sp else 5.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false
+        )
     }
 }
 
 @Composable
 private fun RwUnitTag(label: String) {
     Box(
-        Modifier.height(12.dp)
+        Modifier.fillMaxWidth().height(11.dp)
             .background(Ep.Panel, RoundedCornerShape(2.dp))
             .border(1.dp, Ep.Line, RoundedCornerShape(2.dp))
-            .padding(horizontal = 3.dp),
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Ep.Sub, fontSize = 6.5.sp, lineHeight = 7.sp, maxLines = 1, softWrap = false)
+        Text(
+            label, color = Ep.Sub, fontSize = 6.sp, lineHeight = 7.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -436,4 +461,67 @@ internal fun rwTeamTextColor(argb: Int): Color {
     val b = argb and 0xFF
     val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
     return if (lum > 0.55f) Color.Black else Color.White
+}
+
+/** Canvas 队伍 id 徽标用的画笔组(remember 一次复用, 避免每帧创建 Paint). */
+internal class RwTeamBadgePaints {
+    val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    val textStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        style = android.graphics.Paint.Style.STROKE
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+}
+
+/**
+ * 画队伍 id 徽标(地图叠层 / 右侧快捷条共用):
+ * 0..9 画圆底, -1/-2 画胶囊底并按文字宽度自适应字号, 保证 "-1"/"-2" 不溢出;
+ * 颜色统一走 [RwUnitCatalog.teamColor]; 非合法队伍直接不画.
+ *
+ * @param r 圆半径(px); 胶囊半宽 = r(单数字) 或按文字加宽(上限 2.2r).
+ */
+internal fun drawTeamBadge(
+    nc: android.graphics.Canvas,
+    cx: Float,
+    cy: Float,
+    r: Float,
+    team: Int,
+    p: RwTeamBadgePaints,
+) {
+    if (!RwUnitCatalog.isValidTeam(team)) return
+    if (r <= 0f) return
+    val argb = RwUnitCatalog.teamColor(team)
+    val label = team.toString()
+    var fontPx = (r * 1.3f).coerceAtLeast(3f)
+    p.text.textSize = fontPx
+    var tw = p.text.measureText(label)
+    val halfW = if (team < 0) (tw * 0.5f + r * 0.45f).coerceIn(r, r * 2.2f) else r
+    val innerW = halfW * 2f - r * 0.5f
+    if (tw > innerW && tw > 0f) {
+        fontPx *= (innerW / tw).coerceAtLeast(0.4f)
+        p.text.textSize = fontPx
+        tw = p.text.measureText(label)
+    }
+    p.bg.color = argb
+    p.ring.color = 0xE6000000.toInt()
+    p.ring.strokeWidth = (r * 0.2f).coerceAtLeast(0.6f)
+    val rect = android.graphics.RectF(cx - halfW, cy - r, cx + halfW, cy + r)
+    nc.drawRoundRect(rect, r, r, p.bg)
+    nc.drawRoundRect(rect, r, r, p.ring)
+    p.textStroke.textSize = fontPx
+    p.textStroke.strokeWidth = (fontPx * 0.16f).coerceAtLeast(0.6f)
+    p.textStroke.color = 0xE6000000.toInt()
+    p.text.color = rwTeamTextColor(argb).toArgb()
+    val fm = p.text.fontMetrics
+    val baseY = cy - (fm.ascent + fm.descent) * 0.5f
+    nc.drawText(label, cx, baseY, p.textStroke)
+    nc.drawText(label, cx, baseY, p.text)
 }

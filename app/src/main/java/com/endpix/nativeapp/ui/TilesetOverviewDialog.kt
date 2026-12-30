@@ -374,10 +374,10 @@ fun TilesetOverviewDialog() {
                     scaleY = contentScale
                 }
         ) {
-            // 标题条: 52dp 深色条, 无边框; 总览态显示标题/图集信息, 放大态显示返回/块名/提示
-            // 两行布局: 第一行只放左右控件(中间留空给前摄充电环), 第二行文字在前摄环下方
+            // 标题条: 60dp 深色条, 无边框; 总览态显示标题/图集信息, 放大态显示返回/块名/提示
+            // 两行布局: 第一行 32dp 只放左右控件(中间留空给前摄充电环), 第二行 26dp 放二级切换 + 提示文字
             Column(
-                Modifier.fillMaxWidth().height(52.dp)
+                Modifier.fillMaxWidth().height(60.dp)
                     // 半透明标题条: 从屏幕顶端开始盖住性能栏文字, 不画边框
                     .background(Color.Black.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp)
@@ -494,14 +494,15 @@ fun TilesetOverviewDialog() {
                     ) { EpIcon(36, Ep.DangerSoft, size = 14.dp) }
                 }
                 Row(
-                    Modifier.fillMaxWidth().weight(1f),
+                    Modifier.fillMaxWidth().height(26.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // 二级切换面板: 地面面板 / 加载单位面板(Units 层 Base64 单位地块)
+                    // 与第一行 ViewSwitchSeg 同规格(外框 26dp / 段高 22dp / 10sp), 清晰可点、不被裁切
                     Row(
-                        Modifier.height(16.dp)
-                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
-                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                        Modifier.height(26.dp)
+                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                             .padding(1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp)
@@ -3118,20 +3119,24 @@ private fun ViewSwitchSeg(label: String, selected: Boolean, onClick: () -> Unit)
     }
 }
 
-/** 二级面板切换「地面面板 / 加载单位面板」的一段(标题第二行的小号切换). */
+/**
+ * 二级面板切换「地面面板 / 加载单位面板」的一段.
+ * 与 [ViewSwitchSeg] 同规格: 段高 22dp / 文字 10sp / 横向 padding 8dp / 圆角 3dp / 选中 Ep.HighlightSel 黑字,
+ * 外框 26dp 高(见标题第二行), 清晰可点、不会被裁切.
+ */
 @Composable
 private fun UnitPanelSeg(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(14.dp)
-            .background(if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
+        Modifier.height(22.dp)
+            .background(if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(3.dp))
             .epClickable(interactionSource = null, indication = null) { onClick() }
-            .padding(horizontal = 5.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
             color = if (selected) Color.Black else Ep.Text,
-            fontSize = 8.sp,
+            fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1, softWrap = false
         )

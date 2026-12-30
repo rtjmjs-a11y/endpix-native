@@ -140,6 +140,29 @@ object MapInput {
     var pickTile: ((Float, Float) -> Int)? = null
 }
 
+/** 屏幕坐标 → 地图地块坐标(与 MainActivity 平铺点击公式一致). */
+private fun mapScreenToCell(x: Float, y: Float): Pair<Int, Int>? {
+    val v = try { MapInput.view?.invoke() } catch (_: Throwable) { null } ?: return null
+    if (v.size < 7 || v[0] <= 0.001f) return null
+    val tab = MapHub.activeTab() ?: return null
+    val tw = tab.tileW.coerceAtLeast(1)
+    val th = tab.tileH.coerceAtLeast(1)
+    val tx = kotlin.math.floor(((x - v[5]) / v[0] + v[1]) / tw).toInt()
+    val ty = kotlin.math.floor(((y - v[6]) / v[0] + v[2]) / th).toInt()
+    return tx to ty
+}
+
+/** Units 层单位放置: 当前工具为画笔、当前层是 Units 层、选中地块是可放置的 Base64 单位地块. */
+private fun unitPlacementContext(): Triple<Int, Int, Int>? {
+    if (MapHub.draftKind != 0 || MapHub.tool != 0) return null
+    val unitsIdx = MapHub.unitsLayerIndex()
+    if (unitsIdx < 0 || MapHub.activeLayer != unitsIdx) return null
+    val tileId = MapHub.selectedTile
+    if (tileId <= 0) return null
+    if (!MapHub.isUnitEntityTile(tileId)) return null
+    return Triple(unitsIdx, tileId, MapHub.activeTab()?.wTiles ?: 0)
+}
+
 private suspend fun PointerInputScope.mapGestures() {
     awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false)
@@ -173,7 +196,23 @@ private suspend fun PointerInputScope.mapGestures() {
             return@awaitEachGesture
         }
         val hand = MapHub.tool == 4
-        var painting = !hand
+        val unitCtx = if (!hand) unitPlacementContext() else null
+        val unitsIdx = unitCtx?.first ?: -1
+        val unitTileId = unitCtx?.second ?: 0
+        val unitMapW = unitCtx?.third ?: 0
+        val unitMapH = MapHub.activeTab()?.hTiles ?: 0
+        var unitGhostMode = unitCtx != null
+        var ghostTx = -1
+        var ghostTy = -1
+        fun cellOk(tx: Int, ty: Int) = tx >= 0 && ty >= 0 && tx < unitMapW && ty < unitMapH
+        if (unitGhostMode) {
+            val c = mapScreenToCell(first.position.x, first.position.y)
+            if (c != null && cellOk(c.first, c.second)) {
+                ghostTx = c.first; ghostTy = c.second
+                MapHub.beginUnitGhost(unitTileId, ghostTx, ghostTy)
+            }
+        }
+        var painting = !hand && !unitGhostMode
         var downSent = false
         var lastX = first.position.x
         var lastY = first.position.y
@@ -200,6 +239,10 @@ private suspend fun PointerInputScope.mapGestures() {
             val pressed = ev.changes.count { it.pressed }
 
             if (!pinching && pressed >= 2) {
+                if (unitGhostMode) {
+                    unitGhostMode = false
+                    MapHub.hideUnitGhost()
+                }
                 // 第二指落下: 取消当前笔画/拖拽。触发器在原生 action3 里改成
                 // "已有对象提交保持当前位置, 新建中的对象丢弃", 抓着的触发器不会弹回原位。
                 if (painting) {
@@ -247,6 +290,38 @@ private suspend fun PointerInputScope.mapGestures() {
                     panning = pressed == 1
                     panId = null
                     if (!panning && pressed == 0) break
+                }
+                continue
+            }
+
+            if (unitGhostMode) {
+                val ch = ev.changes.firstOrNull { it.id == first.id } ?: ev.changes.firstOrNull()
+                if (ch == null) {
+                    unitGhostMode = false
+                    MapHub.hideUnitGhost()
+                    break
+                }
+                if (ch.pressed) {
+                    val c = mapScreenToCell(ch.position.x, ch.position.y)
+                    if (c != null && cellOk(c.first, c.second) &&
+                        (c.first != ghostTx || c.second != ghostTy)) {
+                        ghostTx = c.first; ghostTy = c.second
+                        if (MapHub.unitGhostActive) MapHub.moveUnitGhost(ghostTx, ghostTy)
+                        else MapHub.beginUnitGhost(unitTileId, ghostTx, ghostTy)
+                    }
+                    ch.consume()
+                } else {
+                    val c = mapScreenToCell(ch.position.x, ch.position.y)
+                    if (c != null && cellOk(c.first, c.second)) {
+                        val tx = c.first; val ty = c.second
+                        try {
+                            MapInput.fillRect?.invoke(unitsIdx, tx, ty, tx, ty, unitTileId)
+                        } catch (_: Throwable) { }
+                    }
+                    unitGhostMode = false
+                    MapHub.hideUnitGhost()
+                    ch.consume()
+                    break
                 }
                 continue
             }
@@ -322,6 +397,7 @@ fun MapEditorScreen(
     // 离开地图模式时复位地图设置浮层
     DisposableEffect(Unit) {
         onDispose {
+            MapHub.hideUnitGhost()
             MapHub.showMoreTools = false
             MapHub.showSettingsMenu = false
             MapHub.showAdjust = false
@@ -340,6 +416,7 @@ fun MapEditorScreen(
     }
     // 切换地图/工作区时恢复触发器自由模式
     LaunchedEffect(MapHub.visible, MapHub.activeId) {
+        MapHub.hideUnitGhost()
         if (MapHub.visible) MapHub.clearTriggerLock()
     }
     LaunchedEffect(MapHub.draftKind) {

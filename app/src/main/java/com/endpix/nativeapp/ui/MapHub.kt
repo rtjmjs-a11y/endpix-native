@@ -366,6 +366,34 @@ object MapHub {
     // 选中单位后由 MainActivity 分配 Base64 地块并切换到 Units 层
     var onPickUnit: ((String, Int) -> Unit)? = null
 
+    // Units 层单位放置幽灵(手指按住/拖动时显示目标格、精确生成点与位置标签)
+    var unitGhostActive by mutableStateOf(false)
+    var unitGhostDragging by mutableStateOf(false)
+    var unitGhostTileId by mutableIntStateOf(0)
+    var unitGhostTx by mutableIntStateOf(0)
+    var unitGhostTy by mutableIntStateOf(0)
+
+    fun beginUnitGhost(tileId: Int, tx: Int, ty: Int) {
+        unitGhostTileId = tileId
+        unitGhostTx = tx
+        unitGhostTy = ty
+        unitGhostActive = true
+        unitGhostDragging = true
+    }
+
+    fun moveUnitGhost(tx: Int, ty: Int) {
+        if (!unitGhostActive) return
+        if (tx != unitGhostTx || ty != unitGhostTy) {
+            unitGhostTx = tx
+            unitGhostTy = ty
+        }
+    }
+
+    fun hideUnitGhost() {
+        unitGhostActive = false
+        unitGhostDragging = false
+    }
+
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
     var activeLayer by mutableIntStateOf(0)
@@ -632,6 +660,7 @@ object MapHub {
     fun pushAuto(json: String) { pushAutoMeta?.invoke(json) }
 
     fun chooseTool(t: Int) {
+        hideUnitGhost()
         val v = t.coerceIn(0, 10)
         if (v == 5) mapSwitchMode = 1
         else if (v == 10) mapSwitchMode = 0
@@ -1993,9 +2022,11 @@ object MapHub {
         if (tileId <= 0 || unitName.isBlank()) return
         val tab = activeTab() ?: return
         val m = LinkedHashMap(tsTileProps)
+        // -2/-1 与 0..9 都直接写数值(与 RW units.tsx 一致; none=-1)
+        val teamVal = if (RwUnitCatalog.isValidTeam(teamId)) teamId.toString() else "none"
         m[tileId] = listOf(
             TsTileProp("unit", unitName),
-            TsTileProp("team", if (teamId < 0) "none" else teamId.toString()),
+            TsTileProp("team", teamVal),
         )
         tab.tilePropsJson = TileTsProps.toJson(m)
         tsTileProps = m
@@ -3053,6 +3084,7 @@ object MapHub {
     }
 
     fun chooseTile(id: Int) {
+        hideUnitGhost()
         val oldSel = selectedTile
         clearStamp()   // 点选单个瓦片: 退出印章模式
         selectedTile = id.coerceAtLeast(0)
@@ -3285,6 +3317,7 @@ object MapHub {
 
     fun chooseLayer(i: Int) {
         if (i < 0 || i >= layerCount) return
+        hideUnitGhost()
         activeLayer = i
         onLayerOp?.invoke(2, i, 0)
     }

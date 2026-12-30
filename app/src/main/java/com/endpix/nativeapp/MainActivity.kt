@@ -3501,6 +3501,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             var s = f.readText(Charsets.UTF_8)
             fun escXml(raw: String): String = raw
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            fun escAttr(raw: String): String = escXml(raw)
+                .replace("\"", "&quot;").replace("\n", "&#10;").replace("\r", "")
             fun addProp(s0: String, name: String, raw: String): String {
                 if (raw.isBlank() || s0.contains("name=\"$name\"")) return s0
                 val idx = s0.indexOf("</properties>")
@@ -3512,7 +3514,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             s = addProp(s, "endpix_blocks", blocksJson)
             s = addProp(s, "endpix_tileprops", tilePropsJson)
             s = addProp(s, "endpix_custom_tileprops", customTilePropsJson)
-            // Units 层单位地块: 写入标准 TSX <tile><properties> 供 RW 读取 unit/team 生成实体
+            // 标准 TSX <tile><properties>: 全部地块属性(地形/资源/碰撞/unit/team 等)写回,
+            // 供 RW 读取原版地形规则并从 unit/team 属性生成实体单位
             run {
                 val map = LinkedHashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
                 map.putAll(com.endpix.nativeapp.ui.TileTsProps.fromJson(tilePropsJson))
@@ -3523,13 +3526,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val sb = StringBuilder()
                 for (id in map.keys.sorted()) {
                     val list = map[id] ?: continue
-                    if (list.none { it.name.equals("unit", true) || it.name.equals("customUnit", true) }) continue
+                    val props = list.filter { it.name.isNotBlank() }
+                    if (props.isEmpty()) continue
                     sb.append("  <tile id=\"").append(id - 1).append("\"><properties>")
-                    for (p in list) {
-                        if (p.name.isBlank()) continue
+                    for (p in props) {
                         sb.append("<property name=\"")
-                            .append(escXml(p.name)).append("\" value=\"")
-                            .append(escXml(p.value)).append("\"/>")
+                            .append(escAttr(p.name)).append("\" value=\"")
+                            .append(escAttr(p.value)).append("\"/>")
                     }
                     sb.append("</properties></tile>\n")
                 }
@@ -3748,6 +3751,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         reloadMapAtlas()
         try { nativeMapScratchLoad(mapScratchFile(id).absolutePath) } catch (_: Throwable) { }
         refreshMapInfo()
+        // 冷启动/切图恢复当前标签的 TSX/自定义地块属性镜像(Units 叠层/属性面板/单位地块池依赖)
+        hub.refreshTileProps()
+        hub.unitPoolsRev++
         hub.chooseTool(hub.tool)
         hub.chooseTile(hub.selectedTile)
         try { nativeMapSetBrushSize(hub.brushSize); nativeMapSetEraseSize(hub.eraseSize) } catch (_: Throwable) { }

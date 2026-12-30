@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -687,21 +686,8 @@ private fun MapTileCell(
         }
     }
     val unitImg = remember(unitBmp) { unitBmp?.asImageBitmap() }
-    val badgeFill = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-    }
-    val badgeStroke = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xE6000000.toInt()
-            textAlign = Paint.Align.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-        }
-    }
+    // 队伍 id 徽标画笔组(含 -1/-2 胶囊底; 复用避免每帧创建 Paint)
+    val badgePaints = remember { RwTeamBadgePaints() }
     Box(
         Modifier.size(EpLayout.btn)
             .epButtonSurface(Ep.Panel2, RoundedCornerShape(2.dp), 4.dp)
@@ -762,32 +748,13 @@ private fun MapTileCell(
                         ((availH - uh) * 0.5f).roundToInt()
                     ),
                     dstSize = IntSize(uw, uh),
-                    filterQuality = FilterQuality.Low
+                    // 单位精灵用最近邻, 保持像素锐利不模糊
+                    filterQuality = FilterQuality.None
                 )
-                // 队伍 id 小徽标(左下角): 队伍色圆底 + 数字 teamId, 半径≈格 0.16 倍, 不遮挡单位
-                if (unitTeam in 0 until RwUnitCatalog.TEAM_COUNT) {
-                    val teamArgb = RwUnitCatalog.teamColor(unitTeam)
+                // 队伍 id 小徽标(左下角): 队伍色圆底/胶囊底 + 数字 teamId(含 -1/-2), 半径≈格 0.16 倍, 不遮挡单位
+                if (RwUnitCatalog.isValidTeam(unitTeam)) {
                     val r = (minOf(availW, availH) * 0.16f).coerceIn(2f, 14f)
-                    val bx = r + 1f
-                    val by = availH - r - 1f
-                    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = teamArgb }
-                    nc.drawCircle(bx, by, r, fill)
-                    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xE6000000.toInt()
-                        style = Paint.Style.STROKE
-                        strokeWidth = 1f
-                    }
-                    nc.drawCircle(bx, by, r, ring)
-                    val fontPx = r * 1.25f
-                    badgeFill.textSize = fontPx
-                    badgeStroke.textSize = fontPx
-                    badgeStroke.strokeWidth = (fontPx * 0.16f).coerceAtLeast(1f)
-                    badgeFill.color = rwTeamTextColor(teamArgb).toArgb()
-                    val fm = badgeFill.fontMetrics
-                    val baseY = by - (fm.ascent + fm.descent) * 0.5f
-                    val label = unitTeam.toString()
-                    nc.drawText(label, bx, baseY, badgeStroke)
-                    nc.drawText(label, bx, baseY, badgeFill)
+                    drawTeamBadge(nc, r + 1f, availH - r - 1f, r, unitTeam, badgePaints)
                 }
                 return@Canvas
             }

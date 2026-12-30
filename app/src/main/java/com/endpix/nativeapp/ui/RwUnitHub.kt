@@ -10,7 +10,11 @@ object RwUnitHub {
     var rev by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     var error by mutableStateOf("")
-    /** 当前选中的队伍 id(0..9, 对应 RW `team` 属性原始值). */
+    /**
+     * 当前选中的队伍 id(直接对应 RW TSX `team` 属性原始值).
+     * 取值范围 = [RwUnitCatalog.TEAM_IDS] 全部 12 个合法值: -2(激进/中立敌对), -1(中立), 0..9(玩家 1..10);
+     * 颜色统一走 [RwUnitCatalog.teamColor](-1/-2 返回中性色).
+     */
     var teamId by mutableIntStateOf(0)
     /** 最近一次选择的单位名(用于高亮). */
     var pickedName by mutableStateOf("")
