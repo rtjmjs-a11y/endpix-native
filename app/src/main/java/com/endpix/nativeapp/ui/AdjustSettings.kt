@@ -477,6 +477,13 @@ private fun CanvasLayerTabBadge(
     val statusTxt = "$op%·$modeName·$blendName 层$la/$ln"
     val visTxt = if (visible) i18n("显示", "Shown", "Tampil", "Показан")
                  else i18n("隐藏", "Hidden", "Tersembunyi", "Скрыт")
+    // 额外显示当前帧(跟 40ms tick 实时更新: 播放/长按切帧时同步变化)
+    val liveFrame = TimelineHub.curFrame
+    val liveFrameCount = TimelineHub.curFrameCount
+    val frameTxt = if (TimelineHub.tickSeen && liveFrameCount > 0 && liveFrame in 0 until liveFrameCount) {
+        i18n("帧 ${liveFrame + 1}/$liveFrameCount", "Frame ${liveFrame + 1}/$liveFrameCount",
+            "Bingkai ${liveFrame + 1}/$liveFrameCount", "Кадр ${liveFrame + 1}/$liveFrameCount")
+    } else ""
     val shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
     Row(
         modifier
@@ -489,6 +496,11 @@ private fun CanvasLayerTabBadge(
     ) {
         Text(shortName, color = Ep.Text, fontSize = 11.sp, lineHeight = 13.sp,
             maxLines = 1, softWrap = false)
+        if (frameTxt.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(frameTxt, color = Ep.Accent, fontSize = 11.sp, lineHeight = 13.sp,
+                maxLines = 1, softWrap = false)
+        }
         Spacer(Modifier.width(6.dp))
         Text(statusTxt, color = Ep.Sub, fontSize = 11.sp, lineHeight = 13.sp,
             maxLines = 1, softWrap = false)
