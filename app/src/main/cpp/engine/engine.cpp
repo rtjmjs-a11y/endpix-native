@@ -12313,8 +12313,23 @@ void Engine::requestApplyLevelsAll(const uint8_t luts[4][256]) {
 }
 
 void Engine::applyLevelsAllImpl(const uint8_t luts[4][256]) {
+    // 色阶预览作用于最终可见合成画面, 应用也必须覆盖所有可见图层(旧实现只改当前层,
+    // 当前层为空/不是画面内容所在层时预览有效但点应用画布像没反应)
+    std::vector<int> targets;
+    for (int l = 0; l < canvas_.layers(); l++) {
+        if (!canvas_.layerVisible(l)) continue;
+        if (canvas_.layerOpacity(l) <= 0.001f) continue;
+        targets.push_back(l);
+    }
+    if (targets.empty() && canvas_.layers() > 0) targets.push_back(canvas_.active());
     canvas_.beginRecord();
-    for (int ch = 0; ch < 4; ch++) canvas_.applyLevelsLut(canvas_.active(), ch, luts[ch]);
+    for (int layer : targets) {
+        for (int ch = 0; ch < 4; ch++) canvas_.applyLevelsLut(layer, ch, luts[ch]);
+        // 平铺图层: 本层像素改动同步到全部格子(与笔画落定一致)
+        if (layer >= 0 && layer < canvas_.layers() && canvas_.layerMode(layer) == 1)
+            canvas_.replicateRecordedPixels(layer, canvas_.layerTileW(layer), canvas_.layerTileH(layer),
+                                            canvas_.layerTileOffX(layer), canvas_.layerTileOffY(layer));
+    }
     auto rec = canvas_.endRecord();
     if (!rec.empty()) {
         Hist h; h.kind = 0; h.frame = frame_;

@@ -114,7 +114,9 @@ fun LevelsDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(i18n("色阶"), color = Ep.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(i18n("当前图层 · 可撤销"), color = Ep.Sub, fontSize = 8.sp)
+                    Text(i18n("可见图层 · 可撤销", "Visible layers · undoable",
+                        "Lapisan terlihat · bisa batal", "Видимые слои · отменяемо"),
+                        color = Ep.Sub, fontSize = 8.sp)
                 }
                 Box(
                     Modifier.size(24.dp).background(Ep.Panel2, RoundedCornerShape(4.dp))
