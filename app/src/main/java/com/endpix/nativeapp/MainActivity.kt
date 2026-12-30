@@ -1778,6 +1778,141 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 选择单位到地图: 找/分配 Base64 空图像单位地块(TSX unit/team 属性), 切到 Units 层并选中该地块. */
+    private fun pickUnitToMap(unitName: String, teamId: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val name = unitName.trim()
+        if (name.isEmpty()) return
+        val unitsIdx = hub.unitsLayerIndex()
+        if (unitsIdx < 0) {
+            toastMsg(i18n("当前地图没有 Units 单位层，无法放置单位",
+                "This map has no Units layer; cannot place units",
+                "Peta ini tidak memiliki lapisan Units; tidak dapat menempatkan unit",
+                "На этой карте нет слоя Units; невозможно разместить юнитов"))
+            return
+        }
+        // 已有同 unit+team 的池地块: 直接复用
+        val poolIds = hub.unitPoolIds()
+        for (id in poolIds) {
+            val ent = hub.unitTileEntity(id) ?: continue
+            if (ent.first.equals(name, true) && ent.second == teamId) {
+                finishUnitPick(id, unitsIdx, name, teamId)
+                return
+            }
+        }
+        // 找空闲池地块(没有 TSX/自定义属性)
+        var freeId = 0
+        for (id in poolIds) {
+            if (hub.tsTileProps[id].isNullOrEmpty() && hub.tsCustomTileProps[id].isNullOrEmpty()) {
+                freeId = id
+                break
+            }
+        }
+        if (freeId <= 0) {
+            if (com.endpix.nativeapp.ui.RwUnitHub.busy) return
+            appendUnitPoolAsync { pickUnitToMap(name, teamId) }
+            return
+        }
+        hub.assignUnitTileProps(freeId, name, teamId)
+        finishUnitPick(freeId, unitsIdx, name, teamId)
+    }
+
+    private fun finishUnitPick(tileId: Int, layerIdx: Int, unitName: String, teamId: Int) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        hub.chooseLayer(layerIdx)
+        hub.chooseTool(0)
+        hub.chooseTile(tileId)
+        hub.showTilesetOverview = false
+        hub.showBase64 = false
+        hub.showToolSub = false
+        hub.saveNow()
+        try { mapSaveActive() } catch (_: Throwable) { }
+        com.endpix.nativeapp.ui.RwUnitHub.busy = false
+        val disp = com.endpix.nativeapp.ui.RwUnitCatalog.find(this, unitName)?.displayName ?: unitName
+        toastMsg(i18n("已选择单位：$disp（队伍 $teamId）· 在 Units 层点击地图放置",
+            "Unit selected: $disp (team $teamId) · tap map on Units layer to place",
+            "Unit dipilih: $disp (tim $teamId) · ketuk peta pada lapisan Units untuk menempatkan",
+            "Выбран юнит: $disp (команда $teamId) · нажмите на карту в слое Units для размещения"))
+    }
+
+    /** 在 Units 层追加一段全透明 Base64 单位地块池(9 列×N 行, 不进入地块集块列表). */
+    private fun appendUnitPoolAsync(onDone: () -> Unit) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val oldBmp = hub.tileset
+        val oldCols = hub.tsCols
+        val oldRows = hub.tsRows
+        val margin = hub.tsMargin
+        val spacing = hub.tsSpacing
+        val tw = hub.tsTileW
+        val th = hub.tsTileH
+        if (oldBmp == null || oldCols <= 0 || oldRows <= 0 || tw <= 0 || th <= 0) {
+            toastMsg(i18n("当前地图没有可用图集", "No usable atlas in this map",
+                "Tidak ada atlas yang dapat digunakan", "Нет доступного атласа"))
+            return
+        }
+        val cols = minOf(9, oldCols).coerceAtLeast(1)
+        val rows = (360 + cols - 1) / cols
+        val stepX = tw + spacing
+        val stepY = th + spacing
+        val newRows = oldRows + rows
+        val newW = oldBmp.width
+        val newH = maxOf(oldBmp.height, margin * 2 + newRows * stepY - spacing)
+        if (newRows > 4096 || newW > 16383 || newH > 16383 ||
+            newW.toLong() * newH > 64_000_000L) {
+            toastMsg(i18n("单位地块池过大（${newW}×${newH}），已取消",
+                "Unit tile pool too large (${newW}×${newH}); cancelled",
+                "Kolam ubin unit terlalu besar (${newW}×${newH}); dibatalkan",
+                "Пул плиток юнитов слишком велик (${newW}×${newH}); отменено"))
+            return
+        }
+        com.endpix.nativeapp.ui.RwUnitHub.busy = true
+        Thread {
+            try {
+                val out = android.graphics.Bitmap.createBitmap(
+                    newW, newH, android.graphics.Bitmap.Config.ARGB_8888)
+                val cvs = android.graphics.Canvas(out)
+                cvs.drawBitmap(oldBmp, 0f, 0f, null)
+                val argb = IntArray(newW * newH)
+                out.getPixels(argb, 0, newW, 0, 0, newW, newH)
+                val bos = java.io.ByteArrayOutputStream()
+                out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                val png = bos.toByteArray()
+                runOnUiThread {
+                    try {
+                        nativeMapSetTileset(newW, newH, oldCols, newRows, margin, spacing, argb, png, true)
+                        hub.tileset = out
+                        hub.tsRows = newRows
+                        hub.addUnitPool(com.endpix.nativeapp.ui.UnitPool(oldRows, cols, rows))
+                        saveMapPrefs()
+                        mapSaveActive()
+                        com.endpix.nativeapp.ui.RwUnitHub.busy = false
+                        onDone()
+                    } catch (e: Throwable) {
+                        com.endpix.nativeapp.ui.RwUnitHub.busy = false
+                        toastMsg(i18n("分配单位地块失败: ${e.message}",
+                            "Failed to allocate unit tile: ${e.message}",
+                            "Gagal mengalokasikan ubin unit: ${e.message}",
+                            "Не удалось выделить плитку юнита: ${e.message}"))
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    com.endpix.nativeapp.ui.RwUnitHub.busy = false
+                    toastMsg(i18n("分配单位地块失败: ${e.message}",
+                        "Failed to allocate unit tile: ${e.message}",
+                        "Gagal mengalokasikan ubin unit: ${e.message}",
+                        "Не удалось выделить плитку юнита: ${e.message}"))
+                }
+            }
+        }.start()
+    }
+
+    private fun toastMsg(msg: String) {
+        runOnUiThread {
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun appendImportedBlocksAsync(payloads: List<ImportSourceBlock>, sourceLabel: String) {
         if (payloads.isEmpty()) return
         Thread {
@@ -3377,6 +3512,34 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             s = addProp(s, "endpix_blocks", blocksJson)
             s = addProp(s, "endpix_tileprops", tilePropsJson)
             s = addProp(s, "endpix_custom_tileprops", customTilePropsJson)
+            // Units 层单位地块: 写入标准 TSX <tile><properties> 供 RW 读取 unit/team 生成实体
+            run {
+                val map = LinkedHashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                map.putAll(com.endpix.nativeapp.ui.TileTsProps.fromJson(tilePropsJson))
+                val custom = com.endpix.nativeapp.ui.TileTsProps.fromJson(customTilePropsJson)
+                for ((id, list) in custom) {
+                    map[id] = com.endpix.nativeapp.ui.TileTsProps.combined(map[id], list)
+                }
+                val sb = StringBuilder()
+                for (id in map.keys.sorted()) {
+                    val list = map[id] ?: continue
+                    if (list.none { it.name.equals("unit", true) || it.name.equals("customUnit", true) }) continue
+                    sb.append("  <tile id=\"").append(id - 1).append("\"><properties>")
+                    for (p in list) {
+                        if (p.name.isBlank()) continue
+                        sb.append("<property name=\"")
+                            .append(escXml(p.name)).append("\" value=\"")
+                            .append(escXml(p.value)).append("\"/>")
+                    }
+                    sb.append("</properties></tile>\n")
+                }
+                if (sb.isNotEmpty()) {
+                    val close = s.lastIndexOf("</tileset>")
+                    if (close >= 0) {
+                        s = s.substring(0, close) + sb.toString() + s.substring(close)
+                    }
+                }
+            }
             if (s == before) return true
             val tmp = java.io.File(f.absolutePath + ".meta.tmp")
             tmp.writeText(s, Charsets.UTF_8)
@@ -4855,6 +5018,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapExportHub.onExport = { startMapExportPackage() }
         com.endpix.nativeapp.ui.MapHub.onSaveAsTemplate = { saveMapAsTemplate() }
         com.endpix.nativeapp.ui.MapHub.onSaveCache = { saveActiveMapToCache() }
+        // Units 层「加载单位面板」: 选单位 → 分配 Base64 空图像单位地块(unit/team 属性)并切到 Units 层
+        com.endpix.nativeapp.ui.MapHub.onPickUnit = { unitName, teamId ->
+            pickUnitToMap(unitName, teamId)
+        }
+        com.endpix.nativeapp.ui.RwUnitHub.onPick = { spec, teamId ->
+            pickUnitToMap(spec.name, teamId)
+        }
         com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
         com.endpix.nativeapp.ui.RwTemplateBridge.onExportTemplate = { id ->
             pendingTplTmxExport = id

@@ -73,6 +73,7 @@ import kotlin.math.roundToInt
 /** 地块集总览的持久选择状态(关闭/重开、切换地块集/组装块时保留上次选择). */
 object TilesetOverviewHub {
     var boardMode by mutableStateOf(false)              // 上次显示: false=地块集 true=组装块
+    var unitPanelMode by mutableStateOf(false)          // 二级切换: true=加载单位面板 false=地面面板
     var mergeMode by mutableStateOf(false)              // 合并集视图
     var innerOnlyView by mutableStateOf(false)          // 平铺编辑·内四显示切换: false=八格内四(外八+内四) true=四格内四(仅四角)
     var sourceFocus by mutableStateOf<MapTilesetBlock?>(null)  // 上次放大的源地块集块
@@ -107,6 +108,9 @@ fun TilesetOverviewDialog() {
     var boardMode by remember { mutableStateOf(TilesetOverviewHub.boardMode) }
     var mergeMode by remember { mutableStateOf(TilesetOverviewHub.mergeMode) }
     if (boardMode && mergeMode) mergeMode = false
+    // 二级切换面板: false=地面面板(地块集/组装块/合并集) true=加载单位面板(Units 层 Base64 单位地块)
+    var unitPanelMode by remember { mutableStateOf(TilesetOverviewHub.unitPanelMode) }
+    LaunchedEffect(unitPanelMode) { TilesetOverviewHub.unitPanelMode = unitPanelMode }
     var mergeTool by remember { mutableIntStateOf(0) }        // 合并集模式: 0=选取地块; 1=外八 2=内四 3=中心(平铺编辑); 4=地块属性
     var lastEditTool by remember { mutableIntStateOf(1) }     // 平铺编辑模式上次使用的工具(1=外八 2=内四 3=中心)
     var innerOnlyView by remember { mutableStateOf(TilesetOverviewHub.innerOnlyView) } // 内四: 八格内四/四格内四切换
@@ -384,7 +388,15 @@ fun TilesetOverviewDialog() {
                     Modifier.fillMaxWidth().height(32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (boardMode) {
+                    if (unitPanelMode) {
+                        // 加载单位面板: 标题固定, 关闭 ✕ 照旧
+                        Text(
+                            i18n("加载单位面板", "Load units panel", "Panel muat unit", "Панель загрузки юнитов"),
+                            color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.weight(1f))
+                    } else if (boardMode) {
                         // 30dp 半透明方钮: 回总览
                         Box(
                             Modifier.size(30.dp)
@@ -447,25 +459,28 @@ fun TilesetOverviewDialog() {
                         Spacer(Modifier.weight(1f))
                     }
                     // 地块集 / 组装块 / 合并集 切换按钮: 始终显示, 切换时保留各方当前显示(放大块/滚动位置)
-                    Row(
-                        Modifier.height(26.dp)
-                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .padding(1.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset", "Тайлсеты"), !boardMode && !mergeMode) {
-                            boardMode = false
-                            mergeMode = false
-                        }
-                        ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan", "Сборка"), boardMode) {
-                            boardMode = true
-                            mergeMode = false
-                        }
-                        ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan", "Объединено"), mergeMode) {
-                            boardMode = false
-                            mergeMode = true
+                    // 「加载单位面板」下隐藏这三段切换(由第二行的 地面面板/加载单位面板 二级切换负责)
+                    if (!unitPanelMode) {
+                        Row(
+                            Modifier.height(26.dp)
+                                .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                .padding(1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            ViewSwitchSeg(i18n("地块集", "Tilesets", "Tileset", "Тайлсеты"), !boardMode && !mergeMode) {
+                                boardMode = false
+                                mergeMode = false
+                            }
+                            ViewSwitchSeg(i18n("组装块", "Assembly", "Rakitan", "Сборка"), boardMode) {
+                                boardMode = true
+                                mergeMode = false
+                            }
+                            ViewSwitchSeg(i18n("合并集", "Merged", "Gabungan", "Объединено"), mergeMode) {
+                                boardMode = false
+                                mergeMode = true
+                            }
                         }
                     }
                     Spacer(Modifier.width(6.dp))
@@ -482,7 +497,34 @@ fun TilesetOverviewDialog() {
                     Modifier.fillMaxWidth().weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (boardMode) {
+                    // 二级切换面板: 地面面板 / 加载单位面板(Units 层 Base64 单位地块)
+                    Row(
+                        Modifier.height(16.dp)
+                            .background(Ep.Panel.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                            .border(1.dp, Ep.Line.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                            .padding(1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        UnitPanelSeg(i18n("地面面板", "Ground panel", "Panel tanah", "Панель земли"), !unitPanelMode) {
+                            unitPanelMode = false
+                        }
+                        UnitPanelSeg(i18n("加载单位面板", "Load units", "Muat unit", "Загрузка юнитов"), unitPanelMode) {
+                            unitPanelMode = true
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    if (unitPanelMode) {
+                        Text(
+                            i18n("Units 层 · 选中单位后在地图 Units 层点击放置",
+                                "Units layer · tap the map on the Units layer to place",
+                                "Lapisan Units · ketuk peta pada lapisan Units untuk menempatkan",
+                                "Слой Units · нажмите на карту в слое Units для размещения"),
+                            color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (boardMode) {
                         val ft = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                         val text = if (asmLoading) {
                             i18n("读取组装地块集中…", "Loading assembled tilesets…", "Memuat tileset rakitan…", "Загрузка собранных наборов тайлов…")
@@ -547,7 +589,7 @@ fun TilesetOverviewDialog() {
             }
 
             // 每行地块集数量滑动条: 2..10(且不超过地块集数量/2; 数量≤5 时上限=2, 不显示)
-            if (!boardMode && !mergeMode && focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
+            if (!unitPanelMode && !boardMode && !mergeMode && focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                     SubSlider(
                         i18n("每行"),
@@ -565,7 +607,10 @@ fun TilesetOverviewDialog() {
 
             // 中间内容: 可滚动的大块网格 + 放大层叠加
             Box(Modifier.fillMaxWidth().weight(1f).padding(2.dp)) {
-                if (boardMode) {
+                if (unitPanelMode) {
+                    // 加载单位面板: 只显示单位列表, 不显示地块集/组装块/合并集内容
+                    RwUnitLoadPanel(Modifier.fillMaxSize())
+                } else if (boardMode) {
                     val focusTs = (asmFocusId ?: autoFocusId)?.let { fid -> boardList.firstOrNull { it.id == fid } }
                     if (asmLoading) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1511,7 +1556,7 @@ fun TilesetOverviewDialog() {
             // 点击放大查看的地块集块是 Base64 时, 下方显示「画布编辑」
             val focusBlock = focus
             AnimatedVisibility(
-                visible = focusBlock?.isBase64Block == true && !boardMode && !mergeMode,
+                visible = !unitPanelMode && focusBlock?.isBase64Block == true && !boardMode && !mergeMode,
                 enter = fadeIn(tween(160)) + expandVertically(),
                 exit = fadeOut(tween(120)) + shrinkVertically(),
                 label = "base64CanvasEditBar"
@@ -1544,7 +1589,7 @@ fun TilesetOverviewDialog() {
 
             // 底部按钮简化: 「导入地块」「删除地块」
             AnimatedVisibility(
-                visible = focus == null && !boardMode && !mergeMode,
+                visible = !unitPanelMode && focus == null && !boardMode && !mergeMode,
                 enter = fadeIn(tween(160)) + expandVertically(),
                 exit = fadeOut(tween(120)) + shrinkVertically(),
                 label = "tilesetTools"
@@ -3067,6 +3112,26 @@ private fun ViewSwitchSeg(label: String, selected: Boolean, onClick: () -> Unit)
             label,
             color = if (selected) Color.Black else Ep.Text,
             fontSize = 9.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, softWrap = false
+        )
+    }
+}
+
+/** 二级面板切换「地面面板 / 加载单位面板」的一段(标题第二行的小号切换). */
+@Composable
+private fun UnitPanelSeg(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(14.dp)
+            .background(if (selected) Ep.HighlightSel else Color.Transparent, RoundedCornerShape(2.dp))
+            .epClickable(interactionSource = null, indication = null) { onClick() }
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.Black else Ep.Text,
+            fontSize = 8.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1, softWrap = false
         )

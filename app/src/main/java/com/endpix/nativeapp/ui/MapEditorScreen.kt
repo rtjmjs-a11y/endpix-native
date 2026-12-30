@@ -396,6 +396,9 @@ fun MapEditorScreen(
         // Ground 层未填充区域红白交替闪烁叠层(纯显示; 不吃触摸)
         MapGroundFlashOverlay()
 
+        // Units 层 Base64 空图像单位地块的真实实体叠层(纯显示; 不吃触摸)
+        MapUnitOverlay()
+
         // ⚙ 子菜单 / 更多工具 / 调整设置展开时: 点画布只收起浮层, 不落笔
         if (MapHub.showSettingsMenu || MapHub.showMoreTools || MapHub.showAdjust ||
             MapHub.showDrawer || MapHub.showWorkspaceSwitch) {

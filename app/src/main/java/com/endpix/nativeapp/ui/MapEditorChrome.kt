@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -34,7 +35,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -668,6 +671,37 @@ private fun MapTileCell(
             strokeJoin = Paint.Join.ROUND
         }
     }
+    // Base64 空图像单位地块: 不画空白图集, 改画 APK 里的真实实体精灵 + 队伍 id 小徽标
+    val ctx = LocalContext.current
+    val unitEntity = MapHub.isUnitEntityTile(tileId)
+    val unitName = if (unitEntity) MapHub.unitTileEntity(tileId)?.first.orEmpty() else ""
+    val unitTeam = if (unitEntity) MapHub.unitTileEntity(tileId)?.second ?: -1 else -1
+    val unitBmp by produceState<Bitmap?>(null, unitName, unitTeam, RwUnitHub.rev) {
+        value = withContext(Dispatchers.IO) {
+            if (unitName.isEmpty()) null
+            else {
+                val spec = try { RwUnitCatalog.find(ctx, unitName) } catch (_: Throwable) { null }
+                if (spec == null) null
+                else try { RwUnitCatalog.sprite(ctx, spec, unitTeam) } catch (_: Throwable) { null }
+            }
+        }
+    }
+    val unitImg = remember(unitBmp) { unitBmp?.asImageBitmap() }
+    val badgeFill = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val badgeStroke = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6000000.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
     Box(
         Modifier.size(EpLayout.btn)
             .epButtonSurface(Ep.Panel2, RoundedCornerShape(2.dp), 4.dp)
@@ -712,6 +746,51 @@ private fun MapTileCell(
             val availW = size.width
             val availH = size.height
             if (availW <= 0f || availH <= 0f) return@Canvas
+            val nc = drawContext.canvas.nativeCanvas
+            val uimg = unitImg
+            if (uimg != null) {
+                // 单位地块: 等比 fit 真实实体精灵(不拉伸)
+                val bw = uimg.width.coerceAtLeast(1)
+                val bh = uimg.height.coerceAtLeast(1)
+                val us = minOf(availW / bw.toFloat(), availH / bh.toFloat())
+                val uw = (bw * us).roundToInt().coerceAtLeast(1)
+                val uh = (bh * us).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    uimg,
+                    dstOffset = IntOffset(
+                        ((availW - uw) * 0.5f).roundToInt(),
+                        ((availH - uh) * 0.5f).roundToInt()
+                    ),
+                    dstSize = IntSize(uw, uh),
+                    filterQuality = FilterQuality.Low
+                )
+                // 队伍 id 小徽标(左下角): 队伍色圆底 + 数字 teamId, 半径≈格 0.16 倍, 不遮挡单位
+                if (unitTeam in 0 until RwUnitCatalog.TEAM_COUNT) {
+                    val teamArgb = RwUnitCatalog.teamColor(unitTeam)
+                    val r = (minOf(availW, availH) * 0.16f).coerceIn(2f, 14f)
+                    val bx = r + 1f
+                    val by = availH - r - 1f
+                    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = teamArgb }
+                    nc.drawCircle(bx, by, r, fill)
+                    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xE6000000.toInt()
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1f
+                    }
+                    nc.drawCircle(bx, by, r, ring)
+                    val fontPx = r * 1.25f
+                    badgeFill.textSize = fontPx
+                    badgeStroke.textSize = fontPx
+                    badgeStroke.strokeWidth = (fontPx * 0.16f).coerceAtLeast(1f)
+                    badgeFill.color = rwTeamTextColor(teamArgb).toArgb()
+                    val fm = badgeFill.fontMetrics
+                    val baseY = by - (fm.ascent + fm.descent) * 0.5f
+                    val label = unitTeam.toString()
+                    nc.drawText(label, bx, baseY, badgeStroke)
+                    nc.drawText(label, bx, baseY, badgeFill)
+                }
+                return@Canvas
+            }
             // 等比放入格子, 像素图用最近邻采样
             val scale = minOf(availW / tileW.toFloat(), availH / tileH.toFloat())
             val dstW = (tileW * scale).roundToInt().coerceAtLeast(1)
@@ -735,7 +814,6 @@ private fun MapTileCell(
                 autoStroke.strokeWidth = (fontPx * 0.14f).coerceAtLeast(1.5f)
                 val fm = autoFill.fontMetrics
                 val baseY = availH * 0.5f - (fm.ascent + fm.descent) * 0.5f
-                val nc = drawContext.canvas.nativeCanvas
                 nc.drawText("AUTO", availW * 0.5f, baseY, autoStroke)
                 nc.drawText("AUTO", availW * 0.5f, baseY, autoFill)
             }

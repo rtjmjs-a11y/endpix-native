@@ -260,6 +260,16 @@ object TilePropCatalog {
 
     fun unitName(raw: String): String? = unitNames[raw.trim()]
 
+    /** 忽略大小写/首尾空白查单位中文名(INI/TSX 名称大小写常不一致). */
+    fun unitNameCI(raw: String): String? {
+        val k = raw.trim()
+        if (k.isEmpty()) return null
+        unitNames[k]?.let { return it }
+        val lk = k.lowercase()
+        unitNames.entries.firstOrNull { it.key.lowercase() == lk }?.let { return it.value }
+        return null
+    }
+
     /** 单位挑选列表: (内部代码, 中文名), 按中文名排序. */
     val unitOptions: List<Pair<String, String>> by lazy {
         unitNames.entries.map { it.key to it.value }.sortedWith(compareBy({ it.second }, { it.first }))

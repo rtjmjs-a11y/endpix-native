@@ -24,6 +24,13 @@ data class MapClip(
     val layers: List<MapClipLayer>,
 )
 
+/** Units 层 Base64 空图像单位地块池: 图集中一段透明连续行(row 起 rows 行, 每行 cols 个). */
+data class UnitPool(
+    val row: Int,
+    val cols: Int,
+    val rows: Int,
+)
+
 /** 最近加载过的安装包/文件夹快捷路径. */
 data class RecentLoad(val name: String, val uri: String, val folder: Boolean, val pinned: Boolean = false)
 
@@ -57,6 +64,8 @@ data class MapTabInfo(
     // 组装块·额外地块集列表(JSON) + 当前启用 id
     var extraTilesetsJson: String = "",
     var extraTilesetEnabledId: Int = -1,
+    // Units 层 Base64 空图像单位地块池(JSON: [{row,cols,rows},...]); 不进入地块集块列表
+    var unitPoolJson: String = "",
     // 草稿工作区各自独立的尺寸(格): 平铺化 / 组装块, 与当前地图尺寸完全独立
     var draftTilingW: Int = 32,
     var draftTilingH: Int = 32,
@@ -352,6 +361,10 @@ object MapHub {
     var tsTileProps by mutableStateOf<Map<Int, List<TsTileProp>>>(emptyMap())
     // 当前地图的用户自定义地块属性表(原版 TSX 保持只读, 自定义属性可编辑)
     var tsCustomTileProps by mutableStateOf<Map<Int, List<TsTileProp>>>(emptyMap())
+    // Units 层 Base64 单位地块池版本(增池/重载时递增)
+    var unitPoolsRev by mutableIntStateOf(0)
+    // 选中单位后由 MainActivity 分配 Base64 地块并切换到 Units 层
+    var onPickUnit: ((String, Int) -> Unit)? = null
 
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
@@ -1863,6 +1876,136 @@ object MapHub {
         tsCustomTileProps = TileTsProps.fromJson(raw)
     }
 
+    // ---- Units 层 / Base64 空图像单位地块 ----
+
+    /** 当前地图的 Units 瓦片层下标(优先精确 Units, 其次名称含 unit 的普通图层); 没有返回 -1. */
+    fun unitsLayerIndex(): Int {
+        val meta = layerMeta
+        val exact = meta.indexOfFirst { it.type == 0 && it.name.equals("Units", true) }
+        if (exact >= 0) return exact
+        return meta.indexOfFirst { it.type == 0 && it.name.contains("unit", true) }
+    }
+
+    fun parseUnitPools(raw: String?): List<UnitPool> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<UnitPool>(arr.length())
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val row = j.optInt("row", -1)
+                val cols = j.optInt("cols", 0)
+                val rows = j.optInt("rows", 0)
+                if (row >= 0 && cols > 0 && rows > 0) out.add(UnitPool(row, cols, rows))
+            }
+            out
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    fun unitPoolsToJson(list: List<UnitPool>): String {
+        if (list.isEmpty()) return ""
+        val arr = JSONArray()
+        for (p in list) {
+            arr.put(JSONObject().apply {
+                put("row", p.row); put("cols", p.cols); put("rows", p.rows)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun unitPools(): List<UnitPool> = parseUnitPools(activeTab()?.unitPoolJson)
+
+    fun addUnitPool(pool: UnitPool) {
+        val tab = activeTab() ?: return
+        val next = unitPools().toMutableList()
+        next.add(pool)
+        tab.unitPoolJson = unitPoolsToJson(next)
+        unitPoolsRev++
+        saveNow()
+    }
+
+    /** 当前地图全部单位地块池占用的 tileId(1-based, 按当前图集列数计算). */
+    fun unitPoolIds(): IntArray {
+        val pools = unitPools()
+        if (pools.isEmpty() || tsCols <= 0) return IntArray(0)
+        val out = ArrayList<Int>()
+        val cols = tsCols
+        for (p in pools) {
+            for (r in 0 until p.rows) {
+                val base = (p.row + r) * cols
+                for (c in 0 until p.cols) out.add(base + c + 1)
+            }
+        }
+        return out.toIntArray()
+    }
+
+    /** tileId 的 TSX 单位属性: (unit/customUnit 名称, team id; none/缺失为 -1). */
+    fun unitTileEntity(tileId: Int): Pair<String, Int>? {
+        if (tileId <= 0) return null
+        val props = TileTsProps.combined(tsTileProps[tileId], tsCustomTileProps[tileId])
+        if (props.isEmpty()) return null
+        var unit = ""
+        var team = -1
+        for (p in props) {
+            val n = p.name.trim()
+            val v = p.value.trim()
+            if (n.equals("unit", true) || n.equals("customUnit", true)) {
+                if (v.isNotEmpty()) unit = v
+            } else if (n.equals("team", true)) {
+                team = if (v.equals("none", true)) -1 else (v.toIntOrNull() ?: -1)
+            }
+        }
+        if (unit.isEmpty()) return null
+        return unit to team
+    }
+
+    private var transpCacheBmp: Bitmap? = null
+    private val transpCache = HashMap<Int, Boolean>()
+
+    /** 该地块在图集中的图像是否全透明(空图像单位地块/空块). */
+    fun isTileTransparent(tileId: Int): Boolean {
+        val bmp = tileset ?: return true
+        if (bmp !== transpCacheBmp) { transpCache.clear(); transpCacheBmp = bmp }
+        transpCache[tileId]?.let { return it }
+        val cols = tsCols; val tw = tsTileW; val th = tsTileH
+        if (tileId <= 0 || cols <= 0 || tw <= 0 || th <= 0) return true
+        val z = tileId - 1
+        val sx = tsMargin.coerceAtLeast(0) + (z % cols) * (tw + tsSpacing.coerceAtLeast(0))
+        val sy = tsMargin.coerceAtLeast(0) + (z / cols) * (th + tsSpacing.coerceAtLeast(0))
+        var empty = true
+        if (sx >= 0 && sy >= 0 && sx + tw <= bmp.width && sy + th <= bmp.height) {
+            val px = IntArray(tw * th)
+            try {
+                bmp.getPixels(px, 0, tw, sx, sy, tw, th)
+                for (v in px) if ((v ushr 24) >= 8) { empty = false; break }
+            } catch (_: Throwable) { empty = true }
+        }
+        transpCache[tileId] = empty
+        return empty
+    }
+
+    /** 是否为需要叠画真实单位实体的地图地块(有 unit/customUnit 属性且地块图像为空). */
+    fun isUnitEntityTile(tileId: Int): Boolean =
+        unitTileEntity(tileId) != null && isTileTransparent(tileId)
+
+    /** 给 Base64 空图像单位地块写入默认 TSX 属性: unit + team. */
+    fun assignUnitTileProps(tileId: Int, unitName: String, teamId: Int) {
+        if (tileId <= 0 || unitName.isBlank()) return
+        val tab = activeTab() ?: return
+        val m = LinkedHashMap(tsTileProps)
+        m[tileId] = listOf(
+            TsTileProp("unit", unitName),
+            TsTileProp("team", if (teamId < 0) "none" else teamId.toString()),
+        )
+        tab.tilePropsJson = TileTsProps.toJson(m)
+        tsTileProps = m
+        saveNow()
+    }
+
+    fun requestPickUnit(unitName: String, teamId: Int) {
+        onPickUnit?.invoke(unitName.trim(), teamId)
+    }
+
     /** 把当前地图标签的 TSX 地块属性序列化为 TMX 模板元数据用字符串. */
     fun currentTilePropsJson(): String = activeTab()?.tilePropsJson ?: ""
 
@@ -3179,6 +3322,7 @@ object MapHub {
                 put("assembled", t.assembledJson)
                 put("extraTs", t.extraTilesetsJson)
                 put("extraTsOn", t.extraTilesetEnabledId)
+                put("upools", t.unitPoolJson)
                 put("dTilingW", t.draftTilingW); put("dTilingH", t.draftTilingH)
                 put("dAssembleW", t.draftAssembleW); put("dAssembleH", t.draftAssembleH)
                 put("vz", t.viewZ); put("vx", t.viewX); put("vy", t.viewY)
@@ -3221,6 +3365,7 @@ object MapHub {
                     assembledJson = j.optString("assembled", ""),
                     extraTilesetsJson = j.optString("extraTs", ""),
                     extraTilesetEnabledId = j.optInt("extraTsOn", -1),
+                    unitPoolJson = j.optString("upools", ""),
                     draftTilingW = j.optInt("dTilingW", 32),
                     draftTilingH = j.optInt("dTilingH", 32),
                     draftAssembleW = j.optInt("dAssembleW", 32),
