@@ -805,7 +805,11 @@ void stampLine(Canvas& c, int x0, int y0, int x1, int y1, int radius, uint32_t a
 
     const int dx = x1 - x0, dy = y1 - y0;
     const float len = std::sqrt((float)dx * dx + (float)dy * dy);
-    const int steps = (int)(len / std::max(1.0f, radius * 0.5f)) + 1;
+    // 圆章间距: 大笔径时旧步长 radius*0.5 会在斜线边缘留下肉眼可见的波浪缺口
+    // (弦高 s²/(8r) > 0.5px); 限制弦高 <=0.5px → s <= 2*sqrt(r), 小笔径保持原步长
+    const float gap = (radius <= 0) ? 1.0f
+        : std::max(1.0f, std::min(radius * 0.5f, 2.0f * std::sqrt((float)radius)));
+    const int steps = (int)(len / gap) + 1;
     for (int i = 0; i <= steps; i++) {
         const float t = (float)i / steps;
         stampCircle(c, (int)std::lround(x0 + dx * t), (int)std::lround(y0 + dy * t), radius, argb, erase, buildup);
