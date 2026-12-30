@@ -144,11 +144,15 @@ data class TilingObject(
     val previewReady: Boolean get() = outerSet && innerSet
 }
 
-/** 中心地块类型: 多个中心定义地块(tileId)合并为同一地块类型, 供平铺外八/内四衔接匹配. */
+/**
+ * 平铺单位类型(面板名「中心地块类型」): 以平铺对象周围外八+内四角色地块作为单位(unitIds)匹配;
+ * 中间地块(tileIds)只是平铺绘制工具, 可以为相同地块, 使用时视为平铺周围单位.
+ */
 data class CenterType(
     val id: Int,
     val name: String = "",
-    val tileIds: List<Int> = emptyList(),
+    val tileIds: List<Int> = emptyList(),   // 中间地块(绘制工具)
+    val unitIds: List<Int> = emptyList(),   // 周围外八+内四角色地块(平铺单位)
 )
 
 /** 自动生成平铺结果: 对象总数 / 地块类型总数 / 新建对象数 / 新建类型数. */
@@ -796,6 +800,8 @@ object MapHub {
         val out = ArrayList<Int>()
         out.add(0)
         var count = 0
+        // 平铺单位: 各类型使用的外八+内四角色地块(来自平铺对象; 类型自身 unitIds 也会带上)
+        val unitsByType = HashMap<Int, LinkedHashSet<Int>>()
         for (o in tilingObjects) {
             if (!o.outerSet && !o.innerSet) continue
             if (o.gridCols > 0 && o.gridRows > 0) continue
@@ -808,14 +814,30 @@ object MapHub {
             out.add(o.outerType)
             out.add(o.innerType)
             count++
+            if (o.innerType > 0) {
+                val roles = tilingRoleTileIds(o)
+                val set = unitsByType.getOrPut(o.innerType) { LinkedHashSet() }
+                for (ri in 1 until roles.size) {
+                    val tid = roles[ri]
+                    if (tid > 0) set.add(tid)
+                }
+            }
         }
         out[0] = count
-        // 中心地块类型: [typeCount, (typeId, tileCount, tileIds...)*]
+        // 类型: [typeCount, (typeId, toolCount, toolIds..., unitCount, unitIds...)*]
+        // toolIds=中间地块(绘制工具), unitIds=周围外八+内四角色地块(平铺单位)
         out.add(centerTypes.size)
         for (ct in centerTypes) {
             out.add(ct.id)
-            out.add(ct.tileIds.size)
-            for (tid in ct.tileIds) out.add(tid)
+            val tools = LinkedHashSet<Int>()
+            for (v in ct.tileIds) if (v > 0) tools.add(v)
+            out.add(tools.size)
+            for (v in tools) out.add(v)
+            val units = LinkedHashSet<Int>()
+            for (v in ct.unitIds) if (v > 0) units.add(v)
+            unitsByType[ct.id]?.let { units.addAll(it) }
+            out.add(units.size)
+            for (v in units) out.add(v)
         }
         return out.toIntArray()
     }
@@ -1549,7 +1571,19 @@ object MapHub {
             centerTiles.getOrPut(inner) { LinkedHashSet() }.add(infos[i].centerId)
         }
 
-        // ---- 图像去重: 精确像素哈希 + 合并集同图像分组(中心地块类型只能是完全一样的地块) ----
+        // 平铺单位 = 周围外八+内四角色地块(不含中心); 中心只是绘制工具, 可为相同地块
+        val terrainUnits = HashMap<String, LinkedHashSet<Int>>()
+        for (i in infos.indices) {
+            val (_, inner) = orientation[i]!!
+            val ids = infos[i].ids
+            val set = terrainUnits.getOrPut(inner) { LinkedHashSet() }
+            for (ri in 1 until roleLocals.size) {
+                val tid = ids.getOrElse(roleLocals[ri]) { 0 }
+                if (tid > 0) set.add(tid)
+            }
+        }
+
+        // ---- 图像去重: 精确像素哈希 + 合并集同图像分组(中间工具地块保持完全一样图像) ----
         val bmp = tileset
         val pxBuf = IntArray(tsTileW * tsTileH)
         val hashCache = HashMap<Int, Long?>()
@@ -1614,12 +1648,13 @@ object MapHub {
             val ids = (centerIdsForType[name] ?: centerTiles[name]?.toList() ?: emptyList())
                 .ifEmpty { centerTiles[name]?.toList() ?: emptyList() }
             val existing = oldAutoByName[name] ?: oldTypesByName[name]
+            val unitIds = terrainUnits[name]?.toList() ?: emptyList()
             if (existing != null) {
-                newTypes.add(CenterType(existing.id, name, ids))
+                newTypes.add(CenterType(existing.id, name, ids, unitIds))
                 typeIdByName[name] = existing.id
             } else {
                 val id = nextTypeId++
-                newTypes.add(CenterType(id, name, ids))
+                newTypes.add(CenterType(id, name, ids, unitIds))
                 typeIdByName[name] = id
                 createdTypes++
             }
@@ -2650,6 +2685,7 @@ object MapHub {
             arr.put(JSONObject().apply {
                 put("id", ct.id); put("name", ct.name)
                 put("ids", JSONArray().apply { for (v in ct.tileIds) put(v) })
+                put("unitIds", JSONArray().apply { for (v in ct.unitIds) put(v) })
             })
         }
         return arr.toString()
@@ -2670,7 +2706,13 @@ object MapHub {
                     val v = ia.optInt(k, 0)
                     if (v > 0) ids.add(v)
                 }
-                out.add(CenterType(id, j.optString("name", ""), ids))
+                val ua = j.optJSONArray("unitIds") ?: JSONArray()
+                val units = ArrayList<Int>(ua.length())
+                for (k in 0 until ua.length()) {
+                    val v = ua.optInt(k, 0)
+                    if (v > 0) units.add(v)
+                }
+                out.add(CenterType(id, j.optString("name", ""), ids, units))
             }
             out
         } catch (_: Throwable) { emptyList() }
@@ -2977,7 +3019,10 @@ object MapHub {
         }
         for (i in centerTypes.indices) {
             val ct = centerTypes[i]
-            centerTypes[i] = ct.copy(tileIds = ct.tileIds.map { rid(it) })
+            centerTypes[i] = ct.copy(
+                tileIds = ct.tileIds.map { rid(it) },
+                unitIds = ct.unitIds.map { rid(it) }
+            )
         }
         selectedTile = rid(selectedTile)
         quickRailIds = quickRailIds.map { rid(it) }

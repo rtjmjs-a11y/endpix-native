@@ -488,7 +488,9 @@ public:
         mapTilingVisualDirty_.store(true);
         redrawReq_.store(true);
     }
-    // 地图自动拼接配置: flat=[count,(tplIdx,layerIndex,flags)*]; flags bit0=外八已设, bit1=内四已设
+    // 地图自动拼接配置: flat=[count,(tplIdx,layerIndex,flags,outerType,innerType)*,
+    // typeCount,(typeId,toolCount,toolIds...,unitCount,unitIds...)*];
+    // flags bit0=外八已设, bit1=内四已设; toolIds=中间地块(绘制工具), unitIds=周围外八+内四角色地块(平铺单位)
     void mapSetTilingMapConfigs(std::vector<int>&& flat) {
         std::lock_guard<std::mutex> lk(tilingMu_);
         mapTilingMapCfg_ = std::move(flat);
@@ -1221,6 +1223,7 @@ private:
     // 地图真实图层: 用中间地块绘画/擦除时, 在局部 3×3 按平铺对象模板自动拼接 13 块衔接
     bool mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tplOut, bool& innerOut);
     bool mapTilingIsCenterTile(uint32_t id);
+    bool mapTilingIsUnitTile(uint32_t id);
     void mapTilingAutoLocal(int layer, int cx, int cy);
     // 自动平铺: 重算 (x,y) 及其邻域, 选择与 8 邻域匹配的 Wang 瓦片
     void mapAutoTileRect(int layer, int x0, int y0, int x1, int y1);

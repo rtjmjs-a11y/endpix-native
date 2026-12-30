@@ -1880,6 +1880,136 @@ static bool tilingIsInnerRole(const Engine::TilingTemplate& t, uint32_t id) {
            id == t.atLocal(18) || id == t.atLocal(20);
 }
 
+// 平铺单位类型: tools=中间地块(绘制工具), units=周围外八+内四角色地块(平铺单位)
+struct TilingTypeDef {
+    int id = -1;
+    std::vector<uint32_t> tools;
+    std::vector<uint32_t> units;
+};
+
+static void tilingParseTypes(const std::vector<int>& cfg, int count,
+                             std::vector<TilingTypeDef>& types) {
+    types.clear();
+    if (cfg.empty() || count < 0) return;
+    size_t p = 1 + (size_t)count * 5;
+    if (p >= cfg.size()) return;
+    const int tc = cfg[p++];
+    for (int t = 0; t < tc && p < cfg.size(); t++) {
+        TilingTypeDef ty;
+        ty.id = cfg[p++];
+        if (p >= cfg.size()) break;
+        const int nt = cfg[p++];
+        for (int k = 0; k < nt && p < cfg.size(); k++) {
+            const int v = cfg[p++];
+            if (v > 0) ty.tools.push_back((uint32_t)v);
+        }
+        if (p >= cfg.size()) { types.push_back(std::move(ty)); break; }
+        const int nu = cfg[p++];
+        for (int k = 0; k < nu && p < cfg.size(); k++) {
+            const int v = cfg[p++];
+            if (v > 0) ty.units.push_back((uint32_t)v);
+        }
+        types.push_back(std::move(ty));
+    }
+}
+
+static int tilingTypeOfUnit(const std::vector<TilingTypeDef>& types, uint32_t id) {
+    if (!id) return -1;
+    for (const auto& ty : types) {
+        for (uint32_t x : ty.units) if (x == id) return ty.id;
+    }
+    return -1;
+}
+
+// 模板周围 12 角色(外八+内四, 不含中心 local4)是否包含该瓦片
+static bool tilingSurroundHas(const Engine::TilingTemplate& t, uint32_t id) {
+    if (!id) return false;
+    static const int kSur[12] = {0, 1, 2, 3, 5, 6, 7, 8, 12, 14, 18, 20};
+    for (int r : kSur) if (t.atLocal(r) == id) return true;
+    return false;
+}
+
+// 中间工具地块候选类型: CenterType 的 tools + 各模板 local4; 同层优先
+static void tilingToolCandidates(const std::vector<TilingTypeDef>& types,
+                                 const std::vector<Engine::TilingTemplate>& tpls,
+                                 const std::vector<int>& cfg, int count,
+                                 uint32_t id, int layer, std::vector<int>& out) {
+    out.clear();
+    if (!id) return;
+    for (const auto& ty : types) {
+        bool hit = false;
+        for (uint32_t x : ty.tools) if (x == id) { hit = true; break; }
+        if (hit && std::find(out.begin(), out.end(), ty.id) == out.end()) out.push_back(ty.id);
+    }
+    auto add = [&](int tid) {
+        if (tid >= 0 && std::find(out.begin(), out.end(), tid) == out.end()) out.push_back(tid);
+    };
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < count; k++) {
+            const int base = 1 + k * 5;
+            if (base + 4 >= (int)cfg.size()) break;
+            const int ti = cfg[base], lay = cfg[base + 1], inner = cfg[base + 4];
+            if (inner < 0) continue;
+            if (pass == 0 ? lay != layer : lay == layer) continue;
+            if (ti < 0 || ti >= (int)tpls.size()) continue;
+            const auto& t = tpls[(size_t)ti];
+            if (t.cols != 3 || t.rows < 7) continue;
+            if (t.atLocal(4) == id) add(inner);
+        }
+    }
+}
+
+// 周围角色地块 → 内部地形类型(模板 fallback, 不含中心 local4)
+static int tilingTypeOfSurround(const std::vector<Engine::TilingTemplate>& tpls,
+                                const std::vector<int>& cfg, int count,
+                                uint32_t id, int layer) {
+    if (!id) return -1;
+    for (int pass = 0; pass < 2; pass++) {
+        int best = -1, bestScore = -1;
+        for (int k = 0; k < count; k++) {
+            const int base = 1 + k * 5;
+            if (base + 4 >= (int)cfg.size()) break;
+            const int ti = cfg[base], lay = cfg[base + 1], inner = cfg[base + 4];
+            if (inner < 0) continue;
+            if (pass == 0 ? lay != layer : lay == layer) continue;
+            if (ti < 0 || ti >= (int)tpls.size()) continue;
+            const auto& t = tpls[(size_t)ti];
+            if (t.cols != 3 || t.rows < 7) continue;
+            if (!tilingSurroundHas(t, id)) continue;
+            const int score = (lay == layer) ? 2 : 1;
+            if (score > bestScore) { bestScore = score; best = inner; }
+        }
+        if (best >= 0) return best;
+    }
+    return -1;
+}
+
+// 类型规范中间地块(绘制/填充工具): 先取类型的 tools[0], 没有则取匹配模板 local4
+static uint32_t tilingCenterOfType(const std::vector<TilingTypeDef>& types,
+                                   const std::vector<Engine::TilingTemplate>& tpls,
+                                   const std::vector<int>& cfg, int count,
+                                   int typeId, int layer) {
+    if (typeId < 0) return 0u;
+    for (const auto& ty : types) {
+        if (ty.id == typeId && !ty.tools.empty()) return ty.tools[0];
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < count; k++) {
+            const int base = 1 + k * 5;
+            if (base + 4 >= (int)cfg.size()) break;
+            const int ti = cfg[base], lay = cfg[base + 1], inner = cfg[base + 4];
+            if (inner != typeId) continue;
+            if (pass == 0 ? lay != layer : lay == layer) continue;
+            if (ti < 0 || ti >= (int)tpls.size()) continue;
+            const auto& t = tpls[(size_t)ti];
+            if (t.cols != 3 || t.rows < 7) continue;
+            const uint32_t v = t.atLocal(4);
+            if (v) return v;
+        }
+    }
+    return 0u;
+}
+
 bool Engine::mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tplOut, bool& innerOut) {
     if (!id) return false;
     std::lock_guard<std::mutex> lk(tilingMu_);
@@ -1906,7 +2036,7 @@ bool Engine::mapTilingMapLookup(uint32_t id, int layer, bool centerOnly, int& tp
     return best >= 0;
 }
 
-// 中心地块类型: 是否某个类型组里选中的中心定义地块(用于触发真实地图自动平铺)
+// 中间工具地块(中心地块类型的 tools 或模板 local4)触发真实地图自动平铺
 bool Engine::mapTilingIsCenterTile(uint32_t id) {
     if (!id) return false;
     std::lock_guard<std::mutex> lk(tilingMu_);
@@ -1915,10 +2045,37 @@ bool Engine::mapTilingIsCenterTile(uint32_t id) {
     size_t p = 1 + (size_t)count * 5;
     if (p >= mapTilingMapCfg_.size()) return false;
     const int typeCount = mapTilingMapCfg_[p++];
-    for (int t = 0; t < typeCount && p + 1 < mapTilingMapCfg_.size(); t++) {
+    for (int t = 0; t < typeCount && p < mapTilingMapCfg_.size(); t++) {
         p++; // type id
+        if (p >= mapTilingMapCfg_.size()) break;
         const int n = mapTilingMapCfg_[p++];
         for (int k = 0; k < n && p < mapTilingMapCfg_.size(); k++) {
+            if ((uint32_t)mapTilingMapCfg_[p++] == id) return true;
+        }
+        if (p >= mapTilingMapCfg_.size()) break;
+        const int nu = mapTilingMapCfg_[p++];
+        p = std::min(mapTilingMapCfg_.size(), p + (size_t)(nu > 0 ? nu : 0));
+    }
+    return false;
+}
+
+// 周围外八+内四角色地块(平铺单位) 是否属于某个平铺单位类型
+bool Engine::mapTilingIsUnitTile(uint32_t id) {
+    if (!id) return false;
+    std::lock_guard<std::mutex> lk(tilingMu_);
+    if (mapTilingMapCfg_.empty()) return false;
+    const int count = mapTilingMapCfg_[0];
+    size_t p = 1 + (size_t)count * 5;
+    if (p >= mapTilingMapCfg_.size()) return false;
+    const int typeCount = mapTilingMapCfg_[p++];
+    for (int t = 0; t < typeCount && p < mapTilingMapCfg_.size(); t++) {
+        p++; // type id
+        if (p >= mapTilingMapCfg_.size()) break;
+        const int nt = mapTilingMapCfg_[p++];
+        p = std::min(mapTilingMapCfg_.size(), p + (size_t)(nt > 0 ? nt : 0));
+        if (p >= mapTilingMapCfg_.size()) break;
+        const int nu = mapTilingMapCfg_[p++];
+        for (int k = 0; k < nu && p < mapTilingMapCfg_.size(); k++) {
             if ((uint32_t)mapTilingMapCfg_[p++] == id) return true;
         }
     }
@@ -1942,9 +2099,7 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
     if (cfg.empty()) return;
     const int count = cfg[0];
     struct MCfg { int tpl, layer, flags, outerType, innerType; };
-    struct MType { int id; std::vector<uint32_t> ids; };
     std::vector<MCfg> cfgs;
-    std::vector<MType> types;
     {
         size_t p = 1;
         for (int k = 0; k < count && p + 4 < cfg.size(); k++) {
@@ -1954,51 +2109,62 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
             cfgs.push_back(c);
             p += 5;
         }
-        if (p < cfg.size()) {
-            const int tc = cfg[p++];
-            for (int t = 0; t < tc && p + 1 < cfg.size(); t++) {
-                MType ty;
-                ty.id = cfg[p++];
-                const int n = cfg[p++];
-                for (int k = 0; k < n && p < cfg.size(); k++) {
-                    ty.ids.push_back((uint32_t)cfg[p++]);
-                }
-                types.push_back(std::move(ty));
-            }
-        }
     }
+    std::vector<TilingTypeDef> types;
+    tilingParseTypes(cfg, count, types);
     auto tplOfCfg = [&](const MCfg& c) -> const TilingTemplate* {
         if (c.tpl < 0 || c.tpl >= (int)tpls.size()) return nullptr;
         const auto& t = tpls[(size_t)c.tpl];
         if (t.cols != 3 || t.rows < 7) return nullptr;
         return &t;
     };
-    // 地块类型识别: 先按中心类型组匹配; 否则按含该角色瓦片的平铺对象内部类型匹配
-    auto typeOfId = [&](uint32_t id) -> int {
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    // 平铺单位识别: 优先周围外八+内四角色(unitIds/模板周围角色); 中心工具不作为自身单位
+    auto rawType = [&](uint32_t id) -> int {
         if (!id) return -1;
-        for (const auto& ty : types) {
-            for (uint32_t x : ty.ids) if (x == id) return ty.id;
-        }
-        for (const auto& c : cfgs) {
-            if (c.layer >= 0 && c.layer != layer) continue;
-            if (c.innerType < 0) continue;
-            const auto* t = tplOfCfg(c);
-            if (t && tilingIdInTpl(*t, id)) return c.innerType;
-        }
-        for (const auto& c : cfgs) {
-            if (c.innerType < 0) continue;
-            const auto* t = tplOfCfg(c);
-            if (t && tilingIdInTpl(*t, id)) return c.innerType;
-        }
-        return -1;
+        const int ut = tilingTypeOfUnit(types, id);
+        if (ut >= 0) return ut;
+        return tilingTypeOfSurround(tpls, cfg, count, id, layer);
     };
-    // 规范中心地块: 中心类型组内第一块(自动生成时保证同图像)
-    auto centerOfType = [&](int typeId) -> uint32_t {
-        if (typeId < 0) return 0u;
-        for (const auto& ty : types) {
-            if (ty.id == typeId) return ty.ids.empty() ? 0u : ty.ids[0];
+    auto typeAt = [&](uint32_t id, int x, int y) -> int {
+        if (!id) return -1;
+        const int rt = rawType(id);
+        if (rt >= 0) return rt;
+        std::vector<int> cands;
+        tilingToolCandidates(types, tpls, cfg, count, id, layer, cands);
+        if (cands.empty()) return -1;
+        if (cands.size() == 1) return cands[0];
+        // 多类型共用同一中间工具地块: 用周围单位类型匹配 innerType=cand / outerType=邻居
+        int nraw[8];
+        for (int i = 0; i < 8; i++) {
+            const int nx = x + dx[i], ny = y + dy[i];
+            nraw[i] = -1;
+            if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+            const uint32_t nid = mapDoc_.get(layer, nx, ny);
+            if (!nid) continue;
+            int nt = rawType(nid);
+            if (nt < 0) {
+                std::vector<int> ncs;
+                tilingToolCandidates(types, tpls, cfg, count, nid, layer, ncs);
+                if (!ncs.empty()) nt = ncs[0];
+            }
+            nraw[i] = nt;
         }
-        return 0u;
+        int best = cands[0], bestScore = -1;
+        for (int cand : cands) {
+            int sc = 0;
+            for (const auto& c : cfgs) {
+                if (c.innerType != cand || !tplOfCfg(c)) continue;
+                if (c.layer == layer) sc += 3;
+                for (int i = 0; i < 8; i++) if (nraw[i] >= 0 && c.outerType == nraw[i]) sc += 5;
+            }
+            if (sc > bestScore) { bestScore = sc; best = cand; }
+        }
+        return best;
+    };
+    auto centerOfType = [&](int typeId) -> uint32_t {
+        return tilingCenterOfType(types, tpls, cfg, count, typeId, layer);
     };
     auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
         if (!id) return false;
@@ -2015,8 +2181,6 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
         }
         return bestScore >= 0;
     };
-    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
-    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
     bool changed = false;
     for (int oy = -1; oy <= 1; oy++) {
         for (int ox = -1; ox <= 1; ox++) {
@@ -2024,12 +2188,12 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
             if (x < 0 || y < 0 || x >= mw || y >= mh) continue;
             const uint32_t cur = mapDoc_.get(layer, x, y);
             if (!cur) continue;
-            const int ownType = typeOfId(cur);
+            const int ownType = typeAt(cur, x, y);
             int ti = -1;
             bool innerOn = true;
             bool typeAware = false;
             if (ownType >= 0) {
-                // 邻居中心类型统计
+                // 邻居单位类型统计
                 int nt[8];
                 int extCount = 0;
                 int dominantType = ownType;
@@ -2037,12 +2201,10 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
                 int counts[64] = {0};
                 int idsOrder[8];
                 int orderN = 0;
-                const uint32_t nraw[8] = {0};
-                (void)nraw;
                 for (int i = 0; i < 8; i++) {
                     const int nx = x + dx[i], ny = y + dy[i];
                     if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nt[i] = -1; continue; }
-                    nt[i] = typeOfId(mapDoc_.get(layer, nx, ny));
+                    nt[i] = typeAt(mapDoc_.get(layer, nx, ny), nx, ny);
                     if (nt[i] >= 0 && nt[i] != ownType) {
                         extCount++;
                         int slot = -1;
@@ -2075,14 +2237,14 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
                 }
                 if (bestScore >= 0) {
                     if (extCount == 0) {
-                        // 同类内部/地图边缘: 用本类型纯中心地块(模板 local4 可能透明或异常)
+                        // 同类内部/地图边缘: 用本类型中间工具地块(中心只是绘制工具)
                         const uint32_t cc = centerOfType(ownType);
                         if (cc) {
                             if (cc != cur && mapDoc_.set(layer, x, y, cc)) changed = true;
                             continue;
                         }
                     } else if (bestOuter != dominantType) {
-                        // 没有与邻居地形匹配的衔接块: 不用错误外部地形覆盖, 回退本类型中心地块
+                        // 没有与邻居地形匹配的衔接块: 回退本类型中间工具地块
                         const uint32_t cc = centerOfType(ownType);
                         if (cc) {
                             if (cc != cur && mapDoc_.set(layer, x, y, cc)) changed = true;
@@ -2100,7 +2262,7 @@ void Engine::mapTilingAutoLocal(int layer, int cx, int cy) {
                     const int nx = x + dx[i], ny = y + dy[i];
                     if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) { nb[i] = false; continue; }
                     const uint32_t nid = mapDoc_.get(layer, nx, ny);
-                    nb[i] = nid && typeOfId(nid) == ownType;
+                    nb[i] = nid && typeAt(nid, nx, ny) == ownType;
                 }
             } else {
                 if (!lookupOld(cur, ti, innerOn)) continue;
@@ -2135,11 +2297,23 @@ int Engine::mapTilingApplyAll(int mode) {
     if (forced >= 0 && forced < (int)tpls.size() &&
         (tpls[(size_t)forced].cols != 3 || tpls[(size_t)forced].rows < 7)) forced = -1;
     std::unordered_map<uint32_t, int> idTpl;
+    // 平铺单位=周围外八+内四角色地块; 中间地块只是工具(与周围角色冲突时按周围单位)
+    static const int kSurLocals[12] = {0, 1, 2, 3, 5, 6, 7, 8, 12, 14, 18, 20};
     for (size_t ti = 0; ti < tpls.size(); ti++) {
         if (forced >= 0 && (int)ti != forced) continue;
         const TilingTemplate& t = tpls[ti];
         if (t.cols != 3 || t.rows < 7) continue;
-        for (uint32_t id : t.ids) if (id) idTpl.emplace(id, (int)ti);
+        for (int r : kSurLocals) {
+            const uint32_t id = t.atLocal(r);
+            if (id) idTpl.emplace(id, (int)ti);
+        }
+    }
+    for (size_t ti = 0; ti < tpls.size(); ti++) {
+        if (forced >= 0 && (int)ti != forced) continue;
+        const TilingTemplate& t = tpls[ti];
+        if (t.cols != 3 || t.rows < 7) continue;
+        const uint32_t c = t.atLocal(4);
+        if (c) idTpl.emplace(c, (int)ti);
     }
     if (idTpl.empty()) return 0;
     // mode: 0=完整(按内角开关) 1=外八角处理(不含内角) 2=内四角处理(仅改内角格)
@@ -2200,9 +2374,7 @@ int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
     if (cfg.empty() || tpls.empty()) return 0;
     const int count = cfg[0];
     struct MCfg { int tpl, layer, flags, outerType, innerType; };
-    struct MType { int id; std::vector<uint32_t> ids; };
     std::vector<MCfg> cfgs;
-    std::vector<MType> types;
     {
         size_t p = 1;
         for (int k = 0; k < count && p + 4 < cfg.size(); k++) {
@@ -2212,58 +2384,45 @@ int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
             cfgs.push_back(c);
             p += 5;
         }
-        if (p < cfg.size()) {
-            const int tc = cfg[p++];
-            for (int t = 0; t < tc && p + 1 < cfg.size(); t++) {
-                MType ty;
-                ty.id = cfg[p++];
-                const int n = cfg[p++];
-                for (int k = 0; k < n && p < cfg.size(); k++) {
-                    ty.ids.push_back((uint32_t)cfg[p++]);
-                }
-                types.push_back(std::move(ty));
-            }
-        }
     }
+    std::vector<TilingTypeDef> types;
+    tilingParseTypes(cfg, count, types);
     auto tplOfCfg = [&](const MCfg& c) -> const TilingTemplate* {
         if (c.tpl < 0 || c.tpl >= (int)tpls.size()) return nullptr;
         const auto& t = tpls[(size_t)c.tpl];
         if (t.cols != 3 || t.rows < 7) return nullptr;
         return &t;
     };
+    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    // 单位识别: 优先周围外八+内四角色(平铺单位); 中心工具不作为自身单位
     std::unordered_map<uint32_t, int> idType;
     for (const auto& ty : types) {
-        for (uint32_t x : ty.ids) idType.emplace(x, ty.id);
+        for (uint32_t x : ty.units) idType.emplace(x, ty.id);
     }
+    static const int kSurLocals[12] = {0, 1, 2, 3, 5, 6, 7, 8, 12, 14, 18, 20};
+    auto addTplSurround = [&](const MCfg& c) {
+        if (c.innerType < 0) return;
+        const auto* t = tplOfCfg(c);
+        if (!t) return;
+        for (int r : kSurLocals) {
+            const uint32_t id = t->atLocal(r);
+            if (id && idType.find(id) == idType.end()) idType.emplace(id, c.innerType);
+        }
+    };
     for (const auto& c : cfgs) {
         if (c.layer >= 0 && c.layer != layer) continue;
-        if (c.innerType < 0) continue;
-        const auto* t = tplOfCfg(c);
-        if (!t) continue;
-        for (uint32_t id : t->ids) {
-            if (id && idType.find(id) == idType.end()) idType.emplace(id, c.innerType);
-        }
+        addTplSurround(c);
     }
-    for (const auto& c : cfgs) {
-        if (c.innerType < 0) continue;
-        const auto* t = tplOfCfg(c);
-        if (!t) continue;
-        for (uint32_t id : t->ids) {
-            if (id && idType.find(id) == idType.end()) idType.emplace(id, c.innerType);
-        }
-    }
-    auto typeOfId = [&](uint32_t id) -> int {
+    for (const auto& c : cfgs) addTplSurround(c);
+    // 中心工具地块(允许相同/共用)按对象周围单位解析: 类型 tools + 模板 local4
+    auto typeOfRaw = [&](uint32_t id) -> int {
         if (!id) return -1;
         auto it = idType.find(id);
         return it == idType.end() ? -1 : it->second;
     };
-    // 规范中心地块: 中心类型组内第一块(自动生成时保证同图像)
     auto centerOfType = [&](int typeId) -> uint32_t {
-        if (typeId < 0) return 0u;
-        for (const auto& ty : types) {
-            if (ty.id == typeId) return ty.ids.empty() ? 0u : ty.ids[0];
-        }
-        return 0u;
+        return tilingCenterOfType(types, tpls, cfg, count, typeId, layer);
     };
     auto lookupOld = [&](uint32_t id, int& tplOut, bool& innerOut) -> bool {
         if (!id) return false;
@@ -2282,24 +2441,60 @@ int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
     };
     const int n = mw * mh;
     std::vector<uint32_t> orig((size_t)n, 0);
+    std::vector<int> rawTypes((size_t)n, -1);
     std::vector<int> ownTypes((size_t)n, -1);
     for (int y = 0; y < mh; y++) {
         for (int x = 0; x < mw; x++) {
             const int i = y * mw + x;
             orig[(size_t)i] = mapDoc_.get(layer, x, y);
-            ownTypes[(size_t)i] = typeOfId(orig[(size_t)i]);
+            rawTypes[(size_t)i] = typeOfRaw(orig[(size_t)i]);
         }
     }
-    static const int dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
-    static const int dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    for (int y = 0; y < mh; y++) {
+        for (int x = 0; x < mw; x++) {
+            const int i = y * mw + x;
+            if (rawTypes[(size_t)i] >= 0) { ownTypes[(size_t)i] = rawTypes[(size_t)i]; continue; }
+            const uint32_t id = orig[(size_t)i];
+            if (!id) continue;
+            std::vector<int> cands;
+            tilingToolCandidates(types, tpls, cfg, count, id, layer, cands);
+            if (cands.empty()) continue;
+            if (cands.size() == 1) { ownTypes[(size_t)i] = cands[0]; continue; }
+            int nraw[8];
+            for (int d = 0; d < 8; d++) {
+                const int nx = x + dx[d], ny = y + dy[d];
+                nraw[d] = -1;
+                if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+                const int ni = ny * mw + nx;
+                int nt = rawTypes[(size_t)ni];
+                if (nt < 0) {
+                    std::vector<int> ncs;
+                    tilingToolCandidates(types, tpls, cfg, count, orig[(size_t)ni], layer, ncs);
+                    if (!ncs.empty()) nt = ncs[0];
+                }
+                nraw[d] = nt;
+            }
+            int best = cands[0], bestScore = -1;
+            for (int cand : cands) {
+                int sc = 0;
+                for (const auto& c : cfgs) {
+                    if (c.innerType != cand || !tplOfCfg(c)) continue;
+                    if (c.layer == layer) sc += 3;
+                    for (int d = 0; d < 8; d++) if (nraw[d] >= 0 && c.outerType == nraw[d]) sc += 5;
+                }
+                if (sc > bestScore) { bestScore = sc; best = cand; }
+            }
+            ownTypes[(size_t)i] = best;
+        }
+    }
     int changed = 0;
     if (fillNothing && mapDoc_.tsCols > 0 && mapDoc_.tileW > 0 && mapDoc_.tileH > 0 &&
         (int)mapDoc_.atlas.size() >= mapDoc_.tsW * mapDoc_.tsH) {
         int nothingType = -1;
         for (const auto& ty : types) {
-            if (ty.ids.empty()) continue;
+            if (ty.tools.empty()) continue;
             bool allTrans = true;
-            for (uint32_t tid : ty.ids) {
+            for (uint32_t tid : ty.tools) {
                 if (!tid) continue;
                 const int z = (int)tid - 1;
                 const int c = z % mapDoc_.tsCols;
@@ -2352,7 +2547,6 @@ int Engine::mapTilingApplyRealLayer(int layer, bool fillNothing) {
             for (int i = 0; i < mw * mh; i++) {
                 if (fill[(size_t)i] < 0 && orig[(size_t)i] != 0 &&
                     opaqueOf(orig[(size_t)i]) * 4 < tileArea) {
-                    // 归属不明的稀疏透明占位(旧地图残留装饰/占位瓦片)同样按空缺补回
                     fill[(size_t)i] = nothingType;
                 }
             }
@@ -2620,7 +2814,7 @@ void Engine::mapPaintTile(int tx, int ty) {
     if (!scratch && tool == 0) {
         int tpl = -1; bool inner = false;
         mapAutoCenter = mapTilingMapLookup(id, l, true, tpl, inner) ||
-                        mapTilingIsCenterTile(id);
+                        mapTilingIsCenterTile(id) || mapTilingIsUnitTile(id);
     }
     bool any = false;
     int sminX = INT_MAX, sminY = INT_MAX, smaxX = INT_MIN, smaxY = INT_MIN;
@@ -2648,7 +2842,7 @@ void Engine::mapPaintTile(int tx, int ty) {
                     } else if (changed && tool == 1 && oldId) {
                         int tpl = -1; bool inner = false;
                         if (mapTilingMapLookup(oldId, l, false, tpl, inner) ||
-                            mapTilingIsCenterTile(oldId)) {
+                            mapTilingIsCenterTile(oldId) || mapTilingIsUnitTile(oldId)) {
                             mapTilingAutoLocal(l, px, py);
                         }
                     }
