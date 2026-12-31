@@ -4864,6 +4864,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.thumbRev = {
             try { if (started) nativeMapThumbRev() else 0 } catch (_: Throwable) { 0 }
         }
+        com.endpix.nativeapp.ui.MapInput.undoRev = {
+            try { if (started) nativeMapUndoCount() * 1009 + nativeMapRedoCount() else 0 } catch (_: Throwable) { 0 }
+        }
         com.endpix.nativeapp.ui.MapInput.layerAdd = { t -> if (started) nativeMapLayerAdd(t) }
         com.endpix.nativeapp.ui.MapInput.layerRemove = { l -> if (started) nativeMapLayerRemove(l) }
         com.endpix.nativeapp.ui.MapInput.layerMove = { a, b -> if (started) nativeMapLayerMove(a, b) }

@@ -132,6 +132,8 @@ object MapInput {
     // 导出用: 图层里查找指定 tile id 的位置 -> [count, x0,y0,id0, ...]
     var findTiles: ((Int, IntArray) -> IntArray?)? = null
     var thumbRev: (() -> Int)? = null
+    // 地图撤销/重做计数摘要(撤销重做后立刻变化; 单位叠层据此立即刷新, 避免撤销时单位闪现)
+    var undoRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
     // 触发器对象位置轻量同步(版本号变了才重新解析): 供标签/属性层逐帧跟随拖动
     var objSync: (() -> Unit)? = null

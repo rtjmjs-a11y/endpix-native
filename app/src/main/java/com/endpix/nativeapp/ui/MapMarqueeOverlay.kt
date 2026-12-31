@@ -12,6 +12,8 @@
  *   与 ui/MapShapeOverlay.kt 的套索预览一致.
  * - 粘贴幽灵按当前图集(最近邻 / 0.72 alpha)绘制剪贴板里的非空格; 只遍历可见且在地图范围内的格子,
  *   避免大剪贴板每帧画上万次. 剪贴板来自本图独立的 [MapHub.currentClip].
+ * - 单位类地块(图集空图像, 属性含 unit/team)额外按 [RwUnitCatalog] 真实单位精灵绘制到幽灵上,
+ *   跟随 [MapHub.showUnitVolume] 切换整体图像/单格显示; 裁剪/复制单位地块后浮起即可看到单位图像.
  */
 package com.endpix.nativeapp.ui
 
@@ -28,10 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -57,6 +63,44 @@ fun MapMarqueeOverlay(modifier: Modifier = Modifier) {
     val tsTileH = MapHub.tsTileH
     val tsMargin = MapHub.tsMargin.coerceAtLeast(0)
     val tsSpacing = MapHub.tsSpacing.coerceAtLeast(0)
+    val ctx = LocalContext.current
+    val showUnitVolume = MapHub.showUnitVolume
+    // 剪贴板里单位地块 -> 真实单位图像(空图像单位地块在幽灵里也要显示单位图像, 不能只画图集空块)
+    var clipUnits by remember { mutableStateOf<Map<Int, ClipUnitDraw>>(emptyMap()) }
+    LaunchedEffect(clip, RwUnitHub.rev, MapHub.activeId, MapHub.draftKind) {
+        val c = clip
+        if (c == null || c.layers.isEmpty()) {
+            clipUnits = emptyMap()
+            return@LaunchedEffect
+        }
+        val ents = HashMap<Int, Pair<String, Int>>()
+        for (ly in c.layers) {
+            for (id in ly.ids) {
+                if (id > 0 && !ents.containsKey(id)) {
+                    val ent = try { MapHub.unitTileEntity(id) } catch (_: Throwable) { null }
+                    if (ent != null) ents[id] = ent
+                }
+            }
+        }
+        if (ents.isEmpty()) {
+            clipUnits = emptyMap()
+            return@LaunchedEffect
+        }
+        val loaded = withContext(Dispatchers.IO) {
+            val out = HashMap<Int, ClipUnitDraw>()
+            for ((id, ent) in ents) {
+                val spec = try { RwUnitCatalog.find(ctx, ent.first) } catch (_: Throwable) { null } ?: continue
+                val bmp = try { RwUnitCatalog.sprite(ctx, spec, ent.second) } catch (_: Throwable) { null } ?: continue
+                out[id] = ClipUnitDraw(
+                    image = bmp.asImageBitmap(),
+                    offX = spec.mapOffsetX,
+                    offY = spec.mapOffsetY,
+                )
+            }
+            out
+        }
+        clipUnits = loaded
+    }
 
     // 复用的轮询缓冲, 避免每帧向 JNI 分配数组
     val buf6 = remember { IntArray(6) }
@@ -348,6 +392,46 @@ fun MapMarqueeOverlay(modifier: Modifier = Modifier) {
                                     // 无图集/图集越界: 退回半透明小方框
                                     drawRect(Ep.Accent.copy(alpha = 0.35f), Offset(left, top), Size(cellW, cellH))
                                 }
+                                // 单位类地块: 图集是空图像, 在幽灵上叠画真实单位精灵(与地图单位叠层同比例)
+                                val u = clipUnits[id]
+                                if (u != null) {
+                                    val uim = u.image
+                                    val bw = uim.width.coerceAtLeast(1)
+                                    val bh = uim.height.coerceAtLeast(1)
+                                    if (showUnitVolume) {
+                                        val cx = left + u.offX * zoom
+                                        val cy = top + u.offY * zoom
+                                        val dw = (bw * zoom).roundToInt().coerceAtLeast(1)
+                                        val dh = (bh * zoom).roundToInt().coerceAtLeast(1)
+                                        drawImage(
+                                            image = uim,
+                                            dstOffset = IntOffset(
+                                                (cx - dw * 0.5f).roundToInt(),
+                                                (cy - dh * 0.5f).roundToInt()
+                                            ),
+                                            dstSize = IntSize(dw, dh),
+                                            alpha = 0.85f,
+                                            filterQuality = FilterQuality.None
+                                        )
+                                    } else {
+                                        val maxSide = minOf(cellW, cellH) * 0.9f
+                                        if (maxSide >= 1f) {
+                                            val sc = minOf(maxSide / bw.toFloat(), maxSide / bh.toFloat())
+                                            val dw = (bw * sc).roundToInt().coerceAtLeast(1)
+                                            val dh = (bh * sc).roundToInt().coerceAtLeast(1)
+                                            drawImage(
+                                                image = uim,
+                                                dstOffset = IntOffset(
+                                                    (left + (cellW - dw) * 0.5f).roundToInt(),
+                                                    (top + (cellH - dh) * 0.5f).roundToInt()
+                                                ),
+                                                dstSize = IntSize(dw, dh),
+                                                alpha = 0.85f,
+                                                filterQuality = FilterQuality.None
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -423,3 +507,10 @@ private fun samePtsPrefix(a: IntArray?, buf: IntArray, len: Int): Boolean {
     for (i in 0 until len) if (a[i] != buf[1 + i]) return false
     return true
 }
+
+/** 剪贴板单位地块的幽灵精灵(空图像单位地块在粘贴预览中显示真实单位图像). */
+private class ClipUnitDraw(
+    val image: ImageBitmap,
+    val offX: Float,
+    val offY: Float,
+)
