@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -394,6 +395,51 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             }
         }
 
+        // 单格单位(占地 1×1): 精简标识只在最上层画一个队伍色边框 + 右下角同色直角三角形
+        fun isSingleCellFootprint(rect: IntArray?): Boolean {
+            if (rect == null || rect.size < 4) return true
+            val l = min(rect[0], rect[2]); val r = max(rect[0], rect[2])
+            val t = min(rect[1], rect[3]); val b = max(rect[1], rect[3])
+            return r - l == 0 && b - t == 0
+        }
+
+        fun drawSingleCellMarker(cellLeft: Float, cellTop: Float, color: Color, strong: Boolean) {
+            val base = min(cellW, cellH)
+            val cap = (base * 0.12f).coerceAtLeast(1.2f)
+            val w = (if (strong) ghostStrokePx else strokePx * 1.15f)
+                .coerceAtMost(cap).coerceAtLeast(kotlin.math.min(1.6f, cap))
+            // 黑色细描边打底保证浅色地形上也看得见, 主体是一个队伍色框
+            val darkW = (w + strokePx * 1.4f).coerceAtMost(base * 0.3f).coerceAtLeast(w)
+            drawRect(
+                color = Color.Black.copy(alpha = if (strong) 0.72f else 0.62f),
+                topLeft = Offset(cellLeft, cellTop),
+                size = Size(cellW, cellH),
+                style = Stroke(darkW)
+            )
+            drawRect(
+                color = color.copy(alpha = if (strong) 0.99f else 0.95f),
+                topLeft = Offset(cellLeft, cellTop),
+                size = Size(cellW, cellH),
+                style = Stroke(w)
+            )
+            // 右下角直角三角形(直角贴格子右下角, 队伍色, 靠右下显示; 随格子缩放)
+            val arm = (base * 0.34f).coerceAtLeast(2.5f)
+            val x1 = cellLeft + cellW
+            val y1 = cellTop + cellH
+            val tri = Path().apply {
+                moveTo(x1, y1 - arm)
+                lineTo(x1 - arm, y1)
+                lineTo(x1, y1)
+                close()
+            }
+            drawPath(tri, color.copy(alpha = if (strong) 0.99f else 0.95f))
+            drawPath(
+                tri,
+                Color.Black.copy(alpha = 0.55f),
+                style = Stroke((w * 0.7f).coerceAtLeast(1f))
+            )
+        }
+
         // 建筑施工占地(虚线框, 与 footprint 不同时额外提示)
         fun drawFootprintDashed(tx: Int, ty: Int, cf: IntArray?, color: Color, strong: Boolean) {
             if (cf == null || cf.size < 4) return
@@ -435,44 +481,52 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
 
             val teamArgb = RwUnitCatalog.teamColor(it.team)
             val teamColor = Color(teamArgb)
+            val singleCell = isSingleCellFootprint(it.footprint)
 
-            if (showVolume) {
-                // 完整单位体积: ①地面完整占地格(footprint) ②建筑额外施工占地虚线
-                drawFootprintCells(it.tx, it.ty, it.footprint, teamColor, 0.18f, 0.50f, strokePx * 1.4f)
-                if (it.isBuilding || it.cfoot != null) {
-                    drawFootprintDashed(it.tx, it.ty, it.cfoot, teamColor, false)
+            if (!singleCell) {
+                if (showVolume) {
+                    // 完整单位体积: ①地面完整占地格(footprint) ②建筑额外施工占地虚线
+                    drawFootprintCells(it.tx, it.ty, it.footprint, teamColor, 0.18f, 0.50f, strokePx * 1.4f)
+                    if (it.isBuilding || it.cfoot != null) {
+                        drawFootprintDashed(it.tx, it.ty, it.cfoot, teamColor, false)
+                    }
                 }
+                // 多格单位占用格: 先在精灵下方铺淡底, 精灵画完后在最上层再描占用边界
+                drawOccupancyFill(cellLeft, cellTop, teamColor, false)
             }
-
-            // 单格占用格: 先在精灵下方铺淡底, 精灵画完后在最上层再描占用边界
-            drawOccupancyFill(cellLeft, cellTop, teamColor, false)
 
             if (showVolume) {
                 // 真实实体精灵: 中心**精确**落在 RW 游戏生成点(不再夹进所在格 → 与游戏地图位置一致)
                 val cx = spawnXOf(it.tx, it.offX)
                 val cy = spawnYOf(it.ty, it.offY)
-                // ④完整单位图像体积外框(整张精灵尺寸)
-                drawSpriteVolumeBox(cx, cy, it.image, teamColor, false)
-                drawSpawnMark(cx, cy, teamColor)
+                if (!singleCell) {
+                    // ④完整单位图像体积外框(整张精灵尺寸)
+                    drawSpriteVolumeBox(cx, cy, it.image, teamColor, false)
+                    drawSpawnMark(cx, cy, teamColor)
+                }
                 drawSpriteAt(it.image, cx, cy, 1f)
             } else {
                 // 单格显示: 单位缩进所在单格, 代表该单位占用这一格
                 drawSpriteInCell(it.image, cellLeft, cellTop, 1f)
             }
-            // 占用格高对比边框/角标画在单位精灵之上, 保证大单位盖住格子时边界仍清晰可见
-            drawOccupancyBorder(cellLeft, cellTop, teamColor, false)
-
-            // 队伍 id 徽标(含 -1/-2): 基于地块格的小圆/胶囊(≈ 格 0.16 倍, 上限 6px), 放格子左上角不遮单位
-            if (RwUnitCatalog.isValidTeam(it.team)) {
-                val r = (min(cellW, cellH) * 0.16f).coerceIn(1.5f, 6f)
-                drawTeamBadge(
-                    nc,
-                    cellLeft + r + strokePx * 0.5f,
-                    cellTop + r + strokePx * 0.5f,
-                    r,
-                    it.team,
-                    badgePaints
-                )
+            if (singleCell) {
+                // 单格单位精简标识: 一个框 + 右下角直角三角形显示队伍颜色
+                drawSingleCellMarker(cellLeft, cellTop, teamColor, false)
+            } else {
+                // 多格单位占用格高对比边框/角标画在单位精灵之上
+                drawOccupancyBorder(cellLeft, cellTop, teamColor, false)
+                // 队伍 id 徽标(含 -1/-2): 基于地块格的小圆/胶囊(≈ 格 0.16 倍, 上限 6px), 放格子左上角不遮单位
+                if (RwUnitCatalog.isValidTeam(it.team)) {
+                    val r = (min(cellW, cellH) * 0.16f).coerceIn(1.5f, 6f)
+                    drawTeamBadge(
+                        nc,
+                        cellLeft + r + strokePx * 0.5f,
+                        cellTop + r + strokePx * 0.5f,
+                        r,
+                        it.team,
+                        badgePaints
+                    )
+                }
             }
         }
 
@@ -488,33 +542,39 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val teamColor = Color(teamArgb)
             val cellLeft = cellLeftOf(gtx)
             val cellTop = cellTopOf(gty)
+            val singleGhost = isSingleCellFootprint(g?.footprint)
 
-            if (showVolume && g != null) {
-                drawFootprintCells(gtx, gty, g.footprint, teamColor,
-                    if (strong) 0.20f else 0.18f, if (strong) 0.60f else 0.50f,
-                    if (strong) ghostStrokePx * 1.15f else strokePx * 1.4f)
-                if (g.isBuilding || g.cfoot != null) {
-                    drawFootprintDashed(gtx, gty, g.cfoot, teamColor, strong)
+            if (!singleGhost) {
+                if (showVolume && g != null) {
+                    drawFootprintCells(gtx, gty, g.footprint, teamColor,
+                        if (strong) 0.20f else 0.18f, if (strong) 0.60f else 0.50f,
+                        if (strong) ghostStrokePx * 1.15f else strokePx * 1.4f)
+                    if (g.isBuilding || g.cfoot != null) {
+                        drawFootprintDashed(gtx, gty, g.cfoot, teamColor, strong)
+                    }
                 }
+                // 多格目标格: 先铺淡底, 精灵画完后在最上层描高对比占用边框
+                drawOccupancyFill(cellLeft, cellTop, teamColor, strong)
             }
-
-            // 目标格: 先铺淡底, 精灵画完后在最上层描高对比占用边框(按住幽灵态更强)
-            drawOccupancyFill(cellLeft, cellTop, teamColor, strong)
 
             val cx = if (showVolume) spawnXOf(gtx, g?.offX ?: 10f) else cellLeft + cellW * 0.5f
             val cy = if (showVolume) spawnYOf(gty, g?.offY ?: 10f) else cellTop + cellH * 0.5f
             if (g != null) {
                 if (showVolume) {
-                    drawSpriteVolumeBox(cx, cy, g.image, teamColor, strong)
-                    drawSpawnMark(cx, cy, teamColor)
+                    if (!singleGhost) drawSpriteVolumeBox(cx, cy, g.image, teamColor, strong)
+                    if (!singleGhost && strong) drawSpawnMark(cx, cy, teamColor)
                     drawSpriteAt(g.image, cx, cy, ghostAlpha)
                 } else {
                     drawSpriteInCell(g.image, cellLeft, cellTop, ghostAlpha)
                 }
             } else if (showVolume) {
-                drawSpawnMark(cx, cy, teamColor)
+                if (!singleGhost || strong) drawSpawnMark(cx, cy, teamColor)
             }
-            drawOccupancyBorder(cellLeft, cellTop, teamColor, strong)
+            if (singleGhost) {
+                drawSingleCellMarker(cellLeft, cellTop, teamColor, strong)
+            } else {
+                drawOccupancyBorder(cellLeft, cellTop, teamColor, strong)
+            }
 
             // 位置标签(纯 Canvas): 仅按住拖动时显示; 默认在幽灵精灵上方, 放不下改放下方, 并夹在视口内不裁切
             if (!strong) {

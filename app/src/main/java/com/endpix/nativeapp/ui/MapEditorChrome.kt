@@ -720,11 +720,15 @@ private fun MapTileCell(
                     if (MapHub.tilePickSlot >= 0) {
                         // 吸色中点任意槽位只取消吸色, 不切地块/不进图集总览
                         MapHub.cancelTilePick()
-                    } else if (selected) {
-                        // 再点当前选中的地块 → 进入整张地块集总览; 点别的片仍是切换
+                    } else if (selected && MapHub.tool == 0) {
+                        // 画笔状态下再点当前选中的地块 → 进入整张地块集总览
                         MapHub.showTilesetOverview = true
                         MapHub.showToolSub = false
-                    } else MapHub.chooseTile(tileId)
+                    } else {
+                        // 点击右侧地块栏: 选中该地块并立即切回画笔(当前已是画笔则只切地块)
+                        MapHub.chooseTile(tileId)
+                        if (MapHub.tool != 0) MapHub.chooseTool(0)
+                    }
                 }
             )
     ) {
