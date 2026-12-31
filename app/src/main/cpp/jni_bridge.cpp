@@ -125,6 +125,8 @@ static ANativeWindow* gWindow = nullptr;
 // Surface 销毁(如打开 SAF 选文件)后引擎短暂为 null, 返回时 ActivityResult 回调
 // 可能早于 surfaceCreated。导出类 JNI 入口统一等待引擎重建, 避免 "err no engine"。
 static std::atomic<bool> gEngineReady{false};
+// 引擎实例代数: 每次成功创建新 Engine +1; 地图单位叠层据此检测引擎重建(切后台/锁屏回来)并重新上传精灵.
+static std::atomic<int> gEngineEpoch{0};
 
 static endpix::Engine* waitEngine(int timeoutMs) {
     if (!gEngineReady.load(std::memory_order_acquire)) {
@@ -166,6 +168,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeStart(JNIEnv* env, jobject, jobject
         return JNI_FALSE;
     }
     gEngineReady.store(true, std::memory_order_release);
+    gEngineEpoch.fetch_add(1, std::memory_order_release);
     return JNI_TRUE;
 }
 
@@ -2228,6 +2231,64 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFindTilesInLayer(JNIEnv* env, jo
     if (!arr) return nullptr;
     env->SetIntArrayRegion(arr, 0, (jsize)out.size(), out.data());
     return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUnitSpritePut(JNIEnv* env, jobject,
+        jint id, jint w, jint h, jintArray argb) {
+    if (!gEngine || !argb || id <= 0 || w <= 0 || h <= 0) return;
+    const jsize n = env->GetArrayLength(argb);
+    if ((int64_t)n < (int64_t)w * (int64_t)h) return;
+    std::vector<uint32_t> px((size_t)n);
+    env->GetIntArrayRegion(argb, 0, n, reinterpret_cast<jint*>(px.data()));
+    gEngine->mapUnitPutSprite((int)id, (int)w, (int)h, px);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUnitOverlaySet(JNIEnv* env, jobject,
+        jintArray ints, jfloatArray floats) {
+    if (!gEngine || !ints || !floats) return;
+    const jsize ni = env->GetArrayLength(ints);
+    const jsize nf = env->GetArrayLength(floats);
+    const int count = (int)(ni / 15);
+    if (nf < 1 + count * 5) return;
+    std::vector<jint> iv((size_t)ni);
+    if (ni > 0) env->GetIntArrayRegion(ints, 0, ni, iv.data());
+    std::vector<jfloat> fv((size_t)nf);
+    env->GetFloatArrayRegion(floats, 0, nf, fv.data());
+    std::vector<endpix::MapUnitInst> insts;
+    insts.reserve((size_t)count);
+    for (int i = 0; i < count; i++) {
+        const jint* p = &iv[(size_t)i * 15];
+        endpix::MapUnitInst u;
+        u.spriteId = (int)p[0];
+        u.teamColor = (uint32_t)p[1];
+        u.flags = (uint32_t)p[2];
+        u.tileW = (int)p[3];
+        u.tileH = (int)p[4];
+        u.imgW = (int)p[5];
+        u.imgH = (int)p[6];
+        for (int j = 0; j < 4; j++) {
+            u.foot[j] = (int)p[7 + j];
+            u.cf[j] = (int)p[11 + j];
+        }
+        const jfloat* f = &fv[(size_t)1 + (size_t)i * 5];
+        u.cellX = f[0]; u.cellY = f[1];
+        u.spawnX = f[2]; u.spawnY = f[3];
+        u.alpha = f[4];
+        insts.push_back(u);
+    }
+    gEngine->mapUnitSetInstances(std::move(insts), fv[0]);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUnitReset(JNIEnv*, jobject) {
+    if (gEngine) gEngine->mapUnitReset();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapUnitEpoch(JNIEnv*, jobject) {
+    return (jint)gEngineEpoch.load(std::memory_order_acquire);
 }
 
 extern "C" JNIEXPORT jintArray JNICALL

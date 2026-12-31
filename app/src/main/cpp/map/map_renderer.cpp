@@ -1,5 +1,6 @@
 #include "map_renderer.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <android/log.h>
@@ -279,7 +280,46 @@ void MapRenderer::setMarkerAtlas(int w, int h, const std::vector<uint32_t>& argb
     markTexH_ = h;
 }
 
+void MapRenderer::putUnitSprite(int id, int w, int h, const std::vector<uint32_t>& argb) {
+    if (id <= 0 || w <= 0 || h <= 0 || argb.size() < (size_t)w * (size_t)h) return;
+    if (!ready_) init();
+    const size_t n = (size_t)w * (size_t)h;
+    std::vector<uint8_t> rgba(n * 4u);
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t v = argb[i];
+        rgba[i * 4 + 0] = (uint8_t)((v >> 16) & 255u);
+        rgba[i * 4 + 1] = (uint8_t)((v >> 8) & 255u);
+        rgba[i * 4 + 2] = (uint8_t)(v & 255u);
+        rgba[i * 4 + 3] = (uint8_t)((v >> 24) & 255u);
+    }
+    auto it = unitSprites_.find(id);
+    GLuint tex = it != unitSprites_.end() ? it->second.tex : 0;
+    if (!tex) glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    unitSprites_[id] = {tex, w, h};
+}
+
+void MapRenderer::clearUnitSprites() {
+    for (auto& kv : unitSprites_)
+        if (kv.second.tex) glDeleteTextures(1, &kv.second.tex);
+    unitSprites_.clear();
+}
+
+void MapRenderer::setUnitInstances(std::vector<MapUnitInst> insts, float dpPx) {
+    unitInsts_ = std::move(insts);
+    unitDpPx_ = dpPx > 0.1f ? dpPx : 2.625f;
+}
+
 void MapRenderer::shutdown() {
+    clearUnitSprites();
+    unitInsts_.clear();
     for (auto& kv : chunkBufs_)
         if (kv.second.vbo) glDeleteBuffers(1, &kv.second.vbo);
     chunkBufs_.clear();
@@ -334,6 +374,361 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
     *wOut = w; *hOut = h;
     *revOut = doc.atlasRev;
     MAP_LOGI("map atlas %dx%d", w, h);
+}
+
+// 单位叠层: 精灵 + 占用标识/幽灵全部用地图同一套相机矩阵在同一 GL 帧画出,
+// 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新(避免错帧闪烁).
+void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
+    if (unitInsts_.empty() || v.zoom <= 1e-4f) return;
+    if (!solidProg_ || !objVbo_ || !markProg_ || !markVbo_) return;
+    const float zoom = v.zoom;
+    const float dpPx = unitDpPx_ > 0.1f ? unitDpPx_ : 2.625f;
+    const float strokePx = dpPx;
+    const float ghostStrokePx = 1.5f * dpPx;
+
+    // 分阶段批次: 阶段顺序即绘制顺序(同阶段内按颜色合批), 保证描边压在填充之上.
+    constexpr int U_STAGES = 7;
+    constexpr int O_STAGES = 11;
+    using StageMap = std::unordered_map<uint32_t, std::vector<float>>;
+    std::array<StageMap, U_STAGES> under;
+    std::array<StageMap, O_STAGES> over;
+
+    auto pack = [](float r, float g, float b, float a) -> uint32_t {
+        auto q = [](float x) -> uint32_t {
+            int iv = (int)std::lround(std::max(0.f, std::min(1.f, x)) * 255.f);
+            return (uint32_t)std::max(0, std::min(255, iv));
+        };
+        return (q(a) << 24) | (q(r) << 16) | (q(g) << 8) | q(b);
+    };
+    auto addQuad = [](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1) {
+        if (x1 <= x0 || y1 <= y0) return;
+        auto& o = m[c];
+        o.insert(o.end(), {x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1});
+    };
+    auto addTri = [](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1, float x2, float y2) {
+        auto& o = m[c];
+        o.insert(o.end(), {x0, y0, x1, y1, x2, y2});
+    };
+    auto addLine = [](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
+                      float widthWorld, bool squareCap) {
+        const float dx = x1 - x0, dy = y1 - y0;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1e-6f || widthWorld <= 0.f) return;
+        const float ux = dx / len, uy = dy / len;
+        const float hw = widthWorld * 0.5f;
+        const float px = -uy * hw, py = ux * hw;
+        float ax = x0, ay = y0, bx = x1, by = y1;
+        if (squareCap) { ax -= ux * hw; ay -= uy * hw; bx += ux * hw; by += uy * hw; }
+        auto& o = m[c];
+        o.insert(o.end(), {
+            ax + px, ay + py, bx + px, by + py, bx - px, by - py,
+            ax + px, ay + py, bx - px, by - py, ax - px, ay - py
+        });
+    };
+    auto addRectStroke = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
+                             float swScreen, float z) {
+        const float t = swScreen / z * 0.5f;
+        if (t <= 0.f) return;
+        addQuad(m, c, x0 - t, y0 - t, x1 + t, y0 + t);
+        addQuad(m, c, x0 - t, y1 - t, x1 + t, y1 + t);
+        addQuad(m, c, x0 - t, y0 - t, x0 + t, y1 + t);
+        addQuad(m, c, x1 - t, y0 - t, x1 + t, y1 + t);
+    };
+    auto addDashedLine = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
+                             float widthWorld, float dashLen) {
+        const float dx = x1 - x0, dy = y1 - y0;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1e-6f || dashLen <= 1e-5f) return;
+        const float ux = dx / len, uy = dy / len;
+        for (float s = 0.f; s < len; s += dashLen * 2.f) {
+            const float e = std::min(len, s + dashLen);
+            addLine(m, c, x0 + ux * s, y0 + uy * s, x0 + ux * e, y0 + uy * e, widthWorld, false);
+        }
+    };
+    auto addDashedRect = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
+                             float widthWorld, float dashLen) {
+        addDashedLine(m, c, x0, y0, x1, y0, widthWorld, dashLen);
+        addDashedLine(m, c, x1, y0, x1, y1, widthWorld, dashLen);
+        addDashedLine(m, c, x1, y1, x0, y1, widthWorld, dashLen);
+        addDashedLine(m, c, x0, y1, x0, y0, widthWorld, dashLen);
+    };
+
+    for (const auto& u : unitInsts_) {
+        if (u.tileW <= 0 || u.tileH <= 0) continue;
+        const bool single = (u.flags & MU_SINGLE) != 0;
+        const bool strong = (u.flags & MU_STRONG) != 0;
+        const bool showVolume = (u.flags & MU_VOLUME) != 0;
+        const bool isGhost = (u.flags & MU_GHOST) != 0;
+        const uint32_t team = u.teamColor;
+        const float tr = ((team >> 16) & 255u) / 255.f;
+        const float tg = ((team >> 8) & 255u) / 255.f;
+        const float tb = (team & 255u) / 255.f;
+        auto tcol = [&](float a) { return pack(tr, tg, tb, a); };
+        auto blk = [&](float a) { return pack(0.f, 0.f, 0.f, a); };
+        const float cellX = u.cellX, cellY = u.cellY;
+        const float tw = (float)u.tileW, th = (float)u.tileH;
+        const float cellWscr = tw * zoom, cellHscr = th * zoom;
+        const float base = std::min(cellWscr, cellHscr);
+
+        // ---------- 精灵下层: 占地格 / 占用底 ----------
+        if (!single) {
+            if (showVolume && (u.flags & MU_HAS_FOOT)) {
+                int l = std::min(u.foot[0], u.foot[2]);
+                int r = std::max(u.foot[0], u.foot[2]);
+                int t = std::min(u.foot[1], u.foot[3]);
+                int b = std::max(u.foot[1], u.foot[3]);
+                if (!(l == 0 && t == 0 && r == 0 && b == 0)) {
+                    const int cols = r - l + 1, rows = b - t + 1;
+                    if (cols > 0 && rows > 0) {
+                        const float fx0 = cellX + l * tw;
+                        const float fy0 = cellY + t * th;
+                        const float fx1 = fx0 + cols * tw;
+                        const float fy1 = fy0 + rows * th;
+                        const float fillA = strong ? 0.20f : 0.18f;
+                        const float lineA = strong ? 0.60f : 0.50f;
+                        const float sw = (isGhost && strong) ? (ghostStrokePx * 1.15f) : (strokePx * 1.4f);
+                        for (int yy = 0; yy < rows; yy++)
+                            for (int xx = 0; xx < cols; xx++)
+                                addQuad(under[0], tcol(fillA), cellX + (l + xx) * tw,
+                                        cellY + (t + yy) * th,
+                                        cellX + (l + xx + 1) * tw,
+                                        cellY + (t + yy + 1) * th);
+                        const float lw = (sw * 0.6f) / zoom;
+                        for (int xx = 0; xx <= cols; xx++) {
+                            const float sx = fx0 + xx * tw;
+                            addLine(under[1], tcol(lineA), sx, fy0, sx, fy1, lw, false);
+                        }
+                        for (int yy = 0; yy <= rows; yy++) {
+                            const float sy = fy0 + yy * th;
+                            addLine(under[1], tcol(lineA), fx0, sy, fx1, sy, lw, false);
+                        }
+                        const float ow = cols * cellWscr, oh = rows * cellHscr;
+                        const float darkW = std::max(sw,
+                            std::min(sw * 2.2f, std::min(ow, oh) * 0.3f));
+                        const float expW = (darkW * 0.5f) / zoom;
+                        addRectStroke(under[2], blk(0.78f), fx0 - expW, fy0 - expW,
+                                      fx1 + expW, fy1 + expW, darkW, zoom);
+                        addRectStroke(under[3], tcol(std::min(0.98f, lineA * 2.f)), fx0, fy0,
+                                      fx1, fy1, sw * 1.15f, zoom);
+                    }
+                }
+            }
+            addQuad(under[4], blk(strong ? 0.20f : 0.15f), cellX, cellY, cellX + tw, cellY + th);
+            addQuad(under[5], tcol(strong ? 0.24f : 0.18f), cellX, cellY, cellX + tw, cellY + th);
+            if (showVolume && (u.flags & MU_HAS_CF)) {
+                const int* cf = u.cf;
+                const float cx0 = cellX + cf[0] * tw;
+                const float cy0 = cellY + cf[1] * th;
+                const float cw = (cf[2] - cf[0] + 1) * tw;
+                const float chh = (cf[3] - cf[1] + 1) * th;
+                if (cw > 0.f && chh > 0.f) {
+                    addDashedRect(under[6], tcol(strong ? 0.42f : 0.22f), cx0, cy0,
+                                  cx0 + cw, cy0 + chh, strokePx / zoom, (strokePx * 4.f) / zoom);
+                }
+            }
+        }
+
+        // ---------- 精灵上层: 占用标识 ----------
+        auto addSpawnMark = [&](float cx, float cy) {
+            const float halfS = std::max(2.f, std::min(4.f, strokePx * 2.5f));
+            const float darkWS = std::max(strokePx * 2.f, 2.f);
+            const float lightWS = std::max(strokePx, 1.f);
+            const float halfW = halfS / zoom;
+            addLine(over[1], blk(0.8f), cx - halfW, cy, cx + halfW, cy, darkWS / zoom, true);
+            addLine(over[1], blk(0.8f), cx, cy - halfW, cx, cy + halfW, darkWS / zoom, true);
+            addLine(over[2], tcol(1.f), cx - halfW, cy, cx + halfW, cy, lightWS / zoom, true);
+            addLine(over[2], tcol(1.f), cx, cy - halfW, cx, cy + halfW, lightWS / zoom, true);
+        };
+
+        if (single) {
+            const float cap = std::max(base * 0.12f, 1.2f);
+            float wS = strong ? ghostStrokePx : strokePx * 1.15f;
+            wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
+            float darkWS = wS + strokePx * 1.4f;
+            darkWS = std::min(base * 0.3f, std::max(wS, darkWS));
+            addRectStroke(over[3], blk(strong ? 0.72f : 0.62f), cellX, cellY,
+                          cellX + tw, cellY + th, darkWS, zoom);
+            addRectStroke(over[4], tcol(strong ? 0.99f : 0.95f), cellX, cellY,
+                          cellX + tw, cellY + th, wS, zoom);
+            const float arm = std::max(base * 0.34f, 2.5f) / zoom;
+            const float x1 = cellX + tw, y1 = cellY + th;
+            addTri(over[5], tcol(strong ? 0.99f : 0.95f), x1, y1 - arm, x1 - arm, y1, x1, y1);
+            const float olw = std::max(wS * 0.65f, 1.f) / zoom;
+            addLine(over[6], blk(0.55f), x1, y1 - arm, x1 - arm, y1, olw, false);
+            addLine(over[6], blk(0.55f), x1 - arm, y1, x1, y1, olw, false);
+            addLine(over[6], blk(0.55f), x1, y1 - arm, x1, y1, olw, false);
+            if (isGhost && strong && showVolume && u.spriteId <= 0) addSpawnMark(u.spawnX, u.spawnY);
+        } else {
+            if (showVolume) {
+                if (u.imgW > 0 && u.imgH > 0) {
+                    addRectStroke(over[0], tcol(strong ? 0.55f : 0.38f),
+                                  u.spawnX - u.imgW * 0.5f, u.spawnY - u.imgH * 0.5f,
+                                  u.spawnX + u.imgW * 0.5f, u.spawnY + u.imgH * 0.5f,
+                                  strokePx * 1.2f, zoom);
+                }
+                addSpawnMark(u.spawnX, u.spawnY);
+            }
+            const float cap2 = std::max(base * 0.14f, 1.2f);
+            float brightWS = strong ? ghostStrokePx : strokePx;
+            brightWS = std::min(cap2, std::max(std::min(1.6f, cap2), brightWS));
+            float darkWS3 = brightWS * 2.2f;
+            darkWS3 = std::min(base * 0.32f, std::max(brightWS * 1.5f, darkWS3));
+            const float eW = (darkWS3 * 0.5f) / zoom;
+            addRectStroke(over[7], blk(0.85f), cellX - eW, cellY - eW,
+                          cellX + tw + eW, cellY + th + eW, darkWS3, zoom);
+            addRectStroke(over[8], tcol(strong ? 0.99f : 0.96f), cellX, cellY,
+                          cellX + tw, cellY + th, brightWS, zoom);
+            const float insetW = (brightWS * 0.5f) / zoom;
+            const float l = cellX + insetW, t = cellY + insetW;
+            const float r = cellX + tw - insetW, b = cellY + th - insetW;
+            const float armW = std::max(2.5f, std::min(10.f, base * 0.30f)) / zoom;
+            const float tickWS = std::max(brightWS * 1.3f, 2.f);
+            const float tickDarkWS = std::max(tickWS * 1.9f, 2.5f);
+            for (int pass = 0; pass < 2; pass++) {
+                const float ww = (pass == 0 ? tickDarkWS : tickWS) / zoom;
+                StageMap& sm = pass == 0 ? over[9] : over[10];
+                const uint32_t col = pass == 0 ? blk(0.78f) : tcol(1.f);
+                addLine(sm, col, l, t, l + armW, t, ww, true);
+                addLine(sm, col, l, t, l, t + armW, ww, true);
+                addLine(sm, col, r, t, r - armW, t, ww, true);
+                addLine(sm, col, r, t, r, t + armW, ww, true);
+                addLine(sm, col, l, b, l + armW, b, ww, true);
+                addLine(sm, col, l, b, l, b - armW, ww, true);
+                addLine(sm, col, r, b, r - armW, b, ww, true);
+                addLine(sm, col, r, b, r, b - armW, ww, true);
+            }
+        }
+    }
+
+    auto flushStages = [&](std::array<StageMap, U_STAGES>& stages) {
+        bool begun = false;
+        for (auto& m : stages) {
+            if (m.empty()) continue;
+            if (!begun) {
+                begun = true;
+                glUseProgram(solidProg_);
+                glUniform1f(suZoom_, v.zoom);
+                glUniform2f(suPan_, v.panX, v.panY);
+                glUniform2f(suInset_, v.inL, v.inT);
+                glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+                glEnableVertexAttribArray((GLuint)saPos_);
+                glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+            }
+            for (auto& kv : m) {
+                if (kv.second.empty()) continue;
+                const uint32_t c = kv.first;
+                glUniform4f(suColor_,
+                            (float)((c >> 16) & 255u) / 255.f,
+                            (float)((c >> 8) & 255u) / 255.f,
+                            (float)(c & 255u) / 255.f,
+                            (float)((c >> 24) & 255u) / 255.f);
+                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(kv.second.size() * sizeof(float)),
+                             kv.second.data(), GL_DYNAMIC_DRAW);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(kv.second.size() / 2));
+            }
+            m.clear();
+        }
+        if (begun) glDisableVertexAttribArray((GLuint)saPos_);
+    };
+    auto flushStagesO = [&](std::array<StageMap, O_STAGES>& stages) {
+        // 与 flushStages 同逻辑(模板化 lambda 参数数组长度不同)
+        bool begun = false;
+        for (auto& m : stages) {
+            if (m.empty()) continue;
+            if (!begun) {
+                begun = true;
+                glUseProgram(solidProg_);
+                glUniform1f(suZoom_, v.zoom);
+                glUniform2f(suPan_, v.panX, v.panY);
+                glUniform2f(suInset_, v.inL, v.inT);
+                glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+                glEnableVertexAttribArray((GLuint)saPos_);
+                glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+            }
+            for (auto& kv : m) {
+                if (kv.second.empty()) continue;
+                const uint32_t c = kv.first;
+                glUniform4f(suColor_,
+                            (float)((c >> 16) & 255u) / 255.f,
+                            (float)((c >> 8) & 255u) / 255.f,
+                            (float)(c & 255u) / 255.f,
+                            (float)((c >> 24) & 255u) / 255.f);
+                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(kv.second.size() * sizeof(float)),
+                             kv.second.data(), GL_DYNAMIC_DRAW);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(kv.second.size() / 2));
+            }
+            m.clear();
+        }
+        if (begun) glDisableVertexAttribArray((GLuint)saPos_);
+    };
+
+    flushStages(under);
+
+    // ---------- 精灵 ----------
+    bool spriteBegun = false;
+    for (const auto& u : unitInsts_) {
+        if (u.spriteId <= 0) continue;
+        auto it = unitSprites_.find(u.spriteId);
+        if (it == unitSprites_.end() || !it->second.tex) continue;
+        const int iw = u.imgW > 0 ? u.imgW : it->second.w;
+        const int ih = u.imgH > 0 ? u.imgH : it->second.h;
+        if (iw <= 0 || ih <= 0) continue;
+        float x0, y0, x1, y1;
+        if (u.flags & MU_VOLUME) {
+            x0 = u.spawnX - iw * 0.5f;
+            y0 = u.spawnY - ih * 0.5f;
+            x1 = u.spawnX + iw * 0.5f;
+            y1 = u.spawnY + ih * 0.5f;
+        } else {
+            const float maxSideScreen = std::min((float)u.tileW * zoom, (float)u.tileH * zoom) * 0.9f;
+            if (maxSideScreen < 1.f) continue;
+            const float maxSideWorld = maxSideScreen / zoom;
+            const float sc = std::min(maxSideWorld / (float)iw, maxSideWorld / (float)ih);
+            const float dw = iw * sc, dh = ih * sc;
+            x0 = u.cellX + ((float)u.tileW - dw) * 0.5f;
+            y0 = u.cellY + ((float)u.tileH - dh) * 0.5f;
+            x1 = x0 + dw;
+            y1 = y0 + dh;
+        }
+        if (!spriteBegun) {
+            spriteBegun = true;
+            glUseProgram(markProg_);
+            glUniform1f(muZoom_, v.zoom);
+            glUniform2f(muPan_, v.panX, v.panY);
+            glUniform2f(muInset_, v.inL, v.inT);
+            glUniform2f(muScreen_, (float)v.vw, (float)v.vh);
+            glUniform1i(muTex_, 0);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glBindBuffer(GL_ARRAY_BUFFER, markVbo_);
+            glEnableVertexAttribArray((GLuint)maPos_);
+            glVertexAttribPointer((GLuint)maPos_, 2, GL_FLOAT, GL_FALSE, 16, (void*)0);
+            glEnableVertexAttribArray((GLuint)maUv_);
+            glVertexAttribPointer((GLuint)maUv_, 2, GL_FLOAT, GL_FALSE, 16, (void*)8);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, it->second.tex);
+        glUniform1f(muAlpha_, std::max(0.f, std::min(1.f, u.alpha)));
+        const float verts[24] = {
+            x0, y0, 0.f, 0.f,  x1, y0, 1.f, 0.f,  x1, y1, 1.f, 1.f,
+            x0, y0, 0.f, 0.f,  x1, y1, 1.f, 1.f,  x0, y1, 0.f, 1.f
+        };
+        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+    }
+    if (spriteBegun) {
+        glDisableVertexAttribArray((GLuint)maPos_);
+        glDisableVertexAttribArray((GLuint)maUv_);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    flushStagesO(over);
 }
 
 bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
@@ -882,30 +1277,27 @@ bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {
             // 8 个缩放手柄(四角+四边中点), 保持屏幕尺寸约 13px, 不随缩放变粗;
             // 对象在屏幕上太小时手柄会挤成一团, 不画(此时仍可整体拖动)
             const float hs = 6.5f / std::max(0.02f, v.zoom);
-            if ((x1 - x0) * v.zoom < 36.f || (y1 - y0) * v.zoom < 36.f) {
-                glDisableVertexAttribArray((GLuint)saPos_);
-                glDisable(GL_BLEND);
-                glBindTexture(GL_TEXTURE_2D, 0);
-                return moreDirty;
-            }
-            const float hx[3] = {x0, (x0 + x1) * 0.5f, x1};
-            const float hy[3] = {y0, (y0 + y1) * 0.5f, y1};
-            std::vector<float> hf;
-            hf.reserve(8 * 12);
-            for (int iy = 0; iy < 3; iy++) {
-                for (int ix = 0; ix < 3; ix++) {
-                    if (ix == 1 && iy == 1) continue;   // 中心不放手柄
-                    const float cx = hx[ix], cy = hy[iy];
-                    const float a0 = cx - hs, b0 = cy - hs, a1 = cx + hs, b1 = cy + hs;
-                    hf.insert(hf.end(), {a0,b0, a1,b0, a1,b1, a0,b0, a1,b1, a0,b1});
+            if ((x1 - x0) * v.zoom >= 36.f && (y1 - y0) * v.zoom >= 36.f) {
+                const float hx[3] = {x0, (x0 + x1) * 0.5f, x1};
+                const float hy[3] = {y0, (y0 + y1) * 0.5f, y1};
+                std::vector<float> hf;
+                hf.reserve(8 * 12);
+                for (int iy = 0; iy < 3; iy++) {
+                    for (int ix = 0; ix < 3; ix++) {
+                        if (ix == 1 && iy == 1) continue;   // 中心不放手柄
+                        const float cx = hx[ix], cy = hy[iy];
+                        const float a0 = cx - hs, b0 = cy - hs, a1 = cx + hs, b1 = cy + hs;
+                        hf.insert(hf.end(), {a0,b0, a1,b0, a1,b1, a0,b0, a1,b1, a0,b1});
+                    }
                 }
+                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(hf.size() * sizeof(float)), hf.data(), GL_DYNAMIC_DRAW);
+                glUniform4f(suColor_, 1.f, 1.f, 1.f, 0.55f + 0.40f * pulse);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(hf.size() / 2));
             }
-            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(hf.size() * sizeof(float)), hf.data(), GL_DYNAMIC_DRAW);
-            glUniform4f(suColor_, 1.f, 1.f, 1.f, 0.55f + 0.40f * pulse);
-            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(hf.size() / 2));
         }
     }
     if (solidReady) glDisableVertexAttribArray((GLuint)saPos_);
+    if (!sv) drawUnitOverlay(v);
     glDisable(GL_BLEND);
     glBindTexture(GL_TEXTURE_2D, 0);
     return moreDirty;

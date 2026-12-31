@@ -135,6 +135,11 @@ object MapInput {
     // 地图撤销/重做计数摘要(撤销重做后立刻变化; 单位叠层据此立即刷新, 避免撤销时单位闪现)
     var undoRev: (() -> Int)? = null
     var view: (() -> FloatArray?)? = null
+    // 单位叠层: 精灵纹理上传 / 实例列表下发 / 清空(交给原生与地图同一 GL 帧绘制, 缩放/铺地块不闪)
+    var unitSpritePut: ((Int, Int, Int, IntArray) -> Unit)? = null
+    var unitOverlaySet: ((IntArray, FloatArray) -> Unit)? = null
+    var unitOverlayReset: (() -> Unit)? = null
+    var unitOverlayEpoch: (() -> Int)? = null
     // 触发器对象位置轻量同步(版本号变了才重新解析): 供标签/属性层逐帧跟随拖动
     var objSync: (() -> Unit)? = null
     // 触发器选择锁定(layer,id): layer<0/id<=0 = 自由模式

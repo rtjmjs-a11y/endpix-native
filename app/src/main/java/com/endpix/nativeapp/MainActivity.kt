@@ -5044,6 +5044,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (started) try { nativeMapFindTilesInLayer(layer, ids) } catch (_: Throwable) { null } else null
         }
         com.endpix.nativeapp.ui.MapInput.view = { nativeMapView() }
+        com.endpix.nativeapp.ui.MapInput.unitSpritePut = { id, w, h, argb ->
+            if (started) try { nativeMapUnitSpritePut(id, w, h, argb) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.unitOverlaySet = { ints, floats ->
+            if (started) try { nativeMapUnitOverlaySet(ints, floats) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.unitOverlayReset = {
+            if (started) try { nativeMapUnitReset() } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapInput.unitOverlayEpoch = {
+            try { nativeMapUnitEpoch() } catch (_: Throwable) { 0 }
+        }
         com.endpix.nativeapp.ui.MapInput.objSync = {
             if (started) try { refreshMapObjsOnly() } catch (_: Throwable) { }
         }
@@ -13197,6 +13209,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapThumbnail(maxSide: Int): IntArray?
     private external fun nativeMapMinimapBase(maxSide: Int, baseLayer: Int, itemsLayer: Int): IntArray?
     private external fun nativeMapFindTilesInLayer(layer: Int, ids: IntArray): IntArray?
+    private external fun nativeMapUnitSpritePut(id: Int, w: Int, h: Int, argb: IntArray)
+    private external fun nativeMapUnitOverlaySet(ints: IntArray, floats: FloatArray)
+    private external fun nativeMapUnitReset()
+    private external fun nativeMapUnitEpoch(): Int
     private external fun nativeMapGroundFill(): IntArray?
     private external fun nativeMapGroundFillSync(): IntArray?
     private external fun nativeMapGroundRegions(): IntArray?

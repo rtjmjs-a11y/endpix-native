@@ -998,6 +998,31 @@ bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
     return ok;
 }
 
+void Engine::mapUnitPutSprite(int id, int w, int h, const std::vector<uint32_t>& argb) {
+    if (id <= 0 || w <= 0 || h <= 0) return;
+    std::lock_guard<std::mutex> lk(mapUnitMu_);
+    PendingUnitSprite s;
+    s.id = id; s.w = w; s.h = h;
+    s.px = argb;
+    mapUnitSprites_.push_back(std::move(s));
+    mapUnitDataDirty_ = true;
+}
+
+void Engine::mapUnitSetInstances(std::vector<MapUnitInst>&& insts, float dpPx) {
+    std::lock_guard<std::mutex> lk(mapUnitMu_);
+    mapUnitInsts_ = std::move(insts);
+    mapUnitDpPx_ = dpPx;
+    mapUnitDataDirty_ = true;
+}
+
+void Engine::mapUnitReset() {
+    std::lock_guard<std::mutex> lk(mapUnitMu_);
+    mapUnitSprites_.clear();
+    mapUnitInsts_.clear();
+    mapUnitResetPending_ = true;
+    mapUnitDataDirty_ = true;
+}
+
 bool Engine::mapGroundFillSync(int out[5]) {
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
@@ -11196,6 +11221,31 @@ void Engine::loop() {
         }
         if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) {
             mapUpdateGroundStats();
+        }
+        // 单位叠层数据同步(渲染线程): UI 线程只入队, 这里上传纹理/更新实例并标脏.
+        {
+            std::vector<PendingUnitSprite> sprites;
+            std::vector<MapUnitInst> insts;
+            bool haveData = false, doReset = false;
+            float dp = 2.625f;
+            {
+                std::lock_guard<std::mutex> lk(mapUnitMu_);
+                if (mapUnitDataDirty_) {
+                    mapUnitDataDirty_ = false;
+                    doReset = mapUnitResetPending_;
+                    mapUnitResetPending_ = false;
+                    sprites.swap(mapUnitSprites_);
+                    insts.swap(mapUnitInsts_);
+                    dp = mapUnitDpPx_;
+                    haveData = true;
+                }
+            }
+            if (haveData) {
+                if (doReset) mapR_.clearUnitSprites();
+                for (auto& s : sprites) mapR_.putUnitSprite(s.id, s.w, s.h, s.px);
+                mapR_.setUnitInstances(std::move(insts), dp);
+                if (scene_.load(std::memory_order_relaxed) == (int)SceneMode::Map) mapViewDirty_ = true;
+            }
         }
         const auto nowP = Clock::now();
         const bool activeWork = screenFull_ || sdX1_ >= sdX0_ || fullBurst_ > 0 ||

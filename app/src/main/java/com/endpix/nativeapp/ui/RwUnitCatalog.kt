@@ -69,6 +69,8 @@ data class RwUnitSpec(
     val source: String,             // "ini" / "dex" / "mod"
     /** 单位类型分类: building/land/air/water/hover/other (RW movementType). */
     val unitType: String = "land",
+    /** 面板细分用途分类: building/defense/land/amphibious/air/water/hover/other. */
+    val category: String = "other",
     /** 模组来源标题(仅 source="mod" 时有值). */
     val modTitle: String = "",
     val iniEntry: String = "",      // 来源 INI(或 DEX 类说明)
@@ -496,9 +498,9 @@ object RwUnitCatalog {
             null
         } ?: return null
         synchronized(lock) {
-            if (composedCache.size >= 96) {
+            if (composedCache.size >= 256) {
                 val it = composedCache.keys.iterator()
-                while (composedCache.size >= 72 && it.hasNext()) {
+                while (composedCache.size >= 192 && it.hasNext()) {
                     it.next(); it.remove()
                 }
             }
@@ -889,6 +891,25 @@ object RwUnitCatalog {
             "none" -> if (isBuilding) "building" else "other"
             else -> if (isBuilding) "building" else "land"
         }
+        // 用途细分分类(解决面板里「建筑/陆军/其他」过于模糊): 防御建筑单独一类,
+        // 两栖/越障(OVER_CLIFF*, amphibious)单独一类, 悬浮/空军/海军/陆军分开.
+        val nameProbe = (propName + " " + iniName + " " + cleanRaw(core["name"] ?: "") +
+            " " + rec.entry).lowercase(Locale.ROOT)
+        val defenseKeys = listOf("turret", "antiair", "laserdefence", "laser_defence",
+            "nukelauncher", "nuke_launcher", "antinukelauncher", "antinuke_launcher",
+            "wall", "bunker", "/turrets/", "/nukes/")
+        val otherKeys = listOf("flare", "faction_picker", "missing", "emptyslot", "baseslot")
+        val category = when {
+            otherKeys.any { nameProbe.contains(it) } -> "other"
+            isBuilding -> if (defenseKeys.any { nameProbe.contains(it) }) "defense" else "building"
+            nameProbe.contains("amphibious") -> "amphibious"
+            unitType == "hover" -> "hover"
+            unitType == "water" -> "water"
+            unitType == "air" -> "air"
+            mNorm == "over_cliff" || mNorm == "over_cliff_water" -> "amphibious"
+            unitType == "other" -> "other"
+            else -> "land"
+        }
         // RW 地图放置: 建筑 rotation=-90(原始图正立), 非建筑 rotation=0(原始图顺时针旋转90°)
         val unitRot = if (isBuilding) -90f else 0f
         val shadowOffX = floatOf(g["shadowoffsetx"], 0f)
@@ -1124,6 +1145,7 @@ object RwUnitCatalog {
             isBuilding = isBuilding,
             source = source,
             unitType = unitType,
+            category = category,
             modTitle = modTitle,
             iniEntry = rec.entry,
             bodyEntry = bodyEntry,
@@ -1159,11 +1181,12 @@ object RwUnitCatalog {
         val extraShadow = ArrayList<RwUnitPart>()
         val extraParts = ArrayList<RwUnitPart>()
         if (key == "amphibiousjet") {
-            // RW AmphibiousJet.drawParts: p2 at (7,-12), p1 at (19,0), 随本体旋转90°且吃队伍色
+            // RW AmphibiousJet.drawParts: 两个侧舱以半径 7 沿机头方向排布、再向两侧偏 12:
+            // p2(i=0) = (7,-12), p1(i=1) = (7,+12), 随本体旋转90°且吃队伍色
             extraShadow.add(RwUnitPart("res/drawable/amphibious_jet_p2.png", 7f, -12f, rotation = 90f, silhouette = true))
-            extraShadow.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 19f, 0f, rotation = 90f, silhouette = true))
+            extraShadow.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 7f, 12f, rotation = 90f, silhouette = true))
             extraParts.add(RwUnitPart("res/drawable/amphibious_jet_p2.png", 7f, -12f, rotation = 90f, teamColored = true))
-            extraParts.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 19f, 0f, rotation = 90f, teamColored = true))
+            extraParts.add(RwUnitPart("res/drawable/amphibious_jet_p1.png", 7f, 12f, rotation = 90f, teamColored = true))
         }
         when (val sh = BUILTIN_SHADOWS[key].orEmpty()) {
             "" -> {}
@@ -1210,12 +1233,25 @@ object RwUnitCatalog {
             btKey in setOf("helicopter", "airship", "gunship", "dropship", "amphibiousjet") -> "air"
             else -> "land"
         }
+        val bCategory = when {
+            def.building -> if (btKey in setOf(
+                    "turret", "antiairturret", "antiairturrett2", "turret_artillery",
+                    "turret_flamethrower", "turrett2", "turrett3", "laserdefence",
+                    "nukelaucher", "antinukelaucher", "wall_v"
+                )) "defense" else "building"
+            btKey == "amphibiousjet" -> "amphibious"
+            bType == "hover" -> "hover"
+            bType == "water" -> "water"
+            bType == "air" -> "air"
+            else -> "land"
+        }
         return RwUnitSpec(
             name = propName,
             displayName = display,
             isBuilding = def.building,
             source = "dex",
             unitType = bType,
+            category = bCategory,
             iniEntry = "BuiltinUnitType.$propName",
             bodyEntry = bodyEntry,
             backEntry = if (def.back.isNotEmpty()) "res/drawable/${def.back}.png" else "",

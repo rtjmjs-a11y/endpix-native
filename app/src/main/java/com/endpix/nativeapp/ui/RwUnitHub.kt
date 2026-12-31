@@ -18,6 +18,8 @@ object RwUnitHub {
     var teamId by mutableIntStateOf(0)
     /** 最近一次选择的单位名(用于高亮). */
     var pickedName by mutableStateOf("")
+    /** 最近选择过的单位名(最新在前, 最多 12 个; 面板顶部快捷选择用). */
+    var recentNames by mutableStateOf<List<String>>(emptyList())
     /** 分配 Base64 单位地块/选择到地图期间忙碌. */
     var busy by mutableStateOf(false)
     /** 由 MainActivity 设置: 选择单位后分配 Base64 空图像地块并切换到 Units 层. */
@@ -32,6 +34,7 @@ object RwUnitHub {
     fun pick(spec: RwUnitSpec, team: Int) {
         val cb = onPick ?: return
         pickedName = spec.name
+        recentNames = (listOf(spec.name) + recentNames.filterNot { it.equals(spec.name, true) }).take(12)
         cb(spec, team)
     }
 

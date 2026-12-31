@@ -45,6 +45,30 @@ struct MapViewParams {
     float bgPlateOpacity = 0.f;
 };
 
+// 地图单位叠层实例(与地图同一 GL 帧绘制, 避免 Compose 叠层在缩放/铺地块时与原生地图错帧闪烁)
+enum : uint32_t {
+    MU_SINGLE = 1u,      // 占地 1×1(精简标识: 框 + 右下三角)
+    MU_GHOST = 2u,       // 放置幽灵
+    MU_VOLUME = 4u,      // 显示完整单位体积(否则缩进单格)
+    MU_BUILDING = 8u,
+    MU_STRONG = 16u,     // 幽灵按住拖动中(半透明 + 更强描边)
+    MU_HAS_FOOT = 32u,
+    MU_HAS_CF = 64u,
+};
+
+struct MapUnitInst {
+    int spriteId = 0;
+    uint32_t teamColor = 0xFFD0F8F7u;   // ARGB
+    uint32_t flags = 0;
+    int tileW = 16, tileH = 16;
+    int imgW = 0, imgH = 0;
+    int foot[4] = {0, 0, 0, 0};         // l,t,r,b(相对锚定格)
+    int cf[4] = {0, 0, 0, 0};
+    float cellX = 0.f, cellY = 0.f;     // 锚定格左上角(map px)
+    float spawnX = 0.f, spawnY = 0.f;   // 生成点(map px)
+    float alpha = 1.f;                  // 精灵透明度
+};
+
 // 地图渲染器: 单图集 + 每 chunk 实例缓冲 + 一次 instanced draw.
 // GL 对象必须在渲染线程创建/使用/销毁.
 class MapRenderer {
@@ -54,6 +78,10 @@ public:
     void invalidateAll();
     // 上传平铺化角色标记图标图集(渲染线程调用, 4×4格 ARGB)
     void setMarkerAtlas(int w, int h, const std::vector<uint32_t>& argb);
+    // 单位叠层: 精灵纹理(渲染线程调用, ARGB) / 实例列表 / 清空精灵缓存
+    void putUnitSprite(int id, int w, int h, const std::vector<uint32_t>& argb);
+    void clearUnitSprites();
+    void setUnitInstances(std::vector<MapUnitInst> insts, float dpPx);
     // 返回 true 表示还有脏 chunk 没重建完, 需要下一帧继续.
     bool draw(MapDoc& doc, const MapViewParams& v);
 
@@ -66,11 +94,19 @@ private:
         uint16_t x, y;
         uint32_t id;
     };
+    struct UnitSprite {
+        GLuint tex = 0;
+        int w = 0, h = 0;
+    };
+    void drawUnitOverlay(const MapViewParams& v);
     GLuint prog_ = 0, quadVbo_ = 0, atlasTex_ = 0;
     GLuint solidProg_ = 0, objVbo_ = 0;
     GLuint patProg_ = 0;
     GLuint markProg_ = 0, markVbo_ = 0, markTex_ = 0;
     int markTexW_ = 0, markTexH_ = 0;
+    std::unordered_map<int, UnitSprite> unitSprites_;
+    std::vector<MapUnitInst> unitInsts_;
+    float unitDpPx_ = 2.625f;
     GLint maPos_ = -1, maUv_ = -1, muZoom_ = -1, muPan_ = -1, muInset_ = -1, muScreen_ = -1, muTex_ = -1;
     GLint muAlpha_ = -1;
     GLint paPos_ = -1, puZoom_ = -1, puPan_ = -1, puInset_ = -1, puScreen_ = -1;

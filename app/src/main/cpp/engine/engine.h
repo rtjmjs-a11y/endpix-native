@@ -274,6 +274,10 @@ public:
                             std::vector<uint32_t>& out, int& ow, int& oh);
     // 图层里查找指定 tile id 的格子(同步): out = [count, x0,y0,id0, ...]
     bool mapFindTilesSync(int layer, const std::vector<uint32_t>& ids, std::vector<int32_t>& out);
+    // 地图单位叠层(与地图同一 GL 帧绘制): 精灵纹理 / 实例列表 / 清空
+    void mapUnitPutSprite(int id, int w, int h, const std::vector<uint32_t>& argb);
+    void mapUnitSetInstances(std::vector<MapUnitInst>&& insts, float dpPx);
+    void mapUnitReset();
     // Ground 底图层填充统计(同步): out = [groundLayer, missing, total, firstX, firstY]
     bool mapGroundFillSync(int out[5]);
     // Ground 层未填充连通区域(同步):
@@ -1097,6 +1101,17 @@ private:
     std::mutex mapMarkerAtlasMu_;
     int mapMarkerAtlasW_ = 0, mapMarkerAtlasH_ = 0;
     std::vector<uint32_t> mapMarkerAtlasPx_;
+    // 单位叠层(UI 线程写入, 渲染线程消费并上传 GL 纹理/绘制)
+    struct PendingUnitSprite {
+        int id = 0, w = 0, h = 0;
+        std::vector<uint32_t> px;
+    };
+    std::mutex mapUnitMu_;
+    bool mapUnitDataDirty_ = false;
+    bool mapUnitResetPending_ = false;
+    std::vector<PendingUnitSprite> mapUnitSprites_;
+    std::vector<MapUnitInst> mapUnitInsts_;
+    float mapUnitDpPx_ = 2.625f;
     std::atomic<bool> mapScratchDirty_{false}; // 草稿有未落盘修改
     // 地图 AUTO 标记(平铺对象可平铺地块): id 集合 + 可见格输出
     mutable std::mutex mapAutoMarkMu_;
