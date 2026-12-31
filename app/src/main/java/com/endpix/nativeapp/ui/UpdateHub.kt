@@ -120,9 +120,10 @@ object UpdateHub {
         return try {
             if (h.responseCode !in 200..299) return Pair(0L, "")
             val txt = h.inputStream.bufferedReader().use { it.readText() }
-            val nameAt = txt.indexOf("\"$ASSET\"")
+            val assetsAt = txt.indexOf("\"assets\"")
+            val nameAt = txt.indexOf("\"$ASSET\"", maxOf(0, assetsAt))
             if (nameAt < 0) return Pair(0L, "")
-            val win = txt.substring(nameAt, minOf(txt.length, nameAt + 3000))
+            val win = txt.substring(nameAt, minOf(txt.length, nameAt + 8000))
             val size = Regex("\"size\"\\s*:\\s*(\\d+)").find(win)
                 ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
             val sha = Regex("\"digest\"\\s*:\\s*\"sha256:([0-9a-fA-F]+)\"").find(win)
@@ -213,6 +214,11 @@ object UpdateHub {
         if (!newer) {
             // 已装到该版本(或更新): 旧的下载文件没有意义, 清掉, 不再弹"立即安装"
             if (f.exists()) { try { f.delete() } catch (_: Throwable) { } }
+            // 同时清掉旧版本的 size/sha/url, 避免下次检查新版本时 API 失败沿用旧校验值导致反复重下
+            latestTag = ""
+            apkUrl = ""
+            expectedSize = 0L
+            expectedSha = ""
             persist(app, "idle")
             return
         }
@@ -274,9 +280,18 @@ object UpdateHub {
                     apkUrl = "https://github.com/$REPO/releases/download/$tag/$ASSET"
                     val f = apkFile(app)
                     // 同一 tag 下资产被替换(sha/url 变了): 旧文件作废, 从 0 下
+                    val oldTag = prefsOf(app).getString("tag", "") ?: ""
                     val oldSha = prefsOf(app).getString("sha", "") ?: ""
                     val oldUrl = prefsOf(app).getString("url", "") ?: ""
-                    val replaced = (sha.isNotEmpty() && oldSha.isNotEmpty() && sha != oldSha) ||
+                    val sameTag = tag == oldTag && oldTag.isNotBlank()
+                    // 切到新 tag 或本次 API 没拿到附件信息时, 不能沿用旧版本的 size/sha
+                    // (否则 packageOk 永远按旧尺寸/旧 sha 判失败 -> 下载完成又删掉 -> 一直重新下载)
+                    if (!sameTag) {
+                        expectedSize = 0L
+                        expectedSha = ""
+                    }
+                    val replaced = !sameTag ||
+                                   (sha.isNotEmpty() && oldSha.isNotEmpty() && sha != oldSha) ||
                                    (oldUrl.isNotEmpty() && oldUrl != apkUrl)
                     if (replaced && f.exists()) {
                         try { f.delete() } catch (_: Throwable) { }
@@ -313,6 +328,9 @@ object UpdateHub {
                     pausedPartial = false
                     progress = -1
                     hasUpdate = false
+                    apkUrl = ""
+                    expectedSize = 0L
+                    expectedSha = ""
                     val f = apkFile(app)
                     if (f.exists()) { try { f.delete() } catch (_: Throwable) { } }
                     persist(app, "idle")
@@ -470,6 +488,7 @@ object UpdateHub {
             rawRoutes.add("https://gh-proxy.com/$apkUrl" to false)
         }
         val routes = rawRoutes.distinct()
+        ui { status = i18n("正在检测更新线路…", "Checking update mirrors…", "Memeriksa mirror pembaruan…", "Проверка зеркал обновления…") }
         // 测速排序(并行开销小: 每条最多 5s)
         val probed = routes.map { r ->
             val sp = probeRoute(r.first, r.second)
@@ -484,6 +503,7 @@ object UpdateHub {
         var lastProgressMs = System.currentTimeMillis()
         var attempt = 0
         var round = 0
+        var badFullCount = 0
         val idleCapMs = 180_000L
         val hardCapMs = 15 * 60 * 1000L
         while (true) {
@@ -616,10 +636,20 @@ object UpdateHub {
                     try { h?.disconnect() } catch (_: Throwable) { }
                 }
                 roundWrote += wrote
-                // 超出预期大小或到预期但校验不过(坏包) 立即作废
+                // 超出预期大小或到预期但校验不过(坏包/镜像缓存旧版本) 立即作废;
+                // 连续 3 次下满仍校验失败就停止, 不再无限换线路重下直到 15 分钟超时
                 if (f.exists() && expectedSize > 0 && f.length() >= expectedSize) {
                     if (f.length() > expectedSize || !packageOk(ctx, f)) {
+                        badFullCount++
+                        logLine(ctx, "verify fail full=$badFullCount file=${f.length()} expected=$expectedSize sha=${expectedSha.take(16)}")
                         try { f.delete() } catch (_: Throwable) { }
+                        if (badFullCount >= 3) {
+                            lastErr = i18n("下载的安装包校验失败，请检查网络或稍后重试",
+                                "Downloaded package failed verification; check network and retry later",
+                                "Paket unduhan gagal diverifikasi; periksa jaringan atau coba lagi nanti",
+                                "Загруженный пакет не прошёл проверку; проверьте сеть или повторите позже")
+                            return Pair(false, lastErr)
+                        }
                     }
                 }
             }
