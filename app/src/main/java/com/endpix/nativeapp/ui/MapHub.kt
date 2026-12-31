@@ -366,6 +366,16 @@ object MapHub {
     // 选中单位后由 MainActivity 分配 Base64 地块并切换到 Units 层
     var onPickUnit: ((String, Int) -> Unit)? = null
 
+    // 单位放置「显示单位体积」: true=整体单位真实图像+体积框/占地(footprint); false=单格地块显示(缩进一格)
+    var showUnitVolume by mutableStateOf(true)
+    var onUnitVolumeChanged: ((Boolean) -> Unit)? = null
+
+    fun toggleUnitVolume() {
+        val v = !showUnitVolume
+        showUnitVolume = v
+        onUnitVolumeChanged?.invoke(v)
+    }
+
     // Units 层单位放置幽灵(手指按住/拖动时显示目标格、精确生成点与位置标签)
     var unitGhostActive by mutableStateOf(false)
     var unitGhostDragging by mutableStateOf(false)
@@ -518,6 +528,10 @@ object MapHub {
     var stampW by mutableIntStateOf(0)
     var stampH by mutableIntStateOf(0)
     var onStampChanged: ((Int, Int, IntArray?) -> Unit)? = null
+    // 多图层印章(组装块全层印章): 每段 [地图层下标, w*h ids]; 落笔时各层分别写入对应地图层, 不干扰其它层
+    private var stampLayerIdx: IntArray = IntArray(0)
+    private var stampLayerIds: Array<IntArray> = emptyArray()
+    var onStampLayersChanged: ((Int, Int, IntArray, IntArray) -> Unit)? = null
     var onScratchMode: ((Boolean) -> Unit)? = null
     var onScratchApply: (() -> Unit)? = null
     var onScratchClear: (() -> Unit)? = null
@@ -2175,35 +2189,20 @@ object MapHub {
             ?: i18n("图层${layerIdx + 1}", "Layer ${layerIdx + 1}", "Lapisan ${layerIdx + 1}", "Слой ${layerIdx + 1}")
     }
 
-    /** 指定创建集包含的地图地块层(排序后; 空/全部无效时回退为全部地块层). */
-    fun setLayerIndices(set: ExtraTileset): List<Int> {
-        val tiles = tileLayerIndices()
-        // 多层集: 默认自动分配层——直接映射地图全部地块层(不含触发器层), 不再手工选层
-        if (set.layerIds.size > 1) return tiles
-        if (set.layerIds.isEmpty()) {
-            // 旧数据没有 layerIds: 单层模式的集按当前单层处理, 其它按全部地块层
-            if (set.viewMode == 2 && tiles.isNotEmpty()) {
-                val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.first()
-                return listOf(cur)
-            }
-            return tiles
-        }
-        val valid = set.layerIds.filter { it in tiles }.distinct().sorted()
-        if (valid.isNotEmpty()) return valid
-        return if (tiles.isNotEmpty()) listOf(tiles.first()) else emptyList()
-    }
+    /** 指定创建集包含的地图地块层: 组装块显示全部地图地块层(排除触发器层). */
+    fun setLayerIndices(set: ExtraTileset): List<Int> = tileLayerIndices()
 
-    /** 组装块层类型: 单层 / 多层(名称显示用). */
+    /** 组装块层类型: 单层 / 全部层(名称显示用). */
     fun assembleLayerTypeLabel(set: ExtraTileset): String =
         if (setLayerIndices(set).size <= 1)
             i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
-        else i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный")
+        else i18n("全部层", "All layers", "Semua lapisan", "Все слои")
 
-    /** 组装块层分配方式: 单层 / 自动分配层(多层默认映射地图全部地块层). */
+    /** 组装块层分配方式: 单层 / 全部地块层. */
     fun assembleLayerAssignLabel(set: ExtraTileset): String =
         if (setLayerIndices(set).size <= 1)
             i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
-        else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
+        else i18n("全部地块层", "All map tile layers", "Semua lapisan ubin peta", "Все слои тайлов карты")
 
     /** 组装块显示名称: 名称 + 层类型(单层 / 多层). */
     fun assembleSetTitle(set: ExtraTileset): String {
@@ -2345,22 +2344,21 @@ object MapHub {
         return Pair(c, r)
     }
 
-    /** 追加一个默认的单层创建集(当前地图地块层)并设为当前集. */
+    /** 追加一个默认创建集(包含地图全部地块层, 显示全部层)并设为当前集. */
     private fun addDefaultAssembleSet(): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
         val t = activeTab()
         val c = (t?.draftAssembleW ?: scratchW).coerceIn(1, EXTRA_MAX_DIM)
         val r = (t?.draftAssembleH ?: scratchH).coerceIn(1, EXTRA_MAX_DIM)
         val tiles = tileLayerIndices()
-        val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.firstOrNull()
         val o = ExtraTileset(
             id = id,
             name = i18n("组装块$id", "Assembly $id", "Rakitan $id", "Сборка $id"),
             cols = c,
             rows = r,
             layerIndex = -1,
-            layerIds = if (cur != null) listOf(cur) else emptyList(),
-            viewMode = 2,
+            layerIds = tiles,
+            viewMode = 0,
             createdAt = System.currentTimeMillis(),
         )
         extraTilesets.add(o)
@@ -2385,13 +2383,13 @@ object MapHub {
         return sel!!
     }
 
-    /** 新建创建集: viewMode 0=多层(自动分配层: 映射全部地块层) / 2=单层(当前地图地块层). */
+    /** 新建创建集: 固定包含地图全部地块层(不含触发器层)并显示全部层; viewMode 参数保留兼容. */
     fun createExtraTileset(
         cols: Int,
         rows: Int,
         name: String = "",
         layerIndex: Int = -1,
-        viewMode: Int = 2,
+        viewMode: Int = 0,
     ): ExtraTileset {
         val id = (extraTilesets.maxOfOrNull { it.id } ?: 0) + 1
         val c = cols.coerceIn(1, EXTRA_MAX_DIM)
@@ -2400,12 +2398,8 @@ object MapHub {
             i18n("组装块$id", "Assembly $id", "Rakitan $id", "Сборка $id")
         }
         val tiles = tileLayerIndices()
-        val wantAll = viewMode == 0 && tiles.size > 1
-        val chosenLayers = if (wantAll) tiles else {
-            val cur = assembleActiveLayer.takeIf { it in tiles } ?: tiles.firstOrNull()
-            if (cur != null) listOf(cur) else emptyList()
-        }
-        val vm = if (chosenLayers.size <= 1) 2 else 0
+        val chosenLayers = tiles
+        val vm = 0
         val o = ExtraTileset(
             id = id,
             name = nm.take(24),
@@ -2608,6 +2602,22 @@ object MapHub {
         val en = tab?.extraTilesetEnabledId ?: -1
         enabledExtraTilesetId = if (extraTilesets.any { it.id == en }) en else -1
         extraQuickSelId = EXTRA_QUICK_NONE
+        // 迁移旧数据: 组装块始终包含并显示全部地图地块层(不含触发器层); 显示模式默认全部层
+        val tiles = tileLayerIndices()
+        var migrated = false
+        for (i in extraTilesets.indices) {
+            val o = extraTilesets[i]
+            if (o.viewMode != 0 || (tiles.isNotEmpty() && o.layerIds != tiles)) {
+                extraTilesets[i] = o.copy(
+                    layerIds = if (tiles.isNotEmpty()) tiles else o.layerIds,
+                    viewMode = 0
+                )
+                migrated = true
+            }
+        }
+        if (migrated && tab != null) {
+            tab.extraTilesetsJson = extraTilesetsToJson()
+        }
         ensureDefaultAssembleSet()
     }
 
@@ -2979,13 +2989,50 @@ object MapHub {
 
     // ---- 印章(多块瓦片) ----
     fun setStamp(w: Int, h: Int, ids: IntArray) {
+        stampLayerIdx = IntArray(0)
+        stampLayerIds = emptyArray()
         if (w <= 0 || h <= 0 || ids.size != w * h) { clearStamp(); return }
         stampW = w
         stampH = h
         onStampChanged?.invoke(w, h, ids)
     }
 
+    /** 多图层印章: layers 每段 (地图层下标, w*h 格 ids); 各层落笔只写自己对应层, 不影响其它层. */
+    fun setStampLayers(w: Int, h: Int, ids: IntArray, layers: List<Pair<Int, IntArray>>) {
+        if (w <= 0 || h <= 0 || ids.size != w * h) { clearStamp(); return }
+        val valid = layers.filter { it.second.size == w * h }
+        if (valid.size <= 1) {
+            setStamp(w, h, ids)
+            if (valid.size == 1) {
+                stampLayerIdx = intArrayOf(valid[0].first)
+                stampLayerIds = arrayOf(valid[0].second)
+                invokeStampLayers()
+            }
+            return
+        }
+        stampW = w
+        stampH = h
+        stampLayerIdx = valid.map { it.first }.toIntArray()
+        stampLayerIds = valid.map { it.second }.toTypedArray()
+        onStampChanged?.invoke(w, h, ids)
+        invokeStampLayers()
+    }
+
+    private fun invokeStampLayers() {
+        if (stampLayerIdx.isEmpty() || stampLayerIds.isEmpty()) return
+        val w = stampW; val h = stampH
+        if (w <= 0 || h <= 0) return
+        var total = 0
+        for (g in stampLayerIds) total += g.size
+        val flat = IntArray(total)
+        var p = 0
+        for (g in stampLayerIds) { System.arraycopy(g, 0, flat, p, g.size); p += g.size }
+        onStampLayersChanged?.invoke(w, h, stampLayerIdx, flat)
+    }
+
     fun clearStamp() {
+        stampLayerIdx = IntArray(0)
+        stampLayerIds = emptyArray()
         if (stampW == 0 && stampH == 0) return
         stampW = 0
         stampH = 0

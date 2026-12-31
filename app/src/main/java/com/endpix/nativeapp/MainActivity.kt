@@ -832,7 +832,63 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         return intArrayOf(tw, th, 0)
     }
 
-    /** 全部组装地块集网格快照: 当前组装块激活层用原生实时草稿网格, 其余层读取各自独立 EPS 文件. */
+    /** 把若干稀疏网格按底→顶顺序合成为一张稀疏网格(上层非空覆盖下层). */
+    private fun compositeAssembledGrids(grids: List<IntArray>, w0: Int, h0: Int): IntArray {
+        val w = w0.coerceAtLeast(1)
+        val h = h0.coerceAtLeast(1)
+        if (w > 4096 || h > 4096 || w.toLong() * h.toLong() > 4_000_000L) return intArrayOf(w, h, 0)
+        val dense = IntArray(w * h)
+        for (g in grids) {
+            val gw = g.getOrNull(0) ?: continue
+            val gh = g.getOrNull(1) ?: continue
+            if (gw <= 0 || gh <= 0) continue
+            val cnt = g.getOrNull(2)?.coerceIn(0, ((g.size - 3) / 2).coerceAtLeast(0)) ?: 0
+            for (k in 0 until cnt) {
+                val idx = g[3 + k * 2]
+                val id = g[4 + k * 2]
+                if (id <= 0 || idx < 0 || idx >= gw * gh) continue
+                val cx = idx % gw
+                val cy = idx / gw
+                if (cx >= w || cy >= h) continue
+                dense[cy * w + cx] = id
+            }
+        }
+        var count = 0
+        for (v in dense) if (v != 0) count++
+        val out = IntArray(3 + count * 2)
+        out[0] = w; out[1] = h; out[2] = count
+        var q = 3
+        for (i in dense.indices) {
+            if (dense[i] != 0) { out[q++] = i; out[q++] = dense[i] }
+        }
+        return out
+    }
+
+    /** 某组装块集全部分层网格快照: Map<地图层下标, [w,h,count,idx,id,...]>. 当前激活集当前层用原生实时网格, 其余读 EPS. */
+    private fun mapAssembledLayerGridsSnapshot(setId: Int, mapId: Int, draftKind: Int): Map<Int, IntArray>? {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        val set = hub.extraTilesets.firstOrNull { it.id == setId } ?: return null
+        val layers = hub.setLayerIndices(set)
+        if (layers.isEmpty()) return null
+        val live: IntArray? = if (started && draftKind == 2 && setId == hub.enabledExtraTilesetId) {
+            try { nativeMapScratchGrid() } catch (_: Throwable) { null }
+        } else null
+        val liveLayer = hub.assembleActiveLayer
+        val out = LinkedHashMap<Int, IntArray>()
+        for (lid in layers) {
+            val g: IntArray = if (live != null && live.size >= 3 && lid == liveLayer) {
+                live
+            } else {
+                val f = if (mapId > 0) try { assembleLayerFile(mapId, setId, lid) } catch (_: Throwable) { null } else null
+                if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) ?: intArrayOf(set.cols, set.rows, 0)
+                else intArrayOf(set.cols, set.rows, 0)
+            }
+            out[lid] = g
+        }
+        return out
+    }
+
+    /** 全部组装地块集网格快照(显示用): 每集把所有地图层底→顶合成为一张网格; 当前层用原生实时草稿网格. */
     private fun mapAssembledGridsSnapshot(
         list: List<com.endpix.nativeapp.ui.ExtraTileset>,
         mapId: Int,
@@ -856,14 +912,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             intArrayOf(dw, dh, 0)
         }
         out[0] = draftG
+        val liveLayer = hub.assembleActiveLayer
         for (ts in list) {
-            if (draftKind == 2 && activeTsId > 0 && ts.id == activeTsId && live != null && live.size >= 3) {
-                out[ts.id] = live
-                continue
+            val layers = hub.setLayerIndices(ts)
+            val grids = ArrayList<IntArray>(layers.size)
+            for (lid in layers) {
+                if (draftKind == 2 && activeTsId > 0 && ts.id == activeTsId &&
+                    lid == liveLayer && live != null && live.size >= 3) {
+                    grids.add(live)
+                    continue
+                }
+                val f = if (mapId > 0) try { assembleLayerFile(mapId, ts.id, lid) } catch (_: Throwable) { null } else null
+                val g = if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) else null
+                grids.add(g ?: intArrayOf(ts.cols, ts.rows, 0))
             }
-            val f = if (mapId > 0) assembleLayerFile(mapId, ts.id, hub.assembleActiveLayer.coerceAtLeast(0)) else null
-            val g = if (f != null && f.exists() && f.length() >= 12) parseEpsGridSnapshot(f) else null
-            out[ts.id] = g ?: intArrayOf(ts.cols, ts.rows, 0)
+            out[ts.id] = compositeAssembledGrids(grids, ts.cols, ts.rows)
         }
         return out
     }
@@ -1779,6 +1842,58 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /** 选择单位到地图: 找/分配 Base64 空图像单位地块(TSX unit/team 属性), 切到 Units 层并选中该地块. */
+    private fun handleRwModPick(uri: android.net.Uri) {
+        val hub = com.endpix.nativeapp.ui.RwUnitHub
+        hub.modBusy = true
+        hub.modMessage = ""
+        var displayName = "mod.rwmod"
+        try {
+            contentResolver.query(
+                uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                }
+            }
+        } catch (_: Throwable) { }
+        if (displayName == "mod.rwmod") {
+            uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }?.let { displayName = it }
+        }
+        Thread {
+            val res = try {
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    com.endpix.nativeapp.ui.RwUnitCatalog.installMod(this, ins, displayName)
+                } ?: com.endpix.nativeapp.ui.RwModInstallResult(false, error = "cannot open file")
+            } catch (e: Throwable) {
+                com.endpix.nativeapp.ui.RwModInstallResult(false, error = e.message ?: e.javaClass.simpleName)
+            }
+            if (res.ok) {
+                try { com.endpix.nativeapp.ui.RwUnitCatalog.ensureLoaded(this) } catch (_: Throwable) { }
+            }
+            runOnUiThread {
+                hub.modBusy = false
+                if (res.ok) {
+                    hub.modMessage = i18n(
+                        "已加载模组：${res.title}（${res.unitCount} 个单位）",
+                        "Mod loaded: ${res.title} (${res.unitCount} units)",
+                        "Mod dimuat: ${res.title} (${res.unitCount} unit)",
+                        "Мод загружен: ${res.title} (${res.unitCount} юнитов)"
+                    )
+                } else {
+                    hub.modMessage = i18n(
+                        "加载模组失败：${res.error}",
+                        "Failed to load mod: ${res.error}",
+                        "Gagal memuat mod: ${res.error}",
+                        "Не удалось загрузить мод: ${res.error}"
+                    )
+                }
+                toastMsg(hub.modMessage)
+                hub.rev++
+            }
+        }.start()
+    }
+
     private fun pickUnitToMap(unitName: String, teamId: Int) {
         val hub = com.endpix.nativeapp.ui.MapHub
         val name = unitName.trim()
@@ -4668,6 +4783,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.onStampChanged = { w, h, ids ->
             if (started) try { nativeMapSetStamp(w, h, ids ?: IntArray(0)) } catch (_: Throwable) { }
         }
+        hub.onStampLayersChanged = { w, h, layerIdx, flat ->
+            if (started) try { nativeMapSetStampLayers(w, h, layerIdx, flat) } catch (_: Throwable) { }
+        }
         hub.onBrushSizeChanged = { v ->
             prefs?.edit()?.putInt("mapBrushSize", v)?.apply()
             if (started) nativeMapSetBrushSize(v)
@@ -4984,6 +5102,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.assembledGrids = { list, mapId, activeTsId, draftKind ->
             mapAssembledGridsSnapshot(list, mapId, activeTsId, draftKind)
         }
+        com.endpix.nativeapp.ui.MapInput.assembledLayerGrids = { setId, mapId, draftKind ->
+            mapAssembledLayerGridsSnapshot(setId, mapId, draftKind)
+        }
         com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
             if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
         }
@@ -5030,6 +5151,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.RwUnitHub.onPick = { spec, teamId ->
             pickUnitToMap(spec.name, teamId)
+        }
+        com.endpix.nativeapp.ui.RwUnitHub.onPickMod = {
+            try { rwModPickLauncher?.launch(arrayOf("*/*")) } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.RwTemplateBridge.onOpenTemplate = { id -> openMapTmxTemplate(id) }
         com.endpix.nativeapp.ui.RwTemplateBridge.onExportTemplate = { id ->
@@ -9077,6 +9201,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ?.putBoolean("rulerMapOut", rp.mapOut)
                 ?.apply()
         }
+        com.endpix.nativeapp.ui.MapHub.showUnitVolume =
+            prefs?.getBoolean("mapShowUnitVolume", true) ?: true
+        com.endpix.nativeapp.ui.MapHub.onUnitVolumeChanged = { v ->
+            prefs?.edit()?.putBoolean("mapShowUnitVolume", v)?.apply()
+        }
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.assembleViewMode =
@@ -10127,6 +10256,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             } else {
                 handleManualGameApkPick(uri)
             }
+        }
+        rwModPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) handleRwModPick(uri)
         }
         rwTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) loadRwFolder(uri)
@@ -12042,6 +12174,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var rwTplApkLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     // 设置 → 游戏安装包: 手动添加安装包选择器
     private var gameApkPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    private var rwModPickLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
     private var tplTmxExportLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     private var pendingTplTmxExport: String? = null
     private var dbgLoadDone = false
@@ -12683,6 +12816,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapSetSymmetry(on: Int, mode: Int, angleDeg: Float)
     private external fun nativeMapSetTile(id: Int)
     private external fun nativeMapSetStamp(w: Int, h: Int, ids: IntArray)
+    private external fun nativeMapSetStampLayers(w: Int, h: Int, layerIdx: IntArray, flat: IntArray)
     private external fun nativeMapSetBrushSize(size: Int)
     private external fun nativeMapSetEraseSize(size: Int)
     private external fun nativeMapSetShape(type: Int, fill: Int)

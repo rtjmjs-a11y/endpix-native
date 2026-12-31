@@ -22,10 +22,20 @@ object RwUnitHub {
     var busy by mutableStateOf(false)
     /** 由 MainActivity 设置: 选择单位后分配 Base64 空图像地块并切换到 Units 层. */
     var onPick: ((RwUnitSpec, Int) -> Unit)? = null
+    /** 由 MainActivity 设置: 打开系统文件选择器加载 RW 模组(.rwmod/.zip). */
+    var onPickMod: (() -> Unit)? = null
+    /** 模组加载/移除处理中. */
+    var modBusy by mutableStateOf(false)
+    /** 最近一次模组操作结果提示(成功/失败文案). */
+    var modMessage by mutableStateOf("")
 
     fun pick(spec: RwUnitSpec, team: Int) {
         val cb = onPick ?: return
         pickedName = spec.name
         cb(spec, team)
+    }
+
+    fun requestPickMod() {
+        if (!modBusy) onPickMod?.invoke()
     }
 }

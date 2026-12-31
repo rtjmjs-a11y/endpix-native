@@ -103,6 +103,8 @@ object MapInput {
     var scratchGrid: (() -> IntArray?)? = null
     // 全部组装地块集网格快照: Map<tsId, [w,h,count,idx,id,...]> (参数: 列表, 地图id, 激活tsId, draftKind)
     var assembledGrids: ((List<ExtraTileset>, Int, Int, Int) -> Map<Int, IntArray>?)? = null
+    // 指定组装地块集全部分层网格: Map<地图层下标, [w,h,count,idx,id,...]> (参数: setId, 地图id, draftKind)
+    var assembledLayerGrids: ((Int, Int, Int) -> Map<Int, IntArray>?)? = null
     // 图形工具拖动预览: [active, x0, y0, x1, y1] (地块坐标)
     var shapeState: ((IntArray) -> Unit)? = null
     // 框选工具选区: [has, x0, y0, x1, y1, mode] (地块坐标; mode 0=矩形 1=套索)

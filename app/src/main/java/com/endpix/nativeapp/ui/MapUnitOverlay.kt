@@ -61,13 +61,14 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
     if (MapHub.draftKind != 0) return
     val unitsIdx = MapHub.unitsLayerIndex()
     if (unitsIdx < 0) return
+    val showVolume = MapHub.showUnitVolume
     val tab = MapHub.activeTab()
     val tileW = (tab?.tileW ?: MapHub.tsTileW).coerceAtLeast(1)
     val tileH = (tab?.tileH ?: MapHub.tsTileH).coerceAtLeast(1)
 
     var frame by remember { mutableStateOf<UnitOverlayFrame?>(null) }
 
-    LaunchedEffect(unitsIdx, MapHub.activeId, tileW, tileH) {
+    LaunchedEffect(unitsIdx, MapHub.activeId, tileW, tileH, RwUnitHub.rev) {
         val cache = HashMap<String, ImageBitmap?>()
         var items: List<UnitDrawItem> = emptyList()
         var itemsSig = ""
@@ -111,7 +112,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             ghost = null
             return@LaunchedEffect
         }
-        val key = "$tid|${ent.first}|${ent.second}"
+        val key = "$tid|${ent.first}|${ent.second}|${RwUnitHub.rev}"
         val hit = ghostCache[key]
         if (hit != null) {
             ghost = hit
@@ -190,6 +191,27 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 dstOffset = IntOffset(
                     (cx - dw * 0.5f).roundToInt(),
                     (cy - dh * 0.5f).roundToInt()
+                ),
+                dstSize = IntSize(dw, dh),
+                alpha = alpha,
+                filterQuality = FilterQuality.None
+            )
+        }
+
+        // 单格显示模式: 整张精灵等比缩进所在单格(最长边 <= 0.9 格), 居中; 最近邻保持像素锐利
+        fun drawSpriteInCell(img: ImageBitmap, cellLeft: Float, cellTop: Float, alpha: Float) {
+            val bw = img.width.coerceAtLeast(1)
+            val bh = img.height.coerceAtLeast(1)
+            val maxSide = min(cellW, cellH) * 0.9f
+            if (maxSide < 1f) return
+            val sc = minOf(maxSide / bw.toFloat(), maxSide / bh.toFloat())
+            val dw = (bw * sc).roundToInt().coerceAtLeast(1)
+            val dh = (bh * sc).roundToInt().coerceAtLeast(1)
+            drawImage(
+                img,
+                dstOffset = IntOffset(
+                    (cellLeft + (cellW - dw) * 0.5f).roundToInt(),
+                    (cellTop + (cellH - dh) * 0.5f).roundToInt()
                 ),
                 dstSize = IntSize(dw, dh),
                 alpha = alpha,
@@ -302,13 +324,15 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val teamArgb = RwUnitCatalog.teamColor(it.team)
             val teamColor = Color(teamArgb)
 
-            // 完整单位体积: ①地面完整占地格(footprint) ②建筑额外施工占地虚线
-            drawFootprintCells(it.tx, it.ty, it.footprint, teamColor, 0.14f, 0.42f, strokePx * 1.2f)
-            if (it.isBuilding || it.cfoot != null) {
-                drawFootprintDashed(it.tx, it.ty, it.cfoot, teamColor, false)
+            if (showVolume) {
+                // 完整单位体积: ①地面完整占地格(footprint) ②建筑额外施工占地虚线
+                drawFootprintCells(it.tx, it.ty, it.footprint, teamColor, 0.14f, 0.42f, strokePx * 1.2f)
+                if (it.isBuilding || it.cfoot != null) {
+                    drawFootprintDashed(it.tx, it.ty, it.cfoot, teamColor, false)
+                }
             }
 
-            // ③单格锚框(实体实际占用的那一格): 淡填充 + 描边
+            // 单格锚框(实体实际占用的那一格): 淡填充 + 描边
             drawRect(
                 color = teamColor.copy(alpha = 0.10f),
                 topLeft = Offset(cellLeft, cellTop),
@@ -321,13 +345,18 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 style = Stroke(strokePx)
             )
 
-            // 真实实体精灵: 中心**精确**落在 RW 游戏生成点(不再夹进所在格 → 与游戏地图位置一致)
-            val cx = spawnXOf(it.tx, it.offX)
-            val cy = spawnYOf(it.ty, it.offY)
-            // ④完整单位图像体积外框(整张精灵尺寸)
-            drawSpriteVolumeBox(cx, cy, it.image, teamColor, false)
-            drawSpawnMark(cx, cy, teamColor)
-            drawSpriteAt(it.image, cx, cy, 1f)
+            if (showVolume) {
+                // 真实实体精灵: 中心**精确**落在 RW 游戏生成点(不再夹进所在格 → 与游戏地图位置一致)
+                val cx = spawnXOf(it.tx, it.offX)
+                val cy = spawnYOf(it.ty, it.offY)
+                // ④完整单位图像体积外框(整张精灵尺寸)
+                drawSpriteVolumeBox(cx, cy, it.image, teamColor, false)
+                drawSpawnMark(cx, cy, teamColor)
+                drawSpriteAt(it.image, cx, cy, 1f)
+            } else {
+                // 单格显示: 单位缩进所在单格, 代表该单位占用这一格
+                drawSpriteInCell(it.image, cellLeft, cellTop, 1f)
+            }
 
             // 队伍 id 徽标(含 -1/-2): 基于地块格的小圆/胶囊(≈ 格 0.16 倍, 上限 6px), 放格子左上角不遮单位
             if (RwUnitCatalog.isValidTeam(it.team)) {
@@ -353,7 +382,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val cellLeft = cellLeftOf(gtx)
             val cellTop = cellTopOf(gty)
 
-            if (g != null) {
+            if (showVolume && g != null) {
                 drawFootprintCells(gtx, gty, g.footprint, teamColor, 0.14f, 0.42f, ghostStrokePx)
                 if (g.isBuilding || g.cfoot != null) {
                     drawFootprintDashed(gtx, gty, g.cfoot, teamColor, true)
@@ -373,13 +402,19 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 style = Stroke(ghostStrokePx)
             )
 
-            val cx = spawnXOf(gtx, g?.offX ?: 10f)
-            val cy = spawnYOf(gty, g?.offY ?: 10f)
+            val cx = if (showVolume) spawnXOf(gtx, g?.offX ?: 10f) else cellLeft + cellW * 0.5f
+            val cy = if (showVolume) spawnYOf(gty, g?.offY ?: 10f) else cellTop + cellH * 0.5f
             if (g != null) {
-                drawSpriteVolumeBox(cx, cy, g.image, teamColor, true)
+                if (showVolume) {
+                    drawSpriteVolumeBox(cx, cy, g.image, teamColor, true)
+                    drawSpawnMark(cx, cy, teamColor)
+                    drawSpriteAt(g.image, cx, cy, 0.65f)
+                } else {
+                    drawSpriteInCell(g.image, cellLeft, cellTop, 0.65f)
+                }
+            } else if (showVolume) {
+                drawSpawnMark(cx, cy, teamColor)
             }
-            drawSpawnMark(cx, cy, teamColor)
-            if (g != null) drawSpriteAt(g.image, cx, cy, 0.65f)
 
             // 位置标签(纯 Canvas): 默认在幽灵精灵上方, 放不下改放下方, 并夹在视口内不裁切
             val text = "x=$gtx y=$gty"
@@ -390,7 +425,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             val padV = strokePx * 2f
             val boxW = tw + padH * 2f
             val boxH = (fm.descent - fm.ascent) + padV * 2f
-            val spriteHalfH = if (g != null) g.image.height * zoom * 0.5f else cellH * 0.5f
+            val spriteHalfH = if (g != null && showVolume) g.image.height * zoom * 0.5f else cellH * 0.5f
             var bx = cx - boxW * 0.5f
             var by = cy - spriteHalfH - boxH - strokePx * 2f
             if (by < 0f) by = cy + spriteHalfH + strokePx * 2f

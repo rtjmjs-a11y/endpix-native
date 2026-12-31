@@ -369,10 +369,27 @@ public:
     // 印章(多格瓦片): 地块集里长按拖选出的一块(行优先, 1-based 图集 tile id, 0=空); w<=0 清除
     void mapSetStamp(int w, int h, std::vector<uint32_t>&& ids) {
         std::lock_guard<std::mutex> lk(stampMu_);
+        mapStampLayers_.clear();
         if (w <= 0 || h <= 0 || (int)ids.size() != w * h) {
             mapStampW_ = 0; mapStampH_ = 0; mapStampIds_.clear();
         } else {
             mapStampW_ = w; mapStampH_ = h; mapStampIds_ = std::move(ids);
+        }
+    }
+    // 多图层印章(组装块): 每层各自 w*h 格; 落笔按层写入对应地图层, 不影响其它层
+    void mapSetStampLayers(int w, int h, std::vector<int>&& layers, std::vector<uint32_t>&& flat) {
+        std::lock_guard<std::mutex> lk(stampMu_);
+        mapStampLayers_.clear();
+        if (w <= 0 || h <= 0 || layers.empty()) return;
+        const size_t cells = (size_t)w * (size_t)h;
+        if (flat.size() != cells * layers.size()) return;
+        mapStampLayers_.reserve(layers.size());
+        for (size_t i = 0; i < layers.size(); i++) {
+            StampLayer sl;
+            sl.layer = layers[i];
+            sl.ids.assign(flat.begin() + (ptrdiff_t)(i * cells),
+                          flat.begin() + (ptrdiff_t)((i + 1) * cells));
+            mapStampLayers_.push_back(std::move(sl));
         }
     }
     void mapSetBrushSize(int s) { mapBrushSize_.store(s < 1 ? 1 : (s > 16 ? 16 : s)); }
@@ -1012,6 +1029,8 @@ private:
     mutable std::mutex stampMu_;
     std::vector<uint32_t> mapStampIds_;
     int mapStampW_ = 0, mapStampH_ = 0;
+    struct StampLayer { int layer = -1; std::vector<uint32_t> ids; };
+    std::vector<StampLayer> mapStampLayers_;
     std::atomic<int> mapBrushSize_{1};       // 画笔边长(格): 1..16
     std::atomic<int> mapEraseSize_{1};       // 橡皮边长(格): 1..16
     // 图形工具(拖出直线/矩形/椭圆, 松开落笔为当前地块)

@@ -2762,6 +2762,50 @@ void Engine::mapPaintTile(int tx, int ty) {
     // 印章模式: 选过多格印章时, 以落点格为左上角整块盖下(越界格自动裁掉; 对称时每个印章格也镜像)
     if (tool == 0) {
         std::unique_lock<std::mutex> lk(stampMu_);
+        // 组装块多图层印章: 每层地块只写入该层对应位置; 空格跳过; 其它图层完全不受影响
+        if (!scratch && !mapStampLayers_.empty() &&
+            (int)mapStampIds_.size() == mapStampW_ * mapStampH_) {
+            const int sw = mapStampW_, sh = mapStampH_;
+            bool any = false;
+            int sminX = INT_MAX, sminY = INT_MAX, smaxX = INT_MIN, smaxY = INT_MIN;
+            for (const auto& sl : mapStampLayers_) {
+                const int tl = sl.layer;
+                if (tl < 0 || tl >= mapDoc_.layerCount) continue;
+                const MapDoc::Layer& lay = mapDoc_.layers[(size_t)tl];
+                if (lay.type != 0 || !lay.visible || lay.locked) continue;
+                if ((int)sl.ids.size() != sw * sh) continue;
+                for (int yy = 0; yy < sh; yy++) {
+                    for (int xx = 0; xx < sw; xx++) {
+                        const uint32_t sid = sl.ids[(size_t)yy * (size_t)sw + (size_t)xx];
+                        if (!sid) continue;
+                        int sxy[8];
+                        const int sn = mapSymExpand(tx + xx, ty + yy, mw, mh, sxy);
+                        for (int k = 0; k < sn; k++) {
+                            const int px = sxy[k * 2], py = sxy[k * 2 + 1];
+                            if (mapDoc_.set(tl, px, py, sid)) any = true;
+                            sminX = std::min(sminX, px); smaxX = std::max(smaxX, px);
+                            sminY = std::min(sminY, py); smaxY = std::max(smaxY, py);
+                        }
+                    }
+                }
+            }
+            lk.unlock();
+            if (any) {
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+                mapViewDirty_ = true;
+                if (mapStrokeMaxX_ < mapStrokeMinX_) {
+                    mapStrokeMinX_ = sminX; mapStrokeMaxX_ = smaxX;
+                    mapStrokeMinY_ = sminY; mapStrokeMaxY_ = smaxY;
+                } else {
+                    mapStrokeMinX_ = std::min(mapStrokeMinX_, sminX);
+                    mapStrokeMaxX_ = std::max(mapStrokeMaxX_, smaxX);
+                    mapStrokeMinY_ = std::min(mapStrokeMinY_, sminY);
+                    mapStrokeMaxY_ = std::max(mapStrokeMaxY_, smaxY);
+                }
+            }
+            return;
+        }
         if (mapStampW_ > 0 && mapStampH_ > 0 &&
             (int)mapStampIds_.size() == mapStampW_ * mapStampH_) {
             const int sw = mapStampW_, sh = mapStampH_;
@@ -3328,7 +3372,23 @@ void Engine::mapTouch(int action, float sx, float sy) {
         if (tool == 0 || tool == 1) {
             if (scratchOn && tool == 1) mapTilingPrepare();   // 橡皮前先标记源地块集占位
             const int l = scratchOn ? MapDoc::SCRATCH_LAYER : mapDoc_.activeLayer;
-            mapDoc_.beginStroke(l);
+            // 组装块多图层印章: 一次笔画跨多个对应地图层(只改各自层, 其它层不动), 撤销作为一步
+            std::vector<int> multiStampTargets;
+            if (!scratchOn && tool == 0) {
+                std::lock_guard<std::mutex> lk(stampMu_);
+                if (!mapStampLayers_.empty()) {
+                    for (const auto& sl : mapStampLayers_) {
+                        const int sli = sl.layer;
+                        if (sli < 0 || sli >= mapDoc_.layerCount) continue;
+                        const MapDoc::Layer& lay = mapDoc_.layers[(size_t)sli];
+                        if (lay.type != 0 || !lay.visible || lay.locked) continue;
+                        if (std::find(multiStampTargets.begin(), multiStampTargets.end(), sli) == multiStampTargets.end())
+                            multiStampTargets.push_back(sli);
+                    }
+                }
+            }
+            if (!multiStampTargets.empty()) mapDoc_.beginMultiStroke(multiStampTargets);
+            else mapDoc_.beginStroke(l);
             mapStroke_ = true;
             mapStrokeLayer_ = l;
             mapStrokeMinX_ = tx; mapStrokeMaxX_ = tx;

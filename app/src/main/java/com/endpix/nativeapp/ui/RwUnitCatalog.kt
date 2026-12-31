@@ -43,13 +43,34 @@ data class RwUnitPart(
     val attachY: Float = 0f,
     /** 按 alpha 转纯黑剪影(RW AUTO 阴影 / SHADOW: 前缀). */
     val silhouette: Boolean = false,
+    /** 资源所在压缩包: ""=基础游戏 APK 样本; 其它=模组文件绝对路径. */
+    val archive: String = "",
+)
+
+/** 已加载模组摘要(显示/移除用). */
+data class RwModInfo(
+    val path: String,
+    val title: String,
+    val unitCount: Int,
+)
+
+/** 加载模组结果. */
+data class RwModInstallResult(
+    val ok: Boolean,
+    val title: String = "",
+    val unitCount: Int = 0,
+    val error: String = "",
 )
 
 data class RwUnitSpec(
     val name: String,               // 写入 TSX `unit` 属性的单位名(原版别名/内置名/INI 名)
     val displayName: String,
     val isBuilding: Boolean,
-    val source: String,             // "ini" / "dex"
+    val source: String,             // "ini" / "dex" / "mod"
+    /** 单位类型分类: building/land/air/water/hover/other (RW movementType). */
+    val unitType: String = "land",
+    /** 模组来源标题(仅 source="mod" 时有值). */
+    val modTitle: String = "",
     val iniEntry: String = "",      // 来源 INI(或 DEX 类说明)
     val bodyEntry: String = "",     // APK zip 内精灵路径
     val backEntry: String = "",
@@ -219,6 +240,7 @@ object RwUnitCatalog {
     private data class RawTurret(
         val key: String,
         val entry: String,
+        val archive: String,
         val silhouette: Boolean,
         val x: Float,
         val y: Float,
@@ -253,6 +275,7 @@ object RwUnitCatalog {
 
     private data class IniRecord(
         val entry: String,
+        val archive: Archive,
         val sections: Map<String, Map<String, String>>,
     )
 
@@ -260,6 +283,26 @@ object RwUnitCatalog {
         val apkKey: String,
         val specs: List<RwUnitSpec>,
         val byName: Map<String, RwUnitSpec>,
+        val mods: List<RwModInfo> = emptyList(),
+    )
+
+    private data class Archive(
+        val file: File,
+        val isBase: Boolean,
+        val title: String,
+        val entries: Map<String, String>,   // lowercase entry -> actual entry
+    )
+
+    private data class AssetRef(
+        val entry: String,
+        val archive: String,                // ""=base APK, 其它=mod 文件绝对路径
+        val silhouette: Boolean,
+    )
+
+    private data class IniFile(
+        val archive: Archive,
+        val entry: String,
+        val text: String,
     )
 
     private val lock = Any()
@@ -283,13 +326,144 @@ object RwUnitCatalog {
 
     private fun apkKey(f: File): String = "${f.absolutePath}:${f.length()}:${f.lastModified()}"
 
-    /** 加载单位目录(线程安全; 首次读 APK 解 INI/TSX, 之后命中缓存). */
+    private const val PREFS = "endpix"
+    private const val MOD_DIR = "rwmods"
+    private const val KEY_MODS = "rwModFiles"
+
+    private fun prefsOf(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun modDir(ctx: Context): File {
+        val d = File(ctx.applicationContext.filesDir, MOD_DIR)
+        if (!d.exists()) d.mkdirs()
+        return d
+    }
+
+    /** 持久化登记的模组文件(只返回仍存在的). */
+    fun installedModFiles(ctx: Context): List<File> {
+        val raw = try { prefsOf(ctx).getString(KEY_MODS, "") } catch (_: Throwable) { "" }
+        if (raw.isNullOrBlank()) return emptyList()
+        val out = ArrayList<File>()
+        for (p in raw.split('\n')) {
+            val t = p.trim()
+            if (t.isEmpty()) continue
+            val f = File(t)
+            if (f.isFile && f.length() > 0L && out.none { it.absolutePath == f.absolutePath }) out.add(f)
+        }
+        return out
+    }
+
+    private fun saveModFiles(ctx: Context, files: List<File>) {
+        val v = files.map { it.absolutePath }.distinct().joinToString("\n")
+        prefsOf(ctx).edit().putString(KEY_MODS, v).apply()
+    }
+
+    /** 扫描模组文件标题/单位数(不依赖基础 APK). 失败返回 null. */
+    private fun scanModMeta(f: File): Pair<String, Int>? {
+        val scan = try { scanArchive(f, false, "") } catch (_: Throwable) { null } ?: return null
+        var count = 0
+        try {
+            ZipFile(f).use { z ->
+                for (e in z.entries()) {
+                    if (e.isDirectory || !e.name.lowercase(Locale.ROOT).endsWith(".ini")) continue
+                    val t = try { z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { continue }
+                    if (t.length > 4_000_000) continue
+                    val doc = parseIni(t)
+                    val core = doc["core"] ?: continue
+                    val nm = core["name"]?.trim().orEmpty()
+                    if (nm.isNotEmpty() && !nm.equals("NULL", true) && !boolOf(core["dont_load"], false)) count++
+                }
+            }
+        } catch (_: Throwable) { return null }
+        return scan.title to count
+    }
+
+    /** 复制选中的模组文件到应用私有模组目录并登记(失败不保留). */
+    fun installMod(ctx: Context, ins: java.io.InputStream, fileName: String): RwModInstallResult {
+        val rawName = fileName.substringAfterLast('/').substringAfterLast('\\').trim()
+        val safe = rawName.replace(Regex("[^\\p{L}\\p{N}._-]+"), "_")
+            .trim('.').take(64).ifBlank { "mod.rwmod" }
+        val dir = modDir(ctx)
+        val tmp = File(dir, ".tmp_${System.nanoTime()}.rwmod")
+        val hasExt = safe.contains('.')
+        val dst = File(dir, if (hasExt) safe else "$safe.rwmod")
+        try {
+            ins.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 512L * 1024 * 1024) throw IllegalStateException("mod too large")
+                        out.write(buf, 0, n)
+                    }
+                    out.flush()
+                }
+            }
+            if (tmp.length() <= 0L) {
+                try { tmp.delete() } catch (_: Throwable) { }
+                return RwModInstallResult(false, error = "empty mod file")
+            }
+            val meta = scanModMeta(tmp)
+            if (meta == null) {
+                try { tmp.delete() } catch (_: Throwable) { }
+                return RwModInstallResult(false, error = "not a valid RW mod archive")
+            }
+            if (dst.exists()) dst.delete()
+            if (!tmp.renameTo(dst)) { tmp.copyTo(dst, true); tmp.delete() }
+            val list = installedModFiles(ctx).filterNot { it.absolutePath == dst.absolutePath } + dst
+            saveModFiles(ctx, list)
+            invalidate()
+            return RwModInstallResult(true, meta.first, meta.second)
+        } catch (e: Throwable) {
+            try { tmp.delete() } catch (_: Throwable) { }
+            return RwModInstallResult(false, error = e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** 移除模组文件并注销. */
+    fun removeMod(ctx: Context, path: String) {
+        val f = File(path)
+        try { if (f.exists()) f.delete() } catch (_: Throwable) { }
+        saveModFiles(ctx, installedModFiles(ctx).filterNot { it.absolutePath == f.absolutePath })
+        invalidate()
+    }
+
+    /** 当前已加载模组摘要(未加载时按已登记文件扫描). */
+    fun modInfos(ctx: Context): List<RwModInfo> {
+        val modsNow = installedModFiles(ctx)
+        synchronized(lock) {
+            loaded?.let { l ->
+                if (l.mods.isNotEmpty() || modsNow.isEmpty()) return l.mods
+            }
+        }
+        val out = ArrayList<RwModInfo>()
+        for (f in modsNow) {
+            val meta = try { scanModMeta(f) } catch (_: Throwable) { null }
+            if (meta == null) {
+                out.add(RwModInfo(f.absolutePath, f.nameWithoutExtension, 0))
+            } else {
+                out.add(RwModInfo(f.absolutePath, meta.first.ifBlank { f.nameWithoutExtension }, meta.second))
+            }
+        }
+        return out
+    }
+
+    private fun catalogKey(apk: File, mods: List<File>): String {
+        if (mods.isEmpty()) return apkKey(apk)
+        return apkKey(apk) + "|" + mods.joinToString("|") { "${it.absolutePath}:${it.length()}:${it.lastModified()}" }
+    }
+
+    /** 加载单位目录(线程安全; 首次读 APK+模组解 INI/TSX, 之后命中缓存). */
     fun ensureLoaded(ctx: Context): List<RwUnitSpec> {
         val apk = apkFor(ctx) ?: return emptyList()
-        val key = apkKey(apk)
+        val mods = installedModFiles(ctx)
+        val key = catalogKey(apk, mods)
         synchronized(lock) { loaded?.let { if (it.apkKey == key) return it.specs } }
         val built = try {
-            buildCatalog(apk, key)
+            buildCatalog(apk, mods, key)
         } catch (_: Throwable) {
             null
         } ?: return emptyList()
@@ -299,7 +473,7 @@ object RwUnitCatalog {
 
     fun isLoaded(ctx: Context): Boolean {
         val apk = apkFor(ctx) ?: return false
-        val key = apkKey(apk)
+        val key = catalogKey(apk, installedModFiles(ctx))
         return synchronized(lock) { loaded?.apkKey == key }
     }
 
@@ -335,48 +509,164 @@ object RwUnitCatalog {
 
     // ------------------------------------------------------------------ catalog build
 
-    private fun buildCatalog(apk: File, key: String): Loaded {
-        val iniFiles = LinkedHashMap<String, String>()      // entry -> text
-        val zipEntries = HashMap<String, String>()          // lowercase entry -> actual entry
+    private fun scanArchive(file: File, isBase: Boolean, titleOverride: String): Archive? {
+        if (!file.isFile) return null
+        val entries = HashMap<String, String>()
+        var title = titleOverride
+        try {
+            ZipFile(file).use { z ->
+                val en = z.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (e.isDirectory) continue
+                    entries[e.name.lowercase(Locale.ROOT)] = e.name
+                }
+                if (!isBase) {
+                    val miName = entries["mod-info.txt"]
+                        ?: entries.entries.firstOrNull { it.key.endsWith("/mod-info.txt") }?.value
+                    if (miName != null) {
+                        val txt = try {
+                            z.getInputStream(z.getEntry(miName)).use { it.readBytes().toString(Charsets.UTF_8) }
+                        } catch (_: Throwable) { "" }
+                        val doc = parseIni(txt)
+                        val t = doc["mod"]?.get("title")?.trim().orEmpty()
+                        if (t.isNotEmpty()) title = t
+                    }
+                    if (title.isBlank()) title = file.nameWithoutExtension
+                }
+            }
+        } catch (_: Throwable) {
+            return null
+        }
+        return Archive(file, isBase, title, entries)
+    }
+
+    private fun buildCatalog(apk: File, modFiles: List<File>, key: String): Loaded {
+        val baseScan = scanArchive(apk, true, "") ?: return Loaded(key, emptyList(), emptyMap())
+        val modScans = ArrayList<Archive>()
+        for (mf in modFiles) {
+            val sc = try { scanArchive(mf, false, "") } catch (_: Throwable) { null } ?: continue
+            modScans.add(sc)
+        }
+        val baseInis = ArrayList<IniFile>()
+        val modInis = LinkedHashMap<String, MutableList<IniFile>>()
         var unitsTsx = ""
-        ZipFile(apk).use { z ->
-            val en = z.entries()
-            while (en.hasMoreElements()) {
-                val e = en.nextElement()
-                if (e.isDirectory) continue
-                val n = e.name
-                zipEntries[n.lowercase(Locale.ROOT)] = n
-                if (n.equals("assets/tilesets/units.tsx", ignoreCase = true)) {
-                    unitsTsx = try { z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { "" }
-                } else if (n.startsWith("assets/units/", ignoreCase = true) && n.endsWith(".ini", ignoreCase = true)) {
-                    try {
-                        iniFiles[n] = z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
-                    } catch (_: Throwable) { }
+        try {
+            ZipFile(apk).use { z ->
+                val en = z.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (e.isDirectory) continue
+                    val n = e.name
+                    if (n.equals("assets/tilesets/units.tsx", ignoreCase = true)) {
+                        unitsTsx = try { z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { "" }
+                    } else if (n.startsWith("assets/units/", ignoreCase = true) && n.endsWith(".ini", ignoreCase = true)) {
+                        try {
+                            val t = z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
+                            baseInis.add(IniFile(baseScan, n, t))
+                        } catch (_: Throwable) { }
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+        for (sc in modScans) {
+            val list = ArrayList<IniFile>()
+            try {
+                ZipFile(sc.file).use { z ->
+                    val en = z.entries()
+                    while (en.hasMoreElements()) {
+                        val e = en.nextElement()
+                        if (e.isDirectory || !e.name.lowercase(Locale.ROOT).endsWith(".ini")) continue
+                        val t = try { z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { continue }
+                        if (t.length > 4_000_000) continue
+                        list.add(IniFile(sc, e.name, t))
+                    }
+                }
+            } catch (_: Throwable) { }
+            modInis[sc.file.absolutePath] = list
+        }
+
+        fun docKey(arc: Archive, entry: String): String = arc.file.absolutePath + "::" + entry
+        val docByKey = HashMap<String, IniFile>()
+        val rawDocs = HashMap<String, Map<String, Map<String, String>>>()
+        for (ini in baseInis) {
+            val k = docKey(ini.archive, ini.entry)
+            if (!rawDocs.containsKey(k)) {
+                rawDocs[k] = parseIni(ini.text)
+                docByKey[k] = ini
+            }
+        }
+        for (list in modInis.values) {
+            for (ini in list) {
+                val k = docKey(ini.archive, ini.entry)
+                if (!rawDocs.containsKey(k)) {
+                    rawDocs[k] = parseIni(ini.text)
+                    docByKey[k] = ini
                 }
             }
         }
-        val tsxOrder = ArrayList<String>()
-        val tsxRe = Regex("name=\"unit\"\\s+value=\"([^\"]+)\"")
-        for (m in tsxRe.findAll(unitsTsx)) {
-            val v = m.groupValues[1].trim()
-            if (v.isNotEmpty() && tsxOrder.none { it.equals(v, true) }) tsxOrder.add(v)
+
+        fun findEntry(arc: Archive, rel: String): String? {
+            val r = normPath(rel.trim().replace('\\', '/'))
+            if (r.isEmpty()) return null
+            return arc.entries[r.lowercase(Locale.ROOT)]
+        }
+        fun resolveIniTarget(from: IniFile, relRaw: String): String? {
+            val raw = relRaw.trim().replace('\\', '/')
+            if (raw.isEmpty()) return null
+            val up = raw.uppercase(Locale.ROOT)
+            val dir = from.entry.substringBeforeLast('/', "")
+            val cands = ArrayList<Pair<Archive, String>>()
+            fun addCands(arc: Archive, list: List<String>) {
+                for (r in list) {
+                    val e = findEntry(arc, r) ?: continue
+                    if (cands.none { it.first.file.absolutePath == arc.file.absolutePath && it.second == e })
+                        cands.add(arc to e)
+                }
+            }
+            when {
+                up.startsWith("ROOT:") -> {
+                    val rel = raw.substring(5).trim().trimStart('/')
+                    addCands(from.archive, listOf(rel, "units/$rel", "assets/units/$rel"))
+                    if (!from.archive.isBase) addCands(baseScan, listOf("assets/units/$rel", "units/$rel", rel))
+                }
+                up.startsWith("CORE:") -> {
+                    val rel = raw.substring(5).trim().trimStart('/')
+                    addCands(from.archive, listOf("assets/units/$rel", "units/$rel", "$dir/$rel", rel))
+                    if (!from.archive.isBase) addCands(baseScan, listOf("assets/units/$rel", "units/$rel", "$dir/$rel", rel))
+                }
+                else -> {
+                    val rel = raw.trimStart('/')
+                    addCands(from.archive, listOf(normPath("$dir/$rel"), "assets/units/$rel", "units/$rel", rel))
+                    if (!from.archive.isBase) addCands(baseScan, listOf(normPath("$dir/$rel"), "assets/units/$rel", "units/$rel", rel))
+                }
+            }
+            if (cands.isNotEmpty()) {
+                val (a, e) = cands[0]
+                return docKey(a, e)
+            }
+            val baseName = raw.substringAfterLast('/').lowercase(Locale.ROOT)
+            val baseWithExt = if (baseName.endsWith(".ini")) baseName else "$baseName.ini"
+            fun fallback(arc: Archive): String? = arc.entries.entries.firstOrNull {
+                it.key.substringAfterLast('/') == baseName || it.key.substringAfterLast('/') == baseWithExt
+            }?.value
+            fallback(from.archive)?.let { return docKey(from.archive, it) }
+            if (!from.archive.isBase) fallback(baseScan)?.let { return docKey(baseScan, it) }
+            return null
         }
 
-        // 解析全部 INI(含 copyFrom 继承)
-        val rawDocs = HashMap<String, Map<String, Map<String, String>>>()
-        for ((entry, text) in iniFiles) rawDocs[entry] = parseIni(text)
         val resolvedDocs = HashMap<String, Map<String, Map<String, String>>>()
-        fun resolveDoc(entry: String, depth: Int, visiting: MutableSet<String>): Map<String, Map<String, String>> {
-            resolvedDocs[entry]?.let { return it }
-            if (depth > 8 || !visiting.add(entry)) return rawDocs[entry] ?: emptyMap()
-            val own = rawDocs[entry] ?: emptyMap()
-            val core = own["core"] ?: emptyMap()
-            val copyFrom = core["copyfrom"]?.trim().orEmpty()
+        fun resolveDoc(k: String, depth: Int, visiting: MutableSet<String>): Map<String, Map<String, String>> {
+            resolvedDocs[k]?.let { return it }
+            if (depth > 10 || !visiting.add(k)) return rawDocs[k] ?: emptyMap()
+            val own = rawDocs[k] ?: emptyMap()
+            val loc = docByKey[k]
+            val copyFrom = own["core"]?.get("copyfrom")?.trim().orEmpty()
             val base = HashMap<String, HashMap<String, String>>()
-            if (copyFrom.isNotEmpty()) {
+            if (copyFrom.isNotEmpty() && loc != null) {
                 val names = copyFrom.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 for (cf in names) {
-                    val target = resolveIniPath(entry, cf, zipEntries)
+                    val target = resolveIniTarget(loc, cf)
                     if (target != null && rawDocs.containsKey(target)) {
                         val bd = resolveDoc(target, depth + 1, visiting)
                         for ((sec, kv) in bd) base.getOrPut(sec) { HashMap() }.putAll(kv)
@@ -384,30 +674,37 @@ object RwUnitCatalog {
                 }
             }
             for ((sec, kv) in own) base.getOrPut(sec) { HashMap() }.putAll(kv)
-            visiting.remove(entry)
+            visiting.remove(k)
             val out: Map<String, Map<String, String>> = base
-            resolvedDocs[entry] = out
+            resolvedDocs[k] = out
             return out
         }
 
-        val iniRecords = LinkedHashMap<String, IniRecord>()     // lowercase name -> record
-        val overrideRecords = LinkedHashMap<String, IniRecord>() // lowercase target -> record
-        val overrideCanon = LinkedHashMap<String, String>()     // lowercase target -> display target spelling
-        for (entry in iniFiles.keys) {
-            val doc = resolveDoc(entry, 0, HashSet())
+        val tsxOrder = ArrayList<String>()
+        val tsxRe = Regex("name=\"unit\"\\s+value=\"([^\"]+)\"")
+        for (m in tsxRe.findAll(unitsTsx)) {
+            val v = m.groupValues[1].trim()
+            if (v.isNotEmpty() && tsxOrder.none { it.equals(v, true) }) tsxOrder.add(v)
+        }
+
+        // 解析基础 APK 全部 INI(含 copyFrom 继承)
+        val baseIniRecords = LinkedHashMap<String, IniRecord>()
+        val baseOverrideRecords = LinkedHashMap<String, IniRecord>()
+        for (ini in baseInis) {
+            val k = docKey(ini.archive, ini.entry)
+            val doc = resolveDoc(k, 0, HashSet())
             val core = doc["core"] ?: continue
             if (boolOf(core["dont_load"], false)) continue
             val nm = core["name"]?.trim().orEmpty()
             if (nm.isEmpty() || nm.equals("NULL", true)) continue
-            val rec = IniRecord(entry, doc)
-            iniRecords.putIfAbsent(nm.lowercase(Locale.ROOT), rec)
+            val rec = IniRecord(ini.entry, ini.archive, doc)
+            baseIniRecords.putIfAbsent(nm.lowercase(Locale.ROOT), rec)
             val ov = core["overrideandreplace"]?.trim().orEmpty()
             if (ov.isNotEmpty() && !ov.equals("NONE", true)) {
                 for (t in ov.split(',')) {
                     val tt = t.trim()
                     if (tt.isEmpty()) continue
-                    overrideRecords.putIfAbsent(tt.lowercase(Locale.ROOT), rec)
-                    overrideCanon.putIfAbsent(tt.lowercase(Locale.ROOT), tt)
+                    baseOverrideRecords.putIfAbsent(tt.lowercase(Locale.ROOT), rec)
                 }
             }
         }
@@ -421,14 +718,14 @@ object RwUnitCatalog {
             order.add(nm.trim())
         }
         for (n in tsxOrder) addName(n)
-        for (entry in iniFiles.keys) {
-            val doc = resolveDoc(entry, 0, HashSet())
+        for (ini in baseInis) {
+            val k = docKey(ini.archive, ini.entry)
+            val doc = resolveDoc(k, 0, HashSet())
             val core = doc["core"] ?: continue
             if (boolOf(core["dont_load"], false)) continue
             val nm = core["name"]?.trim().orEmpty()
             if (nm.isNotEmpty() && !nm.equals("NULL", true)) addName(nm)
         }
-        // 内置名: 用表内规范拼写
         for (def in BUILTINS.values) addName(def.name)
 
         val specs = ArrayList<RwUnitSpec>(order.size)
@@ -436,8 +733,8 @@ object RwUnitCatalog {
         for (reqName in order) {
             val k = reqName.lowercase(Locale.ROOT)
             val spec: RwUnitSpec? = when {
-                overrideRecords.containsKey(k) -> fromIni(reqName, overrideRecords[k]!!, zipEntries)
-                iniRecords.containsKey(k) -> fromIni(reqName, iniRecords[k]!!, zipEntries)
+                baseOverrideRecords.containsKey(k) -> fromIni(reqName, baseOverrideRecords[k]!!, "ini", "", baseScan)
+                baseIniRecords.containsKey(k) -> fromIni(reqName, baseIniRecords[k]!!, "ini", "", baseScan)
                 BUILTINS.containsKey(k) -> fromBuiltin(reqName, BUILTINS[k]!!)
                 else -> null
             }
@@ -446,21 +743,67 @@ object RwUnitCatalog {
                 byName.putIfAbsent(k, spec)
             }
         }
-        return Loaded(key, specs, byName)
-    }
 
-    private fun resolveIniPath(fromEntry: String, rel: String, zipEntries: Map<String, String>): String? {
-        val r = rel.trim().replace('\\', '/')
-        if (r.isEmpty()) return null
-        val dir = fromEntry.substringBeforeLast('/', "")
-        val cands = ArrayList<String>()
-        cands.add(normPath("$dir/$r"))
-        cands.add(normPath("assets/units/$r"))
-        cands.add(normPath(r))
-        cands.add("assets/units/$r")
-        for (c in cands) zipEntries[c.lowercase(Locale.ROOT)]?.let { return it }
-        val base = r.substringAfterLast('/').lowercase(Locale.ROOT)
-        return zipEntries.entries.firstOrNull { it.key.substringAfterLast('/') == base }?.value
+        // 模组单位: 每个模组内所有含 [core] name 的 INI 都加入面板; overrideAndReplace 覆盖同名原版单位
+        val modInfos = ArrayList<RwModInfo>()
+        for (sc in modScans) {
+            val mList = modInis[sc.file.absolutePath].orEmpty()
+            val ownRecords = ArrayList<Triple<String, IniRecord, String>>()
+            val ovRecords = ArrayList<Pair<String, IniRecord>>()
+            val ovByRec = HashMap<String, MutableList<String>>()
+            for (ini in mList) {
+                val k = docKey(ini.archive, ini.entry)
+                val doc = resolveDoc(k, 0, HashSet())
+                val core = doc["core"] ?: continue
+                if (boolOf(core["dont_load"], false)) continue
+                val nm = core["name"]?.trim().orEmpty()
+                if (nm.isEmpty() || nm.equals("NULL", true)) continue
+                val rec = IniRecord(ini.entry, ini.archive, doc)
+                ownRecords.add(Triple(nm, rec, k))
+                val ov = core["overrideandreplace"]?.trim().orEmpty()
+                if (ov.isNotEmpty() && !ov.equals("NONE", true)) {
+                    for (t in ov.split(',')) {
+                        val tt = t.trim()
+                        if (tt.isNotEmpty()) {
+                            ovRecords.add(tt to rec)
+                            ovByRec.getOrPut(k) { ArrayList() }.add(tt)
+                        }
+                    }
+                }
+            }
+            var unitCount = 0
+            fun addSpec(spec: RwUnitSpec) {
+                val k = spec.key
+                val idx = specs.indexOfFirst { it.key == k }
+                if (idx >= 0) specs[idx] = spec else specs.add(spec)
+                byName[k] = spec
+            }
+            for ((nm, rec, recKey) in ownRecords) {
+                unitCount++
+                if (!ovByRec[recKey].isNullOrEmpty()) continue   // overrideAndReplace: 只显示替换目标卡, 避免重复
+                val spec = fromIni(nm, rec, "mod", sc.title, baseScan) ?: continue
+                addSpec(spec)
+            }
+            val ovSpecByRec = HashMap<String, RwUnitSpec>()
+            for ((target, rec) in ovRecords) {
+                val spec = fromIni(target, rec, "mod", sc.title, baseScan, preferDisplay = true) ?: continue
+                addSpec(spec)
+                ovSpecByRec[docKey(rec.archive, rec.entry)] = spec
+            }
+            // 被替换单位的原 core 名也能查到同一份模组精灵(地图里 unit=megaBuilder / builder 都能显示)
+            for ((nm, rec, recKey) in ownRecords) {
+                if (ovByRec[recKey].isNullOrEmpty()) continue
+                val tspec = ovSpecByRec[recKey]
+                if (tspec != null) {
+                    byName.putIfAbsent(nm.lowercase(Locale.ROOT), tspec)
+                } else {
+                    val spec = fromIni(nm, rec, "mod", sc.title, baseScan) ?: continue
+                    addSpec(spec)
+                }
+            }
+            modInfos.add(RwModInfo(sc.file.absolutePath, sc.title, unitCount))
+        }
+        return Loaded(key, specs, byName, modInfos)
     }
 
     private fun normPath(p: String): String {
@@ -504,7 +847,8 @@ object RwUnitCatalog {
 
     private fun fromIni(
         propName: String, rec: IniRecord,
-        zipEntries: Map<String, String>,
+        source: String, modTitle: String, base: Archive,
+        preferDisplay: Boolean = false,
     ): RwUnitSpec? {
         val doc = rec.sections
         val core = doc["core"].orEmpty()
@@ -532,17 +876,29 @@ object RwUnitCatalog {
         val lockShadowWithMain = boolOf(g["lock_shadow_rotation_with_main_turret"], false)
         val lockLegWithMain = boolOf(
             g["lock_leg_rotation_with_main_turret"] ?: attackSec["lock_leg_rotation_with_main_turret"], false)
-        val isBuilding = boolOf(core["isbuilding"], false)
+        val isBuildingRaw = boolOf(core["isbuilding"], false)
+        val movementRaw = (doc["movement"]?.get("movementtype") ?: g["movementtype"])?.trim()
+        val mNorm = movementRaw?.lowercase(Locale.ROOT).orEmpty()
+        val isBuilding = isBuildingRaw || mNorm == "building"
+        val unitType = when (mNorm) {
+            "building" -> "building"
+            "air" -> "air"
+            "water" -> "water"
+            "hover" -> "hover"
+            "land", "over_cliff", "over_cliff_water" -> "land"
+            "none" -> if (isBuilding) "building" else "other"
+            else -> if (isBuilding) "building" else "land"
+        }
         // RW 地图放置: 建筑 rotation=-90(原始图正立), 非建筑 rotation=0(原始图顺时针旋转90°)
         val unitRot = if (isBuilding) -90f else 0f
         val shadowOffX = floatOf(g["shadowoffsetx"], 0f)
         val shadowOffY = floatOf(g["shadowoffsety"], 0f)
 
-        val bodyEx = resolveAssetEx(zipEntries, rec.entry, g["image"])
-        val bodyEntry = bodyEx?.first.orEmpty()
-        val backEx = resolveAssetEx(zipEntries, rec.entry, g["image_back"])
+        val bodyEx = resolveAssetEx(rec.archive, base, rec.entry, g["image"])
+        val bodyEntry = bodyEx?.entry.orEmpty()
+        val backEx = resolveAssetEx(rec.archive, base, rec.entry, g["image_back"])
         val backAlwaysFull = boolOf(g["image_back_always_use_full_image"], false)
-        val globalTurretEx = resolveAssetEx(zipEntries, rec.entry, g["image_turret"])
+        val globalTurretEx = resolveAssetEx(rec.archive, base, rec.entry, g["image_turret"])
 
         // 解析全部炮塔(按 INI 顺序; 含 invisible 以正确计算 attachedTo 父位置/主炮塔)
         val rawTurrets = ArrayList<RawTurret>()
@@ -550,14 +906,15 @@ object RwUnitCatalog {
             val sec = sectionMerged(doc, sk, "turret_")
             if (sec.isEmpty()) continue
             val secImgRaw = cleanRaw(sec["image"])
-            val ex = if (secImgRaw.isNotEmpty()) resolveAssetEx(zipEntries, rec.entry, secImgRaw) else globalTurretEx
+            val ex = if (secImgRaw.isNotEmpty()) resolveAssetEx(rec.archive, base, rec.entry, secImgRaw) else globalTurretEx
             val tc = if (secImgRaw.isNotEmpty()) boolOf(sec["image_applyteamcolors"], teamOnTurret) else teamOnTurret
             val invisible = boolOf(sec["invisible"], false) || boolOf(sec["hidden"], false)
-            val entry = ex?.first.orEmpty()
+            val entry = ex?.entry.orEmpty()
             rawTurrets.add(RawTurret(
                 key = sk,
                 entry = entry,
-                silhouette = ex?.second ?: false,
+                archive = ex?.archive.orEmpty(),
+                silhouette = ex?.silhouette ?: false,
                 x = floatOf(sec["x"], 0f),
                 y = floatOf(sec["y"], 0f),
                 idleDir = floatOf(sec["idledir"], 0f),
@@ -571,9 +928,11 @@ object RwUnitCatalog {
             ))
         }
         if (rawTurrets.isEmpty()) {
-            val entry = globalTurretEx?.first.orEmpty()
+            val entry = globalTurretEx?.entry.orEmpty()
             rawTurrets.add(RawTurret(
-                key = "turret_1", entry = entry, silhouette = globalTurretEx?.second ?: false,
+                key = "turret_1", entry = entry,
+                archive = globalTurretEx?.archive.orEmpty(),
+                silhouette = globalTurretEx?.silhouette ?: false,
                 x = 0f, y = 0f, idleDir = 0f, attachedTo = "", size = 0f,
                 tc = teamOnTurret, drawOffX = 0f, drawOffY = 0f, yAxis = 1f,
                 visible = entry.isNotEmpty(),
@@ -627,13 +986,14 @@ object RwUnitCatalog {
         // 1) 背图(建筑正立, 在主体之前绘制)
         if (backEx != null) {
             parts.add(RwUnitPart(
-                entry = backEx.first,
+                entry = backEx.entry,
+                archive = backEx.archive,
                 frames = if (backAlwaysFull) 1 else frames,
                 frameW = if (backAlwaysFull) 0 else fw,
                 frameH = if (backAlwaysFull) 0 else fh,
                 rotation = 0f,
                 scale = imageScale,
-                silhouette = backEx.second,
+                silhouette = backEx.silhouette,
             ))
         }
         // 2) 腿/手臂: RW 顺序为 脚影 → 脚(默认) → 腿段 → 脚(draw_foot_on_top)
@@ -656,31 +1016,32 @@ object RwUnitCatalog {
             val endDir = floatOf(sec["enddiroffset"], 0f)
             val footRot = 90f + drawDir + endDir + legRot
             val endRaw = cleanRaw(sec["image_end"])
-            val footEx = resolveAssetEx(zipEntries, rec.entry,
+            val footEx = resolveAssetEx(rec.archive, base, rec.entry,
                 if (endRaw.isNotEmpty()) endRaw else cleanRaw(sec["image_foot"]))
             val footTc = boolOf(sec["image_end_teamcolors"], false)
             val midRaw = cleanRaw(sec["image_middle"])
-            val legEx = resolveAssetEx(zipEntries, rec.entry,
+            val legEx = resolveAssetEx(rec.archive, base, rec.entry,
                 if (midRaw.isNotEmpty()) midRaw else cleanRaw(sec["image_leg"]))
             val legTc = boolOf(sec["image_middle_teamcolors"], false)
             val endShadowRaw = cleanRaw(sec["image_end_shadow"])
-            val footShadowEx = resolveAssetEx(zipEntries, rec.entry,
+            val footShadowEx = resolveAssetEx(rec.archive, base, rec.entry,
                 if (endShadowRaw.isNotEmpty()) endShadowRaw else cleanRaw(sec["image_foot_shadow"]))
             val drawOver = boolOf(sec["drawoverbody"], false)
             val underAll = boolOf(sec["drawunderallunits"], false)
             val footOnTop = boolOf(sec["draw_foot_on_top"], false)
             val shadowPart = footShadowEx?.let {
-                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
-                    rotation = footRot, silhouette = it.second)
+                RwUnitPart(entry = it.entry, archive = it.archive, x = footWX, y = footWY,
+                    scale = imageScale, rotation = footRot, silhouette = it.silhouette)
             }
             val footPart = footEx?.let {
-                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
-                    teamColored = footTc, rotation = footRot, silhouette = it.second)
+                RwUnitPart(entry = it.entry, archive = it.archive, x = footWX, y = footWY,
+                    scale = imageScale, teamColored = footTc, rotation = footRot,
+                    silhouette = it.silhouette)
             }
             val legPart = legEx?.let {
-                RwUnitPart(entry = it.first, x = footWX, y = footWY, scale = imageScale,
-                    teamColored = legTc, mode = 1, attachX = attWX, attachY = attWY,
-                    silhouette = it.second)
+                RwUnitPart(entry = it.entry, archive = it.archive, x = footWX, y = footWY,
+                    scale = imageScale, teamColored = legTc, mode = 1,
+                    attachX = attWX, attachY = attWY, silhouette = it.silhouette)
             }
             val dst = when {
                 underAll -> legsUnderAll
@@ -706,17 +1067,19 @@ object RwUnitCatalog {
             if (shadowRaw.equals("AUTO", true) || shadowRaw.equals("AUTO_ANIMATED", true)) {
                 if (bodyEntry.isNotEmpty()) {
                     parts.add(RwUnitPart(
-                        entry = bodyEntry, x = shadowOffX, y = shadowOffY, scale = imageScale,
+                        entry = bodyEntry, archive = bodyEx?.archive.orEmpty(),
+                        x = shadowOffX, y = shadowOffY, scale = imageScale,
                         frames = frames, frameW = fw, frameH = fh,
                         rotation = shadowRot, silhouette = true,
                     ))
                 }
             } else {
-                val ex = resolveAssetEx(zipEntries, rec.entry, shadowRaw)
+                val ex = resolveAssetEx(rec.archive, base, rec.entry, shadowRaw)
                 if (ex != null) {
                     parts.add(RwUnitPart(
-                        entry = ex.first, x = shadowOffX, y = shadowOffY, scale = imageScale,
-                        rotation = shadowRot, silhouette = ex.second,
+                        entry = ex.entry, archive = ex.archive,
+                        x = shadowOffX, y = shadowOffY, scale = imageScale,
+                        rotation = shadowRot, silhouette = ex.silhouette,
                     ))
                 }
             }
@@ -724,9 +1087,10 @@ object RwUnitCatalog {
         // 4) 本体
         if (bodyEntry.isNotEmpty()) {
             parts.add(RwUnitPart(
-                entry = bodyEntry, frames = frames, frameW = fw, frameH = fh,
+                entry = bodyEntry, archive = bodyEx?.archive.orEmpty(),
+                frames = frames, frameW = fw, frameH = fh,
                 rotation = bodyRot, scale = imageScale, teamColored = true,
-                silhouette = bodyEx?.second ?: false,
+                silhouette = bodyEx?.silhouette ?: false,
             ))
         }
         // 5) 炮塔(世界坐标/静止角度, 支持 attachedTo 父角度与 image_drawOffset)
@@ -737,6 +1101,7 @@ object RwUnitCatalog {
             val off = rotPoint(drawRot, -t.drawOffX * turretScale, -t.drawOffY * turretScale)
             parts.add(RwUnitPart(
                 entry = t.entry,
+                archive = t.archive,
                 x = st.wx + off.first,
                 y = st.wy + off.second,
                 scale = turretScale,
@@ -751,16 +1116,18 @@ object RwUnitCatalog {
 
         val ox = floatOf(core["buildingtofootprintoffsetx"], 10f)
         val oy = floatOf(core["buildingtofootprintoffsety"], 10f)
-        val display = unitDisplayName(propName, core, iniName)
+        val display = unitDisplayName(propName, core, iniName, preferDisplay)
         val firstTurret = turStates.firstOrNull { it.tur.visible && it.tur.entry.isNotEmpty() }?.tur?.entry.orEmpty()
         return RwUnitSpec(
             name = propName,
             displayName = display,
             isBuilding = isBuilding,
-            source = "ini",
+            source = source,
+            unitType = unitType,
+            modTitle = modTitle,
             iniEntry = rec.entry,
             bodyEntry = bodyEntry,
-            backEntry = backEx?.first.orEmpty(),
+            backEntry = backEx?.entry.orEmpty(),
             turretEntry = firstTurret,
             frameCount = frames,
             frameW = fw,
@@ -835,11 +1202,20 @@ object RwUnitCatalog {
             }
         }
         parts.addAll(extraParts)
+        val btKey = def.name.lowercase(Locale.ROOT)
+        val bType = when {
+            def.building -> "building"
+            btKey in setOf("attacksubmarine", "buildership", "gunboat", "battleship", "scoutship", "missileship") -> "water"
+            btKey in setOf("hovertank", "heavyhovertank", "hovercraft", "experimentalhovertank") -> "hover"
+            btKey in setOf("helicopter", "airship", "gunship", "dropship", "amphibiousjet") -> "air"
+            else -> "land"
+        }
         return RwUnitSpec(
             name = propName,
             displayName = display,
             isBuilding = def.building,
             source = "dex",
+            unitType = bType,
             iniEntry = "BuiltinUnitType.$propName",
             bodyEntry = bodyEntry,
             backEntry = if (def.back.isNotEmpty()) "res/drawable/${def.back}.png" else "",
@@ -859,58 +1235,99 @@ object RwUnitCatalog {
         )
     }
 
-    private fun unitDisplayName(propName: String, core: Map<String, String>, iniName: String): String {
+    private fun unitDisplayName(propName: String, core: Map<String, String>, iniName: String, preferDisplay: Boolean = false): String {
         val locKey = core["displaylocalekey"]?.trim().orEmpty()
         val disp = core["displaytext"]?.trim()?.replace("\\n", " ").orEmpty()
         val zh = TilePropCatalog.unitNameCI(propName)
             ?: locKey.takeIf { it.isNotEmpty() }?.let { TilePropCatalog.unitNameCI(it) }
             ?: TilePropCatalog.unitNameCI(iniName)
+        if (preferDisplay && disp.isNotEmpty()) return disp
         return zh ?: if (disp.isNotEmpty()) disp else propName
     }
 
-    private fun resolveAsset(zipEntries: Map<String, String>, fromEntry: String, relRaw: String): String {
+    private fun findAssetEntry(arc: Archive, rel: String): String? {
+        val r = normPath(rel.trim().replace('\\', '/'))
+        if (r.isEmpty()) return null
+        return arc.entries[r.lowercase(Locale.ROOT)]
+    }
+
+    private fun resolveAsset(
+        primary: Archive, base: Archive?, fromEntry: String, relRaw: String,
+    ): Pair<Archive, String>? {
         val raw = relRaw.trim().trim('"').trim('\'')
-        if (raw.isEmpty()) return ""
+        if (raw.isEmpty()) return null
         val up = raw.uppercase(Locale.ROOT)
-        if (up == "NONE" || up == "IGNORE") return ""
+        if (up == "NONE" || up == "IGNORE") return null
         val dir = fromEntry.substringBeforeLast('/', "")
-        val cands = ArrayList<String>()
+        val firstCands = ArrayList<String>()
+        val baseCands = ArrayList<String>()
         when {
             up.startsWith("SHARED:") -> {
                 val rel = raw.substring(7).trim().trim('/').replace('\\', '/')
-                cands.add(normPath("assets/units/shared/$rel"))
-                cands.add(normPath("units/shared/$rel"))
-                cands.add(normPath(rel))
+                firstCands.add("assets/units/shared/$rel")
+                firstCands.add("units/shared/$rel")
+                firstCands.add("shared/$rel")
+                firstCands.add(normPath(rel))
+                baseCands.add("assets/units/shared/$rel")
+                baseCands.add("units/shared/$rel")
+                baseCands.add("shared/$rel")
+                baseCands.add(normPath(rel))
             }
             up.startsWith("CORE:") -> {
                 val rel = raw.substring(5).trim().trim('/').replace('\\', '/')
-                cands.add(normPath("assets/units/$rel"))
-                cands.add(normPath("$dir/$rel"))
-                cands.add(normPath(rel))
+                firstCands.add("assets/units/$rel")
+                firstCands.add("units/$rel")
+                firstCands.add(normPath("$dir/$rel"))
+                firstCands.add(normPath(rel))
+                baseCands.add("assets/units/$rel")
+                baseCands.add("units/$rel")
+                baseCands.add(normPath("$dir/$rel"))
+                baseCands.add(normPath(rel))
             }
             up.startsWith("ROOT:") -> {
                 val rel = raw.substring(5).trim().trim('/').replace('\\', '/')
-                cands.add(normPath("assets/units/$rel"))
-                cands.add(normPath("$dir/$rel"))
-                cands.add(normPath(rel))
+                firstCands.add(normPath(rel))
+                firstCands.add("assets/units/$rel")
+                firstCands.add(normPath("$dir/$rel"))
+                firstCands.add("units/$rel")
+                baseCands.add("assets/units/$rel")
+                baseCands.add(normPath(rel))
             }
             else -> {
                 val rel = raw.replace('\\', '/')
-                cands.add(normPath("$dir/$rel"))
-                cands.add(normPath("assets/units/$rel"))
-                cands.add(normPath(rel))
+                firstCands.add(normPath("$dir/$rel"))
+                firstCands.add("assets/units/$rel")
+                firstCands.add("units/$rel")
+                firstCands.add(normPath(rel))
+                baseCands.add(normPath("$dir/$rel"))
+                baseCands.add("assets/units/$rel")
+                baseCands.add("units/$rel")
+                baseCands.add(normPath(rel))
             }
         }
-        for (c in cands) zipEntries[c.lowercase(Locale.ROOT)]?.let { return it }
-        val base = cands.lastOrNull()?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
-        if (base.isEmpty()) return ""
-        return zipEntries.entries.firstOrNull { it.key.substringAfterLast('/') == base }?.value ?: ""
+        for (c in firstCands) findAssetEntry(primary, c)?.let { return primary to it }
+        if (base != null && base.file.absolutePath != primary.file.absolutePath) {
+            for (c in baseCands) findAssetEntry(base, c)?.let { return base to it }
+        }
+        // basename 兜底: 先当前包再基础包
+        val baseName = firstCands.lastOrNull()?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+        if (baseName.isNotEmpty()) {
+            primary.entries.entries.firstOrNull { it.key.substringAfterLast('/') == baseName }?.value?.let {
+                return primary to it
+            }
+            if (base != null && base.file.absolutePath != primary.file.absolutePath) {
+                base.entries.entries.firstOrNull { it.key.substringAfterLast('/') == baseName }?.value?.let {
+                    return base to it
+                }
+            }
+        }
+        return null
     }
 
     /** 解析资源路径并处理 SHADOW: 前缀(加载后转 alpha 黑色剪影). */
     private fun resolveAssetEx(
-        zipEntries: Map<String, String>, fromEntry: String, raw: String?,
-    ): Pair<String, Boolean>? {
+        primary: Archive, base: Archive?, fromEntry: String, raw: String?,
+    ): AssetRef? {
         var t = cleanRaw(raw)
         if (t.isEmpty()) return null
         var silhouette = false
@@ -926,9 +1343,9 @@ object RwUnitCatalog {
             break
         }
         if (t.isEmpty()) return null
-        val entry = resolveAsset(zipEntries, fromEntry, t)
-        if (entry.isEmpty()) return null
-        return entry to silhouette
+        val hit = resolveAsset(primary, base, fromEntry, t) ?: return null
+        val archivePath = if (hit.first.isBase) "" else hit.first.file.absolutePath
+        return AssetRef(hit.second, archivePath, silhouette)
     }
 
     /** 解析 turret_ / leg_ / arm_ 分节内的 copyFrom(目标为同前缀分节号或完整分节名). */
@@ -955,14 +1372,15 @@ object RwUnitCatalog {
 
     // ------------------------------------------------------------------ sprite compose / recolor
 
-    private fun decodeEntry(apk: File, entry: String, frames: Int, fwCfg: Int, fhCfg: Int): Bitmap? {
+    private fun decodeEntry(apk: File, archivePath: String, entry: String, frames: Int, fwCfg: Int, fhCfg: Int): Bitmap? {
         if (entry.isEmpty()) return null
-        val key = "${apk.absolutePath}:${apk.lastModified()}:$entry:$frames:$fwCfg:$fhCfg"
+        val srcFile = if (archivePath.isEmpty()) apk else File(archivePath)
+        val key = "${srcFile.absolutePath}:${srcFile.lastModified()}:$entry:$frames:$fwCfg:$fhCfg"
         synchronized(lock) {
             if (rawCache.containsKey(key)) return rawCache[key]
         }
         val bmp = try {
-            ZipFile(apk).use { z ->
+            ZipFile(srcFile).use { z ->
                 val e = z.getEntry(entry) ?: return@use null
                 val bytes = z.getInputStream(e).use { it.readBytes() }
                 val opts = BitmapFactory.Options().apply {
@@ -1012,7 +1430,7 @@ object RwUnitCatalog {
     private fun composeSprite(apk: File, spec: RwUnitSpec, teamId: Int): Bitmap? {
         val layers = ArrayList<Layer>()
         for (pt in spec.parts) {
-            var bmp = decodeEntry(apk, pt.entry, pt.frames, pt.frameW, pt.frameH) ?: continue
+            var bmp = decodeEntry(apk, pt.archive, pt.entry, pt.frames, pt.frameW, pt.frameH) ?: continue
             if (pt.silhouette) bmp = silhouetteOf(bmp)
             else if (pt.teamColored) bmp = recolor(bmp, spec.teamMode, teamId)
             layers.add(Layer(bmp, pt.x, pt.y, pt.scale, pt.rotation, pt.mode, pt.attachX, pt.attachY))

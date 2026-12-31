@@ -41,9 +41,9 @@ import java.util.Locale
  *  - 醒目按钮「+ 创建组装块」
  *  - 创建集列表: MapHub.extraTilesets 倒序(新集在上), 点击切换当前集, 长按编辑集
  *  - 集内图层列表(当前集): activeAssembleLayerList 倒序(顶层在上), 点击切换组装块当前层
- *    (单图层集只显示它那一个图层, 多层集显示它包含的全部地块层)
+ *    (组装块固定包含并显示地图全部地块层; 地图只有 1 个地块层时即单层)
  *
- * 显示模式按钮在右侧工具栏, 本面板只负责创建时选择显示模式, 不重复放置.
+ * 显示模式按钮在右侧工具栏, 本面板不再提供单层/多层选择, 创建固定为全部层.
  * 扁平 Ep 风格: 纯色块 + 1dp 描边 + 小圆角, 无 Material Card/阴影/渐变.
  */
 @Composable
@@ -114,7 +114,7 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    // 图层区划动: 多层集切换当前层; 单层集除外(回退为切换创建集)
+    // 图层区划动: 多个地块层时切换当前层; 只有 1 个地块层时回退为切换创建集
     val switchLayerOrSetBySwipe: (Float) -> Unit = { dx ->
         val ordered = MapHub.activeAssembleLayerList().reversed()
         if (ordered.size > 1) {
@@ -196,25 +196,23 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 // 数据顺序为旧→新; 列表从上到下显示为 新→旧
                 for (o in items.reversed()) {
                     val layerCount = MapHub.setLayerIndices(o).size
-                    val singleOnly = layerCount <= 1
-                    val assignText = if (singleOnly)
-                        i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
-                    else i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
+                    // 组装块固定包含并显示地图全部地块层(不含触发器层): 只有 1 个地块层时才显示「单层」
+                    val typeText = MapHub.assembleLayerTypeLabel(o)
                     val createdText = if (o.createdAt > 0) {
                         " · " + dateFmt.format(Date(o.createdAt))
                     } else ""
-                    val subtitle = if (singleOnly) {
+                    val subtitle = if (layerCount > 1) {
                         i18n(
-                            "${o.cols}×${o.rows} 格 · $assignText$createdText",
-                            "${o.cols}×${o.rows} tiles · $assignText$createdText",
-                            "${o.cols}×${o.rows} ubin · $assignText$createdText"
-                        , "${o.cols}×${o.rows} плитки · $assignText$createdText")
+                            "${o.cols}×${o.rows} 格 · $typeText · $layerCount 层$createdText",
+                            "${o.cols}×${o.rows} tiles · $typeText · $layerCount layers$createdText",
+                            "${o.cols}×${o.rows} ubin · $typeText · $layerCount lapisan$createdText"
+                        , "${o.cols}×${o.rows} плитки · $typeText · $layerCount слои$createdText")
                     } else {
                         i18n(
-                            "${o.cols}×${o.rows} 格 · $assignText · $layerCount 层$createdText",
-                            "${o.cols}×${o.rows} tiles · $assignText · $layerCount layers$createdText",
-                            "${o.cols}×${o.rows} ubin · $assignText · $layerCount lapisan$createdText"
-                        , "${o.cols}×${o.rows} плитки · $assignText · $layerCount слои$createdText")
+                            "${o.cols}×${o.rows} 格 · $typeText$createdText",
+                            "${o.cols}×${o.rows} tiles · $typeText$createdText",
+                            "${o.cols}×${o.rows} ubin · $typeText$createdText"
+                        , "${o.cols}×${o.rows} плитки · $typeText$createdText")
                     }
                     AssembleSetRow(
                         o = o,
@@ -282,8 +280,6 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
         }
         var cols by remember { mutableStateOf(defSize.first.toString()) }
         var rows by remember { mutableStateOf(defSize.second.toString()) }
-        // 层类型: 单层=2; 多层=0(自动分配层: 映射地图全部地块层; 创建时不使用 1=堆积)
-        var viewMode by remember { mutableStateOf(2) }
         AssembleDialogFrame(onDismiss = { creating = false }) {
             AssembleDialogHeader(
                 title = i18n("创建组装块", "Create assembly", "Buat rakitan", "Создать сборку"),
@@ -308,29 +304,11 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(7.dp))
             Text(
-                i18n("层类型", "Layer type", "Tipe lapisan", "Тип слоя"),
-                color = Ep.Sub, fontSize = 8.sp, maxLines = 1, softWrap = false
-            )
-            Spacer(Modifier.height(3.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssembleModeOption(
-                    label = i18n("单层", "Single-layer", "Satu lapisan", "Однослойный"),
-                    selected = viewMode == 2,
-                    modifier = Modifier.weight(1f)
-                ) { viewMode = 2 }
-                AssembleModeOption(
-                    label = i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный"),
-                    selected = viewMode == 0,
-                    modifier = Modifier.weight(1f)
-                ) { viewMode = 0 }
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
                 i18n(
-                    "单层=只创建当前地图地块层；多层=默认自动分配层：按地图全部地块层自动映射（不含触发器层），地块已分层只需映射属性。",
-                    "Single-layer = create with only the active map tile layer; Multi-layer = defaults to auto-assigned layers: automatically mapped to all map tile layers (excluding trigger layers); tiles are already layered, only properties need mapping.",
-                    "Satu lapisan = buat hanya dengan lapisan ubin peta aktif; Multi-lapisan = default lapisan otomatis: dipetakan otomatis ke semua lapisan ubin peta (tanpa lapisan pemicu); ubin sudah berlapis, hanya properti yang perlu dipetakan."
-                , "Однослойный = создать только с активным слоем тайлов карты; Многослойный = по умолчанию автоматически назначаются слои: автоматически сопоставляются со всеми слоями тайлов карты (исключая триггерные слои); плитки уже многослойные, требуется сопоставление только свойств."),
+                    "组装块包含并显示当前地图全部地块层（不含触发器层），创建后可在图层列表切换当前编辑层。",
+                    "An assembly contains and shows all tile layers of the current map (excluding trigger layers); after creating it you can switch the active editing layer in the layer list.",
+                    "Rakitan memuat dan menampilkan semua lapisan ubin peta saat ini (tanpa lapisan pemicu); setelah dibuat Anda dapat mengganti lapisan edit aktif di daftar lapisan."
+                , "Сборка содержит и показывает все слои тайлов текущей карты (без слоёв триггеров); после создания активный слой редактирования можно переключить в списке слоёв."),
                 color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp
             )
             Spacer(Modifier.height(10.dp))
@@ -343,7 +321,8 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 AssembleDialogBtn(i18n("创建", "Create", "Buat", "Создавать"), primary = true) {
                     val c = cols.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: defSize.first
                     val r = rows.toIntOrNull()?.coerceIn(1, MapHub.EXTRA_MAX_DIM) ?: defSize.second
-                    MapHub.createAndSelectExtraTileset(c, r, name, viewMode)
+                    // 固定全层(内部不再区分单层/多层), viewMode 传 0
+                    MapHub.createAndSelectExtraTileset(c, r, name, 0)
                     creating = false
                 }
             }
@@ -381,25 +360,19 @@ fun AssembleLayerPanel(onClose: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(7.dp))
             val editLayerCount = MapHub.setLayerIndices(editSet).size
-            val editSingle = editLayerCount <= 1
+            // 层类型/层分配固定取 MapHub 文案: 只有 1 个地块层时为「单层」, 否则「全部层」/「全部地块层」
             AssembleInfoRow(
                 i18n("层类型", "Layer type", "Tipe lapisan", "Тип слоя"),
-                if (editSingle)
-                    i18n("单层", "Single-layer", "Satu lapisan", "Однослойный")
-                else i18n("多层", "Multi-layer", "Multi-lapisan", "Многослойный")
+                MapHub.assembleLayerTypeLabel(editSet)
             )
             AssembleInfoRow(
                 i18n("显示模式", "Display mode", "Mode tampilan", "Режим отображения"),
-                if (editSingle)
-                    i18n("单层", "Single", "Tunggal", "Одинокий")
-                else MapHub.assembleViewModeLong(editSet.viewMode)
+                MapHub.assembleViewModeLong(editSet.viewMode)
             )
-            if (!editSingle) {
-                AssembleInfoRow(
-                    i18n("层分配", "Layer assignment", "Penugasan lapisan", "Назначение слоев"),
-                    i18n("自动分配层", "Auto-assigned layers", "Lapisan otomatis", "Автоматически назначенные слои")
-                )
-            }
+            AssembleInfoRow(
+                i18n("层分配", "Layer assignment", "Penugasan lapisan", "Назначение слоев"),
+                MapHub.assembleLayerAssignLabel(editSet)
+            )
             AssembleInfoRow(
                 i18n("创建时间", "Created", "Dibuat", "Созданный"),
                 if (editSet.createdAt > 0) dateFmt.format(Date(editSet.createdAt)) else "—"
@@ -579,31 +552,6 @@ private fun AssembleInfoRow(label: String, value: String) {
         Text(
             value, color = Ep.Sub, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-/** 创建对话框显示模式选项: 选中 HighlightSel 底/黑字/黑边; 未选中 Panel2 底 + Line 边 + Ep.Text. */
-@Composable
-private fun AssembleModeOption(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier.height(28.dp)
-            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(4.dp))
-            .border(1.dp, if (selected) Color.Black else Ep.Line, RoundedCornerShape(4.dp))
-            .epClickable(interactionSource = null, indication = null) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            color = if (selected) Color.Black else Ep.Text,
-            fontSize = 9.5.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1, softWrap = false
         )
     }
 }

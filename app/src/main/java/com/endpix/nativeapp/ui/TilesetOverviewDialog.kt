@@ -702,8 +702,9 @@ fun TilesetOverviewDialog() {
                                         }
                                     }
                                 },
-                                onStampPicked = if (asmTool == 0) { { sw, sh, ids ->
-                                    MapHub.setStamp(sw, sh, ids)
+                                onStampPicked = if (asmTool == 0) { { c0, r0, c1, r1, sw, sh, ids ->
+                                    // 全层印章: 落笔各层只写自己对应层, 不干扰其它层
+                                    applyAssembledStamp(focusTs.id, c0, r0, c1, r1, sw, sh, ids)
                                     requestClose()
                                 } } else null,
                                 tilingObj = if (asmTilingActive) asmEnabledObj else null,
@@ -745,7 +746,7 @@ fun TilesetOverviewDialog() {
                                     val gh = grid.getOrNull(1) ?: 0
                                     val ids = if (gw > 0 && gh > 0) assembledStampIds(grid, 0, 0, gw - 1, gh - 1) else null
                                     if (ids != null) {
-                                        MapHub.setStamp(gw, gh, ids)
+                                        applyAssembledStamp(focusTs.id, 0, 0, gw - 1, gh - 1, gw, gh, ids)
                                         requestClose()
                                     } else {
                                         android.widget.Toast.makeText(
@@ -3382,7 +3383,8 @@ private fun AssembledFocusView(
     spacing: Int,
     onPick: (Int) -> Unit,
     onExit: () -> Unit,
-    onStampPicked: ((Int, Int, IntArray) -> Unit)? = null,
+    /** 组装块印章回调: (网格 c0, r0, c1, r1, 宽, 高, 显示用合并 ids). */
+    onStampPicked: ((Int, Int, Int, Int, Int, Int, IntArray) -> Unit)? = null,
     onCellPick: ((Int, Int, Int) -> Unit)? = null,
     tilingObj: TilingObject? = null,
     tilingRoleMask: Int = 0,
@@ -3484,7 +3486,7 @@ private fun AssembledFocusView(
                 ids[(r - r0) * sw + (c - c0)] = id
                 any = true
             }
-            if (any) currentOnStamp?.invoke(sw, sh, ids)
+            if (any) currentOnStamp?.invoke(c0, r0, c1, r1, sw, sh, ids)
         }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -3833,6 +3835,60 @@ private fun assembledStampIds(grid: IntArray, c0: Int, r0: Int, c1: Int, r1: Int
         any = true
     }
     return if (any) ids else null
+}
+
+/**
+ * 组装块分层网格 [w,h,count,idx,id,...] 的指定矩形区域转为 w*h 密集 ids(行优先, 0=空/无块);
+ * 该层在区域内没有任何地块时返回 null(该层不参与本次印章).
+ */
+private fun assembledLayerStampIds(grid: IntArray, c0: Int, r0: Int, c1: Int, r1: Int): IntArray? {
+    val w = grid.getOrNull(0) ?: 0
+    val h = grid.getOrNull(1) ?: 0
+    if (w <= 0 || h <= 0) return null
+    val cc0 = minOf(c0, c1).coerceIn(0, w - 1)
+    val cc1 = maxOf(c0, c1).coerceIn(0, w - 1)
+    val rr0 = minOf(r0, r1).coerceIn(0, h - 1)
+    val rr1 = maxOf(r0, r1).coerceIn(0, h - 1)
+    val sw = cc1 - cc0 + 1
+    val sh = rr1 - rr0 + 1
+    if (sw <= 0 || sh <= 0) return null
+    val count = grid.getOrNull(2)?.coerceIn(0, ((grid.size - 3) / 2).coerceAtLeast(0)) ?: 0
+    val ids = IntArray(sw * sh)
+    var any = false
+    for (k in 0 until count) {
+        val idx = grid[3 + k * 2]
+        val id = grid[4 + k * 2]
+        if (id <= 0 || idx < 0 || idx >= w * h) continue
+        val c = idx % w
+        val r = idx / w
+        if (c < cc0 || c > cc1 || r < rr0 || r > rr1) continue
+        ids[(r - rr0) * sw + (c - cc0)] = id
+        any = true
+    }
+    return if (any) ids else null
+}
+
+/**
+ * 下发组装块全层印章: 按 [MapInput.assembledLayerGrids] 把矩形区域拆成各地图层自己的密集 ids,
+ * 落笔时各层只写自己对应层、不干扰其它层; 取不到分层数据时回退单层印章 [MapHub.setStamp].
+ */
+private fun applyAssembledStamp(
+    tsId: Int,
+    c0: Int,
+    r0: Int,
+    c1: Int,
+    r1: Int,
+    sw: Int,
+    sh: Int,
+    ids: IntArray,
+) {
+    val layerMap = MapInput.assembledLayerGrids?.invoke(tsId, MapHub.activeId, MapHub.draftKind)
+    val layers = ArrayList<Pair<Int, IntArray>>()
+    if (layerMap != null) for ((lid, g) in layerMap) {
+        val sub = assembledLayerStampIds(g, c0, r0, c1, r1) ?: continue
+        if (sub.size == sw * sh && sub.any { it != 0 }) layers.add(lid to sub)
+    }
+    if (layers.isEmpty()) MapHub.setStamp(sw, sh, ids) else MapHub.setStampLayers(sw, sh, ids, layers)
 }
 
 private fun assembledTilesetGeom(areaW: Float, areaH: Float, w: Int, h: Int, tw: Int, th: Int): FloatArray {

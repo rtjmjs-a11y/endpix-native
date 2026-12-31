@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -48,20 +49,33 @@ import kotlin.math.roundToInt
  * - 列表只对可见项解码精灵(produceState + Dispatchers.IO); 每张卡片画一个小的**地面格参考框**(随列宽自适应),
  *   精灵等比 fit 进这个格内(最长边 ≤ 格 * 0.9) → 预览很小、形状完整、绝不拉伸; 全部用最近邻(FilterQuality.None).
  * - 网格列数按可用宽度自适应(约 58dp 一列)且**至少 6 列**, 手机竖屏 360dp 稳定 6 列.
+ * - 筛选分两行: 类型(建筑/陆军/空军/海军/悬浮/其他, 取 [RwUnitSpec.unitType]) + 来源(INI/DEX/MOD,
+ *   取 [RwUnitSpec.source] 大小写忽略), 卡片底部两个标签分别为类型中文与来源大写.
+ * - 顶部按钮行: 「加载模组」([RwUnitHub.requestPickMod] 打开系统文件选择器, 加载中禁用并显示加载文案) /
+ *   「显示单位体积」([MapHub.toggleUnitVolume], 选中态 = [MapHub.showUnitVolume]);
+ *   下方显示 [RwUnitHub.modMessage] 与已加载模组 chip([RwUnitCatalog.modInfos], 带 ✕ 移除).
+ * - 目录/模组只在 [RwUnitHub.rev] 变化时重读(不在加载结束后再 rev++, 否则无限重载).
  */
 @Composable
 fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var specs by remember { mutableStateOf<List<RwUnitSpec>>(emptyList()) }
+    var mods by remember { mutableStateOf<List<RwModInfo>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var firstLoad by remember { mutableStateOf(true) }
     var hasApk by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableIntStateOf(0) }   // 0=全部 1=单位 2=建筑 3=INI 4=DEX
+    var typeFilter by remember { mutableStateOf("") }     // ""=全部; building/land/air/water/hover/other
+    var sourceFilter by remember { mutableStateOf("") }   // ""=全部; ini/dex/mod
 
-    // 首次打开读 APK 解析单位目录(阻塞 IO, 放后台线程)
-    LaunchedEffect(Unit) {
-        loading = true
-        RwUnitHub.loading = true
+    // 首次打开读 APK 解析单位目录(阻塞 IO, 放后台线程); 之后只在 RwUnitHub.rev 变化
+    // (MainActivity 模组加载完成 / 本面板移除模组)时重读. 这里绝不能再 rev++, 否则无限重载循环.
+    LaunchedEffect(RwUnitHub.rev) {
+        if (firstLoad) {
+            loading = true
+            RwUnitHub.loading = true
+        }
         RwUnitHub.error = ""
         val apk = withContext(Dispatchers.IO) {
             try { GameApkCache.latest(ctx) } catch (_: Throwable) { null }
@@ -70,7 +84,11 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
         val list = withContext(Dispatchers.IO) {
             try { RwUnitCatalog.ensureLoaded(ctx) } catch (_: Throwable) { emptyList() }
         }
+        val modList = withContext(Dispatchers.IO) {
+            try { RwUnitCatalog.modInfos(ctx) } catch (_: Throwable) { emptyList() }
+        }
         specs = list
+        mods = modList
         if (list.isEmpty()) {
             RwUnitHub.error = if (apk == null) {
                 i18n("未找到游戏安装包样本，请先在设置→游戏安装包添加")
@@ -83,25 +101,51 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
         }
         RwUnitHub.loading = false
         loading = false
-        RwUnitHub.rev++
+        firstLoad = false
+    }
+
+    // 移除模组: IO 线程删文件+注销, 回主线程重读目录并刷新
+    val removeMod: (RwModInfo) -> Unit = { info ->
+        if (!RwUnitHub.modBusy) {
+            RwUnitHub.modBusy = true
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    try { RwUnitCatalog.removeMod(ctx, info.path) } catch (_: Throwable) { }
+                }
+                val list = withContext(Dispatchers.IO) {
+                    try { RwUnitCatalog.ensureLoaded(ctx) } catch (_: Throwable) { emptyList() }
+                }
+                val modList = withContext(Dispatchers.IO) {
+                    try { RwUnitCatalog.modInfos(ctx) } catch (_: Throwable) { emptyList() }
+                }
+                specs = list
+                mods = modList
+                RwUnitHub.modMessage = i18n(
+                    "已移除模组：${info.title}",
+                    "Mod removed: ${info.title}",
+                    "Mod dihapus: ${info.title}",
+                    "Мод удалён: ${info.title}"
+                )
+                RwUnitHub.modBusy = false
+                RwUnitHub.rev++
+            }
+        }
     }
 
     val unitsIdx = MapHub.unitsLayerIndex()
     val team = RwUnitHub.teamId
     val busy = RwUnitHub.busy
+    val modBusy = RwUnitHub.modBusy
+    val modMessage = RwUnitHub.modMessage
+    val showVolume = MapHub.showUnitVolume
     val picked = RwUnitHub.pickedName
 
-    val filtered = remember(specs, query, filter) {
+    val filtered = remember(specs, query, typeFilter, sourceFilter) {
         val q = query.trim().lowercase()
         specs.filter { s ->
-            val passFilter = when (filter) {
-                1 -> !s.isBuilding
-                2 -> s.isBuilding
-                3 -> s.source.equals("ini", true)
-                4 -> s.source.equals("dex", true)
-                else -> true
-            }
-            passFilter && (q.isEmpty() ||
+            val passType = typeFilter.isEmpty() || s.unitType.equals(typeFilter, true)
+            val passSource = sourceFilter.isEmpty() || s.source.equals(sourceFilter, true)
+            passType && passSource && (q.isEmpty() ||
                 s.displayName.lowercase().contains(q) ||
                 s.name.lowercase().contains(q))
         }
@@ -137,30 +181,83 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
         }
         Spacer(Modifier.height(4.dp))
 
-        // 信息条: 作用范围说明 + 缺 Units 层警告
+        // 信息条: 作用范围说明 + 缺 Units 层警告(单行紧凑, 不占高度)
         Column(
             Modifier.fillMaxWidth()
                 .background(Ep.Panel2, RoundedCornerShape(3.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(horizontal = 6.dp, vertical = 3.dp)
         ) {
             Text(
                 i18n("作用于 Units 层 · Base64 空图像地块 · 默认属性 unit/team",
                     "Applies to the Units layer · Base64 empty-image tile · default props unit/team",
                     "Berlaku pada lapisan Units · ubin gambar kosong Base64 · properti bawaan unit/team",
                     "Применяется к слою Units · плитка с пустым изображением Base64 · свойства по умолчанию unit/team"),
-                color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 10.5.sp
+                color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (unitsIdx < 0) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     i18n("当前地图没有 Units 单位层", "This map has no Units layer",
                         "Peta ini tidak memiliki lapisan Units", "На этой карте нет слоя Units"),
-                    color = Ep.DangerSoft, fontSize = 8.5.sp, lineHeight = 10.5.sp
+                    color = Ep.DangerSoft, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
+
+        // 操作按钮行: 加载模组(打开系统文件选择器) / 显示单位体积(整体单位图像体积 ↔ 单格)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RwUnitButton(
+                label = if (modBusy) {
+                    i18n("加载中…", "Loading…", "Memuat…", "Загрузка…")
+                } else {
+                    i18n("加载模组", "Load mod", "Muat mod", "Загрузить мод")
+                },
+                selected = false,
+                enabled = !modBusy,
+                modifier = Modifier.weight(1f)
+            ) { RwUnitHub.requestPickMod() }
+            RwUnitButton(
+                label = i18n("显示单位体积", "Show unit volume", "Tampilkan volume unit", "Показать объём юнита"),
+                selected = showVolume,
+                enabled = true,
+                modifier = Modifier.weight(1f)
+            ) { MapHub.toggleUnitVolume() }
+        }
+
+        // 模组状态: 结果提示(成功/失败) + 已加载模组 chip(带 ✕ 移除)
+        if (modBusy || modMessage.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                if (modBusy) {
+                    i18n("正在处理模组…", "Processing mod…", "Memproses mod…", "Обработка мода…")
+                } else modMessage,
+                color = if (modBusy) Ep.Accent else Ep.Sub,
+                fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (mods.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (m in mods) {
+                    RwModChip(info = m, enabled = !modBusy) { removeMod(m) }
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
 
         // 队伍选择: 全部 12 个合法队伍(-2, -1, 0..9), 颜色统一走 RwUnitCatalog.teamColor
         // 负号队伍用胶囊加宽 + 稍小字号, 保证 "-1"/"-2" 放得下; 行可横向滚动防窄屏挤掉
@@ -223,17 +320,28 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
         }
         Spacer(Modifier.height(4.dp))
 
-        // 筛选 chips
+        // 类型筛选 chips: 全部 / 建筑 / 陆军 / 空军 / 海军 / 悬浮 / 其他
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RwUnitChip(i18n("全部", "All", "Semua", "Все"), filter == 0) { filter = 0 }
-            RwUnitChip(i18n("单位", "Units", "Unit", "Юниты"), filter == 1) { filter = 1 }
-            RwUnitChip(i18n("建筑", "Buildings", "Bangunan", "Постройки"), filter == 2) { filter = 2 }
-            RwUnitChip("INI", filter == 3) { filter = 3 }
-            RwUnitChip("DEX", filter == 4) { filter = 4 }
+            RwUnitChip(i18n("全部", "All", "Semua", "Все"), typeFilter.isEmpty()) { typeFilter = "" }
+            for (t in RW_UNIT_TYPES) {
+                RwUnitChip(rwUnitTypeLabel(t), typeFilter == t) { typeFilter = t }
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        // 来源筛选 chips: 全部 / INI / DEX / MOD
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RwUnitChip(i18n("全部", "All", "Semua", "Все"), sourceFilter.isEmpty()) { sourceFilter = "" }
+            for (s in RW_UNIT_SOURCES) {
+                RwUnitChip(s.uppercase(), sourceFilter == s) { sourceFilter = s }
+            }
         }
         Spacer(Modifier.height(6.dp))
 
@@ -328,6 +436,96 @@ private fun RwUnitChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** 单位类型筛选顺序(与 [RwUnitSpec.unitType] 取值一致). */
+private val RW_UNIT_TYPES = listOf("building", "land", "air", "water", "hover", "other")
+
+/** 单位来源筛选顺序(与 [RwUnitSpec.source] 取值一致, 大小写忽略匹配). */
+private val RW_UNIT_SOURCES = listOf("ini", "dex", "mod")
+
+/** 单位类型中文/多语言短标签(筛选 chip 与卡片左标签共用). */
+private fun rwUnitTypeLabel(unitType: String): String = when (unitType.trim().lowercase()) {
+    "building" -> i18n("建筑", "Building", "Bangunan", "Постройка")
+    "land" -> i18n("陆军", "Land", "Darat", "Сухопутный")
+    "air" -> i18n("空军", "Air", "Udara", "Воздушный")
+    "water" -> i18n("海军", "Water", "Laut", "Морской")
+    "hover" -> i18n("悬浮", "Hover", "Melayang", "Парящий")
+    else -> i18n("其他", "Other", "Lainnya", "Прочий")
+}
+
+/** 卡片小标签用短类型文案(英文/俄文缩短, 避免 11dp 小标签被截断; 中文不变). */
+private fun rwUnitTypeTagLabel(unitType: String): String = when (unitType.trim().lowercase()) {
+    "building" -> i18n("建筑", "Bld", "Bgn", "Постр")
+    "land" -> i18n("陆军", "Land", "Darat", "Суша")
+    "air" -> i18n("空军", "Air", "Udara", "ВВ")
+    "water" -> i18n("海军", "Sea", "Laut", "ВМФ")
+    "hover" -> i18n("悬浮", "Hover", "Hover", "Пар")
+    else -> i18n("其他", "Other", "Lain", "Проч")
+}
+
+/** 面板操作按钮(24dp 扁平): 选中 HighlightSel 底/黑字; 未选中 Panel2 底 + Line 边 + Ep.Text; 禁用灰字. */
+@Composable
+private fun RwUnitButton(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.height(24.dp)
+            .background(if (selected) Ep.HighlightSel else Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, if (selected) Ep.Accent else Ep.Line, RoundedCornerShape(3.dp))
+            .epClickable(interactionSource = null, indication = null, enabled = enabled) { onClick() }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = when {
+                selected -> Color.Black
+                enabled -> Ep.Text
+                else -> Ep.Sub
+            },
+            fontSize = 9.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** 已加载模组 chip: 标题 + 单位数 + 小 ✕(点击移除该模组). */
+@Composable
+private fun RwModChip(info: RwModInfo, enabled: Boolean, onRemove: () -> Unit) {
+    Row(
+        Modifier.height(18.dp)
+            .background(Ep.Panel2, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            .padding(start = 5.dp, end = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            info.title + " · " + i18n(
+                "${info.unitCount} 个单位",
+                "${info.unitCount} units",
+                "${info.unitCount} unit",
+                "${info.unitCount} юнитов"
+            ),
+            color = Ep.Text, fontSize = 8.sp, lineHeight = 9.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp)
+        )
+        Spacer(Modifier.width(2.dp))
+        EpIcon(
+            36, Ep.DangerSoft,
+            modifier = Modifier.epClickable(
+                interactionSource = null, indication = null, enabled = enabled
+            ) { onRemove() },
+            size = 10.dp,
+            enabled = enabled
+        )
+    }
+}
+
 /** 单位列表单项: 完整实体精灵(等比居中, 最近邻) + 队伍 id 徽标 + 名称/代号/来源标签. */
 @Composable
 private fun RwUnitCell(
@@ -406,10 +604,9 @@ private fun RwUnitCell(
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(2.dp))
+        // 底部两个标签: 左=单位类型(建筑/陆军/空军/海军/悬浮/其他), 右=来源(INI/DEX/MOD)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(Modifier.weight(1f)) {
-                RwUnitTag(if (spec.isBuilding) i18n("建筑", "Bld", "Bgn", "Постр") else i18n("单位", "Unit", "Unit", "Юнит"))
-            }
+            Box(Modifier.weight(1f)) { RwUnitTag(rwUnitTypeTagLabel(spec.unitType)) }
             Box(Modifier.weight(1f)) { RwUnitTag(spec.source.uppercase()) }
         }
     }

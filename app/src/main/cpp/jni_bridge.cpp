@@ -1580,6 +1580,30 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapSetStamp(JNIEnv* env, jobject, j
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetStampLayers(
+        JNIEnv* env, jobject, jint w, jint h, jintArray layerIdx, jintArray flat) {
+    if (!gEngine) return;
+    std::vector<int> layers;
+    std::vector<uint32_t> ids;
+    if (layerIdx && flat && w > 0 && h > 0) {
+        const jsize ln = env->GetArrayLength(layerIdx);
+        const jsize fn = env->GetArrayLength(flat);
+        const size_t cells = (size_t)w * (size_t)h;
+        if (ln > 0 && (size_t)fn == cells * (size_t)ln) {
+            std::vector<jint> lt((size_t)ln, 0);
+            std::vector<jint> ft((size_t)fn, 0);
+            env->GetIntArrayRegion(layerIdx, 0, ln, lt.data());
+            env->GetIntArrayRegion(flat, 0, fn, ft.data());
+            layers.resize((size_t)ln);
+            ids.resize((size_t)fn);
+            for (jsize i = 0; i < ln; i++) layers[(size_t)i] = (int)lt[(size_t)i];
+            for (jsize i = 0; i < fn; i++) ids[(size_t)i] = (uint32_t)ft[(size_t)i];
+        }
+    }
+    gEngine->mapSetStampLayers((int)w, (int)h, std::move(layers), std::move(ids));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapSetBrushSize(JNIEnv*, jobject, jint size) {
     if (gEngine) gEngine->mapSetBrushSize((int)size);
 }
