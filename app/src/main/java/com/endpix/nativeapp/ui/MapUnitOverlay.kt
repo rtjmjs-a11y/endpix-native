@@ -324,8 +324,10 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         // 即使整张单位图像盖住格子也能清楚看到「这只单位只占这一格」的边界
         fun drawOccupancyBorder(cellLeft: Float, cellTop: Float, color: Color, strong: Boolean) {
             val base = min(cellW, cellH)
-            val maxBright = (base * 0.14f).coerceAtLeast(1.6f)
-            val brightW = (if (strong) ghostStrokePx else strokePx).coerceIn(1.8f, maxBright)
+            // 注意: 低缩放下格宽很小, 上限必须先保底再夹取, 避免 min>max 抛 IllegalArgumentException
+            val cap = (base * 0.14f).coerceAtLeast(1.2f)
+            val brightW = (if (strong) ghostStrokePx else strokePx)
+                .coerceAtMost(cap).coerceAtLeast(kotlin.math.min(1.6f, cap))
             val darkW = (brightW * 2.2f).coerceAtMost(base * 0.32f).coerceAtLeast(brightW * 1.5f)
             val e = darkW * 0.5f
             drawRect(

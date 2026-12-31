@@ -3602,18 +3602,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** 自动平铺元数据扁平化: [setCount, (tileCount, (id, w0..w7)*) ...]. */
     /**
-     * 给 nativeMapExportTmx 导出的 TMX 注入模板元数据:
-     *  - endpix_blocks: 源地块集分块(重开模板时恢复总览分块显示);
-     *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...]);
-     *  - endpix_custom_tileprops: 用户自定义地块属性(原版 TSX 仍只读固定).
+     * 给 nativeMapExportTmx 导出的 TMX 做「精简 + 注入模板元数据」:
+     *  - 精简: 只保留地图各图层实际用到的地块, 把图集重新紧凑排版(去掉没有在场单位/没有用到的地块与空单位池),
+     *    重新压缩 embedded_png, 同时重映射所有图层 gid / TSX 地块属性 / endpix 元数据;
+     *    导出体积大幅减小(RW 与 Endpix 仍可直接加载);
+     *  - endpix_blocks: 精简后的图集分块(单块覆盖精简图集);
+     *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...], 仅保留用到的地块);
+     *  - endpix_custom_tileprops: 用户自定义地块属性(仅保留用到的地块).
      */
     private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String,
                                    tilePropsJson: String = "",
                                    customTilePropsJson: String = ""): Boolean {
         return try {
-            if ((blocksJson.isBlank() && tilePropsJson.isBlank() && customTilePropsJson.isBlank()) ||
-                !f.isFile) return true
+            if (!f.isFile) return true
             var s = f.readText(Charsets.UTF_8)
+            val fileBefore = s
             fun escXml(raw: String): String = raw
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             fun escAttr(raw: String): String = escXml(raw)
@@ -3625,16 +3628,193 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val prop = "<property name=\"$name\">" + escXml(raw) + "</property>"
                 return s0.substring(0, idx) + prop + s0.substring(idx)
             }
-            val before = s
-            s = addProp(s, "endpix_blocks", blocksJson)
-            s = addProp(s, "endpix_tileprops", tilePropsJson)
-            s = addProp(s, "endpix_custom_tileprops", customTilePropsJson)
-            // 标准 TSX <tile><properties>: 全部地块属性(地形/资源/碰撞/unit/team 等)写回,
-            // 供 RW 读取原版地形规则并从 unit/team 属性生成实体单位
+            fun attrs(tag: String): Map<String, String> =
+                Regex("([A-Za-z_:][-A-Za-z0-9_:.]*)=\"([^\"]*)\"").findAll(tag)
+                    .associate { it.groupValues[1] to it.groupValues[2] }
+
+            var workingBlocks = blocksJson
+            var workingProps = tilePropsJson
+            var workingCustom = customTilePropsJson
+
+            // ---------- 1) 只保留用到的地块, 紧凑重排图集并重映射 gid/属性 ----------
+            try {
+                val mapTag = Regex("<map\\b[^>]*>").find(s)?.value
+                val ma = if (mapTag != null) attrs(mapTag) else emptyMap()
+                val mapTw = ma["tilewidth"]?.toIntOrNull() ?: 0
+                val mapTh = ma["tileheight"]?.toIntOrNull() ?: 0
+                val tsMatch = Regex("(?s)<tileset\\b([^>]*)>(.*?)</tileset>").find(s)
+                val ta = if (tsMatch != null) attrs(tsMatch.groupValues[1]) else emptyMap()
+                val oldCols = ta["columns"]?.toIntOrNull() ?: 0
+                val oldCount = ta["tilecount"]?.toIntOrNull() ?: 0
+                val tw = ta["tilewidth"]?.toIntOrNull()?.takeIf { it > 0 } ?: mapTw
+                val th = ta["tileheight"]?.toIntOrNull()?.takeIf { it > 0 } ?: mapTh
+                val embMatch = Regex("(?s)<property\\b[^>]*name=\"embedded_png\"[^>]*>(.*?)</property>").find(s)
+                val oldB64 = embMatch?.groupValues?.get(1)?.filterNot { it.isWhitespace() }.orEmpty()
+                if (tsMatch != null && embMatch != null && oldCols > 0 && oldCount > 0 &&
+                    tw > 0 && th > 0 && oldB64.isNotEmpty()
+                ) {
+                    val oldPng = android.util.Base64.decode(oldB64, android.util.Base64.DEFAULT)
+                    val opts = android.graphics.BitmapFactory.Options().apply {
+                        inScaled = false
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                        inDither = false
+                    }
+                    val oldBmp = android.graphics.BitmapFactory.decodeByteArray(oldPng, 0, oldPng.size, opts)
+                    if (oldBmp != null) {
+                        try {
+                            val oldRows = (oldCount + oldCols - 1) / oldCols
+                            val layerRe = Regex("(?s)<data\\b([^>]*)>(.*?)</data>")
+                            val layerMatches = layerRe.findAll(s).toList()
+                            val decLayers = ArrayList<Pair<MatchResult, IntArray>>()
+                            val used = java.util.TreeSet<Int>()
+                            var okLayers = layerMatches.isNotEmpty()
+                            var expectedCells = -1
+                            for (m in layerMatches) {
+                                val da = attrs(m.groupValues[1])
+                                if (da["encoding"] != "base64" || da["compression"] != "zlib") {
+                                    okLayers = false; break
+                                }
+                                val raw = try {
+                                    val b64 = m.groupValues[2].filterNot { it.isWhitespace() }
+                                    java.util.zip.InflaterInputStream(
+                                        java.io.ByteArrayInputStream(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+                                    ).use { it.readBytes() }
+                                } catch (_: Throwable) { okLayers = false; break }
+                                if (raw.isEmpty() || raw.size % 4 != 0) { okLayers = false; break }
+                                val cells = raw.size / 4
+                                if (expectedCells < 0) expectedCells = cells
+                                else if (cells != expectedCells) { okLayers = false; break }
+                                val gids = IntArray(cells)
+                                java.nio.ByteBuffer.wrap(raw)
+                                    .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(gids)
+                                for (g in gids) {
+                                    val base = g and 0x1FFFFFFF
+                                    if (base > 0) {
+                                        if (base > oldCount) { okLayers = false; break }
+                                        used.add(base)
+                                    }
+                                }
+                                if (!okLayers) break
+                                decLayers.add(m to gids)
+                            }
+                            if (okLayers && used.isNotEmpty() && used.size < oldCount) {
+                                val oldList = used.toList()
+                                val n = oldList.size
+                                val maxColsByTex = (16383 / tw).coerceAtLeast(1)
+                                val nc = kotlin.math.ceil(kotlin.math.sqrt(n.toDouble())).toInt()
+                                    .coerceIn(1, maxColsByTex)
+                                val nr = (n + nc - 1) / nc
+                                val newW = nc * tw
+                                val newH = nr * th
+                                if (newW <= 16383 && newH <= 16383) {
+                                    val newBmp = android.graphics.Bitmap.createBitmap(
+                                        newW, newH, android.graphics.Bitmap.Config.ARGB_8888)
+                                    val cvs = android.graphics.Canvas(newBmp)
+                                    val paint = android.graphics.Paint().apply {
+                                        isFilterBitmap = false
+                                        isAntiAlias = false
+                                    }
+                                    val oldToNew = HashMap<Int, Int>()
+                                    for ((idx, oldBase) in oldList.withIndex()) {
+                                        oldToNew[oldBase] = idx + 1
+                                        val z = oldBase - 1
+                                        val oc = z % oldCols
+                                        val orow = z / oldCols
+                                        if (orow >= oldRows) continue
+                                        val sx = oc * tw
+                                        val sy = orow * th
+                                        if (sx + tw > oldBmp.width || sy + th > oldBmp.height) continue
+                                        val dc = idx % nc
+                                        val dr = idx / nc
+                                        cvs.drawBitmap(
+                                            oldBmp,
+                                            android.graphics.Rect(sx, sy, sx + tw, sy + th),
+                                            android.graphics.Rect(dc * tw, dr * th, dc * tw + tw, dr * th + th),
+                                            paint
+                                        )
+                                    }
+                                    val bos = java.io.ByteArrayOutputStream()
+                                    newBmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                                    newBmp.recycle()
+                                    val newB64 = android.util.Base64.encodeToString(
+                                        bos.toByteArray(), android.util.Base64.NO_WRAP)
+                                    val repls = ArrayList<Pair<IntRange, String>>()
+                                    repls.add(embMatch!!.groups[1]!!.range to newB64)
+                                    for ((m, gids) in decLayers) {
+                                        for (i in gids.indices) {
+                                            val g = gids[i]
+                                            if (g == 0) continue
+                                            val hi = g and 0xE0000000.toInt()
+                                            val base = g and 0x1FFFFFFF
+                                            val nb = oldToNew[base] ?: base
+                                            gids[i] = hi or nb
+                                        }
+                                        val raw = ByteArray(gids.size * 4)
+                                        java.nio.ByteBuffer.wrap(raw)
+                                            .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().put(gids)
+                                        val def = java.util.zip.Deflater(java.util.zip.Deflater.BEST_SPEED)
+                                        val bo = java.io.ByteArrayOutputStream()
+                                        java.util.zip.DeflaterOutputStream(bo, def).use { it.write(raw) }
+                                        def.end()
+                                        val nb64 = android.util.Base64.encodeToString(
+                                            bo.toByteArray(), android.util.Base64.NO_WRAP)
+                                        repls.add(m.groups[2]!!.range to nb64)
+                                    }
+                                    repls.sortByDescending { it.first.first }
+                                    val sb = StringBuilder(s)
+                                    for ((rng, rep) in repls) sb.replace(rng.first, rng.last + 1, rep)
+                                    var ns = sb.toString()
+                                    val tsTagM = Regex("<tileset\\b[^>]*>").find(ns)
+                                    if (tsTagM != null) {
+                                        var tsTag = tsTagM.value
+                                        tsTag = tsTag.replace(Regex("\\bcolumns=\"\\d+\""), "columns=\"$nc\"")
+                                        tsTag = tsTag.replace(Regex("\\btilecount=\"\\d+\""), "tilecount=\"$n\"")
+                                        ns = ns.replaceRange(tsTagM.range, tsTag)
+                                    }
+                                    // 属性 JSON 只保留用到的 tileId, 并映射到新 gid
+                                    fun remapProps(ps: Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>>):
+                                        Map<Int, List<com.endpix.nativeapp.ui.TsTileProp>> {
+                                        val out = LinkedHashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
+                                        for (k in ps.keys.sorted()) {
+                                            val nk = oldToNew[k] ?: continue
+                                            out[nk] = ps[k] ?: continue
+                                        }
+                                        return out
+                                    }
+                                    val oldOrig = com.endpix.nativeapp.ui.TileTsProps.fromJson(tilePropsJson)
+                                    val oldCustom = com.endpix.nativeapp.ui.TileTsProps.fromJson(customTilePropsJson)
+                                    workingProps = com.endpix.nativeapp.ui.TileTsProps.toJson(remapProps(oldOrig))
+                                    workingCustom = com.endpix.nativeapp.ui.TileTsProps.toJson(remapProps(oldCustom))
+                                    // 精简后原分块几何失效: 用单块覆盖新紧凑图集
+                                    val nb = org.json.JSONObject().apply {
+                                        put("name", "atlas")
+                                        put("x", 0); put("y", 0)
+                                        put("w", newW); put("h", newH)
+                                        put("cols", nc); put("rows", nr)
+                                        put("atlasCols", nc); put("atlasRow", 0)
+                                    }
+                                    workingBlocks = org.json.JSONArray().put(nb).toString()
+                                    s = ns
+                                }
+                            }
+                        } finally {
+                            try { oldBmp.recycle() } catch (_: Throwable) { }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // 精简失败不影响原导出流程(后面仍会注入元数据)
+            }
+
+            // ---------- 2) 注入模板元数据 ----------
+            s = addProp(s, "endpix_blocks", workingBlocks)
+            s = addProp(s, "endpix_tileprops", workingProps)
+            s = addProp(s, "endpix_custom_tileprops", workingCustom)
+            // 标准 TSX <tile><properties>: 只写精简后保留/用到的地块属性, 供 RW 读取地形规则与 unit/team
             run {
                 val map = LinkedHashMap<Int, List<com.endpix.nativeapp.ui.TsTileProp>>()
-                map.putAll(com.endpix.nativeapp.ui.TileTsProps.fromJson(tilePropsJson))
-                val custom = com.endpix.nativeapp.ui.TileTsProps.fromJson(customTilePropsJson)
+                map.putAll(com.endpix.nativeapp.ui.TileTsProps.fromJson(workingProps))
+                val custom = com.endpix.nativeapp.ui.TileTsProps.fromJson(workingCustom)
                 for ((id, list) in custom) {
                     map[id] = com.endpix.nativeapp.ui.TileTsProps.combined(map[id], list)
                 }
@@ -3658,7 +3838,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     }
                 }
             }
-            if (s == before) return true
+            if (s == fileBefore) return true
             val tmp = java.io.File(f.absolutePath + ".meta.tmp")
             tmp.writeText(s, Charsets.UTF_8)
             try { f.delete() } catch (_: Throwable) { }
