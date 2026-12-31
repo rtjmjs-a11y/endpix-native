@@ -92,13 +92,21 @@ object MapMinimapExport {
     fun findMineMarkers(meta: List<MapLayerMeta> = MapHub.layerMeta): List<MineMarker> {
         val props = MapHub.tsTileProps
         if (props.isEmpty()) return emptyList()
+        // 单位地块不是矿坑: 带 unit/customUnit 属性的瓦片一律排除(即使同名属性里混有 res_pool)
+        fun isUnitTile(list: List<TsTileProp>): Boolean = list.any {
+            it.name.equals("unit", true) || it.name.equals("customUnit", true)
+        }
         val mineIds = props.filter { (_, list) ->
-            list.any { it.name.equals("res_pool", true) }
+            list.any { it.name.equals("res_pool", true) } && !isUnitTile(list)
         }.keys.filter { it > 0 }.toIntArray()
         if (mineIds.isEmpty()) return emptyList()
+        // Units 层放的是单位(或单位类地块), 不参与矿坑扫描
+        val unitsIdx = meta.indexOfFirst { it.type == 0 && it.name.equals("Units", true) }
+            .let { if (it >= 0) it else meta.indexOfFirst { it.type == 0 && it.name.contains("unit", true) } }
         val cells = HashSet<Long>()
         for ((idx, m) in meta.withIndex()) {
             if (m.type != 0) continue
+            if (idx == unitsIdx) continue
             val data = MapInput.findTiles?.invoke(idx, mineIds) ?: continue
             if (data.isEmpty()) continue
             val count = data[0]

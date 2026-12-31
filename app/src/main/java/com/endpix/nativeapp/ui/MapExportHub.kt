@@ -35,14 +35,15 @@ object MapExportHub {
 
     fun open(name: String) {
         mapName = name
-        includeEmap = true
+        // 一般导出默认不带 .emap; 默认「不打包 + 直接导出到 RW 游戏 maps 文件夹」
+        includeEmap = false
         includeTmx = true
         includeMinimap = true
         showTeamBases = true
         showMines = true
-        packZip = true
+        packZip = false
         packRwmod = false
-        toGameMaps = false
+        toGameMaps = true
         preview = null
         previewLoading = true
         busy = false
