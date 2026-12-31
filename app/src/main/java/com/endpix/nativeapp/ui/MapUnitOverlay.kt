@@ -74,6 +74,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         var itemsSig = ""
         var lastView: FloatArray? = null
         var lastQueryNs = 0L
+        var ghostSettleNs = 0L
         // 初始先对齐当前撤销/重做计数, 避免启动首帧误判为「刚撤销」而在主线程解码精灵
         var lastUndoRev = -1
         try { MapInput.undoRev?.invoke()?.let { lastUndoRev = it } } catch (_: Throwable) { }
@@ -100,6 +101,24 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                     itemsSig = unitItemsSignature(res)
                 }
             }
+            // 松手落位后幽灵保持到新单位真正进入 items(否则幽灵先消失、真实叠层稍后才出现 = 闪一下)
+            if (MapHub.unitGhostActive && !MapHub.unitGhostDragging) {
+                val gtx = MapHub.unitGhostTx
+                val gty = MapHub.unitGhostTy
+                val gid = MapHub.unitGhostTileId
+                if (items.any { it.tx == gtx && it.ty == gty && it.tileId == gid }) {
+                    MapHub.hideUnitGhost()
+                    ghostSettleNs = 0L
+                } else if (ghostSettleNs == 0L) {
+                    ghostSettleNs = now
+                } else if (now - ghostSettleNs > 900_000_000L) {
+                    // 兜底: 图层被锁/落点无效等导致没放进地图, 超时隐藏幽灵
+                    MapHub.hideUnitGhost()
+                    ghostSettleNs = 0L
+                }
+            } else {
+                ghostSettleNs = 0L
+            }
             val v = try { MapInput.view?.invoke() } catch (_: Throwable) { null }
             val nv = if (v != null && v.size >= 7) v.copyOf(7) else null
             val viewChanged = if (nv == null) lastView != null
@@ -111,26 +130,33 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         }
     }
 
-    // 幽灵精灵: 首次激活 / tileId(名称/队伍) 变化时在 IO 线程加载并缓存; 拖动换格只改位置不重复加载
-    var ghost by remember { mutableStateOf<UnitGhostSprite?>(null) }
+    // 幽灵精灵: 首次激活 / tileId(名称/队伍) 变化时在 IO 线程加载并缓存; 拖动换格只改位置不重复加载.
+    // 命中缓存时在组合阶段直接取用, 新一次按住的第一帧就有精灵(不再先空一帧再出现).
     val ghostCache = remember { HashMap<String, UnitGhostSprite>() }
-    LaunchedEffect(MapHub.unitGhostActive, MapHub.unitGhostTileId, RwUnitHub.rev) {
-        if (!MapHub.unitGhostActive) {
-            ghost = null
+    var ghostKey by remember { mutableStateOf("") }
+    var ghost by remember { mutableStateOf<UnitGhostSprite?>(null) }
+    val ghostKeyNow = if (MapHub.unitGhostActive && MapHub.unitGhostDragging) {
+        val tid = MapHub.unitGhostTileId
+        MapHub.unitTileEntity(tid)?.let { "$tid|${it.first}|${it.second}|${RwUnitHub.rev}" }
+    } else if (MapHub.unitGhostActive) {
+        // 松手后保持落位确认: 仍按同一 key 取已加载精灵
+        val tid = MapHub.unitGhostTileId
+        MapHub.unitTileEntity(tid)?.let { "$tid|${it.first}|${it.second}|${RwUnitHub.rev}" }
+    } else null
+    val ghostForDraw: UnitGhostSprite? = when {
+        ghostKeyNow == null -> null
+        ghostKeyNow == ghostKey -> ghost
+        else -> ghostCache[ghostKeyNow]
+    }
+    LaunchedEffect(ghostKeyNow) {
+        val key = ghostKeyNow ?: return@LaunchedEffect
+        ghostCache[key]?.let {
+            ghostKey = key
+            ghost = it
             return@LaunchedEffect
         }
         val tid = MapHub.unitGhostTileId
-        val ent = MapHub.unitTileEntity(tid)
-        if (ent == null) {
-            ghost = null
-            return@LaunchedEffect
-        }
-        val key = "$tid|${ent.first}|${ent.second}|${RwUnitHub.rev}"
-        val hit = ghostCache[key]
-        if (hit != null) {
-            ghost = hit
-            return@LaunchedEffect
-        }
+        val ent = MapHub.unitTileEntity(tid) ?: return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             val spec = try { RwUnitCatalog.find(ctx, ent.first) } catch (_: Throwable) { null }
                 ?: return@withContext null
@@ -150,6 +176,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
             if (ghostCache.size >= 24) ghostCache.clear()
             ghostCache[key] = loaded
         }
+        ghostKey = key
         ghost = loaded
     }
 
@@ -453,38 +480,46 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         if (MapHub.unitGhostActive) {
             val gtx = MapHub.unitGhostTx
             val gty = MapHub.unitGhostTy
-            val g = ghost
+            val g = ghostForDraw
+            // 按住拖动=半透明幽灵+高亮+位置标签; 松手落位确认中=按普通单位样式画(无缝接替真实叠层)
+            val strong = MapHub.unitGhostDragging
+            val ghostAlpha = if (strong) 0.65f else 1f
             val teamArgb = RwUnitCatalog.teamColor(g?.team ?: -1)
             val teamColor = Color(teamArgb)
             val cellLeft = cellLeftOf(gtx)
             val cellTop = cellTopOf(gty)
 
             if (showVolume && g != null) {
-                drawFootprintCells(gtx, gty, g.footprint, teamColor, 0.20f, 0.60f, ghostStrokePx * 1.15f)
+                drawFootprintCells(gtx, gty, g.footprint, teamColor,
+                    if (strong) 0.20f else 0.18f, if (strong) 0.60f else 0.50f,
+                    if (strong) ghostStrokePx * 1.15f else strokePx * 1.4f)
                 if (g.isBuilding || g.cfoot != null) {
-                    drawFootprintDashed(gtx, gty, g.cfoot, teamColor, true)
+                    drawFootprintDashed(gtx, gty, g.cfoot, teamColor, strong)
                 }
             }
 
-            // 目标格: 先铺淡底, 精灵画完后在最上层描高对比占用边框(幽灵态更强)
-            drawOccupancyFill(cellLeft, cellTop, teamColor, true)
+            // 目标格: 先铺淡底, 精灵画完后在最上层描高对比占用边框(按住幽灵态更强)
+            drawOccupancyFill(cellLeft, cellTop, teamColor, strong)
 
             val cx = if (showVolume) spawnXOf(gtx, g?.offX ?: 10f) else cellLeft + cellW * 0.5f
             val cy = if (showVolume) spawnYOf(gty, g?.offY ?: 10f) else cellTop + cellH * 0.5f
             if (g != null) {
                 if (showVolume) {
-                    drawSpriteVolumeBox(cx, cy, g.image, teamColor, true)
+                    drawSpriteVolumeBox(cx, cy, g.image, teamColor, strong)
                     drawSpawnMark(cx, cy, teamColor)
-                    drawSpriteAt(g.image, cx, cy, 0.65f)
+                    drawSpriteAt(g.image, cx, cy, ghostAlpha)
                 } else {
-                    drawSpriteInCell(g.image, cellLeft, cellTop, 0.65f)
+                    drawSpriteInCell(g.image, cellLeft, cellTop, ghostAlpha)
                 }
             } else if (showVolume) {
                 drawSpawnMark(cx, cy, teamColor)
             }
-            drawOccupancyBorder(cellLeft, cellTop, teamColor, true)
+            drawOccupancyBorder(cellLeft, cellTop, teamColor, strong)
 
-            // 位置标签(纯 Canvas): 默认在幽灵精灵上方, 放不下改放下方, 并夹在视口内不裁切
+            // 位置标签(纯 Canvas): 仅按住拖动时显示; 默认在幽灵精灵上方, 放不下改放下方, 并夹在视口内不裁切
+            if (!strong) {
+                return@Canvas
+            }
             val text = "x=$gtx y=$gty"
             labelText.textSize = labelFontPx
             val tw = labelText.measureText(text)

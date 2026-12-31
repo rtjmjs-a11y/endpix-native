@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-// 地图编辑器 ⚙ 子菜单: 调整设置 / 导出(导出（保存）/存模板/存缓存) / 调整尺寸(工作区切换已移至右侧专属面板)
+// 地图编辑器 ⚙ 子菜单: 加载地图 / 调整设置 / 导出(导出（保存）/存模板/存缓存) / 调整尺寸(工作区切换已移至右侧专属面板)
 @Composable
 fun MapSettingsMenu(
     onAdjust: () -> Unit,
@@ -37,6 +37,7 @@ fun MapSettingsMenu(
     onTemplate: () -> Unit = {},
     onSaveCache: () -> Unit = {},
     onResize: () -> Unit = {},
+    onLoadMap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var sub by remember { mutableIntStateOf(0) }   // 0=无 1=导出
@@ -49,6 +50,7 @@ fun MapSettingsMenu(
                 .padding(5.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
+            MapSettingsMenuRow(46, i18n("加载地图", "Load map", "Muat peta", "Загрузить карту"), onLoadMap)
             MapSettingsMenuRow(10, i18n("调整设置"), onAdjust, dot = showUpdateDot)
             MapSettingsMenuRow(42, i18n("导出"), { sub = if (sub == 1) 0 else 1 }, arrow = true)
             // 地图 / 平铺化 / 组装块 三个地方都可独立调整自己的尺寸
@@ -56,7 +58,8 @@ fun MapSettingsMenu(
         }
         if (sub == 1) {
             Column(
-                Modifier.padding(top = 36.dp).width(110.dp)
+                // 与「导出」行对齐: 5dp 内边距 + 前两行(30dp + 1dp 间距)
+                Modifier.padding(top = 67.dp).width(110.dp)
                     .epMenuBackground(RoundedCornerShape(4.dp))
                     .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
                     .padding(5.dp),

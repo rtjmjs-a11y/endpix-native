@@ -4523,7 +4523,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             return
         }
-        val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(tab.name.ifBlank { "map" })
+        val name = com.endpix.nativeapp.ui.MapTemplateFiles.safeName(
+            eh.mapName.trim().ifBlank { tab.name.ifBlank { "map" } }
+        )
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
         val customTilePropsJson = hub.currentCustomTilePropsJson()
@@ -4588,7 +4590,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (packZip) {
                     if (packRwmod) {
                         val zf = java.io.File(dir, "$name.rwmod")
-                        val title = tab.name.ifBlank { name }.replace('\n', ' ').replace('\r', ' ')
+                        val title = eh.mapName.trim().ifBlank { tab.name.ifBlank { name } }.replace('\n', ' ').replace('\r', ' ')
                         val modInfo = "[mod]\n" +
                             "title: $title\n" +
                             "description: Exported from EndPix\n" +
@@ -4964,6 +4966,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.GameApkSampleHub.onAutoSearch = { handleAutoSearchGameApk() }
         com.endpix.nativeapp.ui.RwImport.onPickMap = { e -> loadRwMap(e) }
         hub.onLoadFilePick = { pickLoadFile() }
+        hub.onLoadMap = { pickLoadFile() }
         hub.onLoadFilePickFolder = { loadFileFolderLauncher?.launch(null) }
         com.endpix.nativeapp.ui.LdtkImport.onPickTileset = {
             ldtkTilesetLauncher?.launch(arrayOf("image/*"))
@@ -7962,6 +7965,94 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    /** 文件头是否像 TMX 地图 XML(供“打开方式”无扩展名/临时 URI 时识别). */
+    private fun tmxHeadLooksLikeMap(f: java.io.File): Boolean = try {
+        f.inputStream().use { ins ->
+            val n = minOf(f.length(), 8192L).toInt().coerceAtLeast(0)
+            val buf = ByteArray(n)
+            val r = ins.read(buf)
+            if (r <= 0) false else {
+                val s = String(buf, 0, r, Charsets.UTF_8)
+                s.contains("<map") && (s.contains("tilewidth") || s.contains("tileheight"))
+            }
+        }
+    } catch (_: Throwable) { false }
+
+    /** 文件头是否为 EndPix 地图项目 EPM1 (little-endian 0x314D5045 -> 字节 E P M 1). */
+    private fun isEmapFile(f: java.io.File): Boolean = try {
+        f.inputStream().use { ins ->
+            val h = ByteArray(4)
+            ins.read(h) == 4 &&
+                h[0] == 0x45.toByte() && h[1] == 0x50.toByte() &&
+                h[2] == 0x4D.toByte() && h[3] == 0x31.toByte()
+        }
+    } catch (_: Throwable) { false }
+
+    /** 外部 .emap 文件: 复制成新地图标签并切到地图场景(后台线程调用, 完成后 runOnUiThread 切标签). */
+    private fun openEmapAsNewMap(tmp: java.io.File, name: String) {
+        val hub = com.endpix.nativeapp.ui.MapHub
+        if (!started) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this, i18n("引擎尚未就绪，稍后重试"),
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (hub.tabs.size >= 8) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this, i18n("地图标签已达上限(8)"),
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val info = try { nativeMapFileTilesetInfo(tmp.absolutePath) } catch (_: Throwable) { null }
+        if (info == null || info.size < 10 || info[8] <= 0 || info[9] <= 0) {
+            runOnUiThread {
+                android.widget.Toast.makeText(this, i18n("不是有效的 EndPix 地图文件(.emap)"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        val w = info[8]; val h = info[9]
+        val tw = info[6].coerceIn(4, 256); val th = info[7].coerceIn(4, 256)
+        val fileMax = mapDir().listFiles()?.mapNotNull {
+            if (it.name.startsWith("map_") && it.name.endsWith(".emap"))
+                it.name.removePrefix("map_").removeSuffix(".emap").toIntOrNull() else null
+        }?.maxOrNull() ?: 0
+        val id = maxOf(hub.tabs.maxOfOrNull { it.id } ?: 0, fileMax) + 1
+        val dst = mapFile(id)
+        try {
+            dst.parentFile?.mkdirs()
+            tmp.inputStream().use { ins -> dst.outputStream().use { out -> ins.copyTo(out) } }
+        } catch (_: Throwable) {
+            try { dst.delete() } catch (_: Throwable) { }
+            runOnUiThread {
+                android.widget.Toast.makeText(this, i18n("地图加载失败"),
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val tabName = name.substringBeforeLast('.').ifBlank { i18n("地图") }.take(12)
+        val tab = com.endpix.nativeapp.ui.MapTabInfo(
+            id, tabName, w, h, tw, th, System.currentTimeMillis()
+        )
+        runOnUiThread {
+            if (!started || hub.tabs.size >= 8) {
+                try { dst.delete() } catch (_: Throwable) { }
+                return@runOnUiThread
+            }
+            hub.tabs.add(tab)
+            hub.tileset = null
+            hub.tsCols = 0; hub.tsRows = 0
+            hub.tilesetBlocks = emptyList()
+            saveMapPrefs()
+            mapEnter(id)
+            android.widget.Toast.makeText(this,
+                i18n("已加载地图：$tabName", "Loaded map: $tabName", "Peta dimuat: $tabName", "Карта загружена: $tabName"),
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** 单文件 .tmx: 包成临时 zip 走 RwImport 解析(自包含/内嵌图集 TMX 可直接加载). */
     private fun loadSingleTmx(tmp: java.io.File, name: String): com.endpix.nativeapp.ui.RwLevelData {
         val bytes = tmp.readBytes()
@@ -8482,9 +8573,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     tmp.outputStream().use { out -> ins.copyTo(out) }
                 } != null
                 android.util.Log.i("EndpixLoad", "doLoadFile name=$name copied=$copied size=${tmp.length()}")
-                if (lower.endsWith(".tmx") && copied) {
+                if ((lower.endsWith(".tmx") || tmxHeadLooksLikeMap(tmp)) && copied) {
                     // 地图方面优先加载 TMX(即使没有 _map.png/图像也按地图解析)
                     openSingleTmxFlow(tmp, name)
+                } else if (copied && isEmapFile(tmp)) {
+                    // EndPix 地图项目 .emap: 复制为地图标签并加载
+                    openEmapAsNewMap(tmp, name)
                 } else if (copied && com.endpix.nativeapp.ui.ReplayIO.isReplay(tmp)) {
                     // 回放唯一入口: 加载文件(旧 .replay 与新导出的 EPREPLAY 都走这里)
                     val stable = java.io.File(cacheDir, "endpix_replay_view.replay")
@@ -12483,6 +12577,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         endmceBridgeParsed = false
         loadPathDone = false
         parseEndmceBridgeIntent()
+        consumeViewIntent(intent)
     }
 
     private fun saveAndReturnToEndmce() {
@@ -12630,9 +12725,25 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }.start()
     }
 
+    /** 其他应用「打开方式 / 用 EndPix 打开」传入的文件 URI: 转到现有加载文件流程(只消费一次). */
+    private fun consumeViewIntent(i: android.content.Intent?) {
+        if (i == null || i.action != android.content.Intent.ACTION_VIEW) return
+        val data = i.data ?: return
+        try { i.action = android.content.Intent.ACTION_MAIN } catch (_: Throwable) { }
+        try { i.data = null } catch (_: Throwable) { }
+        handler.postDelayed({
+            try { doLoadFile(data) } catch (t: Throwable) {
+                android.util.Log.i("EndpixLoad", "open-with failed: $t", t)
+                android.widget.Toast.makeText(this, i18n("打开文件失败: ${t.message}"),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }, 1200)
+    }
+
     override fun onResume() {
         super.onResume()
         parseEndmceBridgeIntent()
+        consumeViewIntent(intent)
         handler.removeCallbacks(durableSaveRunnable)
         handler.postDelayed(durableSaveRunnable, 600)   // 前台持续自动落盘
         com.endpix.nativeapp.ui.BrowserHub.onHostResume()

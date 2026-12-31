@@ -323,7 +323,8 @@ private suspend fun PointerInputScope.mapGestures() {
                         } catch (_: Throwable) { }
                     }
                     unitGhostMode = false
-                    MapHub.hideUnitGhost()
+                    // 保持幽灵显示到 MapUnitOverlay 确认新单位已进 items 再隐藏(松手瞬间不闪空)
+                    MapHub.endUnitGhostDrag()
                     ch.consume()
                     break
                 }
@@ -543,6 +544,10 @@ fun MapEditorScreen(
                 onResize = {
                     MapHub.showSettingsMenu = false
                     MapHub.showResize = true
+                },
+                onLoadMap = {
+                    MapHub.showSettingsMenu = false
+                    MapHub.onLoadMap?.invoke()
                 },
                 modifier = Modifier.align(Alignment.BottomStart).padding(
                     start = EpLayout.edge + EpLayout.btn + 6.dp,

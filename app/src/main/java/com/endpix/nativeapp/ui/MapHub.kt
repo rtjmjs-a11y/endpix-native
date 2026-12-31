@@ -404,6 +404,11 @@ object MapHub {
         unitGhostDragging = false
     }
 
+    /** 松手落位后保持幽灵显示(unitGhostDragging=false), 等 MapUnitOverlay 确认新单位已进 items 再隐藏, 避免闪一下. */
+    fun endUnitGhostDrag() {
+        unitGhostDragging = false
+    }
+
     // 图层镜像
     var layerCount by mutableIntStateOf(0)
     var activeLayer by mutableIntStateOf(0)
@@ -427,6 +432,8 @@ object MapHub {
     var showLoadFile by mutableStateOf(false)
     var onLoadFilePick: (() -> Unit)? = null
     var onLoadFilePickFolder: (() -> Unit)? = null
+    // 地图编辑器 ⚙ 菜单「加载地图」: 打开文件选择器加载 .tmx/.emap 地图
+    var onLoadMap: (() -> Unit)? = null
     var onRecentLoad: ((RecentLoad) -> Unit)? = null
     var persistRecentLoads: ((List<RecentLoad>) -> Unit)? = null
     // 地图导入前的属性确认
