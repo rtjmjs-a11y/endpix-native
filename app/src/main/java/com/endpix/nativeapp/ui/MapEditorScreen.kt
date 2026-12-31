@@ -1440,24 +1440,27 @@ private fun MapTilesetDialog() {
             )
             Spacer(Modifier.height(4.dp))
         }
-        val img = remember(bmp) { bmp.asImageBitmap() }
-        Canvas(
-            Modifier.fillMaxWidth().height(120.dp)
+        // 预览按当前输入的外边距/间隔实时画出切割线(与「导入地块」界面同一套渲染)
+        val pvM = margin.toIntOrNull()?.coerceIn(0, 256) ?: 0
+        val pvSp = spacing.toIntOrNull()?.coerceIn(0, 256) ?: 0
+        val pvCols = ((bmp.width - 2 * pvM + pvSp) / (fixedTw + pvSp).coerceAtLeast(1)).coerceAtLeast(1)
+        val pvRows = ((bmp.height - 2 * pvM + pvSp) / (fixedTh + pvSp).coerceAtLeast(1)).coerceAtLeast(1)
+        TilesetPreviewImage(
+            bmp = bmp, tileW = fixedTw, tileH = fixedTh,
+            offsetX = pvM, offsetY = pvM, spacing = pvSp,
+            cols = pvCols, rows = pvRows,
+            modifier = Modifier.fillMaxWidth().height(120.dp)
                 .background(Ep.Panel2, RoundedCornerShape(4.dp))
                 .border(1.dp, Ep.Line, RoundedCornerShape(4.dp))
-        ) {
-            val scale = minOf(size.width / img.width, size.height / img.height)
-            val dw = (img.width * scale).toInt().coerceAtLeast(1)
-            val dh = (img.height * scale).toInt().coerceAtLeast(1)
-            drawImage(
-                img,
-                dstOffset = IntOffset(((size.width - dw) / 2).toInt(), ((size.height - dh) / 2).toInt()),
-                dstSize = IntSize(dw, dh),
-                filterQuality = FilterQuality.None
-            )
-        }
+        )
         Spacer(Modifier.height(4.dp))
         Text("${bmp.width}×${bmp.height}px", color = Ep.Sub, fontSize = 8.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(i18n("切分：${pvCols}×${pvRows} 格",
+            "Grid: ${pvCols}×${pvRows} cells",
+            "Potongan: ${pvCols}×${pvRows} sel",
+            "Сетка: ${pvCols}×${pvRows} ячеек"),
+            color = Ep.Sub, fontSize = 8.sp)
         Spacer(Modifier.height(4.dp))
         Text(i18n("地块尺寸 ${fixedTw}×${fixedTh}px（与地图一致）",
             "Tile size ${fixedTw}×${fixedTh}px (same as map)",

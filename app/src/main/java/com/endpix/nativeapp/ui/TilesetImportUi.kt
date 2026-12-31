@@ -162,7 +162,7 @@ private fun ImportTabBar(tab: Int, onSelect: (Int) -> Unit) {
 
 /** 地块集预览: 等比 Fit 显示图片, 并按地块尺寸/外边距/间隔画出切割线(grid lines). */
 @Composable
-private fun TilesetPreviewImage(
+internal fun TilesetPreviewImage(
     bmp: Bitmap,
     tileW: Int,
     tileH: Int,

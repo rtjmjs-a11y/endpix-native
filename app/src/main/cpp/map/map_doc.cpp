@@ -80,6 +80,7 @@ void MapDoc::clear() {
     dirtyChunks.clear();
     rev++;
     tileProps.clear();
+    tileFillRects.clear();
     nextObjectId = 1;
     clearHistory();
 }
@@ -1156,6 +1157,11 @@ void MapDoc::remapAtlasColumns(int oldCols, int oldRows, int newCols) {
     for (auto& st : undo_) remapStep(st);
     for (auto& st : redo_) remapStep(st);
     tileVisibleCache_.clear();
+    // 立刻同步新列宽: 否则在 action 167(remap) 与 action 112(setTileset) 之间
+    // 若引擎先画一帧, 渲染器会用旧 tsCols*tsRows 过滤掉 id 超过旧容量的新地块,
+    // 这批地块的 chunk VBO 会缺块(看起来旧图片缺失), 直到再次落笔重建该 chunk 才恢复.
+    tsCols = std::max(0, std::min(newCols, 4096));
+    for (auto& r : tileFillRects) r.atlasCols = newCols;
     rev++;
 }
 
@@ -1221,6 +1227,23 @@ bool MapDoc::tileHasVisiblePixels(uint32_t id) const {
     }
     tileVisibleCache_[id] = vis ? 1 : 0;
     return vis;
+}
+
+bool MapDoc::tileCountsAsFilled(uint32_t id) const {
+    if (id == 0) return false;
+    const uint32_t base = id & 0x1FFFFFFFu;
+    if (base == 0) return false;
+    if (!tileFillRects.empty()) {
+        const uint32_t z = base - 1u;
+        for (const auto& r : tileFillRects) {
+            if (r.atlasCols <= 0 || r.cols <= 0 || r.rows <= 0) continue;
+            const uint32_t row = z / (uint32_t)r.atlasCols;
+            if (row < (uint32_t)r.atlasRow || row >= (uint32_t)(r.atlasRow + r.rows)) continue;
+            const uint32_t col = z % (uint32_t)r.atlasCols;
+            if (col >= (uint32_t)r.colOff && col < (uint32_t)(r.colOff + r.cols)) return true;
+        }
+    }
+    return tileHasVisiblePixels(base);
 }
 
 int MapDoc::clearTileIds(const std::vector<uint32_t>& ids) {
@@ -1316,7 +1339,7 @@ void MapDoc::groundFillStats(int layer, int& missing, int& total,
                     if (id == lastId) vis = lastVis;
                     else {
                         lastId = id;
-                        lastVis = tileHasVisiblePixels(id);
+                        lastVis = tileCountsAsFilled(id);
                         vis = lastVis;
                     }
                     if (!vis) {
@@ -1373,7 +1396,7 @@ void MapDoc::groundFillRegions(int layer, int& missing, int& total,
                     if (id == lastId) vis = lastVis;
                     else {
                         lastId = id;
-                        lastVis = tileHasVisiblePixels(id);
+                        lastVis = tileCountsAsFilled(id);
                         vis = lastVis;
                     }
                     if (!vis) drow[x] = 1;
@@ -1462,7 +1485,7 @@ void MapDoc::groundFillRuns(int layer, int& missing, int& total,
                     if (id == lastId) vis = lastVis;
                     else {
                         lastId = id;
-                        lastVis = tileHasVisiblePixels(id);
+                        lastVis = tileCountsAsFilled(id);
                         vis = lastVis;
                     }
                     if (!vis) {

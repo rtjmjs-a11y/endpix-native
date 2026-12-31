@@ -833,6 +833,7 @@ object RwImport {
                             name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
                             cols = it.cols, rows = it.rows,
                             atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+                            external = it.base64, base64 = it.base64,
                         )
                     }
                     return Pair(lv.tilePropsJson, blocks)

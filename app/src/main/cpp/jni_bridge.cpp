@@ -2027,6 +2027,20 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapRemapColumns(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapSetFillRects(JNIEnv* env, jobject, jintArray rects) {
+    if (!gEngine) return;
+    std::vector<int> v;
+    if (rects) {
+        const jsize n = env->GetArrayLength(rects);
+        if (n > 0) {
+            v.resize((size_t)n);
+            env->GetIntArrayRegion(rects, 0, n, v.data());
+        }
+    }
+    gEngine->requestMapSetFillRects(std::move(v));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapClearTiles(JNIEnv* env, jobject, jintArray ids) {
     if (!gEngine || !ids) return;
     const jsize n = env->GetArrayLength(ids);

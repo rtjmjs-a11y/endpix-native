@@ -2084,12 +2084,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         var changed = false
         for (i in grid.indices) {
             val id = grid[i]
-            if (id <= 0) continue
-            val z = id - 1
+            val hi = id and 0xE0000000.toInt()      // 翻转位保留
+            val base = id and 0x1FFFFFFF
+            if (base <= 0) continue
+            val z = base - 1
             val r = z / oldCols
             val c = z % oldCols
             if (r < oldRows) {
-                val nid = r * newCols + c + 1
+                val nid = hi or (r * newCols + c + 1)
                 if (nid != id) { grid[i] = nid; changed = true }
             }
         }
@@ -2945,6 +2947,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     x = it.x, y = it.y, w = it.w, h = it.h,
                     cols = it.cols, rows = it.rows,
                     atlasCols = it.atlasCols, atlasRow = it.atlasRow,
+                    external = it.base64, base64 = it.base64,
                 )
             }.ifEmpty {
                 listOf(hub.defaultTilesetBlock(lv.atlas.width, lv.atlas.height, lv.cols, lv.rows))
@@ -3786,12 +3789,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     workingProps = com.endpix.nativeapp.ui.TileTsProps.toJson(remapProps(oldOrig))
                                     workingCustom = com.endpix.nativeapp.ui.TileTsProps.toJson(remapProps(oldCustom))
                                     // 精简后原分块几何失效: 用单块覆盖新紧凑图集
+                                    // 原图集含外置/Base64 块时保留 b64 标记(重开模板后透明地块仍算已填充)
+                                    val anyExternalBlock = try {
+                                        com.endpix.nativeapp.ui.MapHub.parseBlocksJson(blocksJson)
+                                            .any { it.external || it.isBase64Block }
+                                    } catch (_: Throwable) { false }
                                     val nb = org.json.JSONObject().apply {
                                         put("name", "atlas")
                                         put("x", 0); put("y", 0)
                                         put("w", newW); put("h", newH)
                                         put("cols", nc); put("rows", nr)
                                         put("atlasCols", nc); put("atlasRow", 0)
+                                        if (anyExternalBlock) put("b64", true)
                                     }
                                     workingBlocks = org.json.JSONArray().put(nb).toString()
                                     s = ns
@@ -4150,6 +4159,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             nativeMapSetBrushSize(hub.brushSize)
             nativeMapSetEraseSize(hub.eraseSize)
             refreshMapInfo()
+            try { hub.pushFillRects() } catch (_: Throwable) { }
             nativeMapSave(mapFile(id).absolutePath)
             hub.dirty = false
         } catch (_: Throwable) { }
@@ -5290,6 +5300,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         com.endpix.nativeapp.ui.MapHub.onTilingMeta = { flat ->
             if (started) try { nativeMapSetTilingMeta(flat) } catch (_: Throwable) { }
+        }
+        com.endpix.nativeapp.ui.MapHub.onFillRects = { flat ->
+            if (started) try { nativeMapSetFillRects(flat) } catch (_: Throwable) { }
         }
         com.endpix.nativeapp.ui.MapHub.onTilingInnerChanged = { v ->
             if (started) try { nativeMapSetTilingInner(if (v) 1 else 0) } catch (_: Throwable) { }
@@ -13089,6 +13102,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapFillRect(layer: Int, x0: Int, y0: Int, x1: Int, y1: Int, id: Int)
     private external fun nativeMapClearTiles(ids: IntArray)
     private external fun nativeMapRemapColumns(oldCols: Int, oldRows: Int, newCols: Int)
+    private external fun nativeMapSetFillRects(rects: IntArray)
     private external fun nativeMapFloodFill(layer: Int, x: Int, y: Int, id: Int)
     private external fun nativeMapUndo()
     private external fun nativeMapRedo()

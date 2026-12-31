@@ -620,6 +620,8 @@ object MapHub {
     var onPickBase64File: (() -> Unit)? = null
     var onPickTilesetFromCanvas: (() -> Unit)? = null
     var onPickTilesetFromLastCut: (() -> Unit)? = null
+    // 外置/Base64 地块集填充块通知原生(flat=[atlasCols,colOff,atlasRow,cols,rows]*): 块内透明地块也算已填充
+    var onFillRects: ((IntArray) -> Unit)? = null
     var onImportLdtk: (() -> Unit)? = null
     var onImportRw: (() -> Unit)? = null
     var onToolChanged: ((Int) -> Unit)? = null
@@ -809,15 +811,17 @@ object MapHub {
     /** 地块是否属于外置地块集(Base64/画布/手工导入的独立图集, 不受内置属性代码表限束). */
     fun isExternalTile(tileId: Int): Boolean {
         if (tileId <= 0) return false
+        val base = tileId and 0x1FFFFFFF
+        if (base <= 0) return false
         val tw = tsTileW.coerceAtLeast(1)
+        val z = base - 1
         for (b in tilesetBlocks) {
             if (b.atlasCols <= 0 || b.cols <= 0 || b.rows <= 0) continue
+            val row = z / b.atlasCols
+            if (row < b.atlasRow || row >= b.atlasRow + b.rows) continue
+            val col = z % b.atlasCols
             val colOff = b.x / tw
-            for (r in 0 until b.rows) {
-                for (c in 0 until b.cols) {
-                    if ((b.atlasRow + r) * b.atlasCols + (colOff + c) + 1 == tileId) return b.external
-                }
-            }
+            if (col >= colOff && col < colOff + b.cols) return b.external
         }
         return false
     }
@@ -848,6 +852,26 @@ object MapHub {
 
     fun pushTilingMeta() {
         onTilingMeta?.invoke(buildTilingMeta())
+    }
+
+    /** 外置/Base64 地块集填充块: flat=[atlasCols,colOff,atlasRow,cols,rows]* (仅 external/base64 块). */
+    fun buildFillRects(): IntArray {
+        val tw = tsTileW.coerceAtLeast(1)
+        val out = ArrayList<Int>()
+        for (b in tilesetBlocks) {
+            if (!(b.external || b.isBase64Block)) continue
+            if (b.atlasCols <= 0 || b.cols <= 0 || b.rows <= 0) continue
+            out.add(b.atlasCols)
+            out.add(b.x / tw)
+            out.add(b.atlasRow)
+            out.add(b.cols)
+            out.add(b.rows)
+        }
+        return out.toIntArray()
+    }
+
+    fun pushFillRects() {
+        onFillRects?.invoke(buildFillRects())
     }
 
     /** 真实地图自动平铺配置: 每个已设外八/内四的平铺对象 -> (模板下标, 使用层, flags=bit0外八|bit1内四). */
@@ -3203,6 +3227,7 @@ object MapHub {
         tilesetBlocks = blocks
         activeTab()?.blocksJson = tilesetBlocksToJson(blocks)
         pushTilingMeta()
+        pushFillRects()
     }
 
     /**
@@ -3213,10 +3238,13 @@ object MapHub {
         if (oldCols <= 0 || oldRows <= 0 || newCols <= oldCols) return
         fun rid(id: Int): Int {
             if (id <= 0) return id
-            val z = id - 1
+            val hi = id and 0xE0000000.toInt()      // 翻转位保留(水平/垂直/对角翻转)
+            val base = id and 0x1FFFFFFF
+            if (base <= 0) return id
+            val z = base - 1
             val r = z / oldCols
             val c = z % oldCols
-            return if (r >= oldRows) id else r * newCols + c + 1
+            return if (r >= oldRows) id else hi or (r * newCols + c + 1)
         }
         if (tsTileProps.isNotEmpty()) {
             val m = LinkedHashMap<Int, List<TsTileProp>>()
@@ -3285,6 +3313,7 @@ object MapHub {
         if (atlasW <= 0 || atlasH <= 0) {
             tilesetBlocks = emptyList()
             pushTilingMeta()
+            pushFillRects()
             return
         }
         val parsed = tilesetBlocksFromJson(activeTab()?.blocksJson)
@@ -3298,6 +3327,7 @@ object MapHub {
         )
         if (!valid) activeTab()?.blocksJson = tilesetBlocksToJson(tilesetBlocks)
         pushTilingMeta()
+        pushFillRects()
     }
 
     /** 当前图集分块 JSON(导出地图模板时写进 TMX, 重开模板时恢复分块总览). */

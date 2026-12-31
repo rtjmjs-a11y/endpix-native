@@ -134,6 +134,21 @@ public:
     // 查找某图层里指定 tile id 的格子: out = [count, x0,y0,id0, x1,y1,id1, ...]
     bool findTilesInLayer(int layer, const std::vector<uint32_t>& ids,
                           std::vector<int32_t>& out) const;
+    /**
+     * 外置/Base64 地块集在紧凑图集网格中的填充块(atlasCols/colOff/atlasRow/cols/rows).
+     * 这些块内的地块即使图像像素全透明也算已填充地块, 不能当作空地块
+     * (Ground 未填满检查/闪烁/导出前检查用). 由 Kotlin 分块元数据推送, 不落盘.
+     */
+    struct TileFillRect {
+        int atlasCols = 0;
+        int colOff = 0;
+        int atlasRow = 0;
+        int cols = 0;
+        int rows = 0;
+    };
+    void setTileFillRects(std::vector<TileFillRect> rects) { tileFillRects = std::move(rects); }
+    std::vector<TileFillRect> tileFillRects;
+
     // Ground 底图层: 名称 ground/set(不区分大小写)的第一个瓦片层; 无则 -1
     int groundLayerIndex() const;
     // 统计 Ground 层未填充格数(0 为空); firstX/firstY 为第一个未填充格, 已满为 -1
@@ -188,6 +203,8 @@ private:
     mutable uint32_t tileVisibleAtlasRev_ = 0xFFFFFFFFu;
     mutable std::unordered_map<uint32_t, uint8_t> tileVisibleCache_;
     bool tileHasVisiblePixels(uint32_t id) const;
+    // 地块是否算已填充: 外置/Base64 块内一律算已填充; 其它按图集是否有不透明像素
+    bool tileCountsAsFilled(uint32_t id) const;
     struct Change {
         uint32_t index;
         uint32_t oldId;

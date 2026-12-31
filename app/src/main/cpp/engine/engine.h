@@ -174,6 +174,15 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({167, (float)oldCols, (float)oldRows, (float)newCols});
     }
+    // 外置/Base64 地块集填充块(flat = [atlasCols,colOff,atlasRow,cols,rows]*): 块内地块即使透明也算已填充
+    void requestMapSetFillRects(std::vector<int> flat) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapFillRectsQ_.push_back(std::move(flat));
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({173, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapClearTiles(std::vector<uint32_t> ids) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -1154,6 +1163,7 @@ private:
     std::mutex mapPendMu_;
     int mapNewW_ = 0, mapNewH_ = 0, mapNewTW_ = 16, mapNewTH_ = 16, mapNewLayers_ = 1;
     bool mapNewValid_ = false;
+    std::deque<std::vector<int>> mapFillRectsQ_;
     std::vector<uint32_t> mapTsArgb_;
     std::vector<uint8_t> mapTsPng_;
     int mapTsW_ = 0, mapTsH_ = 0, mapTsCols_ = 0, mapTsRows_ = 0, mapTsMargin_ = 0, mapTsSpacing_ = 0;

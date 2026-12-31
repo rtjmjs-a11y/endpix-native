@@ -4374,6 +4374,31 @@ void Engine::handleMapAction(const Ev& e) {
         mapSyncCv_.notify_all();
         return;
     }
+    if (e.action == 173) {   // 外置/Base64 地块集填充块更新: 块内透明地块也算已填充
+        std::vector<int> flat;
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapFillRectsQ_.empty()) return;
+            flat = std::move(mapFillRectsQ_.front());
+            mapFillRectsQ_.pop_front();
+        }
+        std::vector<MapDoc::TileFillRect> rects;
+        for (size_t i = 0; i + 4 < flat.size(); i += 5) {
+            MapDoc::TileFillRect r;
+            r.atlasCols = flat[i];
+            r.colOff = flat[i + 1];
+            r.atlasRow = flat[i + 2];
+            r.cols = flat[i + 3];
+            r.rows = flat[i + 4];
+            if (r.atlasCols > 0 && r.cols > 0 && r.rows > 0) rects.push_back(r);
+        }
+        mapDoc_.setTileFillRects(std::move(rects));
+        // 立刻让 Ground 填充统计重算(下一帧 mapUpdateGroundStats 会发现 rev/atlasRev 没变, 靠 tick 清零触发)
+        mapGroundStatsLayer_ = -2;
+        mapGroundStatsTickMs_ = 0;
+        mapGroundStatsRev_ = 0;
+        return;
+    }
     if (e.action == 167) {   // 图集列数扩展: 所有旧 tile id 重映射到新列宽
         const int oldCols = (int)std::lround(e.x);
         const int oldRows = (int)std::lround(e.y);
@@ -9152,7 +9177,7 @@ void Engine::drainInput() {
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
         if ((e.action >= 110 && e.action <= 167 && e.action != 141 && e.action != 142 &&
-            e.action != 145 && e.action != 146) || e.action == 171) { handleMapAction(e); continue; }
+            e.action != 145 && e.action != 146) || e.action == 171 || e.action == 173) { handleMapAction(e); continue; }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;
