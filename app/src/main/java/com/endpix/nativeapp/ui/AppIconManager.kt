@@ -90,7 +90,23 @@ object AppIconManager {
      * Pin or update a home-screen shortcut using [bitmap] as the launcher icon.
      * Returns: 1 = pin requested, 2 = existing shortcut updated, 0 = failed/unsupported.
      */
-    fun pinCustomShortcut(ctx: Context, bitmap: Bitmap, label: String): Int {
+    fun pinCustomShortcut(ctx: Context, bitmap: Bitmap, label: String): Int =
+        pinShortcut(ctx, CUSTOM_SHORTCUT_ID, bitmap, label)
+
+    /** 读取应用内置第二图标资源（anime = 动漫少女版、动漫场景）。 */
+    fun loadPresetIcon(ctx: Context, preset: String): Bitmap? = try {
+        if (preset != "anime") null else ctx.assets.open("second_icon_anime.webp").use { BitmapFactory.decodeStream(it) }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** 安装/更新内置第二图标的桌面快捷方式（独立 ID，可与自定义图标共存）。 */
+    fun pinPresetShortcut(ctx: Context, preset: String, bitmap: Bitmap, label: String): Int {
+        val id = if (preset == "anime") "endpix_second_icon_anime" else "endpix_second_icon"
+        return pinShortcut(ctx, id, bitmap, label)
+    }
+
+    private fun pinShortcut(ctx: Context, shortcutId: String, bitmap: Bitmap, label: String): Int {
         return try {
             val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return 0
             if (!sm.isRequestPinShortcutSupported) return 0
@@ -101,14 +117,14 @@ object AppIconManager {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-            val info = ShortcutInfo.Builder(ctx, CUSTOM_SHORTCUT_ID)
+            val info = ShortcutInfo.Builder(ctx, shortcutId)
                 .setShortLabel(label)
                 .setLongLabel(label)
                 .setIcon(Icon.createWithBitmap(bitmap))
                 .setIntent(intent)
                 .setActivity(comp)
                 .build()
-            val pinned = try { sm.pinnedShortcuts?.any { it.id == CUSTOM_SHORTCUT_ID } == true } catch (_: Throwable) { false }
+            val pinned = try { sm.pinnedShortcuts?.any { it.id == shortcutId } == true } catch (_: Throwable) { false }
             if (pinned) {
                 if (sm.updateShortcuts(listOf(info))) 2 else 0
             } else {

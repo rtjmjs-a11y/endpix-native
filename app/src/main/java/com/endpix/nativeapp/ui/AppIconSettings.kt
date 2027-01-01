@@ -1,5 +1,6 @@
 package com.endpix.nativeapp.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -141,6 +142,40 @@ fun AppIconSettingsSection() {
             }
         }
     }
+    // ---- 第二图标 (内置预设, 与自定义图标共存) ----
+    Text(
+        i18n("第二图标", "Second icon", "Ikon kedua", "Второй значок"),
+        color = Ep.Sub, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    PresetIconRow(
+        icon = remember { AppIconManager.loadPresetIcon(ctx, "anime") },
+        title = i18n("动漫魔女版", "Anime witch", "Penyihir anime", "Аниме-ведьма"),
+        sub = i18n("动漫场景侧脸魔女 · 手持画笔与地图 · 灰调风格",
+            "Anime-scene side-profile witch · paintbrush & map · gray-tone style",
+            "Penyihir anime profil samping dalam pemandangan · kuas & peta · gaya abu-abu",
+            "Аниме-ведьма в профиль на фоне сцены · кисть и карта · серый стиль"),
+    ) {
+        val bmp = AppIconManager.loadPresetIcon(ctx, "anime")
+        if (bmp == null) {
+            hint = i18n("图标资源读取失败", "Failed to read the icon resource",
+                "Gagal membaca sumber ikon", "Не удалось прочитать ресурс значка")
+        } else {
+            hint = when (AppIconManager.pinPresetShortcut(ctx, "anime", bmp, "endpix")) {
+                1 -> i18n("已请求添加动漫魔女版图标到桌面，请在系统弹窗中确认",
+                    "Requested to add the anime witch icon to the home screen; confirm in the system dialog",
+                    "Diminta menambahkan ikon penyihir anime ke layar utama; konfirmasi di dialog sistem",
+                    "Запрошено добавление значка аниме-ведьмы на главный экран; подтвердите в системном окне")
+                2 -> i18n("已更新桌面上的动漫魔女版图标", "Updated the anime witch home-screen icon",
+                    "Ikon penyihir anime di layar utama diperbarui",
+                    "Значок аниме-ведьмы на главном экране обновлён")
+                else -> i18n("当前桌面不支持固定快捷方式",
+                    "This launcher does not support pinning shortcuts",
+                    "Peluncur ini tidak mendukung pemasangan pintasan",
+                    "Эта оболочка не поддерживает закрепление ярлыков")
+            }
+        }
+    }
     if (hint.isNotEmpty()) {
         Text(hint, color = Ep.Accent, fontSize = 8.5.sp, lineHeight = 12.sp,
             modifier = Modifier.padding(top = 5.dp))
@@ -153,6 +188,44 @@ fun AppIconSettingsSection() {
         color = Ep.Sub, fontSize = 8.sp, lineHeight = 11.sp,
         modifier = Modifier.padding(top = 5.dp),
     )
+}
+
+/** 第二图标的一行: 左侧 46dp 圆角预览 + 中间标题/说明 + 右侧安装按钮. */
+@Composable
+private fun PresetIconRow(
+    icon: Bitmap?,
+    title: String,
+    sub: String,
+    onInstall: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(7.dp)).background(Ep.Panel2)
+                .border(1.dp, Ep.Line, RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val b = icon
+            if (b != null) {
+                Image(
+                    b.asImageBitmap(), contentDescription = null,
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(i18n("无预览", "No preview", "Tanpa pratinjau", "Без превью"),
+                    color = Ep.Sub, fontSize = 8.sp)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ep.Text, fontSize = 11.5.sp)
+            Text(sub, color = Ep.Sub, fontSize = 8.5.sp, lineHeight = 11.sp)
+        }
+        Spacer(Modifier.width(6.dp))
+        MiniAction(i18n("安装到桌面", "Pin to home", "Pasang ke layar utama", "Закрепить")) { onInstall() }
+    }
 }
 
 @Composable
