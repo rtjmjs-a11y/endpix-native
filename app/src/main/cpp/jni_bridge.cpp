@@ -2256,7 +2256,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapUnitOverlaySet(JNIEnv* env, jobj
     if (!gEngine || !ints || !floats) return;
     const jsize ni = env->GetArrayLength(ints);
     const jsize nf = env->GetArrayLength(floats);
-    const int count = (int)(ni / 15);
+    const int count = (int)(ni / 16);
     if (nf < 1 + count * 5) return;
     std::vector<jint> iv((size_t)ni);
     if (ni > 0) env->GetIntArrayRegion(ints, 0, ni, iv.data());
@@ -2265,7 +2265,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapUnitOverlaySet(JNIEnv* env, jobj
     std::vector<endpix::MapUnitInst> insts;
     insts.reserve((size_t)count);
     for (int i = 0; i < count; i++) {
-        const jint* p = &iv[(size_t)i * 15];
+        const jint* p = &iv[(size_t)i * 16];
         endpix::MapUnitInst u;
         u.spriteId = (int)p[0];
         u.teamColor = (uint32_t)p[1];
@@ -2278,6 +2278,7 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapUnitOverlaySet(JNIEnv* env, jobj
             u.foot[j] = (int)p[7 + j];
             u.cf[j] = (int)p[11 + j];
         }
+        u.radius = (int)p[15];
         const jfloat* f = &fv[(size_t)1 + (size_t)i * 5];
         u.cellX = f[0]; u.cellY = f[1];
         u.spawnX = f[2]; u.spawnY = f[3];

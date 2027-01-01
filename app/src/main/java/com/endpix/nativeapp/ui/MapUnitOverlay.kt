@@ -226,6 +226,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 cfoot = spec.constructionFootprint,
                 offX = spec.mapOffsetX,
                 offY = spec.mapOffsetY,
+                radius = unitOverlayRadius(spec),
             )
         }
         if (loaded != null) {
@@ -343,7 +344,10 @@ private fun isSingleCellFootprint(rect: IntArray?): Boolean {
     return r - l == 0 && b - t == 0
 }
 
-/** 组装原生单位叠层数据: ints 每条实例 15 个, floats 头部 1 个 dpPx + 每条实例 5 个. */
+private fun unitOverlayRadius(spec: RwUnitSpec): Int =
+    if (spec.displayRadius > 0) spec.displayRadius else spec.radius
+
+/** 组装原生单位叠层数据: ints 每条实例 16 个, floats 头部 1 个 dpPx + 每条实例 5 个. */
 private fun buildNativeOverlay(
     items: List<UnitDrawItem>,
     ghostActive: Boolean,
@@ -357,7 +361,7 @@ private fun buildNativeOverlay(
     density: Float,
 ): Pair<IntArray, FloatArray> {
     val n = items.size + (if (ghostActive) 1 else 0)
-    val ints = IntArray(n * 15)
+    val ints = IntArray(n * 16)
     val floats = FloatArray(1 + n * 5)
     floats[0] = density
     var ii = 0
@@ -366,6 +370,7 @@ private fun buildNativeOverlay(
         spriteId: Int, team: Int, flags: Int,
         imgW: Int, imgH: Int,
         foot: IntArray?, cf: IntArray?,
+        radius: Int,
         cellX: Float, cellY: Float, spawnX: Float, spawnY: Float, alpha: Float,
     ) {
         ints[ii++] = spriteId
@@ -381,6 +386,7 @@ private fun buildNativeOverlay(
         if (cf != null && cf.size >= 4) {
             ints[ii++] = cf[0]; ints[ii++] = cf[1]; ints[ii++] = cf[2]; ints[ii++] = cf[3]
         } else ii += 4
+        ints[ii++] = radius
         floats[fi++] = cellX
         floats[fi++] = cellY
         floats[fi++] = spawnX
@@ -395,7 +401,7 @@ private fun buildNativeOverlay(
         if (it.footprint != null && it.footprint.size >= 4) flags = flags or 32
         if (it.cfoot != null && it.cfoot.size >= 4) flags = flags or 64
         put(
-            it.spriteId, it.team, flags, it.bw, it.bh, it.footprint, it.cfoot,
+            it.spriteId, it.team, flags, it.bw, it.bh, it.footprint, it.cfoot, it.radius,
             it.tx * tileW.toFloat(), it.ty * tileH.toFloat(),
             it.tx * tileW + it.offX, it.ty * tileH + it.offY, 1f
         )
@@ -415,7 +421,7 @@ private fun buildNativeOverlay(
         val offY = g?.offY ?: 10f
         put(
             g?.spriteId ?: 0, g?.team ?: -1, flags,
-            g?.bw ?: 0, g?.bh ?: 0, gf, gc,
+            g?.bw ?: 0, g?.bh ?: 0, gf, gc, g?.radius ?: 0,
             gtx * tileW.toFloat(), gty * tileH.toFloat(),
             gtx * tileW + offX, gty * tileH + offY,
             if (ghostStrong) 0.65f else 1f
@@ -486,6 +492,7 @@ private fun queryUnitItems(
                 isBuilding = spec.isBuilding,
                 footprint = spec.footprint,
                 cfoot = spec.constructionFootprint,
+                radius = unitOverlayRadius(spec),
             )
         )
     }
@@ -524,6 +531,7 @@ private class UnitDrawItem(
     val isBuilding: Boolean,
     val footprint: IntArray?,
     val cfoot: IntArray?,
+    val radius: Int,
 )
 
 /** 幽灵精灵(IO 线程加载一次后缓存; 拖动换格只改位置, 不重复解码/合成). */
@@ -537,6 +545,7 @@ private class UnitGhostSprite(
     val cfoot: IntArray?,
     val offX: Float,
     val offY: Float,
+    val radius: Int,
 )
 
 private class UnitOverlayFrame(

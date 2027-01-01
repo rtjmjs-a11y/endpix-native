@@ -376,18 +376,18 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
     MAP_LOGI("map atlas %dx%d", w, h);
 }
 
-// 单位叠层: 精灵 + 精简占用标识(单格=细队伍色格框; 多格=占地格纯色填充)与地图同一 GL 帧绘制,
-// 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新(避免错帧闪烁).
+// 单位叠层: 精灵 + 中空队伍色外框(单格=所在格细框; 多格=占地最外圈, 无填充/格线) + 单位显示半径圈,
+// 与地图同一 GL 帧绘制, 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新.
 void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     if (unitInsts_.empty() || v.zoom <= 1e-4f) return;
     if (!solidProg_ || !objVbo_ || !markProg_ || !markVbo_) return;
     const float zoom = v.zoom;
     const float dpPx = unitDpPx_ > 0.1f ? unitDpPx_ : 2.625f;
     const float strokePx = dpPx;
+    const float ghostStrokePx = 1.5f * dpPx;
 
     using StageMap = std::unordered_map<uint32_t, std::vector<float>>;
-    StageMap fill;   // 多格单位/建筑占地纯色填充(精灵下方)
-    StageMap frame;  // 单格单位细格框(精灵上方)
+    StageMap frame;  // 占用格中空外框 + 显示半径圈(精灵上方)
 
     auto pack = [](float r, float g, float b, float a) -> uint32_t {
         auto q = [](float x) -> uint32_t {
@@ -410,6 +410,31 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         addQuad(m, c, x0 - t, y0 - t, x0 + t, y1 + t);
         addQuad(m, c, x1 - t, y0 - t, x1 + t, y1 + t);
     };
+    // 中空圆环(细线): 以 (cx,cy) 为圆心、半径 worldR(map px), 线宽 widthWorld(map px)
+    auto addCircle = [&](StageMap& m, uint32_t c, float cx, float cy, float worldR, float widthWorld) {
+        if (worldR <= 0.001f || widthWorld <= 0.f) return;
+        int segs = (int)std::ceil(worldR * zoom * 0.75f);
+        segs = std::max(24, std::min(128, segs));
+        const float hw = widthWorld * 0.5f;
+        const float twoPi = 6.28318530718f;
+        auto& o = m[c];
+        float px0 = cx + worldR, py0 = cy;
+        for (int i = 1; i <= segs; i++) {
+            const float a1 = twoPi * (float)i / (float)segs;
+            const float px1 = cx + std::cos(a1) * worldR;
+            const float py1 = cy + std::sin(a1) * worldR;
+            const float dx = px1 - px0, dy = py1 - py0;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (len > 1e-5f) {
+                const float nx = -dy / len * hw, ny = dx / len * hw;
+                o.insert(o.end(), {
+                    px0 + nx, py0 + ny, px1 + nx, py1 + ny, px1 - nx, py1 - ny,
+                    px0 + nx, py0 + ny, px1 - nx, py1 - ny, px0 - nx, py0 - ny
+                });
+            }
+            px0 = px1; py0 = py1;
+        }
+    };
 
     for (const auto& u : unitInsts_) {
         if (u.tileW <= 0 || u.tileH <= 0) continue;
@@ -424,32 +449,32 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         const float cellX = u.cellX, cellY = u.cellY;
         const float tw = (float)u.tileW, th = (float)u.tileH;
 
-        if (single) {
-            // 单格单位: 只按单位所在格画一圈细队伍色格框(无三角/角标/体积框/生成点)
-            const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
-            float wS = std::min(cap, std::max(std::min(1.6f, cap), strokePx * 1.1f));
-            addRectStroke(frame, blk(0.25f), cellX, cellY, cellX + tw, cellY + th, wS * 1.9f, zoom);
-            addRectStroke(frame, tcol(0.88f), cellX, cellY, cellX + tw, cellY + th, wS, zoom);
-        } else {
-            // 多格单位/建筑: 占用地面只做纯队伍色填充格(队伍0默认即纯绿色填充), 无描边/格线/角标
-            int l = 0, r = 0, t = 0, b = 0;
-            bool hasFoot = false;
-            if (u.flags & MU_HAS_FOOT) {
-                l = std::min(u.foot[0], u.foot[2]);
-                r = std::max(u.foot[0], u.foot[2]);
-                t = std::min(u.foot[1], u.foot[3]);
-                b = std::max(u.foot[1], u.foot[3]);
-                hasFoot = !(l == 0 && t == 0 && r == 0 && b == 0);
+        // 占用面: 单格=所在格; 多格=footprint 外接矩形; 都只画中空外框, 仅外边(无填充/无内部格线/无角标)
+        float ox0 = cellX, oy0 = cellY, ox1 = cellX + tw, oy1 = cellY + th;
+        if (!single && (u.flags & MU_HAS_FOOT)) {
+            int l = std::min(u.foot[0], u.foot[2]);
+            int r = std::max(u.foot[0], u.foot[2]);
+            int t = std::min(u.foot[1], u.foot[3]);
+            int b = std::max(u.foot[1], u.foot[3]);
+            if (!(l == 0 && t == 0 && r == 0 && b == 0)) {
+                ox0 = cellX + l * tw;
+                oy0 = cellY + t * th;
+                ox1 = cellX + (r + 1) * tw;
+                oy1 = cellY + (b + 1) * th;
             }
-            const float fillA = strong ? 0.42f : 0.30f;
-            if (hasFoot) {
-                for (int yy = t; yy <= b; yy++)
-                    for (int xx = l; xx <= r; xx++)
-                        addQuad(fill, tcol(fillA), cellX + xx * tw, cellY + yy * th,
-                                cellX + (xx + 1) * tw, cellY + (yy + 1) * th);
-            } else {
-                addQuad(fill, tcol(fillA), cellX, cellY, cellX + tw, cellY + th);
-            }
+        }
+        const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
+        float wS = strong ? ghostStrokePx : strokePx * 1.1f;
+        wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
+        addRectStroke(frame, blk(0.25f), ox0, oy0, ox1, oy1, wS * 1.9f, zoom);
+        addRectStroke(frame, tcol(strong ? 0.99f : 0.88f), ox0, oy0, ox1, oy1, wS, zoom);
+
+        // 单位显示半径: 生成点为中心的细圆环(半径采用 displayRadius, 缺省回退 radius)
+        if (u.radius > 0) {
+            const float rr = (float)u.radius;
+            const float cw = strong ? strokePx * 1.25f : strokePx * 0.95f;
+            addCircle(frame, blk(0.22f), u.spawnX, u.spawnY, rr, (cw * 1.8f) / zoom);
+            addCircle(frame, tcol(strong ? 0.90f : 0.62f), u.spawnX, u.spawnY, rr, cw / zoom);
         }
     }
 
@@ -480,8 +505,6 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         glDisableVertexAttribArray((GLuint)saPos_);
         m.clear();
     };
-
-    flush(fill);
 
     // 精灵: showVolume 时按真实游戏比例居中在生成点; 否则等比缩进所在单格
     bool spriteBegun = false;

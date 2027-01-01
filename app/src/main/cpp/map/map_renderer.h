@@ -64,6 +64,7 @@ struct MapUnitInst {
     int imgW = 0, imgH = 0;
     int foot[4] = {0, 0, 0, 0};         // l,t,r,b(相对锚定格)
     int cf[4] = {0, 0, 0, 0};
+    int radius = 0;                     // 显示半径(map px; 0=不画)
     float cellX = 0.f, cellY = 0.f;     // 锚定格左上角(map px)
     float spawnX = 0.f, spawnY = 0.f;   // 生成点(map px)
     float alpha = 1.f;                  // 精灵透明度
