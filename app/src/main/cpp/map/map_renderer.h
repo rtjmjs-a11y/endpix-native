@@ -54,6 +54,7 @@ enum : uint32_t {
     MU_STRONG = 16u,     // 幽灵按住拖动中(半透明 + 更强描边)
     MU_HAS_FOOT = 32u,
     MU_HAS_CF = 64u,
+    MU_RANGE = 128u,     // 显示单位有效射程(原游戏白色细圆圈)
 };
 
 struct MapUnitInst {
@@ -65,6 +66,7 @@ struct MapUnitInst {
     int foot[4] = {0, 0, 0, 0};         // l,t,r,b(相对锚定格)
     int cf[4] = {0, 0, 0, 0};
     int radius = 0;                     // 显示半径(map px; 0=不画)
+    int range = 0;                      // 有效射程(map px; 0=不画; MU_RANGE 置位时画白色细圆圈)
     float cellX = 0.f, cellY = 0.f;     // 锚定格左上角(map px)
     float spawnX = 0.f, spawnY = 0.f;   // 生成点(map px)
     float alpha = 1.f;                  // 精灵透明度

@@ -163,6 +163,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 else -> ghostCache[gKeyNow]
             }
             val showVolume = MapHub.showUnitVolume
+            val showRange = MapHub.showUnitRange
             val sig = StringBuilder(96)
             sig.append(itemsSig).append('|').append(if (gActive) '1' else '0')
                 .append('|').append(if (gDragging) '1' else '0')
@@ -170,6 +171,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 .append('|').append(gKeyNow ?: "")
                 .append('|').append(gSprite?.spriteId ?: 0)
                 .append('|').append(if (showVolume) '1' else '0')
+                .append('|').append(if (showRange) '1' else '0')
                 .append('|').append(tileW).append('x').append(tileH)
                 .append('|').append((density * 1000f).roundToInt())
             val sigStr = sig.toString()
@@ -177,7 +179,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 nativeSig = sigStr
                 val (ints, floats) = buildNativeOverlay(
                     items, gActive, gDragging, gTx, gTy, gSprite,
-                    tileW, tileH, showVolume, density
+                    tileW, tileH, showVolume, showRange, density
                 )
                 MapInput.unitOverlaySet?.invoke(ints, floats)
             }
@@ -229,6 +231,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 offX = spec.mapOffsetX,
                 offY = spec.mapOffsetY,
                 radius = unitOverlayRadius(spec),
+                range = spec.attackRange,
             )
         }
         if (loaded != null) {
@@ -350,7 +353,7 @@ private fun isSingleCellFootprint(rect: IntArray?): Boolean {
 private fun unitOverlayRadius(spec: RwUnitSpec): Int =
     if (spec.isBuilding) 0 else if (spec.displayRadius > 0) spec.displayRadius else spec.radius
 
-/** 组装原生单位叠层数据: ints 每条实例 16 个, floats 头部 1 个 dpPx + 每条实例 5 个. */
+/** 组装原生单位叠层数据: ints 每条实例 17 个, floats 头部 1 个 dpPx + 每条实例 5 个. */
 private fun buildNativeOverlay(
     items: List<UnitDrawItem>,
     ghostActive: Boolean,
@@ -361,10 +364,11 @@ private fun buildNativeOverlay(
     tileW: Int,
     tileH: Int,
     showVolume: Boolean,
+    showRange: Boolean,
     density: Float,
 ): Pair<IntArray, FloatArray> {
     val n = items.size + (if (ghostActive) 1 else 0)
-    val ints = IntArray(n * 16)
+    val ints = IntArray(n * 17)
     val floats = FloatArray(1 + n * 5)
     floats[0] = density
     var ii = 0
@@ -373,7 +377,7 @@ private fun buildNativeOverlay(
         spriteId: Int, team: Int, flags: Int,
         imgW: Int, imgH: Int,
         foot: IntArray?, cf: IntArray?,
-        radius: Int,
+        radius: Int, range: Int,
         cellX: Float, cellY: Float, spawnX: Float, spawnY: Float, alpha: Float,
     ) {
         ints[ii++] = spriteId
@@ -390,6 +394,7 @@ private fun buildNativeOverlay(
             ints[ii++] = cf[0]; ints[ii++] = cf[1]; ints[ii++] = cf[2]; ints[ii++] = cf[3]
         } else ii += 4
         ints[ii++] = radius
+        ints[ii++] = range
         floats[fi++] = cellX
         floats[fi++] = cellY
         floats[fi++] = spawnX
@@ -403,8 +408,10 @@ private fun buildNativeOverlay(
         if (it.isBuilding) flags = flags or 8
         if (it.footprint != null && it.footprint.size >= 4) flags = flags or 32
         if (it.cfoot != null && it.cfoot.size >= 4) flags = flags or 64
+        // 128 = MU_RANGE: 显示有效射程白色细圆圈(原游戏射程 <=30 不画圈, 同款阈值)
+        if (showRange && it.range > 30) flags = flags or 128
         put(
-            it.spriteId, it.team, flags, it.bw, it.bh, it.footprint, it.cfoot, it.radius,
+            it.spriteId, it.team, flags, it.bw, it.bh, it.footprint, it.cfoot, it.radius, it.range,
             it.tx * tileW.toFloat(), it.ty * tileH.toFloat(),
             it.tx * tileW + it.offX, it.ty * tileH + it.offY, 1f
         )
@@ -420,11 +427,12 @@ private fun buildNativeOverlay(
         if (g?.isBuilding == true) flags = flags or 8
         if (gf != null && gf.size >= 4) flags = flags or 32
         if (gc != null && gc.size >= 4) flags = flags or 64
+        if (showRange && (g?.range ?: 0) > 30) flags = flags or 128
         val offX = g?.offX ?: 10f
         val offY = g?.offY ?: 10f
         put(
             g?.spriteId ?: 0, g?.team ?: -1, flags,
-            g?.bw ?: 0, g?.bh ?: 0, gf, gc, g?.radius ?: 0,
+            g?.bw ?: 0, g?.bh ?: 0, gf, gc, g?.radius ?: 0, g?.range ?: 0,
             gtx * tileW.toFloat(), gty * tileH.toFloat(),
             gtx * tileW + offX, gty * tileH + offY,
             if (ghostStrong) 0.65f else 1f
@@ -497,6 +505,7 @@ private fun queryUnitItems(
                 footprint = spec.footprint,
                 cfoot = spec.constructionFootprint,
                 radius = unitOverlayRadius(spec),
+                range = spec.attackRange,
             )
         )
     }
@@ -536,6 +545,7 @@ private class UnitDrawItem(
     val footprint: IntArray?,
     val cfoot: IntArray?,
     val radius: Int,
+    val range: Int,
 )
 
 /** 幽灵精灵(IO 线程加载一次后缓存; 拖动换格只改位置, 不重复解码/合成). */
@@ -550,6 +560,7 @@ private class UnitGhostSprite(
     val offX: Float,
     val offY: Float,
     val radius: Int,
+    val range: Int,
 )
 
 private class UnitOverlayFrame(

@@ -90,6 +90,8 @@ data class RwUnitSpec(
     val constructionFootprint: IntArray? = null,
     val radius: Int = 0,
     val displayRadius: Int = 0,
+    /** 有效射程(RW world px; 0=无): INI=[attack]maxAttackRange×globalScale(含 limitingRange 规则), 内置=DEX l(); 地图叠层画原游戏白色细圆圈. */
+    val attackRange: Int = 0,
     val parts: List<RwUnitPart> = emptyList(),
 ) {
     val key: String get() = name.lowercase(Locale.ROOT)
@@ -282,6 +284,58 @@ object RwUnitCatalog {
         "supplydepot" to intArrayOf(20, 20),
         "experimentalhovertank" to intArrayOf(30, 31),
         "scoutship" to intArrayOf(15, 13),
+    )
+
+    /** RW 内置(DEX)单位攻击/有效射程: key=小写单位名 → 射程(world px). 数值取自 RW 1.15 源码各 Unit 的
+     *  l()(攻击射程; 放置预览即按它画白色细圆圈): 炮塔按默认武器(gun 165 / gunT2 185 / gunT3 320 /
+     *  artillery 350 / flamethrower 155), 防空炮 T1 250 / T2 320, 激光防御 T1 160, 潜艇水面 250, 两栖机飞行 170. */
+    private val BUILTIN_RANGES: Map<String, Int> = mapOf(
+        "extractor" to 0,
+        "landfactory" to 0,
+        "airfactory" to 0,
+        "seafactory" to 0,
+        "commandcenter" to 280,
+        "turret" to 165,
+        "antiairturret" to 250,
+        "antiairturrett2" to 320,
+        "turret_artillery" to 350,
+        "turret_flamethrower" to 155,
+        "turrett2" to 185,
+        "turrett3" to 320,
+        "builder" to 30,
+        "tank" to 130,
+        "hovertank" to 140,
+        "artillery" to 290,
+        "helicopter" to 130,
+        "airship" to 170,
+        "gunship" to 140,
+        "missileship" to 200,
+        "gunboat" to 120,
+        "megatank" to 140,
+        "lasertank" to 190,
+        "hovercraft" to 30,
+        "ladybug" to 43,
+        "battleship" to 240,
+        "tankdestroyer" to 150,
+        "heavytank" to 160,
+        "heavyhovertank" to 160,
+        "laserdefence" to 160,
+        "dropship" to 140,
+        "repairbay" to 230,
+        "nukelaucher" to 0,
+        "antinukelaucher" to 1000,
+        "mammothtank" to 210,
+        "experimentaltank" to 310,
+        "experimentallandfactory" to 0,
+        "crystalresource" to 0,
+        "wall_v" to 0,
+        "fabricator" to 0,
+        "attacksubmarine" to 250,
+        "buildership" to 240,
+        "amphibiousjet" to 170,
+        "supplydepot" to 0,
+        "experimentalhovertank" to 180,
+        "scoutship" to 200,
     )
 
     private data class Layer(
@@ -1189,6 +1243,30 @@ object RwUnitCatalog {
         val ox = floatOf(core["buildingtofootprintoffsetx"], 10f)
         val oy = floatOf(core["buildingtofootprintoffsety"], 10f)
         val display = unitDisplayName(propName, core, iniName, preferDisplay)
+        // 有效射程(原游戏白色细圆圈半径): 复刻 RW 1.15 custom/ag.java —— [attack]maxAttackRange × globalScale
+        // (缺省 100); 未显式写 maxAttackRange 且全部可射击炮塔都带有限 limitingRange 时取其中最大值.
+        val attackRange = if (attackSec.isEmpty()) 0 else {
+            val globalScale = floatOf(core["globalscale"], 1f).coerceIn(0.01f, 100f)
+            val maxAtkRaw = attackSec["maxattackrange"]?.trim()?.toFloatOrNull()
+            var rv = (maxAtkRaw ?: 100f) * globalScale
+            var allLimited = true
+            var anyLimited = false
+            var maxLim = -1f
+            for (sk in doc.keys.filter { it.startsWith("turret_") }) {
+                val sec = sectionMerged(doc, sk, "turret_")
+                if (sec.isEmpty()) continue
+                if (!boolOf(sec["canshoot"], true)) continue
+                val lim = floatOf(sec["limitingrange"], 99999f)
+                if (lim >= 99999f) {
+                    allLimited = false
+                } else {
+                    anyLimited = true
+                    if (lim > maxLim) maxLim = lim
+                }
+            }
+            if (anyLimited && allLimited && maxAtkRaw == null) rv = maxLim
+            Math.round(rv).coerceAtLeast(0)
+        }
         val firstTurret = turStates.firstOrNull { it.tur.visible && it.tur.entry.isNotEmpty() }?.tur?.entry.orEmpty()
         return RwUnitSpec(
             name = propName,
@@ -1215,6 +1293,7 @@ object RwUnitCatalog {
             constructionFootprint = parseRect(core["constructionfootprint"]),
             radius = intOf(core["radius"], 0),
             displayRadius = intOf(core["displayradius"], 0),
+            attackRange = attackRange,
             parts = parts,
         )
     }
@@ -1320,6 +1399,7 @@ object RwUnitCatalog {
             constructionFootprint = def.cfoot,
             radius = BUILTIN_RADII[btKey]?.getOrNull(0) ?: 0,
             displayRadius = BUILTIN_RADII[btKey]?.getOrNull(1) ?: 0,
+            attackRange = BUILTIN_RANGES[btKey] ?: 0,
             parts = parts,
         )
     }

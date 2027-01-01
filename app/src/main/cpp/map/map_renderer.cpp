@@ -377,8 +377,9 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
 }
 
 // 单位叠层: 精灵 + 建筑物实际放置面基(footprint 纯队伍色填充, 精灵下方) +
-// 建筑物预放置面基(constructionFootprint 中空队伍色外框仅外边) + 非建筑单位中空外框 + 单位显示半径圈,
-// 与地图同一 GL 帧绘制, 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新.
+// 建筑物预放置面基(constructionFootprint 中空队伍色外框仅外边) + 非建筑单位中空外框 + 单位显示半径圈 +
+// 单位有效射程白色细圆圈(MU_RANGE), 与地图同一 GL 帧绘制, 缩放/平移/铺地块时与地图同步,
+// 不再依赖 Compose 叠层异步刷新.
 void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     if (unitInsts_.empty() || v.zoom <= 1e-4f) return;
     if (!solidProg_ || !objVbo_ || !markProg_ || !markVbo_) return;
@@ -515,6 +516,14 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
                 addCircle(frame, blk(0.22f), u.spawnX, u.spawnY, rr, (cw * 1.8f) / zoom);
                 addCircle(frame, tcol(strong ? 0.90f : 0.62f), u.spawnX, u.spawnY, rr, cw / zoom);
             }
+        }
+        // 单位有效射程: 原游戏放置预览同款白色细圆圈(圆心=生成点, 半径=最大攻击射程; 建筑/非建筑都显示)
+        if ((u.flags & MU_RANGE) != 0 && u.range > 0) {
+            const float rr = (float)u.range;
+            const float rw = strong ? strokePx * 1.05f : strokePx * 0.8f;
+            addCircle(frame, blk(0.25f), u.spawnX, u.spawnY, rr, (rw * 1.8f) / zoom);
+            addCircle(frame, pack(0.93f, 0.93f, 0.93f, strong ? 0.95f : 0.80f),
+                      u.spawnX, u.spawnY, rr, rw / zoom);
         }
     }
 

@@ -54,7 +54,8 @@ import kotlin.math.roundToInt
  * - 分类筛选取 [RwUnitSpec.category](building/defense/land/amphibious/air/water/hover/other, 固定顺序);
  *   「全部」时按分类分组 + 小分组标题(分类名 · 数量), 组内按名称排序; 选中某分类只显示该分类.
  * - 来源筛选取 [RwUnitSpec.source](ini/dex/mod, 大小写忽略); 搜索匹配 displayName / name / iniEntry / modTitle.
- * - 顶部: 「加载模组」([RwUnitHub.requestPickMod]) / 「显示单位体积」([MapHub.toggleUnitVolume]) /
+ * - 顶部: 「加载模组」([RwUnitHub.requestPickMod]) 单独一行(右侧仅 ✕ 关闭) / 其下显示开关行
+ *   「显示单位体积」([MapHub.toggleUnitVolume]) + 「显示单位射程」([MapHub.toggleUnitRange]) /
  *   [RwUnitHub.modMessage] / 已加载模组 chip([RwUnitCatalog.modInfos], 带 ✕ 移除) / 12 个队伍 /
  *   搜索框 + 来源 chips / 分类 chips(带数量, FlowRow 自动换行, 9 个分类全部直接可见) /
  *   「最近使用」快捷行([RwUnitHub.recentNames]).
@@ -223,6 +224,7 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
     val modBusy = RwUnitHub.modBusy
     val modMessage = RwUnitHub.modMessage
     val showVolume = MapHub.showUnitVolume
+    val showRange = MapHub.showUnitRange
     val picked = RwUnitHub.pickedName
     val recentNames = RwUnitHub.recentNames
 
@@ -271,7 +273,7 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
             .clickable(interactionSource = null, indication = null) { }
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        // 操作按钮行: 加载模组(打开系统文件选择器) / 显示单位体积(整体单位图像体积 ↔ 单格) / 关闭
+        // 加载模组单独一行(打开系统文件选择器), 右侧仅关闭 ✕
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -287,17 +289,31 @@ fun RwUnitLoadPanel(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null
                 enabled = !modBusy,
                 modifier = Modifier.weight(1f)
             ) { RwUnitHub.requestPickMod() }
+            if (onClose != null) {
+                EpIcon(36, Ep.DangerSoft, modifier = Modifier
+                    .epClickable(interactionSource = null, indication = null) { onClose() }
+                    .padding(horizontal = 4.dp), size = 12.dp)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        // 显示开关行: 显示单位体积(整体单位图像体积 ↔ 单格) / 显示单位射程(原游戏白色细圆圈)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             RwUnitButton(
                 label = i18n("显示单位体积", "Show unit volume", "Tampilkan volume unit", "Показать объём юнита"),
                 selected = showVolume,
                 enabled = true,
                 modifier = Modifier.weight(1f)
             ) { MapHub.toggleUnitVolume() }
-            if (onClose != null) {
-                EpIcon(36, Ep.DangerSoft, modifier = Modifier
-                    .epClickable(interactionSource = null, indication = null) { onClose() }
-                    .padding(horizontal = 4.dp), size = 12.dp)
-            }
+            RwUnitButton(
+                label = i18n("显示单位射程", "Show unit range", "Tampilkan jangkauan unit", "Показать дальность юнита"),
+                selected = showRange,
+                enabled = true,
+                modifier = Modifier.weight(1f)
+            ) { MapHub.toggleUnitRange() }
         }
         Spacer(Modifier.height(4.dp))
 

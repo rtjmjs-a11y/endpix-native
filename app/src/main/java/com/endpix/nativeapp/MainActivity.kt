@@ -9573,6 +9573,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapHub.onUnitVolumeChanged = { v ->
             prefs?.edit()?.putBoolean("mapShowUnitVolume", v)?.apply()
         }
+        com.endpix.nativeapp.ui.MapHub.showUnitRange =
+            prefs?.getBoolean("mapShowUnitRange", true) ?: true
+        com.endpix.nativeapp.ui.MapHub.onUnitRangeChanged = { v ->
+            prefs?.edit()?.putBoolean("mapShowUnitRange", v)?.apply()
+        }
         com.endpix.nativeapp.ui.MapHub.brushSize = (prefs?.getInt("mapBrushSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.eraseSize = (prefs?.getInt("mapEraseSize", 1) ?: 1).coerceIn(1, 8)
         com.endpix.nativeapp.ui.MapHub.assembleViewMode =

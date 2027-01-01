@@ -388,6 +388,16 @@ object MapHub {
         onUnitVolumeChanged?.invoke(v)
     }
 
+    // 单位放置「显示单位射程」: true=为地图单位叠层/放置幽灵画有效射程白色细圆圈(原游戏白色细圆圈同款)
+    var showUnitRange by mutableStateOf(true)
+    var onUnitRangeChanged: ((Boolean) -> Unit)? = null
+
+    fun toggleUnitRange() {
+        val v = !showUnitRange
+        showUnitRange = v
+        onUnitRangeChanged?.invoke(v)
+    }
+
     // Units 层单位放置幽灵(手指按住/拖动时显示目标格、精确生成点与位置标签)
     var unitGhostActive by mutableStateOf(false)
     var unitGhostDragging by mutableStateOf(false)
