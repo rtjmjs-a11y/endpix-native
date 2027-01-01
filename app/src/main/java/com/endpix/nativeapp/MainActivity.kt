@@ -12747,8 +12747,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun consumeViewIntent(i: android.content.Intent?) {
         if (i == null || i.action != android.content.Intent.ACTION_VIEW) return
         val data = i.data ?: return
+        // 只改 action 防止 onResume 重复消费; 保留 data 直到加载发起, 避免清 data 导致临时 URI 读权限/引用丢失
         try { i.action = android.content.Intent.ACTION_MAIN } catch (_: Throwable) { }
-        try { i.data = null } catch (_: Throwable) { }
         handler.postDelayed({
             try { doLoadFile(data) } catch (t: Throwable) {
                 android.util.Log.i("EndpixLoad", "open-with failed: $t", t)
