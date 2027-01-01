@@ -998,6 +998,25 @@ bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
     return ok;
 }
 
+int Engine::mapTileAtSync(int layer, int x, int y) {
+    std::unique_lock<std::mutex> lk(mapSyncMu_);
+    mapSyncDone_ = false;
+    mapSyncOk_ = false;
+    mapSyncPng_ = false;
+    mapSyncWait_ = true;
+    mapSyncPickedOut_ = 0;
+    {
+        std::lock_guard<std::mutex> lk2(mu_);
+        if (queue_.size() >= 4096) return 0;
+        queue_.push_back({174, (float)layer, (float)x, (float)y});
+    }
+    mapSyncCv_.wait_for(lk, std::chrono::seconds(2), [&] { return mapSyncDone_; });
+    const bool ok = mapSyncDone_ && mapSyncOk_;
+    const int out = ok ? mapSyncPickedOut_ : 0;
+    mapSyncWait_ = false;
+    return out;
+}
+
 void Engine::mapUnitPutSprite(int id, int w, int h, const std::vector<uint32_t>& argb) {
     if (id <= 0 || w <= 0 || h <= 0) return;
     std::lock_guard<std::mutex> lk(mapUnitMu_);
@@ -3844,6 +3863,50 @@ void Engine::handleMapAction(const Ev& e) {
         mapViewDirty_ = true;
         mapUndoN_.store(mapDoc_.undoCount());
         mapRedoN_.store(mapDoc_.redoCount());
+        return;
+    }
+    if (e.action == 175) {   // 单位长移: 同层把 (fx,fy) 瓦片移动到 (tx,ty), 单步撤销
+        MapMoveReq r{};
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            if (mapMoveQ_.empty()) return;
+            r = mapMoveQ_.front();
+            mapMoveQ_.pop_front();
+        }
+        int l = r.layer;
+        if (mapScratchMode_) l = MapDoc::SCRATCH_LAYER;
+        if (l < 0 || l >= mapDoc_.layerCount) return;
+        if (r.fx == r.tx && r.fy == r.ty) return;
+        if (r.fx < 0 || r.fy < 0 || r.fx >= mapDoc_.wTiles || r.fy >= mapDoc_.hTiles) return;
+        if (r.tx < 0 || r.ty < 0 || r.tx >= mapDoc_.wTiles || r.ty >= mapDoc_.hTiles) return;
+        const uint32_t srcId = mapDoc_.get(l, r.fx, r.fy);
+        if (!srcId) return;
+        mapDoc_.beginStroke(l);
+        int changed = 0;
+        if (mapDoc_.set(l, r.fx, r.fy, 0)) changed++;
+        if (mapDoc_.set(l, r.tx, r.ty, srcId)) changed++;
+        mapDoc_.endStroke();
+        if (changed > 0) {
+            if (!mapScratchMode_) {
+                mapDocDirty_ = true;
+                mapUnsaved_.store(true);
+            }
+            mapViewDirty_ = true;
+            mapUndoN_.store(mapDoc_.undoCount());
+            mapRedoN_.store(mapDoc_.redoCount());
+        }
+        return;
+    }
+    if (e.action == 174) {   // 图层指定格 tile id 同步查询(单位长移长按命中用)
+        int id = 0;
+        id = (int)mapDoc_.get((int)e.x, (int)e.y, (int)e.z);
+        {
+            std::lock_guard<std::mutex> lk(mapSyncMu_);
+            mapSyncPickedOut_ = id;
+            mapSyncOk_ = true;
+            mapSyncDone_ = true;
+        }
+        mapSyncCv_.notify_all();
         return;
     }
     if (e.action == 115) {
@@ -9202,7 +9265,11 @@ void Engine::drainInput() {
         }
         selStateRev_++;   // 任何输入都可能改选区/浮层/变换; 让快照知道要存 v3 状态
         if ((e.action >= 110 && e.action <= 167 && e.action != 141 && e.action != 142 &&
-            e.action != 145 && e.action != 146) || e.action == 171 || e.action == 173) { handleMapAction(e); continue; }
+            e.action != 145 && e.action != 146) ||
+            e.action == 171 || e.action == 173 || e.action == 174 || e.action == 175) {
+            handleMapAction(e);
+            continue;
+        }
         if (e.action == 145) {   // 背景板图像上传(渲染线程建纹理)
             int w = 0, h = 0;
             bool map = false;

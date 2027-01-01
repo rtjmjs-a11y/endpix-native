@@ -5056,6 +5056,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         com.endpix.nativeapp.ui.MapInput.unitOverlayEpoch = {
             try { nativeMapUnitEpoch() } catch (_: Throwable) { 0 }
         }
+        com.endpix.nativeapp.ui.MapInput.tileAt = { layer, x, y ->
+            if (started) try { nativeMapTileAt(layer, x, y) } catch (_: Throwable) { 0 } else 0
+        }
+        com.endpix.nativeapp.ui.MapInput.moveTile = { layer, fx, fy, tx, ty ->
+            if (started) try { nativeMapMoveTile(layer, fx, fy, tx, ty) } catch (_: Throwable) { }
+        }
         com.endpix.nativeapp.ui.MapInput.objSync = {
             if (started) try { refreshMapObjsOnly() } catch (_: Throwable) { }
         }
@@ -13213,6 +13219,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private external fun nativeMapUnitOverlaySet(ints: IntArray, floats: FloatArray)
     private external fun nativeMapUnitReset()
     private external fun nativeMapUnitEpoch(): Int
+    private external fun nativeMapTileAt(layer: Int, x: Int, y: Int): Int
+    private external fun nativeMapMoveTile(layer: Int, fx: Int, fy: Int, tx: Int, ty: Int)
     private external fun nativeMapGroundFill(): IntArray?
     private external fun nativeMapGroundFillSync(): IntArray?
     private external fun nativeMapGroundRegions(): IntArray?

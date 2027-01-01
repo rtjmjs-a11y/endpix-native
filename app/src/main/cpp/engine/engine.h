@@ -143,6 +143,15 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (queue_.size() < 4096) queue_.push_back({114, 0.0f, 0.0f, 0.0f});
     }
+    // 单位长移: 同一层内把 (fx,fy) 的地块移动到 (tx,ty), 单步撤销
+    void requestMapMoveTile(int layer, int fx, int fy, int tx, int ty) {
+        {
+            std::lock_guard<std::mutex> lk(mapPendMu_);
+            mapMoveQ_.push_back({layer, fx, fy, tx, ty});
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (queue_.size() < 4096) queue_.push_back({175, 0.0f, 0.0f, 0.0f});
+    }
     void requestMapApplyGrid(int layer, std::vector<uint32_t> ids, bool autoTile = false) {
         {
             std::lock_guard<std::mutex> lk(mapPendMu_);
@@ -274,6 +283,8 @@ public:
                             std::vector<uint32_t>& out, int& ow, int& oh);
     // 图层里查找指定 tile id 的格子(同步): out = [count, x0,y0,id0, ...]
     bool mapFindTilesSync(int layer, const std::vector<uint32_t>& ids, std::vector<int32_t>& out);
+    // 读取指定图层格子的 tile id(同步; 空/越界返回 0) — 画笔「单位长移」长按判定用
+    int mapTileAtSync(int layer, int x, int y);
     // 地图单位叠层(与地图同一 GL 帧绘制): 精灵纹理 / 实例列表 / 清空
     void mapUnitPutSprite(int id, int w, int h, const std::vector<uint32_t>& argb);
     void mapUnitSetInstances(std::vector<MapUnitInst>&& insts, float dpPx);
@@ -1185,6 +1196,7 @@ private:
     bool mapTsValid_ = false;
     bool mapTsDirty_ = true;
     struct MapRectReq { int layer, x0, y0, x1, y1; uint32_t id; };
+    struct MapMoveReq { int layer, fx, fy, tx, ty; };
     struct MapFloodReq { int layer, x, y; uint32_t id; };
     struct MapGridReq { int layer; std::vector<uint32_t> ids; bool autoTile = false; };
     struct MapEditReq {
@@ -1193,6 +1205,7 @@ private:
         std::string s1, s2, s3;
     };
     std::deque<MapRectReq> mapRectQ_;
+    std::deque<MapMoveReq> mapMoveQ_;
     std::deque<MapFloodReq> mapFloodQ_;
     std::deque<MapGridReq> mapGridQ_;
     std::deque<MapGridReq> mapApplyGridQ_;

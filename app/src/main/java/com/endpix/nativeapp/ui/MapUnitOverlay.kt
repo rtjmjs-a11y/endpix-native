@@ -92,6 +92,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         var lastView: FloatArray? = null
         var lastQueryNs = 0L
         var ghostSettleNs = 0L
+        var ghostSettleUndo0 = -1
         var nativeSig = ""
         // 初始先对齐当前撤销/重做计数, 避免启动首帧误判为「刚撤销」而在主线程解码精灵
         var lastUndoRev = -1
@@ -126,15 +127,24 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 if (items.any { it.tx == gtx && it.ty == gty && it.tileId == gid }) {
                     MapHub.hideUnitGhost()
                     ghostSettleNs = 0L
+                    ghostSettleUndo0 = -1
                 } else if (ghostSettleNs == 0L) {
                     ghostSettleNs = now
+                    ghostSettleUndo0 = undoRev
+                } else if (ghostSettleUndo0 >= 0 && undoChanged && undoRev != ghostSettleUndo0) {
+                    // 移动/放置已由原生落地(撤销计数变化; 如 units.tsx 非透明单位地块不会进入 items): 隐藏幽灵
+                    MapHub.hideUnitGhost()
+                    ghostSettleNs = 0L
+                    ghostSettleUndo0 = -1
                 } else if (now - ghostSettleNs > 900_000_000L) {
                     // 兜底: 图层被锁/落点无效等导致没放进地图, 超时隐藏幽灵
                     MapHub.hideUnitGhost()
                     ghostSettleNs = 0L
+                    ghostSettleUndo0 = -1
                 }
             } else {
                 ghostSettleNs = 0L
+                ghostSettleUndo0 = -1
             }
             // 幽灵精灵(与 composition 里同一套 key/缓存; 加载完成后 nativeSig 变化会重新下发)
             val gActive = MapHub.unitGhostActive

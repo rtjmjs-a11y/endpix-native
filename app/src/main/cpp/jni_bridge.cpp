@@ -1768,6 +1768,12 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapFillRect(JNIEnv*, jobject, jint 
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapMoveTile(JNIEnv*, jobject, jint layer,
+                                                         jint fx, jint fy, jint tx, jint ty) {
+    if (gEngine) gEngine->requestMapMoveTile((int)layer, (int)fx, (int)fy, (int)tx, (int)ty);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapFloodFill(JNIEnv*, jobject, jint layer,
                                                           jint x, jint y, jint id) {
     if (gEngine) gEngine->requestMapFloodFill((int)layer, (int)x, (int)y, (uint32_t)id);
@@ -2558,6 +2564,11 @@ Java_com_endpix_nativeapp_MainActivity_nativeMapPicked(JNIEnv*, jobject) {
 extern "C" JNIEXPORT jint JNICALL
 Java_com_endpix_nativeapp_MainActivity_nativeMapPickTile(JNIEnv*, jobject, jfloat sx, jfloat sy) {
     return gEngine ? (jint)gEngine->mapPickTileSync((float)sx, (float)sy) : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_endpix_nativeapp_MainActivity_nativeMapTileAt(JNIEnv*, jobject, jint layer, jint x, jint y) {
+    return gEngine ? (jint)gEngine->mapTileAtSync((int)layer, (int)x, (int)y) : 0;
 }
 
 extern "C" JNIEXPORT jint JNICALL

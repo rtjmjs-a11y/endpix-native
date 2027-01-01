@@ -147,6 +147,9 @@ object MapInput {
     var centerOn: ((Float, Float, Boolean) -> Unit)? = null
     // 地块吸色器: 屏幕坐标 → 地图该处最上层地块 id (无地块返回 0)
     var pickTile: ((Float, Float) -> Int)? = null
+    // 单位长移: 读取指定图层格 tile id / 同层移动地块(单步撤销)
+    var tileAt: ((Int, Int, Int) -> Int)? = null
+    var moveTile: ((Int, Int, Int, Int, Int) -> Unit)? = null
 }
 
 /** 屏幕坐标 → 地图地块坐标(与 MainActivity 平铺点击公式一致). */
@@ -208,20 +211,46 @@ private suspend fun PointerInputScope.mapGestures() {
         val unitCtx = if (!hand) unitPlacementContext() else null
         val unitsIdx = unitCtx?.first ?: -1
         val unitTileId = unitCtx?.second ?: 0
-        val unitMapW = unitCtx?.third ?: 0
+        val unitMapW = unitCtx?.third ?: (MapHub.activeTab()?.wTiles ?: 0)
         val unitMapH = MapHub.activeTab()?.hTiles ?: 0
-        var unitGhostMode = unitCtx != null
+        fun cellOk(tx: Int, ty: Int) = tx >= 0 && ty >= 0 && tx < unitMapW && ty < unitMapH
+
+        // 画笔子菜单「单位长移」: 长按 Units 层已有单位 → 进入拖动移动(单次点击仍按正常放置/落笔)
+        val moveLayer = if (MapHub.tool == 0 && MapHub.draftKind == 0 && MapHub.unitLongMove) {
+            val ui = MapHub.unitsLayerIndex()
+            if (ui >= 0 && MapHub.activeLayer == ui && !MapHub.layerLocked(ui)) ui else -1
+        } else -1
+        val firstCell = mapScreenToCell(first.position.x, first.position.y)
+        var pendingMove = false
+        var moveSrcId = 0
+        var moveSrcTx = -1
+        var moveSrcTy = -1
+        var moveMode = false
+        var longMoveDeadline = 0L
+        if (moveLayer >= 0 && firstCell != null && cellOk(firstCell.first, firstCell.second)) {
+            val tid = try {
+                MapInput.tileAt?.invoke(moveLayer, firstCell.first, firstCell.second) ?: 0
+            } catch (_: Throwable) { 0 }
+            if (tid > 0 && MapHub.unitTileEntity(tid) != null) {
+                pendingMove = true
+                moveSrcId = tid
+                moveSrcTx = firstCell.first
+                moveSrcTy = firstCell.second
+                longMoveDeadline = android.os.SystemClock.uptimeMillis() + viewConfiguration.longPressTimeoutMillis
+            }
+        }
+
+        var unitGhostMode = unitCtx != null && !pendingMove
         var ghostTx = -1
         var ghostTy = -1
-        fun cellOk(tx: Int, ty: Int) = tx >= 0 && ty >= 0 && tx < unitMapW && ty < unitMapH
         if (unitGhostMode) {
-            val c = mapScreenToCell(first.position.x, first.position.y)
+            val c = firstCell ?: mapScreenToCell(first.position.x, first.position.y)
             if (c != null && cellOk(c.first, c.second)) {
                 ghostTx = c.first; ghostTy = c.second
                 MapHub.beginUnitGhost(unitTileId, ghostTx, ghostTy)
             }
         }
-        var painting = !hand && !unitGhostMode
+        var painting = !hand && !unitGhostMode && !pendingMove
         var downSent = false
         var lastX = first.position.x
         var lastY = first.position.y
@@ -244,10 +273,90 @@ private suspend fun PointerInputScope.mapGestures() {
         }
 
         while (true) {
-            val ev = awaitPointerEvent()
-            val pressed = ev.changes.count { it.pressed }
+            val ev2 = awaitPointerEvent()
+            val pressed = ev2.changes.count { it.pressed }
+
+            if (pendingMove) {
+                val ch = ev2.changes.firstOrNull { it.id == first.id } ?: ev2.changes.firstOrNull()
+                val multi = pressed >= 2
+                val released = ch == null || !ch.pressed
+                val longReached = android.os.SystemClock.uptimeMillis() >= longMoveDeadline
+                if (multi) {
+                    // 第二指落下: 放弃长移候选, 交给下方双指缩放/平移
+                    pendingMove = false
+                } else if (released) {
+                    pendingMove = false
+                    if (longReached) {
+                        // 长按后原地松手: 不放置也不移动
+                        ev2.changes.forEach { it.consume() }
+                        return@awaitEachGesture
+                    }
+                    // 未达长按即松手: 保持普通单次点击放置单位/画笔落笔
+                    val px = ch?.position?.x ?: first.position.x
+                    val py = ch?.position?.y ?: first.position.y
+                    if (unitCtx != null) {
+                        val c = mapScreenToCell(px, py) ?: firstCell
+                        if (c != null && cellOk(c.first, c.second)) {
+                            try {
+                                MapInput.fillRect?.invoke(unitCtx.first, c.first, c.second, c.first, c.second, unitCtx.second)
+                            } catch (_: Throwable) { }
+                        }
+                    } else {
+                        MapInput.down?.invoke(first.position.x, first.position.y)
+                        MapInput.up?.invoke(px, py)
+                    }
+                    ev2.changes.forEach { it.consume() }
+                    return@awaitEachGesture
+                } else if (longReached) {
+                    // 长按达到阈值(收到首个事件时判定): 拿起源单位进入拖动移动模式
+                    pendingMove = false
+                    moveMode = true
+                    ghostTx = moveSrcTx
+                    ghostTy = moveSrcTy
+                    MapHub.beginUnitGhost(moveSrcId, moveSrcTx, moveSrcTy)
+                    if (ch != null) {
+                        val c = mapScreenToCell(ch.position.x, ch.position.y)
+                        if (c != null && cellOk(c.first, c.second) &&
+                            (c.first != ghostTx || c.second != ghostTy)) {
+                            ghostTx = c.first; ghostTy = c.second
+                            MapHub.moveUnitGhost(ghostTx, ghostTy)
+                        }
+                        ch.consume()
+                    }
+                    continue
+                } else {
+                    val moved = ch != null &&
+                        (ch.position - first.position).getDistance() > viewConfiguration.touchSlop
+                    if (moved && ch != null) {
+                        // 提前拖动: 转为正常放置幽灵 / 画笔绘制
+                        pendingMove = false
+                        if (unitCtx != null) {
+                            unitGhostMode = true
+                            val c = mapScreenToCell(ch.position.x, ch.position.y)
+                            if (c != null && cellOk(c.first, c.second)) {
+                                ghostTx = c.first; ghostTy = c.second
+                                MapHub.beginUnitGhost(unitCtx.second, ghostTx, ghostTy)
+                            }
+                        } else {
+                            painting = true
+                            lastX = first.position.x; lastY = first.position.y
+                            sendDown()
+                            MapInput.move?.invoke(ch.position.x, ch.position.y)
+                            lastX = ch.position.x; lastY = ch.position.y
+                        }
+                        ev2.changes.forEach { it.consume() }
+                        continue
+                    }
+                    ev2.changes.forEach { it.consume() }
+                    continue
+                }
+            }
 
             if (!pinching && pressed >= 2) {
+                if (moveMode) {
+                    moveMode = false
+                    MapHub.hideUnitGhost()
+                }
                 if (unitGhostMode) {
                     unitGhostMode = false
                     MapHub.hideUnitGhost()
@@ -258,7 +367,7 @@ private suspend fun PointerInputScope.mapGestures() {
                     if (downSent) MapInput.cancel?.invoke(lastX, lastY)
                     painting = false
                 }
-                val pts = ev.changes.filter { it.pressed }.take(2)
+                val pts = ev2.changes.filter { it.pressed }.take(2)
                 if (pts.size >= 2) {
                     pinchId1 = pts[0].id
                     pinchId2 = pts[1].id
@@ -272,13 +381,13 @@ private suspend fun PointerInputScope.mapGestures() {
                     panning = false
                     panId = null
                 }
-                ev.changes.forEach { it.consume() }
+                ev2.changes.forEach { it.consume() }
                 continue
             }
 
             if (pinching) {
-                val p1 = ev.changes.firstOrNull { it.id == pinchId1 && it.pressed }
-                val p2 = ev.changes.firstOrNull { it.id == pinchId2 && it.pressed }
+                val p1 = ev2.changes.firstOrNull { it.id == pinchId1 && it.pressed }
+                val p2 = ev2.changes.firstOrNull { it.id == pinchId2 && it.pressed }
                 if (p1 != null && p2 != null) {
                     // 绝对比例: 当前两指距离 / 按下时基准距离。
                     // 不用 calculateZoom 累乘(指针集合变化的帧会突跳)。
@@ -289,7 +398,7 @@ private suspend fun PointerInputScope.mapGestures() {
                     // 焦点用当前中点, 不再固定在起手点(否则双指同向移动画布不动)。
                     val c = (p1.position + p2.position) * 0.5f
                     MapInput.zoomTo?.invoke(factor, c.x, c.y)
-                    ev.changes.forEach { it.consume() }
+                    ev2.changes.forEach { it.consume() }
                 } else {
                     // 双指→单指: 结束缩放, 剩余手指从当前位置重新开始平移(不跳)
                     MapInput.zoomEnd?.invoke()
@@ -303,8 +412,42 @@ private suspend fun PointerInputScope.mapGestures() {
                 continue
             }
 
+            if (moveMode) {
+                val ch = ev2.changes.firstOrNull { it.id == first.id } ?: ev2.changes.firstOrNull()
+                if (ch == null) {
+                    moveMode = false
+                    MapHub.hideUnitGhost()
+                    break
+                }
+                if (ch.pressed) {
+                    val c = mapScreenToCell(ch.position.x, ch.position.y)
+                    if (c != null && cellOk(c.first, c.second) &&
+                        (c.first != ghostTx || c.second != ghostTy)) {
+                        ghostTx = c.first; ghostTy = c.second
+                        MapHub.moveUnitGhost(ghostTx, ghostTy)
+                    }
+                    ch.consume()
+                } else {
+                    val c = mapScreenToCell(ch.position.x, ch.position.y)
+                    moveMode = false
+                    if (c != null && cellOk(c.first, c.second) &&
+                        (c.first != moveSrcTx || c.second != moveSrcTy)) {
+                        try {
+                            MapInput.moveTile?.invoke(moveLayer, moveSrcTx, moveSrcTy, c.first, c.second)
+                        } catch (_: Throwable) { }
+                        // 幽灵保持到原生移动落地(撤销计数变化/单位列表更新)再隐藏, 避免闪一下
+                        MapHub.endUnitGhostDrag()
+                    } else {
+                        MapHub.hideUnitGhost()
+                    }
+                    ch.consume()
+                    break
+                }
+                continue
+            }
+
             if (unitGhostMode) {
-                val ch = ev.changes.firstOrNull { it.id == first.id } ?: ev.changes.firstOrNull()
+                val ch = ev2.changes.firstOrNull { it.id == first.id } ?: ev2.changes.firstOrNull()
                 if (ch == null) {
                     unitGhostMode = false
                     MapHub.hideUnitGhost()
@@ -338,8 +481,8 @@ private suspend fun PointerInputScope.mapGestures() {
 
             if (panning || hand) {
                 // 单指平移用自家增量: 手指数量变化(双指→单指)时 Compose calculatePan 会跳
-                val ch = ev.changes.firstOrNull { it.pressed && (panId == null || it.id == panId) }
-                    ?: ev.changes.firstOrNull { it.pressed }
+                val ch = ev2.changes.firstOrNull { it.pressed && (panId == null || it.id == panId) }
+                    ?: ev2.changes.firstOrNull { it.pressed }
                 if (ch != null) {
                     if (panId == null || ch.id != panId) {
                         panId = ch.id
@@ -361,7 +504,7 @@ private suspend fun PointerInputScope.mapGestures() {
             }
 
             if (painting) {
-                val ch = ev.changes.firstOrNull { it.id == first.id } ?: ev.changes.firstOrNull()
+                val ch = ev2.changes.firstOrNull { it.id == first.id } ?: ev2.changes.firstOrNull()
                 if (ch == null) break
                 if (ch.pressed) {
                     if (!downSent) sendDown()

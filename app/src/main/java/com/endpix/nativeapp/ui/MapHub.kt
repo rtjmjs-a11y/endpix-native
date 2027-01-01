@@ -262,6 +262,8 @@ object MapHub {
     var shapeFill by mutableStateOf(false)
     // 自动平铺(Wang 衔接): 画笔/橡皮落笔后按 8 邻域自动换块; 仅当前地图有 Wang 元数据时可用
     var autoTile by mutableStateOf(false)
+    // 画笔子菜单「单位长移」: 开启后画笔工具在 Units 层长按已有单位可拖动移动(单次点击仍正常放置单位地块)
+    var unitLongMove by mutableStateOf(true)
     // 框选模式: 0=基础框选(矩形) 1=套索框选
     var selMode by mutableIntStateOf(0)
     // 框选作用层: false=当前地块层 true=全部地块层(只含可见且未锁定的地块层, 跳过触发器层)
@@ -481,6 +483,7 @@ object MapHub {
     val recentTiles = mutableStateListOf<Int>()
     // 右侧 3 个快捷片槽位: 选取新地块时替换原选中片所在槽位(原选中不在快捷片则替换第 1 槽)
     var quickRailKey by mutableStateOf("")
+    var quickRailMapId by mutableIntStateOf(-1)
     var quickRailIds by mutableStateOf<List<Int>>(emptyList())
     var showInfo by mutableStateOf(false)
     // 地图编辑器内 ⚙ 子菜单(调整设置 / 保存) / 快速显示抽屉 / 调整设置对话框
@@ -3153,12 +3156,31 @@ object MapHub {
         } catch (_: Throwable) { emptyList() }
     }
 
-    /** 右侧快捷片基线(固定前 3 个非空地块)变更时同步槽位; 相同基线保留用户已替换的槽位. */
-    fun syncQuickRail(key: String, base: List<Int>) {
+    /** 右侧快捷片基线(固定前 3 个非空地块)变更时同步槽位; 同一张地图图集尺寸变化(如追加单位池)保留已选单位槽位. */
+    fun syncQuickRail(key: String, base: List<Int>, mapId: Int = activeId) {
         if (key == quickRailKey) return
         quickRailKey = key
-        quickRailIds = base
+        val sameMap = mapId == quickRailMapId && quickRailIds.isNotEmpty()
+        quickRailMapId = mapId
         tilePickSlot = -1
+        val maxTile = tsCols.coerceAtLeast(0) * tsRows.coerceAtLeast(0)
+        if (sameMap && maxTile > 0) {
+            val merged = ArrayList<Int>(3)
+            val seen = HashSet<Int>()
+            for (id in quickRailIds) {
+                if (id > 0 && id <= maxTile && seen.add(id)) merged.add(id)
+                if (merged.size >= 3) break
+            }
+            for (id in base) {
+                if (merged.size >= 3) break
+                if (id > 0 && id <= maxTile && seen.add(id)) merged.add(id)
+            }
+            quickRailIds = merged
+            if (selectedTile > maxTile) selectedTile = 0
+        } else {
+            quickRailIds = base
+        }
+        persist?.invoke(toJson())
     }
 
     fun chooseTile(id: Int) {
@@ -3181,6 +3203,7 @@ object MapHub {
             }
         }
         onTileChanged?.invoke(selectedTile)
+        persist?.invoke(toJson())
     }
 
     /** 长按右侧地块槽: 进入地块吸色器模式(再次长按/点槽位可取消). */
@@ -3448,6 +3471,13 @@ object MapHub {
         return JSONObject().apply {
             put("tabs", arr)
             put("active", activeId)
+            // 当前选中的地块(含单位地块)与右侧 3 个快捷片槽位/画笔「单位长移」开关:
+            // 切后台回前台/冷启动恢复, 避免被重置回地面地块
+            put("selTile", selectedTile)
+            put("railKey", quickRailKey)
+            put("railMap", quickRailMapId)
+            put("rail", JSONArray().apply { for (id in quickRailIds) put(id) })
+            put("unitLongMove", unitLongMove)
         }.toString()
     }
 
@@ -3455,6 +3485,11 @@ object MapHub {
         tabs.clear()
         activeId = 0
         tilesetBlocks = emptyList()
+        selectedTile = 0
+        quickRailKey = ""
+        quickRailMapId = -1
+        quickRailIds = emptyList()
+        unitLongMove = true
         if (raw.isNullOrBlank()) return
         try {
             val o = JSONObject(raw)
@@ -3494,8 +3529,20 @@ object MapHub {
             }
             val act = o.optInt("active", 0)
             activeId = if (tabs.any { it.id == act }) act else (tabs.firstOrNull()?.id ?: 0)
+            selectedTile = o.optInt("selTile", 0).coerceAtLeast(0)
+            quickRailKey = o.optString("railKey", "")
+            quickRailMapId = o.optInt("railMap", -1)
+            val rail = o.optJSONArray("rail")
+            if (rail != null) {
+                val ids = ArrayList<Int>(rail.length())
+                for (i in 0 until rail.length()) ids.add(rail.optInt(i, 0))
+                quickRailIds = ids
+            }
+            unitLongMove = o.optBoolean("unitLongMove", true)
         } catch (_: Throwable) {
             tabs.clear(); activeId = 0
+            selectedTile = 0; quickRailKey = ""; quickRailMapId = -1
+            quickRailIds = emptyList(); unitLongMove = true
         }
     }
 

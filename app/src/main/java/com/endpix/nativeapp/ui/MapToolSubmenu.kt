@@ -1,10 +1,14 @@
 package com.endpix.nativeapp.ui
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -17,13 +21,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -67,6 +77,9 @@ fun MapToolSubmenu(tool: Int, modifier: Modifier = Modifier) {
                         }, selected = MapHub.autoTile)
                     }
                 }
+                // 单位长移: 开启后画笔在 Units 层长按已有单位即可拖动移动; 切换后保持子菜单打开
+                Spacer(Modifier.height(6.dp))
+                UnitLongMoveRow()
             }
             1 -> {
                 Text(i18n("橡皮"), color = Ep.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -350,6 +363,111 @@ private fun MapSubSizeSlider(cur: Int, onChange: (Int) -> Unit) {
         drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(
             listOf(Ep.Accent.copy(alpha = 0.35f), Ep.Accent)
         ))
+    }
+}
+
+// 画笔子菜单「单位长移」: 整行开关(左图标 + 文案 + 右侧扁平开关) + 下方一行极小提示
+// 选中态与 SquareBtn 一致(Ep.HighlightSel 底 + 黑字), 开关轨道用 Ep.Accent; 切换后子菜单保持打开
+@Composable
+private fun UnitLongMoveRow() {
+    val on = MapHub.unitLongMove
+    val src = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (on) Ep.HighlightSel else Ep.Panel2, tween(150), label = "ulm-bg"
+    )
+    val line by animateColorAsState(
+        if (on) Ep.HighlightSel else Ep.Line, tween(150), label = "ulm-line"
+    )
+    val fg = if (on) Color.Black else Ep.Text
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(30.dp)
+                .epButtonSurface(bg, RoundedCornerShape(4.dp), 0.dp)
+                .border(1.dp, line, RoundedCornerShape(4.dp))
+                .epClickable(interactionSource = src, indication = null) {
+                    MapHub.unitLongMove = !MapHub.unitLongMove
+                }
+                .pressScale(src, pressedScale = 0.96f)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                UnitLongMoveIcon(fg, size = 18.dp)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                i18n("单位长移", "Unit long-move", "Geser unit", "Перемещение юнита"),
+                color = fg, fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(4.dp))
+            UnitLongMoveSwitch(on)
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            i18n(
+                "长按 Units 层单位可拖动",
+                "Long-press a Units-layer unit to drag",
+                "Tekan lama unit lapisan Units untuk menyeret",
+                "Удерживайте юнит слоя Units для переноса"
+            ),
+            color = Ep.Sub, fontSize = 7.5.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// 「单位长移」图标: 单位方块 + 左下两段长按波纹 + 向右拖动箭头
+// 24×24 视口 / 1.8 描边 / 圆头圆角, 与 Icons.kt 的 EpIcon、SubmenuIcons.kt 的 SubIcon 同一视觉语言
+@Composable
+private fun UnitLongMoveIcon(tint: Color, size: Dp = 18.dp) {
+    Canvas(Modifier.size(size)) {
+        val k = this.size.minDimension / 24f
+        val st = Stroke(width = 1.8f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun o(x: Float, y: Float) = Offset(x * k, y * k)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, o(x1, y1), o(x2, y2), strokeWidth = 1.8f * k, cap = StrokeCap.Round)
+        // 单位方块(8..17, 3..12), 圆角 1.6
+        drawRoundRect(
+            tint, topLeft = o(8f, 3f), size = Size(9f * k, 9f * k),
+            cornerRadius = CornerRadius(1.6f * k, 1.6f * k), style = st
+        )
+        // 长按波纹: 以方块中心(12.5, 7.5)为圆心的两段左下同心弧(90°→180°)
+        drawArc(
+            tint, 90f, 90f, false,
+            topLeft = o(12.5f - 9f, 7.5f - 9f), size = Size(18f * k, 18f * k), style = st
+        )
+        drawArc(
+            tint, 90f, 90f, false,
+            topLeft = o(12.5f - 11.4f, 7.5f - 11.4f), size = Size(22.8f * k, 22.8f * k),
+            style = Stroke(width = 1.4f * k, cap = StrokeCap.Round)
+        )
+        // 拖动箭头(向右)
+        line(18.8f, 7.5f, 23f, 7.5f)
+        line(23f, 7.5f, 20.6f, 5.1f)
+        line(23f, 7.5f, 20.6f, 9.9f)
+    }
+}
+
+// 扁平小开关(20×11dp): 开=Ep.Accent 轨道 + 黑圆点, 关=Ep.Line 轨道 + Ep.Sub 圆点, 150ms 平滑过渡
+@Composable
+private fun UnitLongMoveSwitch(on: Boolean) {
+    val f by animateFloatAsState(if (on) 1f else 0f, tween(150), label = "ulm-sw")
+    val track by animateColorAsState(
+        if (on) Ep.Accent else Ep.Line, tween(150), label = "ulm-track"
+    )
+    val knob by animateColorAsState(
+        if (on) Color.Black else Ep.Sub, tween(150), label = "ulm-knob"
+    )
+    Canvas(Modifier.size(20.dp, 11.dp)) {
+        val h = size.height
+        val r = h / 2f
+        drawRoundRect(track, size = size, cornerRadius = CornerRadius(r, r))
+        val inset = 1.5.dp.toPx()
+        val kr = r - inset
+        val cx = inset + kr + (size.width - 2f * (inset + kr)) * f
+        drawCircle(knob, kr, Offset(cx, r))
     }
 }
 

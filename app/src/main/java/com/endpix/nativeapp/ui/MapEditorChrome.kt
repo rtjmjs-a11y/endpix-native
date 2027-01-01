@@ -514,11 +514,13 @@ private fun MapTileRail(modifier: Modifier = Modifier) {
     val baseShortcutIds = remember(bmp, cols, rows, tw, th, margin, spacing) {
         mapShortcutTileIds(bmp, cols, rows, tw, th, margin, spacing, emptyList(), 3)
     }
-    val shortcutKey = remember(bmp, cols, rows, tw, th, margin, spacing) {
-        "${System.identityHashCode(bmp)}:$cols:$rows:$tw:$th:$margin:$spacing"
+    // 稳定 key: 不包含 Bitmap 对象身份, 避免切后台回前台/引擎重建重新解码图集后把快捷槽重置回地面地块
+    val activeMapId = MapHub.activeId
+    val shortcutKey = remember(activeMapId, cols, rows, tw, th, margin, spacing, baseShortcutIds) {
+        "m$activeMapId:$cols:$rows:$tw:$th:$margin:$spacing:${baseShortcutIds.joinToString(",")}"
     }
     LaunchedEffect(shortcutKey, baseShortcutIds) {
-        MapHub.syncQuickRail(shortcutKey, baseShortcutIds)
+        MapHub.syncQuickRail(shortcutKey, baseShortcutIds, activeMapId)
     }
     val shortcutIds = if (MapHub.quickRailKey == shortcutKey) MapHub.quickRailIds else baseShortcutIds
     val autoIds = MapHub.allTilingCenterIds()
