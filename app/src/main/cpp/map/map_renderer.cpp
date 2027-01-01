@@ -376,7 +376,8 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
     MAP_LOGI("map atlas %dx%d", w, h);
 }
 
-// 单位叠层: 精灵 + 中空队伍色外框(单格=所在格细框; 多格=占地最外圈, 无填充/格线) + 单位显示半径圈,
+// 单位叠层: 精灵 + 建筑物实际放置面基(footprint 纯队伍色填充, 精灵下方) +
+// 建筑物预放置面基(constructionFootprint 中空队伍色外框仅外边) + 非建筑单位中空外框 + 单位显示半径圈,
 // 与地图同一 GL 帧绘制, 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新.
 void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     if (unitInsts_.empty() || v.zoom <= 1e-4f) return;
@@ -387,7 +388,8 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     const float ghostStrokePx = 1.5f * dpPx;
 
     using StageMap = std::unordered_map<uint32_t, std::vector<float>>;
-    StageMap frame;  // 占用格中空外框 + 显示半径圈(精灵上方)
+    StageMap fill;   // 建筑物实际放置面基(footprint)纯队伍色填充格(精灵下方)
+    StageMap frame;  // 建筑物预放置面基(constructionFootprint)中空外框 + 非建筑单位外框/半径圈(精灵上方)
 
     auto pack = [](float r, float g, float b, float a) -> uint32_t {
         auto q = [](float x) -> uint32_t {
@@ -440,6 +442,7 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         if (u.tileW <= 0 || u.tileH <= 0) continue;
         const bool single = (u.flags & MU_SINGLE) != 0;
         const bool strong = (u.flags & MU_STRONG) != 0;
+        const bool building = (u.flags & MU_BUILDING) != 0;
         const uint32_t team = u.teamColor;
         const float tr = ((team >> 16) & 255u) / 255.f;
         const float tg = ((team >> 8) & 255u) / 255.f;
@@ -449,32 +452,69 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         const float cellX = u.cellX, cellY = u.cellY;
         const float tw = (float)u.tileW, th = (float)u.tileH;
 
-        // 占用面: 单格=所在格; 多格=footprint 外接矩形; 都只画中空外框, 仅外边(无填充/无内部格线/无角标)
-        float ox0 = cellX, oy0 = cellY, ox1 = cellX + tw, oy1 = cellY + th;
-        if (!single && (u.flags & MU_HAS_FOOT)) {
-            int l = std::min(u.foot[0], u.foot[2]);
-            int r = std::max(u.foot[0], u.foot[2]);
-            int t = std::min(u.foot[1], u.foot[3]);
-            int b = std::max(u.foot[1], u.foot[3]);
-            if (!(l == 0 && t == 0 && r == 0 && b == 0)) {
-                ox0 = cellX + l * tw;
-                oy0 = cellY + t * th;
-                ox1 = cellX + (r + 1) * tw;
-                oy1 = cellY + (b + 1) * th;
+        // 矩形(相对锚定格) -> 地图像素外接框; 无效/全零/未提供返回 false
+        auto rectBounds = [&](const int* r, bool has, bool allowSingle,
+                              float& x0, float& y0, float& x1, float& y1) -> bool {
+            if (!has) return false;
+            int l = std::min(r[0], r[2]);
+            int rr = std::max(r[0], r[2]);
+            int t = std::min(r[1], r[3]);
+            int b = std::max(r[1], r[3]);
+            if (l == 0 && t == 0 && rr == 0 && b == 0) {
+                if (!allowSingle) return false;
+                x0 = cellX; y0 = cellY; x1 = cellX + tw; y1 = cellY + th;
+                return true;
             }
-        }
-        const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
-        float wS = strong ? ghostStrokePx : strokePx * 1.1f;
-        wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
-        addRectStroke(frame, blk(0.25f), ox0, oy0, ox1, oy1, wS * 1.9f, zoom);
-        addRectStroke(frame, tcol(strong ? 0.99f : 0.88f), ox0, oy0, ox1, oy1, wS, zoom);
+            x0 = cellX + l * tw;
+            y0 = cellY + t * th;
+            x1 = cellX + (rr + 1) * tw;
+            y1 = cellY + (b + 1) * th;
+            return true;
+        };
 
-        // 单位显示半径: 生成点为中心的细圆环(半径采用 displayRadius, 缺省回退 radius)
-        if (u.radius > 0) {
-            const float rr = (float)u.radius;
-            const float cw = strong ? strokePx * 1.25f : strokePx * 0.95f;
-            addCircle(frame, blk(0.22f), u.spawnX, u.spawnY, rr, (cw * 1.8f) / zoom);
-            addCircle(frame, tcol(strong ? 0.90f : 0.62f), u.spawnX, u.spawnY, rr, cw / zoom);
+        if (building) {
+            // 建筑物实际放置面基: footprint 逐格纯队伍色填充(精灵下方, 无描边/格线; 队伍0即纯绿色)
+            float fx0 = cellX, fy0 = cellY, fx1 = cellX + tw, fy1 = cellY + th;
+            if (!rectBounds(u.foot, (u.flags & MU_HAS_FOOT) != 0, true, fx0, fy0, fx1, fy1)) {
+                fx0 = cellX; fy0 = cellY; fx1 = cellX + tw; fy1 = cellY + th;
+            }
+            const float fillA = strong ? 0.42f : 0.30f;
+            const int fl = (int)std::lround((fx0 - cellX) / tw);
+            const int fr = (int)std::lround((fx1 - cellX) / tw) - 1;
+            const int ft = (int)std::lround((fy0 - cellY) / th);
+            const int fb = (int)std::lround((fy1 - cellY) / th) - 1;
+            for (int yy = ft; yy <= fb; yy++)
+                for (int xx = fl; xx <= fr; xx++)
+                    addQuad(fill, tcol(fillA), cellX + xx * tw, cellY + yy * th,
+                            cellX + (xx + 1) * tw, cellY + (yy + 1) * th);
+
+            // 建筑物预放置面基: constructionFootprint 中空队伍色外框, 仅外边; 缺失时退回 footprint/所在格
+            float ox0 = cellX, oy0 = cellY, ox1 = cellX + tw, oy1 = cellY + th;
+            bool hasOutline = rectBounds(u.cf, (u.flags & MU_HAS_CF) != 0, true, ox0, oy0, ox1, oy1);
+            if (!hasOutline) rectBounds(u.foot, (u.flags & MU_HAS_FOOT) != 0, true, ox0, oy0, ox1, oy1);
+            const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
+            float wS = strong ? ghostStrokePx : strokePx * 1.1f;
+            wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
+            addRectStroke(frame, blk(0.25f), ox0, oy0, ox1, oy1, wS * 1.9f, zoom);
+            addRectStroke(frame, tcol(strong ? 0.99f : 0.88f), ox0, oy0, ox1, oy1, wS, zoom);
+            // 建筑物不显示半径圈(半径仅用于非建筑单位)
+        } else {
+            // 非建筑单位: 单格=所在格; 多格=footprint 外接矩形; 中空外框仅外边
+            float ox0 = cellX, oy0 = cellY, ox1 = cellX + tw, oy1 = cellY + th;
+            if (!single) rectBounds(u.foot, (u.flags & MU_HAS_FOOT) != 0, false, ox0, oy0, ox1, oy1);
+            const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
+            float wS = strong ? ghostStrokePx : strokePx * 1.1f;
+            wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
+            addRectStroke(frame, blk(0.25f), ox0, oy0, ox1, oy1, wS * 1.9f, zoom);
+            addRectStroke(frame, tcol(strong ? 0.99f : 0.88f), ox0, oy0, ox1, oy1, wS, zoom);
+
+            // 单位显示半径: 生成点为中心的细圆环(半径采用 displayRadius, 缺省回退 radius)
+            if (u.radius > 0) {
+                const float rr = (float)u.radius;
+                const float cw = strong ? strokePx * 1.25f : strokePx * 0.95f;
+                addCircle(frame, blk(0.22f), u.spawnX, u.spawnY, rr, (cw * 1.8f) / zoom);
+                addCircle(frame, tcol(strong ? 0.90f : 0.62f), u.spawnX, u.spawnY, rr, cw / zoom);
+            }
         }
     }
 
@@ -505,6 +545,9 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         glDisableVertexAttribArray((GLuint)saPos_);
         m.clear();
     };
+
+    // 建筑物实际放置面基填充先画(精灵下方)
+    flush(fill);
 
     // 精灵: showVolume 时按真实游戏比例居中在生成点; 否则等比缩进所在单格
     bool spriteBegun = false;

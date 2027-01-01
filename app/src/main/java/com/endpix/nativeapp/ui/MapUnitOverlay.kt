@@ -346,8 +346,9 @@ private fun isSingleCellFootprint(rect: IntArray?): Boolean {
     return r - l == 0 && b - t == 0
 }
 
+// 建筑物不显示半径圈(半径仅用于非建筑单位)
 private fun unitOverlayRadius(spec: RwUnitSpec): Int =
-    if (spec.displayRadius > 0) spec.displayRadius else spec.radius
+    if (spec.isBuilding) 0 else if (spec.displayRadius > 0) spec.displayRadius else spec.radius
 
 /** 组装原生单位叠层数据: ints 每条实例 16 个, floats 头部 1 个 dpPx + 每条实例 5 个. */
 private fun buildNativeOverlay(
