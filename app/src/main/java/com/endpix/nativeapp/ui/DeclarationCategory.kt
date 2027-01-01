@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -261,6 +263,23 @@ fun DeclarationCategory(versionName: String) {
                     "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
                     "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)", "Указано только по имени (не участник): 屑路人 (XLRmmp)"),
                     color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+                Spacer(Modifier.height(10.dp))
+                // 品牌落款: 内置品牌线稿图标 + 世纪工艺 / Century Craftsmanship
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(Modifier.size(32.dp)) {
+                        drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f,
+                            size.width, 255)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Century Craftsmanship", color = Ep.Text, fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium)
+                        Text("世纪工艺", color = Ep.Sub, fontSize = 10.sp,
+                            lineHeight = 13.sp)
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 Box(
                     Modifier.fillMaxWidth().height(30.dp)
