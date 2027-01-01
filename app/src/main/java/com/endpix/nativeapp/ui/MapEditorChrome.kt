@@ -168,21 +168,7 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
             val tint = if (active) Color.Black else Color.White
             val sizeTool = t.id == 0 || t.id == 1
             val handleClick: () -> Unit = {
-                        if (t.id == 10) {
-                            // 框选: 与普通工具一致的开合子菜单(基础/套索 + 裁剪/复制/上次裁剪)
-                            if (MapHub.tool == 10 && MapHub.showToolSub) {
-                                MapHub.showToolSub = false
-                            } else {
-                                MapHub.chooseTool(10)
-                                MapHub.showToolSub = true
-                                MapHub.showMoreTools = false
-                                MapHub.showSettingsMenu = false
-                                MapHub.showLayers = false
-                                MapHub.showAdjust = false
-                                MapHub.showDrawer = false
-                                MapHub.showTilesetOverview = false
-                            }
-                        } else if (t.id == 105) {
+                        if (t.id == 105) {
                             // 新建平铺对象: 打开平铺衔接对象面板并请求新建
                             MapHub.openNewTilingObject()
                         } else if (t.id == 6) {
@@ -195,59 +181,25 @@ private fun MapToolRail(modifier: Modifier = Modifier) {
                                 MapHub.showAdjust = false
                                 MapHub.showDrawer = false
                             }
-                        } else if (t.id == 3) {
-                            // 图形工具: 与画笔/橡皮同一套子菜单互斥逻辑
-                            if (MapHub.tileset == null) {
-                                Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
-                            }
-                            if (MapHub.tool == 3 && MapHub.showToolSub) {
-                                MapHub.showToolSub = false
-                            } else {
-                                MapHub.chooseTool(3)
-                                MapHub.showToolSub = true
-                                MapHub.showMoreTools = false
-                                MapHub.showSettingsMenu = false
-                                MapHub.showLayers = false
-                                MapHub.showAdjust = false
-                                MapHub.showDrawer = false
-                                MapHub.showTilesetOverview = false
-                            }
                         } else {
                             // 工具缺少前置条件时给一次提示, 避免点了没反应
-                            if (t.id == 0 && MapHub.tileset == null) {
+                            if ((t.id == 0 || t.id == 3) && MapHub.tileset == null) {
                                 Toast.makeText(ctx, i18n("先导入地块集：点右侧空地块槽"), Toast.LENGTH_SHORT).show()
                             } else if ((t.id == 7 || t.id == 8) && MapHub.enabledTilingId <= 0) {
                                 Toast.makeText(ctx, i18n("先在平铺衔接对象里点选一个平铺对象"), Toast.LENGTH_SHORT).show()
                             }
-                            if (MapHub.draftKind == 1) {
-                                // 平铺化: 切换工具不弹子菜单; 只有再点当前选中的工具才开关子菜单
-                                val same = MapHub.tool == t.id
-                                if (same) {
-                                    MapHub.showToolSub = !MapHub.showToolSub
-                                } else {
-                                    MapHub.chooseTool(t.id)
-                                    MapHub.showToolSub = false
-                                }
-                                MapHub.showMoreTools = false
-                                MapHub.showSettingsMenu = false
-                                MapHub.showLayers = false
-                                MapHub.showAdjust = false
-                                MapHub.showDrawer = false
-                                MapHub.showTilesetOverview = false
+                            // 与画布一致: 切换工具不弹子菜单; 再点当前选中的工具才开/关子菜单
+                            MapHub.showMoreTools = false
+                            MapHub.showSettingsMenu = false
+                            MapHub.showLayers = false
+                            MapHub.showAdjust = false
+                            MapHub.showDrawer = false
+                            MapHub.showTilesetOverview = false
+                            if (MapHub.tool == t.id) {
+                                MapHub.showToolSub = !MapHub.showToolSub
                             } else {
-                                // 再点当前工具 = 收起子菜单; 切工具 = 换工具并展开对应子菜单
-                                if (MapHub.tool == t.id && MapHub.showToolSub) {
-                                    MapHub.showToolSub = false
-                                } else {
-                                    MapHub.chooseTool(t.id)
-                                    MapHub.showToolSub = true
-                                    MapHub.showMoreTools = false
-                                    MapHub.showSettingsMenu = false
-                                    MapHub.showLayers = false
-                                    MapHub.showAdjust = false
-                                    MapHub.showDrawer = false
-                                    MapHub.showTilesetOverview = false
-                                }
+                                MapHub.chooseTool(t.id)
+                                MapHub.showToolSub = false
                             }
                         }
             }
@@ -341,7 +293,7 @@ private fun MapRightLayerDisplayModeButton(modifier: Modifier = Modifier) {
 /**
  * 右侧触发器按钮: 位于右侧第 5 行(快捷地块下方), 与右侧 swatch 列同中心对齐.
  * 仅地图视图(draftKind==0)显示; 组装块/平铺化隐藏.
- * 点击: 未选中触发器 -> 选中并展开子菜单; 已选中且展开 -> 收起; 无触发器层时先 Toast 再继续选中.
+ * 点击: 未选中触发器 -> 选中但不展开子菜单; 已选中时再点 -> 开/关子菜单; 无触发器层时先 Toast 再继续选中.
  */
 @Composable
 private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
@@ -369,18 +321,18 @@ private fun MapRightTriggerButton(modifier: Modifier = Modifier) {
                 } else {
                     // 点击触发器立即切换到触发器层
                     if (MapHub.activeLayer != trigLayer) MapHub.chooseLayer(trigLayer)
-                    if (MapHub.tool == 5 && MapHub.showToolSub) {
-                        // 再点收起触发器子菜单(图层/显示属性)
-                        MapHub.showToolSub = false
+                    // 与画布一致: 切换到触发器工具不弹子菜单; 再点当前触发器按钮才开/关子菜单
+                    MapHub.showMoreTools = false
+                    MapHub.showSettingsMenu = false
+                    MapHub.showLayers = false
+                    MapHub.showAdjust = false
+                    MapHub.showDrawer = false
+                    MapHub.showTilesetOverview = false
+                    if (MapHub.tool == 5) {
+                        MapHub.showToolSub = !MapHub.showToolSub
                     } else {
                         MapHub.chooseTool(5)
-                        MapHub.showToolSub = true
-                        MapHub.showMoreTools = false
-                        MapHub.showSettingsMenu = false
-                        MapHub.showLayers = false
-                        MapHub.showAdjust = false
-                        MapHub.showDrawer = false
-                        MapHub.showTilesetOverview = false
+                        MapHub.showToolSub = false
                     }
                 }
             }
@@ -729,7 +681,10 @@ private fun MapTileCell(
                     } else {
                         // 点击右侧地块栏: 选中该地块并立即切回画笔(当前已是画笔则只切地块)
                         MapHub.chooseTile(tileId)
-                        if (MapHub.tool != 0) MapHub.chooseTool(0)
+                        if (MapHub.tool != 0) {
+                            MapHub.chooseTool(0)
+                            MapHub.showToolSub = false
+                        }
                     }
                 }
             )
