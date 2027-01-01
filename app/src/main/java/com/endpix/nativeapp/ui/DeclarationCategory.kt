@@ -252,11 +252,14 @@ fun DeclarationCategory(versionName: String) {
                 }
                 Spacer(Modifier.height(10.dp))
                 // 品牌落款: 内置品牌线稿图标(与横屏默认签名同款) + Century Craftsmanship / 世纪工艺
+                val brandLogoSize = 41.6.dp   // 32.dp × 1.3
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Canvas(
-                        Modifier.size(32.dp).offset {
-                            // 两行文字可见墨迹间距中心约在列顶下 22.67sp，使箭头几何中心落在两行间距中间
-                            IntOffset(0, (22.67.sp.toPx() - 16.dp.toPx()).roundToInt())
+                        Modifier.size(brandLogoSize).offset {
+                            // 向右靠 0.3 个 logo 尺寸; 垂直方向让箭头几何中心(画布半高)落在两行文字可见间距中心(列顶下 22.67sp)
+                            val x = (brandLogoSize * 0.3f).toPx()
+                            val y = 22.67.sp.toPx() - (brandLogoSize * 0.5f).toPx()
+                            IntOffset(x.roundToInt(), y.roundToInt())
                         }
                     ) {
                         drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f,
