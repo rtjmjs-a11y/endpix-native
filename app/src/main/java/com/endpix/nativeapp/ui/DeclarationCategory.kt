@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,12 +34,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import kotlin.math.roundToInt
 
 // 软件免责声明(中文最后一句固定为解释权条款; 三语同步)
 private val disclaimerZh = listOf(
@@ -249,15 +252,20 @@ fun DeclarationCategory(versionName: String) {
                 }
                 Spacer(Modifier.height(10.dp))
                 // 品牌落款: 内置品牌线稿图标(与横屏默认签名同款) + Century Craftsmanship / 世纪工艺
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(32.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Canvas(
+                        Modifier.size(32.dp).offset {
+                            // 两行文字可见墨迹间距中心约在列顶下 22.67sp，使箭头几何中心落在两行间距中间
+                            IntOffset(0, (22.67.sp.toPx() - 16.dp.toPx()).roundToInt())
+                        }
+                    ) {
                         drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f,
                             size.width, 255)
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Century Craftsmanship", color = Ep.Text, fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium)
+                            fontWeight = FontWeight.Medium, lineHeight = 24.sp)
                         Text("世纪工艺", color = Ep.Sub, fontSize = 10.sp,
                             lineHeight = 13.sp)
                     }
