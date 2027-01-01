@@ -248,6 +248,23 @@ fun DeclarationCategory(versionName: String) {
                         color = Ep.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
+                // 品牌落款: 内置品牌线稿图标(与横屏默认签名同款) + Century Craftsmanship / 世纪工艺
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(Modifier.size(32.dp)) {
+                        drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f,
+                            size.width, 255)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Century Craftsmanship", color = Ep.Text, fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium)
+                        Text("世纪工艺", color = Ep.Sub, fontSize = 10.sp,
+                            lineHeight = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
+                Spacer(Modifier.height(10.dp))
                 Text(i18n("制作者：ANE^3(析夜雨)", "Creator: ANE^3(析夜雨)", "Pembuat: ANE^3(析夜雨)", "Создатель: ANE^3(析夜雨)"),
                     color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(6.dp))
@@ -263,23 +280,6 @@ fun DeclarationCategory(versionName: String) {
                     "Listed by name only (non-contributor): 屑路人 (XLRmmp)",
                     "Hanya dicantumkan nama (bukan kontributor): 屑路人 (XLRmmp)", "Указано только по имени (не участник): 屑路人 (XLRmmp)"),
                     color = Ep.Text, fontSize = 12.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Ep.Line))
-                Spacer(Modifier.height(10.dp))
-                // 品牌落款: 内置品牌线稿图标 + 世纪工艺 / Century Craftsmanship
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(32.dp)) {
-                        drawBrandIconNative(drawContext.canvas.nativeCanvas, 0f, 0f,
-                            size.width, 255)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Century Craftsmanship", color = Ep.Text, fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium)
-                        Text("世纪工艺", color = Ep.Sub, fontSize = 10.sp,
-                            lineHeight = 13.sp)
-                    }
-                }
                 Spacer(Modifier.height(14.dp))
                 Box(
                     Modifier.fillMaxWidth().height(30.dp)
