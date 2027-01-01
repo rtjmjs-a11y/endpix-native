@@ -256,8 +256,8 @@ fun DeclarationCategory(versionName: String) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Canvas(
                         Modifier.size(brandLogoSize).offset {
-                            // 向右靠 0.3 个 logo 尺寸; 垂直方向让箭头几何中心(画布半高)落在两行文字可见间距中心(列顶下 22.67sp)
-                            val x = (brandLogoSize * 0.3f).toPx()
+                            // 向右靠 0.1 个 logo 尺寸(原0.3退回0.2); 垂直方向让箭头几何中心(画布半高)落在两行文字可见间距中心(列顶下 22.67sp)
+                            val x = (brandLogoSize * 0.1f).toPx()
                             val y = 22.67.sp.toPx() - (brandLogoSize * 0.5f).toPx()
                             IntOffset(x.roundToInt(), y.roundToInt())
                         }
