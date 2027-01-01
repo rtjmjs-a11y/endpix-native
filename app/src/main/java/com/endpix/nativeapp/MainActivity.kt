@@ -2947,7 +2947,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     x = it.x, y = it.y, w = it.w, h = it.h,
                     cols = it.cols, rows = it.rows,
                     atlasCols = it.atlasCols, atlasRow = it.atlasRow,
-                    external = it.base64, base64 = it.base64,
+                    external = it.external || it.base64, base64 = it.base64,
+                    tsx = it.tsx, tsxCols = it.tsxCols, tsxRows = it.tsxRows,
+                    image = it.image, trans = it.trans,
+                    srcMargin = it.srcMargin, srcSpacing = it.srcSpacing,
                 )
             }.ifEmpty {
                 listOf(hub.defaultTilesetBlock(lv.atlas.width, lv.atlas.height, lv.cols, lv.rows))
@@ -2959,6 +2962,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         hub.setTilePropsJson(lv.tilePropsJson)
         // 用户自定义地块属性(模板元数据), 随标签持久化
         hub.setCustomTilePropsJson(lv.customTilePropsJson)
+        // 导出的 Units 单位地块池(模板 TMX 元数据), 恢复单位地块槽位
+        hub.setUnitPoolJson(lv.unitPoolJson)
         val autoMeta = com.endpix.nativeapp.ui.TilesetAutoMeta.fromJson(lv.autoJson)
         if (!autoMeta.isEmpty) {
             android.widget.Toast.makeText(this, i18n(
@@ -2984,6 +2989,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val lay = layerData[i]
                     nativeMapLayerOp(0, i, if (lay.visible) 1 else 0)
                     if (lay.name.isNotBlank()) nativeMapLayerName(i, lay.name)
+                    if (lay.opacity < 0.999f) nativeMapLayerOpacity(i, lay.opacity)
                     nativeMapSetGrid(i, lay.ids)
                 }
                 // 地图对象层(Triggers 等): 追加为触发器层(类型 1)并导入对象/属性
@@ -2995,6 +3001,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         nativeMapLayerAdd(1)
                         if (tl.name.isNotBlank()) nativeMapLayerName(li, tl.name)
                         nativeMapLayerOp(0, li, if (tl.visible) 1 else 0)
+                        if (tl.opacity < 0.999f) nativeMapLayerOpacity(li, tl.opacity)
                         for (o in tl.objects) {
                             nativeMapObjectAdd(li, o.x, o.y, o.w, o.h, o.name, o.type, o.props)
                         }
@@ -3014,7 +3021,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "m_${System.currentTimeMillis()}_" +
                             "${com.endpix.nativeapp.ui.MapTemplateFiles.safeName(templateName)}.tmx")
                     tplOk = try { nativeMapExportTmx(tf.absolutePath) } catch (_: Throwable) { false }
-                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson, lv.tilePropsJson, lv.customTilePropsJson)
+                    if (tplOk) patchTmxBlocksMeta(tf, blocksJson, lv.tilePropsJson, lv.customTilePropsJson,
+                        lv.unitPoolJson, 0, 0)
                     if (!tplOk) try { tf.delete() } catch (_: Throwable) { }
                 }
                 runOnUiThread {
@@ -3613,9 +3621,50 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
      *  - endpix_tileprops: 原版 TSX 地块属性(tileId -> [[name,value],...], 仅保留用到的地块);
      *  - endpix_custom_tileprops: 用户自定义地块属性(仅保留用到的地块).
      */
+    /** 导出前在主线程抓取地图图层类型/触发器对象快照, 供 TMX 写入 objectgroup. */
+    private fun captureMapTriggerSnapshot(): String {
+        val lp = try { nativeMapLayerProps() ?: "" } catch (_: Throwable) { "" }
+        val objs = try { nativeMapObjects() ?: "" } catch (_: Throwable) { "" }
+        return lp + "\u0000" + objs
+    }
+
+    private fun mapExportGameApk(): java.io.File? {
+        val cands = ArrayList<java.io.File>()
+        try { com.endpix.nativeapp.ui.GameApkCache.latest(this)?.let { cands.add(it) } } catch (_: Throwable) { }
+        com.endpix.nativeapp.ui.RwImport.apk?.let { cands.add(it) }
+        try { cands.add(java.io.File(cacheDir, "rw_game.apk")) } catch (_: Throwable) { }
+        return cands.firstOrNull {
+            it.isFile && it.length() > 0L && com.endpix.nativeapp.ui.RwImport.hasTilesets(it)
+        }
+    }
+
+    /**
+     * pn695 地图 TMX 导出后处理:
+     *  - 原版地块集挂 <tileset source="xxx.tsx"/> / 原版内联 <image>, 不塞进 Base64;
+     *  - Base64/外置地块集(含 Unit 池)单独内嵌 embedded_png;
+     *  - 注入 endpix_blocks(恢复分块)/tileprops/custom_tileprops/upools 元数据, 保证导出后可重开还原.
+     * 分流失败时回退旧版单图集精简逻辑.
+     */
     private fun patchTmxBlocksMeta(f: java.io.File, blocksJson: String,
                                    tilePropsJson: String = "",
-                                   customTilePropsJson: String = ""): Boolean {
+                                   customTilePropsJson: String = "",
+                                   unitPoolJson: String = "",
+                                   margin: Int = 0, spacing: Int = 0,
+                                   triggerSnapshot: String = ""): Boolean {
+        try {
+            val blocks = com.endpix.nativeapp.ui.MapHub.parseBlocksJson(blocksJson)
+            if (com.endpix.nativeapp.ui.TmxExportSplitter.rewrite(
+                    f, blocks, tilePropsJson, customTilePropsJson, unitPoolJson,
+                    mapExportGameApk(), margin, spacing, triggerSnapshot
+                )
+            ) return true
+        } catch (_: Throwable) { }
+        return patchTmxBlocksMetaLegacy(f, blocksJson, tilePropsJson, customTilePropsJson)
+    }
+
+    private fun patchTmxBlocksMetaLegacy(f: java.io.File, blocksJson: String,
+                                         tilePropsJson: String = "",
+                                         customTilePropsJson: String = ""): Boolean {
         return try {
             if (!f.isFile) return true
             var s = f.readText(Charsets.UTF_8)
@@ -3865,9 +3914,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
         val customTilePropsJson = hub.currentCustomTilePropsJson()
+        val unitPoolJson = hub.activeTab()?.unitPoolJson.orEmpty()
+        val exportMargin = hub.tsMargin
+        val exportSpacing = hub.tsSpacing
+        val triggerSnap = captureMapTriggerSnapshot()
         Thread {
             val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
-            if (ok) patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson)
+            if (ok) patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson,
+                unitPoolJson, exportMargin, exportSpacing, triggerSnap)
             if (!ok) try { f.delete() } catch (_: Throwable) { }
             runOnUiThread {
                 if (ok) com.endpix.nativeapp.ui.RwImport.bump()
@@ -4529,6 +4583,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val blocksJson = hub.currentBlocksJson()
         val tilePropsJson = hub.currentTilePropsJson()
         val customTilePropsJson = hub.currentCustomTilePropsJson()
+        val unitPoolJson = hub.activeTab()?.unitPoolJson.orEmpty()
+        val exportMargin = hub.tsMargin
+        val exportSpacing = hub.tsSpacing
+        val triggerSnap = captureMapTriggerSnapshot()
         eh.busy = true
         mapSaveActive()
         Thread {
@@ -4546,7 +4604,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val f = java.io.File(dir, "$name.tmx")
                     val ok = try { nativeMapExportTmx(f.absolutePath) } catch (_: Throwable) { false }
                     if (!ok) throw IllegalStateException(i18n("TMX 导出失败"))
-                    patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson)
+                    patchTmxBlocksMeta(f, blocksJson, tilePropsJson, customTilePropsJson,
+                        unitPoolJson, exportMargin, exportSpacing, triggerSnap)
                     outFiles.add(f)
                 }
                 if (incMini) {

@@ -91,6 +91,16 @@ data class MapTilesetBlock(
     val external: Boolean = false,
     /** 来自 Base64 导入(可在地块集总览用「画布编辑」打开编辑, 并在画布重新导入回地图). */
     val base64: Boolean = false,
+    /** 原版 TSX 相对路径(相对 game APK 的 assets/tilesets/, 如 terrain/Dirt.tsx); 非空=导出时挂 TSX 引用. */
+    val tsx: String = "",
+    /** TSX 自然网格列/行(用于导出把本地砖块坐标映射到 TSX 局部 id). */
+    val tsxCols: Int = 0,
+    val tsxRows: Int = 0,
+    /** 原版 TMX 内联 tileset 的图片源路径/trans(无匹配 TSX 时导出保留原版内联引用, 不内嵌图片). */
+    val image: String = "",
+    val trans: String = "",
+    val srcMargin: Int = 0,
+    val srcSpacing: Int = 0,
 )
 
 /** 当前块是否可作为 Base64 画布编辑对象(新数据直接标记, 旧数据按常见名称推断). */
@@ -2001,6 +2011,14 @@ object MapHub {
         saveNow()
     }
 
+    /** 恢复导出的单位地块池元数据(行/列布局按重新导入后的图集换算). */
+    fun setUnitPoolJson(raw: String?) {
+        val tab = activeTab() ?: return
+        tab.unitPoolJson = raw.orEmpty()
+        unitPoolsRev++
+        saveNow()
+    }
+
     /** 当前地图全部单位地块池占用的 tileId(1-based, 按当前图集列数计算). */
     fun unitPoolIds(): IntArray {
         val pools = unitPools()
@@ -3380,6 +3398,17 @@ object MapHub {
                 put("atlasCols", b.atlasCols); put("atlasRow", b.atlasRow)
                 if (b.external) put("ext", true)
                 if (b.isBase64Block) put("b64", true)
+                if (b.tsx.isNotBlank()) {
+                    put("tsx", b.tsx)
+                    if (b.tsxCols > 0) put("tsxCols", b.tsxCols)
+                    if (b.tsxRows > 0) put("tsxRows", b.tsxRows)
+                }
+                if (b.image.isNotBlank()) {
+                    put("img", b.image)
+                    if (b.trans.isNotBlank()) put("trans", b.trans)
+                    if (b.srcMargin != 0) put("imgMargin", b.srcMargin)
+                    if (b.srcSpacing != 0) put("imgSpacing", b.srcSpacing)
+                }
             })
         }
         return arr.toString()
@@ -3414,6 +3443,13 @@ object MapHub {
                     w = w, h = h, cols = cols, rows = rows,
                     atlasCols = atlasCols, atlasRow = j.optInt("atlasRow", 0),
                     external = ext || b64, base64 = b64,
+                    tsx = j.optString("tsx", ""),
+                    tsxCols = j.optInt("tsxCols", 0),
+                    tsxRows = j.optInt("tsxRows", 0),
+                    image = j.optString("img", ""),
+                    trans = j.optString("trans", ""),
+                    srcMargin = j.optInt("imgMargin", 0),
+                    srcSpacing = j.optInt("imgSpacing", 0),
                 ))
             }
             out

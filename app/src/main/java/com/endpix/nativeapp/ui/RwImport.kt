@@ -64,6 +64,17 @@ data class RwTilesetBlock(
     val atlasRow: Int,
     // 来自 Base64 地块集(TMX embedded_png / endpix_blocks b64 标记)
     val base64: Boolean = false,
+    // 外置/Base64 标记(原样恢复, 旧数据 external = base64)
+    val external: Boolean = false,
+    // 原版 TSX 来源(相对 assets/tilesets/); 导出时挂 <tileset source="..."/>
+    val tsx: String = "",
+    val tsxCols: Int = 0,
+    val tsxRows: Int = 0,
+    // 原版内联 tileset 图集源(无匹配 TSX 时保留内联 <image>)
+    val image: String = "",
+    val trans: String = "",
+    val srcMargin: Int = 0,
+    val srcSpacing: Int = 0,
 )
 
 data class RwLevelData(
@@ -86,10 +97,24 @@ data class RwLevelData(
     val customTilePropsJson: String = "",
     // TMX objectgroup(Triggers 等)转成的触发器层(含对象/属性)
     val triggerLayers: List<RwTriggerLayerData> = emptyList(),
+    // 导出的 Endpix Units 单位地块池元数据(JSON: [{row,cols,rows}], 已换算到重新导入后的图集布局)
+    val unitPoolJson: String = "",
 )
 
 /** 地图引用了原版地块集（TSX/PNG 在游戏安装包里），但当前没有可用的原版安装包样品. */
 class GameApkRequiredException(message: String) : IllegalStateException(message)
+
+/** game APK 里一张原版 TSX 的轻量索引(导出/导入匹配用, 不解码整张图集). */
+data class TsxRefInfo(
+    val sourcePath: String,   // 相对 assets/tilesets/ 的 .tsx 路径
+    val name: String,         // TSX <tileset name>
+    val imageBase: String,    // 图片文件名(小写)
+    val trans: String,        // 透明键控色(规范化)
+    val tw: Int, val th: Int,
+    val margin: Int, val spacing: Int,
+    val cols: Int, val rows: Int,
+    val imagePath: String = "", // TSX <image source> 原路径(供旧内联块回退引用)
+)
 
 /**
  * Rusted Warfare 地图导入: 游戏里地图是 Tiled TMX + 多图集(terrain/ridges/units)。
@@ -225,6 +250,15 @@ object RwImport {
             "APK Rusted Warfare asli diperlukan untuk membaca tileset. Pencarian otomatis tidak menemukan; tambahkan APK secara manual atau cari lagi.",
             "Для чтения наборов плиток требуется оригинальный APK Rusted Warfare. Автопоиск не нашёл его; добавьте APK вручную или повторите поиск."
         )
+        var tsxIdxCache: List<TsxRefInfo>? = null
+        fun tsxIdxNow(): List<TsxRefInfo> {
+            var v = tsxIdxCache
+            if (v == null) {
+                v = loadTsxIndex(apk, fallbackApk())
+                tsxIdxCache = v
+            }
+            return v
+        }
 
         // 地图 gid -> 图集块/局部坐标
         val tsList = ArrayList<TsDef>()
@@ -348,13 +382,6 @@ object RwImport {
         if (flips > 0) warnings.add(
             i18n("$flips 个翻转地块按未翻转导入", "$flips flipped tiles imported unflipped",
                 "$flips ubin terbalik diimpor tanpa dibalik", "$flips перевернутые плитки импортированы в неперевернутом виде"))
-        rawLayers.forEach {
-            if (it.opacity < 0.99f) warnings.add(
-                i18n("层 ${it.name} 不透明度 ${(it.opacity * 100).toInt()}% 已忽略",
-                    "Layer ${it.name} opacity ${(it.opacity * 100).toInt()}% ignored",
-                    "Opasitas lapisan ${it.name} ${(it.opacity * 100).toInt()}% diabaikan", "Слой ${it.name} непрозрачность ${(it.opacity * 100).toInt()}% i игнорируется"))
-        }
-
         // 打开地图时加载 TMX 里声明的全部地块集与全部地块(包括内置地块集与 units 单位地块集):
         // 不再按图层用到的 gid 精简, 未摆放到地图上的瓦片/单位也能在编辑器里直接选用.
 
@@ -381,7 +408,31 @@ object RwImport {
                        else ((src.width - 2 * ts.margin + ts.spacing) / (tileW + ts.spacing)).coerceAtLeast(1)
             val rows = if (ts.tilecount > 0 && cols > 0) ((ts.tilecount + cols - 1) / cols)
                        else ((src.height - 2 * ts.margin + ts.spacing) / (tileH + ts.spacing)).coerceAtLeast(1)
-            blocks.add(Block(ts, src, cols, rows, totalRows))
+            var srcTsx = ts.sourcePath
+            var tsxCols = 0
+            var tsxRows = 0
+            var srcImage = ""
+            var srcTrans = ""
+            var srcMargin = 0
+            var srcSpacing = 0
+            if (srcTsx.isNotBlank()) {
+                tsxCols = cols
+                tsxRows = rows
+            } else if (ts.embedded == null && ts.image.isNotBlank()) {
+                val hit = matchTsxForInline(ts, cols, rows, tsxIdxNow())
+                if (hit != null) {
+                    srcTsx = hit.sourcePath
+                    tsxCols = hit.cols
+                    tsxRows = hit.rows
+                } else {
+                    srcImage = ts.image
+                    srcTrans = ts.trans
+                    srcMargin = ts.margin
+                    srcSpacing = ts.spacing
+                }
+            }
+            blocks.add(Block(ts, src, cols, rows, totalRows, srcTsx, tsxCols, tsxRows,
+                srcImage, srcTrans, srcMargin, srcSpacing))
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
@@ -413,6 +464,10 @@ object RwImport {
                 atlasCols = atlasCols,
                 atlasRow = b.blockRow,
                 base64 = b.ts.embedded != null,
+                external = b.ts.embedded != null,
+                tsx = b.tsx, tsxCols = b.tsxCols, tsxRows = b.tsxRows,
+                image = b.image, trans = b.trans,
+                srcMargin = b.srcMargin, srcSpacing = b.srcSpacing,
             )
         }
         val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
@@ -471,22 +526,40 @@ object RwImport {
             } catch (_: Throwable) { com.endpix.nativeapp.ui.TilesetAutoMeta() }
         }
         val autoJson = com.endpix.nativeapp.ui.TilesetAutoMeta.merge(autoMetas).toJson()
+        // 导出的 endpix 元数据里的 tileId 是 TMX 导出 gid(按各 tileset firstgid 编号),
+        // 这里统一经 gidMap 换算到重新拼接后的图集 tileId. 旧版单图集导出 firstgid=1 时 gidMap 为恒等映射.
+        fun remapMetaProps(ps: Map<Int, List<TsTileProp>>): Map<Int, List<TsTileProp>> {
+            if (ps.isEmpty()) return ps
+            val out = LinkedHashMap<Int, List<TsTileProp>>()
+            for ((rawId, list) in ps) {
+                val base = rawId and 0x1FFFFFFF
+                val mapped = if (base in 1..maxGid) gidMap[base] else 0
+                if (mapped > 0 && list.isNotEmpty()) out[mapped] = list
+            }
+            return out
+        }
         // 原版 TSX 地块属性: 模板 TMX 的 endpix_tileprops 元数据优先, 否则逐块解析源 TSX 的 <tile><properties>
         val metaTileProps = TileTsProps.parseMetaProperty(xml)
         val tilePropsJson = if (metaTileProps != null) {
-            TileTsProps.toJson(metaTileProps)
+            TileTsProps.toJson(remapMetaProps(metaTileProps))
         } else {
             tilePropsFromBlocks(blocks, atlasCols)
         }
         // 用户自定义地块属性(模板元数据; 原始 TSX 属性仍保持只读)
         val metaCustomProps = TileTsProps.parseMetaProperty(xml, TileTsProps.CUSTOM_META_PROPERTY)
-        val customTilePropsJson = if (metaCustomProps != null) TileTsProps.toJson(metaCustomProps) else ""
+        val customTilePropsJson = if (metaCustomProps != null) {
+            TileTsProps.toJson(remapMetaProps(metaCustomProps))
+        } else ""
         // 地图模板自带的分块元数据(exportTmx 后写入的 endpix_blocks): 重开模板时恢复源地块集分块
         val finalBlocks = parseEndpixBlocks(xml, atlasW, atlasH) ?: rwBlocks
+        // 导出的 Units 单位地块池(JSON 已是重新拼接后的图集坐标)
+        val unitPoolJson = parseUpoolsMeta(xml, atlasCols, totalRows)
         return RwLevelData(
-            entry.name, mapW, mapH, tileW, tileH, layers, atlas,
-            atlasCols, totalRows, warnings, finalBlocks, autoJson, tilePropsJson,
-            customTilePropsJson, triggerLayers,
+            name = entry.name, wTiles = mapW, hTiles = mapH, tileW = tileW, tileH = tileH,
+            layers = layers, atlas = atlas, cols = atlasCols, rows = totalRows,
+            warnings = warnings, blocks = finalBlocks, autoJson = autoJson,
+            tilePropsJson = tilePropsJson, customTilePropsJson = customTilePropsJson,
+            triggerLayers = triggerLayers, unitPoolJson = unitPoolJson,
         )
     }
 
@@ -556,6 +629,7 @@ object RwImport {
                     ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
                     text,
                     embeddedPng(text),
+                    p.removePrefix("assets/tilesets/"),
                 ))
             }
         }
@@ -583,7 +657,8 @@ object RwImport {
                        else ((src.width - 2 * ts.margin + ts.spacing) / (tileW + ts.spacing)).coerceAtLeast(1)
             val rows = if (ts.tilecount > 0 && cols > 0) ((ts.tilecount + cols - 1) / cols)
                        else ((src.height - 2 * ts.margin + ts.spacing) / (tileH + ts.spacing)).coerceAtLeast(1)
-            blocks.add(Block(ts, src, cols, rows, totalRows))
+            blocks.add(Block(ts, src, cols, rows, totalRows,
+                tsx = ts.sourcePath, tsxCols = cols, tsxRows = rows))
             totalRows += rows
             if (cols > atlasCols) atlasCols = cols
         }
@@ -608,6 +683,7 @@ object RwImport {
                 rows = b.rows,
                 atlasCols = atlasCols,
                 atlasRow = b.blockRow,
+                tsx = b.tsx, tsxCols = b.tsxCols, tsxRows = b.tsxRows,
             )
         }
         val atlas = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.ARGB_8888)
@@ -656,7 +732,194 @@ object RwImport {
         // 部分 RW 地图作者把图集 PNG 以 base64 内嵌在 TMX/TSX 里
         // (<property name="embedded_png">…</property>), 不依赖外部文件.
         val embedded: ByteArray? = null,
+        // 外部 TSX 相对路径(相对 assets/tilesets/); 空=TMX 内联 tileset
+        val sourcePath: String = "",
     )
+
+    private val tsxIndexCache = object : LinkedHashMap<String, List<TsxRefInfo>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<TsxRefInfo>>?): Boolean =
+            size > 8
+    }
+
+    private fun normTrans(s: String): String {
+        val t = s.trim().lowercase(java.util.Locale.ROOT)
+        return when {
+            t.isEmpty() -> ""
+            t.startsWith("0x") -> t.substring(2)
+            else -> t
+        }
+    }
+
+    private fun normalizeTsxPath(src: String): String {
+        var v = src.trim().replace('\\', '/')
+        while (v.startsWith("./")) v = v.substring(2)
+        val marker = "assets/tilesets/"
+        val idx = v.indexOf(marker)
+        if (idx >= 0) v = v.substring(idx + marker.length)
+        v = v.trimStart('/')
+        return v
+    }
+
+    /**
+     * 读取 zip/apk 内所有 assets/tilesets 下的 .tsx 轻量索引(名称/图片文件名/Tile 网格).
+     * 只读 PNG 头部尺寸, 不解码整张图集; 按文件路径+大小+时间缓存.
+     */
+    fun loadTsxIndex(vararg files: File?): List<TsxRefInfo> {
+        val merged = LinkedHashMap<String, TsxRefInfo>()
+        for (f in files) {
+            if (f == null || !f.isFile || f.length() <= 0L) continue
+            val key = try { f.canonicalPath + "|" + f.length() + "|" + f.lastModified() } catch (_: Throwable) {
+                f.absolutePath + "|" + f.length() + "|" + f.lastModified()
+            }
+            val list = synchronized(tsxIndexCache) {
+                tsxIndexCache[key] ?: try { readTsxIndexFromZip(f) } catch (_: Throwable) { emptyList() }
+                    .also { tsxIndexCache[key] = it }
+            }
+            for (e in list) if (!merged.containsKey(e.sourcePath)) merged[e.sourcePath] = e
+        }
+        return merged.values.sortedBy { it.sourcePath }
+    }
+
+    private fun readTsxIndexFromZip(f: File): List<TsxRefInfo> {
+        val out = ArrayList<TsxRefInfo>()
+        ZipFile(f).use { zip ->
+            val names = ArrayList<String>()
+            val byLower = HashMap<String, java.util.zip.ZipEntry>()
+            val en = zip.entries()
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (e.isDirectory) continue
+                byLower[e.name.lowercase(java.util.Locale.ROOT)] = e
+                if (e.name.startsWith("assets/tilesets/") && e.name.endsWith(".tsx", true)) {
+                    names.add(e.name)
+                }
+            }
+            names.sort()
+            for (p in names) {
+                val e = byLower[p.lowercase(java.util.Locale.ROOT)] ?: continue
+                val text = try {
+                    zip.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
+                } catch (_: Throwable) { continue }
+                val tag = Regex("<tileset\\b[^>]*>").find(text)?.value ?: continue
+                val a = attrs(tag)
+                val imgTag = Regex("<image\\b[^>]*>").find(text)?.value ?: ""
+                val ia = attrs(imgTag)
+                val imgSrc = ia["source"] ?: ""
+                val base = imgSrc.replace('\\', '/').substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+                // 以实际图片像素尺寸为准(与 loadLevel 拼接时一致; 个别 TSX 的 <image width/height> 是旧值)
+                var iw = 0
+                var ih = 0
+                if (imgSrc.isNotBlank()) {
+                    val cands = ArrayList<String>()
+                    val tsxDir = p.substringBeforeLast('/', "")
+                    if (tsxDir.isNotEmpty()) {
+                        val rel = normalizeRelPath("$tsxDir/$imgSrc")
+                        if (rel.isNotEmpty()) cands.add(rel.lowercase(java.util.Locale.ROOT))
+                    }
+                    cands.add(("assets/tilesets/bitmaps/$base").lowercase(java.util.Locale.ROOT))
+                    cands.add(("assets/tilesets/$imgSrc").lowercase(java.util.Locale.ROOT))
+                    val imgEntry = cands.firstNotNullOfOrNull { byLower[it] }
+                        ?: byLower.entries.firstOrNull { it.key.substringAfterLast('/') == base }?.value
+                    if (imgEntry != null) {
+                        try {
+                            val bb = zip.getInputStream(imgEntry).use { it.readBytes() }
+                            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bb, 0, bb.size, o)
+                            if (o.outWidth > 0) iw = o.outWidth
+                            if (o.outHeight > 0) ih = o.outHeight
+                        } catch (_: Throwable) { }
+                    }
+                }
+                if (iw <= 0 || ih <= 0) {
+                    iw = ia["width"]?.toIntOrNull() ?: 0
+                    ih = ia["height"]?.toIntOrNull() ?: 0
+                }
+                val tw = a["tilewidth"]?.toIntOrNull() ?: 20
+                val th = a["tileheight"]?.toIntOrNull() ?: 20
+                val margin = a["margin"]?.toIntOrNull() ?: 0
+                val spacing = a["spacing"]?.toIntOrNull() ?: 0
+                val columns = a["columns"]?.toIntOrNull() ?: 0
+                val tilecount = a["tilecount"]?.toIntOrNull() ?: 0
+                val cols = if (columns > 0) columns
+                    else if (iw > 0) ((iw - 2 * margin + spacing) / (tw + spacing)).coerceAtLeast(1)
+                    else 0
+                val rows = if (tilecount > 0 && cols > 0) ((tilecount + cols - 1) / cols)
+                    else if (ih > 0) ((ih - 2 * margin + spacing) / (th + spacing)).coerceAtLeast(1)
+                    else 0
+                if (cols <= 0 || rows <= 0) continue
+                out.add(TsxRefInfo(
+                    sourcePath = p.removePrefix("assets/tilesets/"),
+                    name = a["name"] ?: p.substringAfterLast('/').removeSuffix(".tsx"),
+                    imageBase = base, trans = normTrans(ia["trans"] ?: ""),
+                    tw = tw, th = th, margin = margin, spacing = spacing,
+                    cols = cols, rows = rows, imagePath = imgSrc,
+                ))
+            }
+        }
+        return out
+    }
+
+    private fun normalizeRelPath(path: String): String {
+        val out = ArrayList<String>()
+        for (part in path.replace('\\', '/').split('/')) {
+            when (part) {
+                "", "." -> {}
+                ".." -> if (out.isNotEmpty()) out.removeAt(out.size - 1)
+                else -> out.add(part)
+            }
+        }
+        return out.joinToString("/")
+    }
+
+    /** 内联原版 tileset 匹配 game APK 里的 TSX: 同图片文件/同 tile 规格/网格能容纳当前块. */
+    private fun matchTsxForInline(ts: TsDef, cols: Int, rows: Int, idx: List<TsxRefInfo>): TsxRefInfo? {
+        if (ts.image.isBlank() || ts.embedded != null) return null
+        val base = ts.image.replace('\\', '/').substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+        val tr = normTrans(ts.trans)
+        val name = ts.name.trim()
+        val cands = idx.filter {
+            it.imageBase.equals(base, true) && it.tw == ts.tw && it.th == ts.th &&
+                it.margin == ts.margin && it.spacing == ts.spacing &&
+                it.trans == tr && it.cols >= cols && it.rows >= rows
+        }
+        if (cands.isEmpty()) return null
+        return cands.sortedWith(compareBy(
+            { if (it.name.trim().equals(name, true)) 0 else 1 },
+            { if (it.cols == cols && it.rows == rows) 0 else 1 },
+            { it.cols * it.rows },
+            { it.sourcePath },
+        )).first()
+    }
+
+    private fun parseMetaRaw(xml: String, name: String): String? {
+        val m = Regex("(?s)<property\\b[^>]*name=\"" + Regex.escape(name) +
+            "\"[^>]*?(?:/>|>(.*?)</property>)").find(xml) ?: return null
+        val a = attrs(m.groupValues[0])
+        val raw = a["value"] ?: m.groupValues.getOrNull(1).orEmpty()
+        val text = TileTsProps.unescapeXml(raw).trim()
+        return text.ifEmpty { null }
+    }
+
+    /** 校验导出的 Units 单位地块池元数据(JSON: [{row,cols,rows}])在当前图集布局内. */
+    private fun parseUpoolsMeta(xml: String, atlasCols: Int, totalRows: Int): String {
+        val raw = parseMetaRaw(xml, "endpix_upools") ?: return ""
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val out = org.json.JSONArray()
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                val row = j.optInt("row", -1)
+                val cols = j.optInt("cols", 0)
+                val rows = j.optInt("rows", 0)
+                if (row < 0 || cols <= 0 || rows <= 0) continue
+                if (row + rows > totalRows || cols > atlasCols) continue
+                out.put(org.json.JSONObject().apply {
+                    put("row", row); put("cols", cols); put("rows", rows)
+                })
+            }
+            if (out.length() == 0) "" else out.toString()
+        } catch (_: Throwable) { "" }
+    }
 
     /**
      * 地图模板的源地块集分块元数据: 导出模板时把分块 JSON 写进 TMX 的
@@ -686,7 +949,10 @@ object RwImport {
             RwTilesetBlock(
                 name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
                 cols = it.cols, rows = it.rows, atlasCols = it.atlasCols, atlasRow = it.atlasRow,
-                base64 = it.isBase64Block,
+                base64 = it.base64 || it.isBase64Block, external = it.external || it.base64,
+                tsx = it.tsx, tsxCols = it.tsxCols, tsxRows = it.tsxRows,
+                image = it.image, trans = it.trans,
+                srcMargin = it.srcMargin, srcSpacing = it.srcSpacing,
             )
         }
     }
@@ -827,7 +1093,10 @@ object RwImport {
                             name = it.name, x = it.x, y = it.y, w = it.w, h = it.h,
                             cols = it.cols, rows = it.rows,
                             atlasCols = it.atlasCols, atlasRow = it.atlasRow,
-                            external = it.base64, base64 = it.base64,
+                            external = it.external || it.base64, base64 = it.base64,
+                            tsx = it.tsx, tsxCols = it.tsxCols, tsxRows = it.tsxRows,
+                            image = it.image, trans = it.trans,
+                            srcMargin = it.srcMargin, srcSpacing = it.srcSpacing,
                         )
                     }
                     return Pair(lv.tilePropsJson, blocks)
@@ -839,7 +1108,11 @@ object RwImport {
         return null
     }
 
-    private class Block(val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int)
+    private class Block(
+        val ts: TsDef, val bmp: Bitmap, val cols: Int, val rows: Int, val blockRow: Int,
+        val tsx: String = "", val tsxCols: Int = 0, val tsxRows: Int = 0,
+        val image: String = "", val trans: String = "", val srcMargin: Int = 0, val srcSpacing: Int = 0,
+    )
 
     /** 在 zip/apk 中按主路径或同名文件读取条目; 读不到返回 null. */
     private fun readZipEntryBytes(zipFile: File, primary: String, baseName: String = ""): ByteArray? {
@@ -880,6 +1153,7 @@ object RwImport {
             ia["width"]?.toIntOrNull() ?: 0, ia["height"]?.toIntOrNull() ?: 0,
             text,
             embeddedPng(text),
+            normalizeTsxPath(source),
         )
     }
 
