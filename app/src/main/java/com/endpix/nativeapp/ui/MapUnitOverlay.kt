@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
  *
  * Compose 这里只负责:
  * 1. 低频查询单位地块 (每 120ms / 撤销重做后立即同步查询), 变化时把精灵纹理和实例列表推给原生;
- * 2. 画多格单位左上角的队伍 id 小徽标 + 幽灵拖动时的 x/y 位置标签(纯文字, 少量绘制).
+ * 2. 画幽灵拖动时的 x/y 位置标签(纯文字, 少量绘制).
  *
  * 视口变换与 MapMarqueeOverlay / MapGroundFlashOverlay 一致:
  *   屏幕坐标 = (地图像素 - pan) * zoom + inset.
@@ -226,7 +226,6 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         ghost = loaded
     }
 
-    val badgePaints = remember { RwTeamBadgePaints() }
     val labelText = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.LEFT
@@ -256,23 +255,6 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
 
         fun cellLeftOf(tx: Int): Float = (tx * f.tileW - panX) * zoom + inL
         fun cellTopOf(ty: Int): Float = (ty * f.tileH - panY) * zoom + inT
-
-        // 多格单位: 队伍 id 徽标(左上角小圆/胶囊). 单格单位不画徽标(保留右下三角队伍色).
-        for (it in f.items) {
-            if (isSingleCellFootprint(it.footprint)) continue
-            if (!RwUnitCatalog.isValidTeam(it.team)) continue
-            val cellLeft = cellLeftOf(it.tx)
-            val cellTop = cellTopOf(it.ty)
-            val r = (min(cellW, cellH) * 0.16f).coerceIn(1.5f, 6f)
-            drawTeamBadge(
-                nc,
-                cellLeft + r + strokePx * 0.5f,
-                cellTop + r + strokePx * 0.5f,
-                r,
-                it.team,
-                badgePaints
-            )
-        }
 
         // 幽灵拖动位置标签: 按住拖动时显示"x=.. y=.."; 默认在精灵上方, 放不下改放下方, 夹在视口内
         if (MapHub.unitGhostActive && MapHub.unitGhostDragging) {

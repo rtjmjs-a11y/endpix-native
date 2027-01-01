@@ -376,7 +376,7 @@ static void uploadAtlas(MapDoc& doc, GLuint* tex, int* wOut, int* hOut, uint32_t
     MAP_LOGI("map atlas %dx%d", w, h);
 }
 
-// 单位叠层: 精灵 + 占用标识/幽灵全部用地图同一套相机矩阵在同一 GL 帧画出,
+// 单位叠层: 精灵 + 精简占用标识(单格=细队伍色格框; 多格=占地格纯色填充)与地图同一 GL 帧绘制,
 // 缩放/平移/铺地块时与地图同步, 不再依赖 Compose 叠层异步刷新(避免错帧闪烁).
 void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     if (unitInsts_.empty() || v.zoom <= 1e-4f) return;
@@ -384,14 +384,10 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
     const float zoom = v.zoom;
     const float dpPx = unitDpPx_ > 0.1f ? unitDpPx_ : 2.625f;
     const float strokePx = dpPx;
-    const float ghostStrokePx = 1.5f * dpPx;
 
-    // 分阶段批次: 阶段顺序即绘制顺序(同阶段内按颜色合批), 保证描边压在填充之上.
-    constexpr int U_STAGES = 7;
-    constexpr int O_STAGES = 11;
     using StageMap = std::unordered_map<uint32_t, std::vector<float>>;
-    std::array<StageMap, U_STAGES> under;
-    std::array<StageMap, O_STAGES> over;
+    StageMap fill;   // 多格单位/建筑占地纯色填充(精灵下方)
+    StageMap frame;  // 单格单位细格框(精灵上方)
 
     auto pack = [](float r, float g, float b, float a) -> uint32_t {
         auto q = [](float x) -> uint32_t {
@@ -405,26 +401,6 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         auto& o = m[c];
         o.insert(o.end(), {x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1});
     };
-    auto addTri = [](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1, float x2, float y2) {
-        auto& o = m[c];
-        o.insert(o.end(), {x0, y0, x1, y1, x2, y2});
-    };
-    auto addLine = [](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
-                      float widthWorld, bool squareCap) {
-        const float dx = x1 - x0, dy = y1 - y0;
-        const float len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1e-6f || widthWorld <= 0.f) return;
-        const float ux = dx / len, uy = dy / len;
-        const float hw = widthWorld * 0.5f;
-        const float px = -uy * hw, py = ux * hw;
-        float ax = x0, ay = y0, bx = x1, by = y1;
-        if (squareCap) { ax -= ux * hw; ay -= uy * hw; bx += ux * hw; by += uy * hw; }
-        auto& o = m[c];
-        o.insert(o.end(), {
-            ax + px, ay + py, bx + px, by + py, bx - px, by - py,
-            ax + px, ay + py, bx - px, by - py, ax - px, ay - py
-        });
-    };
     auto addRectStroke = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
                              float swScreen, float z) {
         const float t = swScreen / z * 0.5f;
@@ -434,31 +410,11 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         addQuad(m, c, x0 - t, y0 - t, x0 + t, y1 + t);
         addQuad(m, c, x1 - t, y0 - t, x1 + t, y1 + t);
     };
-    auto addDashedLine = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
-                             float widthWorld, float dashLen) {
-        const float dx = x1 - x0, dy = y1 - y0;
-        const float len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1e-6f || dashLen <= 1e-5f) return;
-        const float ux = dx / len, uy = dy / len;
-        for (float s = 0.f; s < len; s += dashLen * 2.f) {
-            const float e = std::min(len, s + dashLen);
-            addLine(m, c, x0 + ux * s, y0 + uy * s, x0 + ux * e, y0 + uy * e, widthWorld, false);
-        }
-    };
-    auto addDashedRect = [&](StageMap& m, uint32_t c, float x0, float y0, float x1, float y1,
-                             float widthWorld, float dashLen) {
-        addDashedLine(m, c, x0, y0, x1, y0, widthWorld, dashLen);
-        addDashedLine(m, c, x1, y0, x1, y1, widthWorld, dashLen);
-        addDashedLine(m, c, x1, y1, x0, y1, widthWorld, dashLen);
-        addDashedLine(m, c, x0, y1, x0, y0, widthWorld, dashLen);
-    };
 
     for (const auto& u : unitInsts_) {
         if (u.tileW <= 0 || u.tileH <= 0) continue;
         const bool single = (u.flags & MU_SINGLE) != 0;
         const bool strong = (u.flags & MU_STRONG) != 0;
-        const bool showVolume = (u.flags & MU_VOLUME) != 0;
-        const bool isGhost = (u.flags & MU_GHOST) != 0;
         const uint32_t team = u.teamColor;
         const float tr = ((team >> 16) & 255u) / 255.f;
         const float tg = ((team >> 8) & 255u) / 255.f;
@@ -467,210 +423,67 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         auto blk = [&](float a) { return pack(0.f, 0.f, 0.f, a); };
         const float cellX = u.cellX, cellY = u.cellY;
         const float tw = (float)u.tileW, th = (float)u.tileH;
-        const float cellWscr = tw * zoom, cellHscr = th * zoom;
-        const float base = std::min(cellWscr, cellHscr);
-
-        // ---------- 精灵下层: 占地格 / 占用底 ----------
-        if (!single) {
-            if (showVolume && (u.flags & MU_HAS_FOOT)) {
-                int l = std::min(u.foot[0], u.foot[2]);
-                int r = std::max(u.foot[0], u.foot[2]);
-                int t = std::min(u.foot[1], u.foot[3]);
-                int b = std::max(u.foot[1], u.foot[3]);
-                if (!(l == 0 && t == 0 && r == 0 && b == 0)) {
-                    const int cols = r - l + 1, rows = b - t + 1;
-                    if (cols > 0 && rows > 0) {
-                        const float fx0 = cellX + l * tw;
-                        const float fy0 = cellY + t * th;
-                        const float fx1 = fx0 + cols * tw;
-                        const float fy1 = fy0 + rows * th;
-                        const float fillA = strong ? 0.20f : 0.18f;
-                        const float lineA = strong ? 0.60f : 0.50f;
-                        const float sw = (isGhost && strong) ? (ghostStrokePx * 1.15f) : (strokePx * 1.4f);
-                        for (int yy = 0; yy < rows; yy++)
-                            for (int xx = 0; xx < cols; xx++)
-                                addQuad(under[0], tcol(fillA), cellX + (l + xx) * tw,
-                                        cellY + (t + yy) * th,
-                                        cellX + (l + xx + 1) * tw,
-                                        cellY + (t + yy + 1) * th);
-                        const float lw = (sw * 0.6f) / zoom;
-                        for (int xx = 0; xx <= cols; xx++) {
-                            const float sx = fx0 + xx * tw;
-                            addLine(under[1], tcol(lineA), sx, fy0, sx, fy1, lw, false);
-                        }
-                        for (int yy = 0; yy <= rows; yy++) {
-                            const float sy = fy0 + yy * th;
-                            addLine(under[1], tcol(lineA), fx0, sy, fx1, sy, lw, false);
-                        }
-                        const float ow = cols * cellWscr, oh = rows * cellHscr;
-                        const float darkW = std::max(sw,
-                            std::min(sw * 2.2f, std::min(ow, oh) * 0.3f));
-                        const float expW = (darkW * 0.5f) / zoom;
-                        addRectStroke(under[2], blk(0.78f), fx0 - expW, fy0 - expW,
-                                      fx1 + expW, fy1 + expW, darkW, zoom);
-                        addRectStroke(under[3], tcol(std::min(0.98f, lineA * 2.f)), fx0, fy0,
-                                      fx1, fy1, sw * 1.15f, zoom);
-                    }
-                }
-            }
-            addQuad(under[4], blk(strong ? 0.20f : 0.15f), cellX, cellY, cellX + tw, cellY + th);
-            addQuad(under[5], tcol(strong ? 0.24f : 0.18f), cellX, cellY, cellX + tw, cellY + th);
-            if (showVolume && (u.flags & MU_HAS_CF)) {
-                const int* cf = u.cf;
-                const float cx0 = cellX + cf[0] * tw;
-                const float cy0 = cellY + cf[1] * th;
-                const float cw = (cf[2] - cf[0] + 1) * tw;
-                const float chh = (cf[3] - cf[1] + 1) * th;
-                if (cw > 0.f && chh > 0.f) {
-                    addDashedRect(under[6], tcol(strong ? 0.42f : 0.22f), cx0, cy0,
-                                  cx0 + cw, cy0 + chh, strokePx / zoom, (strokePx * 4.f) / zoom);
-                }
-            }
-        }
-
-        // ---------- 精灵上层: 占用标识 ----------
-        auto addSpawnMark = [&](float cx, float cy) {
-            const float halfS = std::max(2.f, std::min(4.f, strokePx * 2.5f));
-            const float darkWS = std::max(strokePx * 2.f, 2.f);
-            const float lightWS = std::max(strokePx, 1.f);
-            const float halfW = halfS / zoom;
-            addLine(over[1], blk(0.8f), cx - halfW, cy, cx + halfW, cy, darkWS / zoom, true);
-            addLine(over[1], blk(0.8f), cx, cy - halfW, cx, cy + halfW, darkWS / zoom, true);
-            addLine(over[2], tcol(1.f), cx - halfW, cy, cx + halfW, cy, lightWS / zoom, true);
-            addLine(over[2], tcol(1.f), cx, cy - halfW, cx, cy + halfW, lightWS / zoom, true);
-        };
 
         if (single) {
-            const float cap = std::max(base * 0.12f, 1.2f);
-            float wS = strong ? ghostStrokePx : strokePx * 1.15f;
-            wS = std::min(cap, std::max(std::min(1.6f, cap), wS));
-            float darkWS = wS + strokePx * 1.4f;
-            darkWS = std::min(base * 0.3f, std::max(wS, darkWS));
-            addRectStroke(over[3], blk(strong ? 0.72f : 0.62f), cellX, cellY,
-                          cellX + tw, cellY + th, darkWS, zoom);
-            addRectStroke(over[4], tcol(strong ? 0.99f : 0.95f), cellX, cellY,
-                          cellX + tw, cellY + th, wS, zoom);
-            const float arm = std::max(base * 0.34f, 2.5f) / zoom;
-            const float x1 = cellX + tw, y1 = cellY + th;
-            addTri(over[5], tcol(strong ? 0.99f : 0.95f), x1, y1 - arm, x1 - arm, y1, x1, y1);
-            const float olw = std::max(wS * 0.65f, 1.f) / zoom;
-            addLine(over[6], blk(0.55f), x1, y1 - arm, x1 - arm, y1, olw, false);
-            addLine(over[6], blk(0.55f), x1 - arm, y1, x1, y1, olw, false);
-            addLine(over[6], blk(0.55f), x1, y1 - arm, x1, y1, olw, false);
-            if (isGhost && strong && showVolume && u.spriteId <= 0) addSpawnMark(u.spawnX, u.spawnY);
+            // 单格单位: 只按单位所在格画一圈细队伍色格框(无三角/角标/体积框/生成点)
+            const float cap = std::max(std::min(tw * zoom, th * zoom) * 0.12f, 1.2f);
+            float wS = std::min(cap, std::max(std::min(1.6f, cap), strokePx * 1.1f));
+            addRectStroke(frame, blk(0.25f), cellX, cellY, cellX + tw, cellY + th, wS * 1.9f, zoom);
+            addRectStroke(frame, tcol(0.88f), cellX, cellY, cellX + tw, cellY + th, wS, zoom);
         } else {
-            if (showVolume) {
-                if (u.imgW > 0 && u.imgH > 0) {
-                    addRectStroke(over[0], tcol(strong ? 0.55f : 0.38f),
-                                  u.spawnX - u.imgW * 0.5f, u.spawnY - u.imgH * 0.5f,
-                                  u.spawnX + u.imgW * 0.5f, u.spawnY + u.imgH * 0.5f,
-                                  strokePx * 1.2f, zoom);
-                }
-                addSpawnMark(u.spawnX, u.spawnY);
+            // 多格单位/建筑: 占用地面只做纯队伍色填充格(队伍0默认即纯绿色填充), 无描边/格线/角标
+            int l = 0, r = 0, t = 0, b = 0;
+            bool hasFoot = false;
+            if (u.flags & MU_HAS_FOOT) {
+                l = std::min(u.foot[0], u.foot[2]);
+                r = std::max(u.foot[0], u.foot[2]);
+                t = std::min(u.foot[1], u.foot[3]);
+                b = std::max(u.foot[1], u.foot[3]);
+                hasFoot = !(l == 0 && t == 0 && r == 0 && b == 0);
             }
-            const float cap2 = std::max(base * 0.14f, 1.2f);
-            float brightWS = strong ? ghostStrokePx : strokePx;
-            brightWS = std::min(cap2, std::max(std::min(1.6f, cap2), brightWS));
-            float darkWS3 = brightWS * 2.2f;
-            darkWS3 = std::min(base * 0.32f, std::max(brightWS * 1.5f, darkWS3));
-            const float eW = (darkWS3 * 0.5f) / zoom;
-            addRectStroke(over[7], blk(0.85f), cellX - eW, cellY - eW,
-                          cellX + tw + eW, cellY + th + eW, darkWS3, zoom);
-            addRectStroke(over[8], tcol(strong ? 0.99f : 0.96f), cellX, cellY,
-                          cellX + tw, cellY + th, brightWS, zoom);
-            const float insetW = (brightWS * 0.5f) / zoom;
-            const float l = cellX + insetW, t = cellY + insetW;
-            const float r = cellX + tw - insetW, b = cellY + th - insetW;
-            const float armW = std::max(2.5f, std::min(10.f, base * 0.30f)) / zoom;
-            const float tickWS = std::max(brightWS * 1.3f, 2.f);
-            const float tickDarkWS = std::max(tickWS * 1.9f, 2.5f);
-            for (int pass = 0; pass < 2; pass++) {
-                const float ww = (pass == 0 ? tickDarkWS : tickWS) / zoom;
-                StageMap& sm = pass == 0 ? over[9] : over[10];
-                const uint32_t col = pass == 0 ? blk(0.78f) : tcol(1.f);
-                addLine(sm, col, l, t, l + armW, t, ww, true);
-                addLine(sm, col, l, t, l, t + armW, ww, true);
-                addLine(sm, col, r, t, r - armW, t, ww, true);
-                addLine(sm, col, r, t, r, t + armW, ww, true);
-                addLine(sm, col, l, b, l + armW, b, ww, true);
-                addLine(sm, col, l, b, l, b - armW, ww, true);
-                addLine(sm, col, r, b, r - armW, b, ww, true);
-                addLine(sm, col, r, b, r, b - armW, ww, true);
+            const float fillA = strong ? 0.42f : 0.30f;
+            if (hasFoot) {
+                for (int yy = t; yy <= b; yy++)
+                    for (int xx = l; xx <= r; xx++)
+                        addQuad(fill, tcol(fillA), cellX + xx * tw, cellY + yy * th,
+                                cellX + (xx + 1) * tw, cellY + (yy + 1) * th);
+            } else {
+                addQuad(fill, tcol(fillA), cellX, cellY, cellX + tw, cellY + th);
             }
         }
     }
 
-    auto flushStages = [&](std::array<StageMap, U_STAGES>& stages) {
-        bool begun = false;
-        for (auto& m : stages) {
-            if (m.empty()) continue;
-            if (!begun) {
-                begun = true;
-                glUseProgram(solidProg_);
-                glUniform1f(suZoom_, v.zoom);
-                glUniform2f(suPan_, v.panX, v.panY);
-                glUniform2f(suInset_, v.inL, v.inT);
-                glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
-                glEnableVertexAttribArray((GLuint)saPos_);
-                glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
-            }
-            for (auto& kv : m) {
-                if (kv.second.empty()) continue;
-                const uint32_t c = kv.first;
-                glUniform4f(suColor_,
-                            (float)((c >> 16) & 255u) / 255.f,
-                            (float)((c >> 8) & 255u) / 255.f,
-                            (float)(c & 255u) / 255.f,
-                            (float)((c >> 24) & 255u) / 255.f);
-                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(kv.second.size() * sizeof(float)),
-                             kv.second.data(), GL_DYNAMIC_DRAW);
-                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(kv.second.size() / 2));
-            }
-            m.clear();
+    auto flush = [&](StageMap& m) {
+        if (m.empty()) return;
+        glUseProgram(solidProg_);
+        glUniform1f(suZoom_, v.zoom);
+        glUniform2f(suPan_, v.panX, v.panY);
+        glUniform2f(suInset_, v.inL, v.inT);
+        glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
+        glEnableVertexAttribArray((GLuint)saPos_);
+        glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+        for (auto& kv : m) {
+            if (kv.second.empty()) continue;
+            const uint32_t c = kv.first;
+            glUniform4f(suColor_,
+                        (float)((c >> 16) & 255u) / 255.f,
+                        (float)((c >> 8) & 255u) / 255.f,
+                        (float)(c & 255u) / 255.f,
+                        (float)((c >> 24) & 255u) / 255.f);
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(kv.second.size() * sizeof(float)),
+                         kv.second.data(), GL_DYNAMIC_DRAW);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(kv.second.size() / 2));
         }
-        if (begun) glDisableVertexAttribArray((GLuint)saPos_);
-    };
-    auto flushStagesO = [&](std::array<StageMap, O_STAGES>& stages) {
-        // 与 flushStages 同逻辑(模板化 lambda 参数数组长度不同)
-        bool begun = false;
-        for (auto& m : stages) {
-            if (m.empty()) continue;
-            if (!begun) {
-                begun = true;
-                glUseProgram(solidProg_);
-                glUniform1f(suZoom_, v.zoom);
-                glUniform2f(suPan_, v.panX, v.panY);
-                glUniform2f(suInset_, v.inL, v.inT);
-                glUniform2f(suScreen_, (float)v.vw, (float)v.vh);
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glBindBuffer(GL_ARRAY_BUFFER, objVbo_);
-                glEnableVertexAttribArray((GLuint)saPos_);
-                glVertexAttribPointer((GLuint)saPos_, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
-            }
-            for (auto& kv : m) {
-                if (kv.second.empty()) continue;
-                const uint32_t c = kv.first;
-                glUniform4f(suColor_,
-                            (float)((c >> 16) & 255u) / 255.f,
-                            (float)((c >> 8) & 255u) / 255.f,
-                            (float)(c & 255u) / 255.f,
-                            (float)((c >> 24) & 255u) / 255.f);
-                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(kv.second.size() * sizeof(float)),
-                             kv.second.data(), GL_DYNAMIC_DRAW);
-                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(kv.second.size() / 2));
-            }
-            m.clear();
-        }
-        if (begun) glDisableVertexAttribArray((GLuint)saPos_);
+        glDisableVertexAttribArray((GLuint)saPos_);
+        m.clear();
     };
 
-    flushStages(under);
+    flush(fill);
 
-    // ---------- 精灵 ----------
+    // 精灵: showVolume 时按真实游戏比例居中在生成点; 否则等比缩进所在单格
     bool spriteBegun = false;
     for (const auto& u : unitInsts_) {
         if (u.spriteId <= 0) continue;
@@ -728,7 +541,7 @@ void MapRenderer::drawUnitOverlay(const MapViewParams& v) {
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    flushStagesO(over);
+    flush(frame);
 }
 
 bool MapRenderer::draw(MapDoc& doc, const MapViewParams& v) {

@@ -355,25 +355,14 @@ object RwImport {
                     "Opasitas lapisan ${it.name} ${(it.opacity * 100).toInt()}% diabaikan", "Слой ${it.name} непрозрачность ${(it.opacity * 100).toInt()}% i игнорируется"))
         }
 
-        // 只保留用到的 gid 范围, 拼图集; 全空地图(如空地图模板)没有用到的 gid 时保留全部地块集
-        val used = BooleanArray(1 shl 21)
-        var maxGid = 0
-        rawLayers.forEach { l -> l.ids.forEach { g -> if (g > 0 && g < used.size) { used[g] = true; if (g > maxGid) maxGid = g } } }
-        val usedTs = if (maxGid == 0) tsList else tsList.filter { ts ->
-            val next = tsList.filter { it.firstgid > ts.firstgid }
-                .minOfOrNull { it.firstgid } ?: (maxGid + 1)
-            val hi = if (ts.tilecount > 0)
-                minOf(ts.firstgid + ts.tilecount - 1, next - 1)
-            else next - 1
-            (ts.firstgid..hi).any { it <= maxGid && it < used.size && used[it] }
-        }
-        if (usedTs.isEmpty()) throw IllegalStateException(i18n("没有用到的地块集"))
+        // 打开地图时加载 TMX 里声明的全部地块集与全部地块(包括内置地块集与 units 单位地块集):
+        // 不再按图层用到的 gid 精简, 未摆放到地图上的瓦片/单位也能在编辑器里直接选用.
 
         // 计算图集布局
         val blocks = ArrayList<Block>()
         var totalRows = 0
         var atlasCols = 1
-        for (ts in usedTs) {
+        for (ts in tsList) {
             val src = loadTilesetBitmap(apk, ts) { fallbackApk() }
             if (src == null) {
                 warnings.add(i18n("缺少图集图片 ${ts.image}",
@@ -446,15 +435,20 @@ object RwImport {
             b.bmp.recycle()
         }
 
-        // gid 重映射
+        // gid 重映射: 所有地块集块的全部瓦片都映射到拼好的新图集
+        var maxGid = 0
+        for (b in blocks) {
+            val cnt = if (b.ts.tilecount > 0) b.ts.tilecount else b.cols * b.rows
+            val hi = b.ts.firstgid + cnt.coerceAtLeast(1) - 1
+            if (hi > maxGid) maxGid = hi
+        }
         val gidMap = IntArray(maxGid + 1)
         for (b in blocks) {
             val ts = b.ts
             val cnt = if (ts.tilecount > 0) ts.tilecount else b.cols * b.rows
             for (local in 0 until cnt) {
                 val gid = ts.firstgid + local
-                if (gid > maxGid) break
-                if (!used.getOrElse(gid) { false }) continue
+                if (gid <= 0 || gid > maxGid) continue
                 val r = local / b.cols
                 val c = local % b.cols
                 if (r >= b.rows) continue

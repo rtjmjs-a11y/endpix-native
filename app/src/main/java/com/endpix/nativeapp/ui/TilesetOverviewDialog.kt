@@ -589,6 +589,15 @@ fun TilesetOverviewDialog() {
                 }
             }
 
+            // 当前选中地块属性条(地面面板 · 地块集总览与放大聚焦态): 编号 + 原版 TSX 属性 + 自定义属性
+            // 放在标题条下方, 不占标题栏高度、不遮挡地块与底部按钮; 点按打开单地块属性弹窗
+            if (!unitPanelMode && !boardMode && !mergeMode) {
+                CurrentTilePropBar(
+                    onOpen = { tid -> if (tid > 0) propEditTileId = tid }
+                )
+                Spacer(Modifier.height(3.dp))
+            }
+
             // 每行地块集数量滑动条: 2..10(且不超过地块集数量/2; 数量≤5 时上限=2, 不显示)
             if (!unitPanelMode && !boardMode && !mergeMode && focus == null && img != null && blocks.isNotEmpty() && maxPerRow > 2) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
@@ -1494,7 +1503,8 @@ fun TilesetOverviewDialog() {
                                                     modifier = Modifier.fillMaxSize(),
                                                     interactive = false,
                                                     autoIds = autoIds,
-                                                    propTiles = if (block.external) mergedProps else emptyMap()
+                                                    // 所有地块集块(内置地形/units 单位/Base64)都显示地块属性
+                                                    propTiles = mergedProps
                                                 )
                                             }
                                         }
@@ -1520,7 +1530,8 @@ fun TilesetOverviewDialog() {
                                         .graphicsLayer { alpha = focusP },
                                     interactive = settled,
                                     autoIds = autoIds,
-                                    propTiles = if (f.external) mergedProps else emptyMap(),
+                                    // 放大聚焦态同样显示全部属性(不限定 external 块)
+                                    propTiles = mergedProps,
                                     onOutsideTap = { exitFocus() },
                                     onPicked = {
                                         if (boardPicking) {
@@ -2168,7 +2179,8 @@ private fun TilesetBlockView(
                 }
             }
 
-            // 外置地块集(Base64等): 显示地块属性标记与短标签(同合并集地块属性模式)
+            // 全部地块集块(内置地形/units 单位/Base64): 显示地块属性色框 + 左上色块 + 短标签
+            // (短标签同合并集地块属性模式; 小缩略图格太小时只画色框/色块, 不写文字, 避免糊成一团)
             if (propTiles.isNotEmpty() && block.atlasCols > 0) {
                 val propEdge = 1.5.dp.toPx().coerceAtLeast(1f)
                 val propNc = drawContext.canvas.nativeCanvas
@@ -2182,13 +2194,15 @@ private fun TilesetBlockView(
                         val dw = tileW * scale
                         val dh = tileH * scale
                         if (dw <= 0f || dh <= 0f) continue
+                        val cellPx = minOf(dw, dh)
+                        // 小格用更细的描边(下限 1px), 多块小缩略图不会连成一片
+                        val edge = propEdge.coerceAtMost((cellPx * 0.12f).coerceAtLeast(1f))
                         val col = Color(propMarkerColor(tileProps))
-                        drawRect(col.copy(alpha = 0.80f), Offset(dx, dy), Size(dw, dh), style = Stroke(propEdge))
-                        val dot = minOf(dw, dh) * 0.19f
+                        drawRect(col.copy(alpha = 0.80f), Offset(dx, dy), Size(dw, dh), style = Stroke(edge))
+                        val dot = cellPx * 0.19f
                         if (dot >= 3f) {
                             drawRect(col, Offset(dx + 1f, dy + 1f), Size(dot, dot))
                         }
-                        val cellPx = minOf(dw, dh)
                         if (cellPx >= 20f) {
                             val label = propCellLabel(tileProps, false, null)
                             if (label.isNotEmpty()) {
@@ -3014,6 +3028,73 @@ private fun propCellLabel(
         it.name.equals("unit", ignoreCase = true) || it.name.equals("customUnit", ignoreCase = true)
     } ?: props.firstOrNull { it.value.isNotBlank() } ?: props.first()
     return TilePropCatalog.shortLabel(preferred.name, preferred.value).take(12)
+}
+
+/**
+ * 地面面板「当前地块」属性条: 显示当前选中地块(MapHub.selectedTile)的编号与全部属性
+ * (原版 TSX 属性 + 自定义属性合并), 每项显示 `name=value`(value 为空只显示 name).
+ * - 没有属性显示「无属性」; 未选中地块显示「未选中地块」(点按无动作, 但不会误关总览).
+ * - 单行贴边, 属性多时横向滚动; 点按打开单地块属性弹窗查看/编辑.
+ * - 状态直接读 MapHub.selectedTile / tsTileProps / tsCustomTileProps,
+ *   换选中地块(右侧栏/聚焦视图点选/单位地块)或保存属性后实时刷新.
+ */
+@Composable
+private fun CurrentTilePropBar(onOpen: (Int) -> Unit) {
+    val tid = MapHub.selectedTile
+    val orig = MapHub.tsTileProps
+    val custom = MapHub.tsCustomTileProps
+    val props = remember(orig, custom, tid) {
+        if (tid <= 0) emptyList() else TileTsProps.combined(orig[tid], custom[tid])
+    }
+    val scroll = rememberScrollState()
+    // 换地块时回到条首, 不停留在上一个地块的滚动位置
+    LaunchedEffect(tid) { scroll.scrollTo(0) }
+    val enabled = tid > 0
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 6.dp)
+            .heightIn(min = 18.dp)
+            // 实色底(不透底): 半透明会让后面的地图/标签栏文字透出来, 看起来花
+            .background(Ep.Panel, RoundedCornerShape(3.dp))
+            .border(1.dp, Ep.Line, RoundedCornerShape(3.dp))
+            // 始终吃点击: 避免点属性条空白处误关总览
+            .epClickable(interactionSource = null, indication = null) { onOpen(tid) }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (enabled)
+                i18n("当前地块 #$tid", "Tile #$tid", "Ubin #$tid", "Плитка #$tid")
+            else
+                i18n("未选中地块", "No tile selected", "Belum ada ubin dipilih", "Плитка не выбрана"),
+            color = if (enabled) Ep.Accent else Ep.Sub,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false
+        )
+        if (enabled) {
+            Spacer(Modifier.width(6.dp))
+            Row(
+                Modifier.weight(1f).horizontalScroll(scroll),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (props.isEmpty()) {
+                    Text(
+                        i18n("无属性", "No properties", "Tanpa properti", "Нет свойств"),
+                        color = Ep.Sub, fontSize = 8.5.sp, maxLines = 1, softWrap = false
+                    )
+                } else {
+                    props.forEach { p ->
+                        Text(
+                            if (p.value.isBlank()) p.name else "${p.name}=${p.value}",
+                            color = Ep.Text, fontSize = 8.5.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 合并集「选取地块」左下角按钮: 选取整个(把整个合并集当印章用). */
