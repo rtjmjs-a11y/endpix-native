@@ -564,6 +564,7 @@ std::string Engine::mapObjects() {
 }
 int Engine::mapObjsRev() const { return mapObjsRev_.load(); }
 std::string Engine::mapTilePropSync(uint32_t id) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncTileId_ = id;
     mapSyncDone_ = false;
@@ -583,6 +584,7 @@ std::string Engine::mapTilePropSync(uint32_t id) {
 }
 
 std::string Engine::mapTilePropsSync() {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -646,6 +648,7 @@ void Engine::requestBgParams(bool map, bool on, float x, float y, float w, float
 }
 
 bool Engine::mapSaveSync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -664,6 +667,7 @@ bool Engine::mapSaveSync(const std::string& path) {
 }
 
 bool Engine::mapScratchSaveSync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -682,6 +686,7 @@ bool Engine::mapScratchSaveSync(const std::string& path) {
 }
 
 bool Engine::mapScratchLoadSync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -756,6 +761,7 @@ static bool loadEpsGridFile(const std::string& path, int& ow, int& oh, std::vect
 }
 
 bool Engine::mapSetAssembleOverlaysSync(std::vector<std::string> below, std::vector<std::string> above) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapOverlayBelowReq_ = std::move(below);
     mapOverlayAboveReq_ = std::move(above);
@@ -775,6 +781,7 @@ bool Engine::mapSetAssembleOverlaysSync(std::vector<std::string> below, std::vec
 }
 
 bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -800,6 +807,7 @@ bool Engine::mapScratchGridSync(int& ow, int& oh, std::vector<int32_t>& out) {
 }
 
 int Engine::mapPickTileSync(float sx, float sy) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -819,6 +827,7 @@ int Engine::mapPickTileSync(float sx, float sy) {
 }
 
 bool Engine::mapExportTmxSync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -837,6 +846,7 @@ bool Engine::mapExportTmxSync(const std::string& path) {
 }
 
 bool Engine::mapLoadSync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -864,6 +874,7 @@ void Engine::requestMapSaveHistory(std::string path) {
 }
 
 bool Engine::mapSaveHistorySync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -882,6 +893,7 @@ bool Engine::mapSaveHistorySync(const std::string& path) {
 }
 
 bool Engine::mapSaveWithHistorySync(const std::string& path) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncPath_ = path;
     mapSyncDone_ = false;
@@ -900,6 +912,7 @@ bool Engine::mapSaveWithHistorySync(const std::string& path) {
 }
 
 std::vector<uint8_t> Engine::mapAtlasPngSync() {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -919,6 +932,7 @@ std::vector<uint8_t> Engine::mapAtlasPngSync() {
 }
 
 bool Engine::mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, int& oh) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapThumbMax_ = std::max(32, std::min(maxSide, 512));
     mapSyncDone_ = false;
@@ -946,6 +960,7 @@ bool Engine::mapThumbnailSync(int maxSide, std::vector<uint32_t>& out, int& ow, 
 
 bool Engine::mapMinimapBaseSync(int maxSide, int baseLayer, int itemsLayer,
                                 std::vector<uint32_t>& out, int& ow, int& oh) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncMiniMax_ = std::max(32, std::min(maxSide, 512));
     mapSyncMiniBase_ = baseLayer;
@@ -975,6 +990,7 @@ bool Engine::mapMinimapBaseSync(int maxSide, int baseLayer, int itemsLayer,
 
 bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
                               std::vector<int32_t>& out) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncFindLayer_ = layer;
     mapSyncFindIds_ = ids;
@@ -999,6 +1015,7 @@ bool Engine::mapFindTilesSync(int layer, const std::vector<uint32_t>& ids,
 }
 
 int Engine::mapTileAtSync(int layer, int x, int y) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -1043,6 +1060,7 @@ void Engine::mapUnitReset() {
 }
 
 bool Engine::mapGroundFillSync(int out[5]) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -1064,6 +1082,7 @@ bool Engine::mapGroundFillSync(int out[5]) {
 }
 
 bool Engine::mapGroundRegionsSync(std::vector<int32_t>& out) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -1086,6 +1105,7 @@ bool Engine::mapGroundRegionsSync(std::vector<int32_t>& out) {
 }
 
 bool Engine::mapGroundRunsSync(std::vector<int32_t>& out) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;
@@ -1108,6 +1128,7 @@ bool Engine::mapGroundRunsSync(std::vector<int32_t>& out) {
 }
 
 bool Engine::mapSelCaptureSync(bool cut, std::vector<int32_t>& out) {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncSelCut_ = cut;
     mapSyncDone_ = false;
@@ -1178,6 +1199,7 @@ void Engine::mapSetPasteClip(int w, int h, int ox, int oy, bool allLayers, const
 }
 
 bool Engine::mapSelDeleteSync() {
+    std::lock_guard<std::mutex> mapSyncCallLk(mapSyncCallMu_);
     std::unique_lock<std::mutex> lk(mapSyncMu_);
     mapSyncDone_ = false;
     mapSyncOk_ = false;

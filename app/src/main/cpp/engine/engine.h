@@ -1223,6 +1223,9 @@ private:
     float bgWf_[2] = {0.f, 0.f}, bgHf_[2] = {0.f, 0.f}, bgOp_[2] = {1.f, 1.f};
     std::atomic<int> mapObjsRev_{0};
     std::mutex mapStrMu_;
+    // 同步引擎查询串行化: mapSyncMu_ 在 wait_for 时会释放, 若两个同步查询并发会互相覆盖
+    // mapSyncDone_/mapSyncOk_/mapSyncFind* 等共享槽位, 导致其中一个拿到失败空结果.
+    std::mutex mapSyncCallMu_;
     std::mutex mapSyncMu_;
     std::mutex mapHistMu_;
     std::string mapHistPath_;

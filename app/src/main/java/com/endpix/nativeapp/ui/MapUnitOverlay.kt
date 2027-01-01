@@ -94,6 +94,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
         var ghostSettleNs = 0L
         var ghostSettleUndo0 = -1
         var nativeSig = ""
+        var queriedOnce = false
         // 初始先对齐当前撤销/重做计数, 避免启动首帧误判为「刚撤销」而在主线程解码精灵
         var lastUndoRev = -1
         try { MapInput.undoRev?.invoke()?.let { lastUndoRev = it } } catch (_: Throwable) { }
@@ -117,6 +118,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 if (res != null) {
                     items = res
                     itemsSig = unitItemsSignature(res)
+                    queriedOnce = true
                 }
             }
             // 松手落位后幽灵保持到新单位真正进入 items(否则幽灵先消失、真实叠层稍后才出现 = 闪一下)
@@ -171,7 +173,7 @@ fun MapUnitOverlay(modifier: Modifier = Modifier) {
                 .append('|').append(tileW).append('x').append(tileH)
                 .append('|').append((density * 1000f).roundToInt())
             val sigStr = sig.toString()
-            if (sigStr != nativeSig) {
+            if (queriedOnce && sigStr != nativeSig) {
                 nativeSig = sigStr
                 val (ints, floats) = buildNativeOverlay(
                     items, gActive, gDragging, gTx, gTy, gSprite,
@@ -449,12 +451,13 @@ private fun queryUnitItems(
     ctx: Context,
     unitsIdx: Int,
     cache: HashMap<String, Bitmap?>,
-): List<UnitDrawItem> {
+): List<UnitDrawItem>? {
     val ids = collectUnitTileIds()
     if (ids.isEmpty()) return emptyList()
-    val find = MapInput.findTiles ?: return emptyList()
-    val data = find(unitsIdx, ids) ?: return emptyList()
-    if (data.isEmpty()) return emptyList()
+    // 查询失败(null)返回 null: 调用方保留上一次单位列表, 不能用空表清掉叠层(否则单位闪一下)
+    val find = MapInput.findTiles ?: return null
+    val data = find(unitsIdx, ids) ?: return null
+    if (data.isEmpty()) return null
     val count = data[0]
     val out = ArrayList<UnitDrawItem>(count)
     for (i in 0 until count) {
