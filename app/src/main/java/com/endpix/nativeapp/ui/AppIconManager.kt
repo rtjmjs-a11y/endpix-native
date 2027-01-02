@@ -15,131 +15,38 @@ import kotlin.math.min
 /**
  * App launcher icon customization.
  *
- * Built-in icon variants (default / anime) are real launcher icons switched via
- * `<activity-alias>` components (`LauncherDefault` / `LauncherAnime`): the app's
- * own icon in the launcher/app list really changes. Switching always enables the
- * target alias before disabling the old one, and [ensureApplied] repairs the
- * component state on every app start, so the app never ends up without a launcher
- * entry. Arbitrary runtime images cannot be manifest icons, so the custom image
- * picker still pins/updates a home-screen shortcut.
+ * Android only allows an app to switch between icons that are pre-bundled in the
+ * APK (via `<activity-alias>` components); an arbitrary runtime image cannot be
+ * a manifest icon. The app keeps a single launcher entry on MainActivity, so the
+ * custom image picker pins/updates a home-screen shortcut using the chosen
+ * bitmap. [ensureApplied] clears stale component state and saved variant prefs
+ * left by earlier activity-alias icon-switch builds.
  */
 object AppIconManager {
     private const val CUSTOM_SHORTCUT_ID = "endpix_custom_icon"
     private const val ICON_PREFS = "app_icon_prefs"
     private const val KEY_VARIANT = "variant"
-    const val VARIANT_DEFAULT = "default"
-    const val VARIANT_ANIME = "anime"
 
-    private fun alias(ctx: Context, simple: String) =
+    private fun legacyComponent(ctx: Context, simple: String) =
         ComponentName(ctx.packageName, "${ctx.packageName}.$simple")
 
-    fun selectedVariant(ctx: Context): String =
-        ctx.getSharedPreferences(ICON_PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_VARIANT, VARIANT_DEFAULT)
-            ?.takeIf { it == VARIANT_ANIME || it == VARIANT_DEFAULT } ?: VARIANT_DEFAULT
-
-    private fun isAliasEnabled(
-        pm: android.content.pm.PackageManager,
-        comp: ComponentName,
-        manifestDefault: Boolean,
-    ): Boolean = when (pm.getComponentEnabledSetting(comp)) {
-        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
-        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
-        else -> manifestDefault
-    }
-
-    /** Switch the real launcher icon to [variant] ("default" or "anime"). */
-    fun applyIconVariant(ctx: Context, variant: String): Boolean {
-        val want = if (variant == VARIANT_ANIME) VARIANT_ANIME else VARIANT_DEFAULT
-        val pm = ctx.packageManager
-        val def = alias(ctx, "LauncherDefault")
-        val anime = alias(ctx, "LauncherAnime")
-        return try {
-            val pmFlags = android.content.pm.PackageManager.DONT_KILL_APP
-            if (want == VARIANT_ANIME) {
-                pm.setComponentEnabledSetting(
-                    anime,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    pmFlags,
-                )
-                pm.setComponentEnabledSetting(
-                    def,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    pmFlags,
-                )
-            } else {
-                pm.setComponentEnabledSetting(
-                    def,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    pmFlags,
-                )
-                pm.setComponentEnabledSetting(
-                    anime,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    pmFlags,
-                )
-            }
-            ctx.getSharedPreferences(ICON_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_VARIANT, want).apply()
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    /** Reconcile launcher-alias state with the saved icon variant on app start. */
+    /** Clear stale launcher-alias state from removed built-in icon variants. */
     fun ensureApplied(ctx: Context) {
         val pm = ctx.packageManager
         val pmFlags = android.content.pm.PackageManager.DONT_KILL_APP
-        for (name in listOf("LauncherCentury")) {
+        for (name in listOf("LauncherDefault", "LauncherAnime", "LauncherCentury")) {
             try {
                 pm.setComponentEnabledSetting(
-                    alias(ctx, name),
+                    legacyComponent(ctx, name),
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
                     pmFlags,
                 )
             } catch (_: Throwable) {
             }
         }
-        val want = selectedVariant(ctx)
-        val def = alias(ctx, "LauncherDefault")
-        val anime = alias(ctx, "LauncherAnime")
         try {
-            val defOn = isAliasEnabled(pm, def, manifestDefault = true)
-            val animeOn = isAliasEnabled(pm, anime, manifestDefault = false)
-            if (want == VARIANT_ANIME) {
-                if (!animeOn) {
-                    pm.setComponentEnabledSetting(
-                        anime,
-                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                        pmFlags,
-                    )
-                }
-                if (defOn) {
-                    pm.setComponentEnabledSetting(
-                        def,
-                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        pmFlags,
-                    )
-                }
-            } else {
-                if (!defOn) {
-                    pm.setComponentEnabledSetting(
-                        def,
-                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                        pmFlags,
-                    )
-                }
-                if (animeOn) {
-                    pm.setComponentEnabledSetting(
-                        anime,
-                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        pmFlags,
-                    )
-                }
-            }
+            ctx.getSharedPreferences(ICON_PREFS, Context.MODE_PRIVATE)
+                .edit().remove(KEY_VARIANT).apply()
         } catch (_: Throwable) {
         }
     }
@@ -187,13 +94,6 @@ object AppIconManager {
      */
     fun pinCustomShortcut(ctx: Context, bitmap: Bitmap, label: String): Int =
         pinShortcut(ctx, CUSTOM_SHORTCUT_ID, bitmap, label)
-
-    /** 读取应用内置动漫图标资源（anime = 动漫魔女版预览图）。 */
-    fun loadPresetIcon(ctx: Context, preset: String): Bitmap? = try {
-        if (preset != "anime") null else ctx.assets.open("second_icon_anime.webp").use { BitmapFactory.decodeStream(it) }
-    } catch (_: Throwable) {
-        null
-    }
 
     private fun pinShortcut(ctx: Context, shortcutId: String, bitmap: Bitmap, label: String): Int {
         return try {
